@@ -204,9 +204,12 @@ class AgentCliRunner(SessionRunner):
                         "--verbose", "--permission-mode", "acceptEdits", "--settings", str(settings),
                         "--allowedTools", *ALLOWED_TOOLS]
             report, turns, agent_session = "", 0, None
-            for attempt in range(MAX_RESUMES + 1):
+            transient_delays = (15, 45, 90)
+            transient_retries = 0
+            attempt = 0
+            while attempt <= MAX_RESUMES:
                 cmd = list(base_cmd)
-                if attempt == 0:
+                if attempt == 0 and not agent_session:
                     cmd += ["-p", prompt]
                 else:
                     cmd += ["--resume", agent_session or "", "-p", CONTINUE]
@@ -214,11 +217,33 @@ class AgentCliRunner(SessionRunner):
                 result = self._run(cmd, s["worktree_path"], env, task)
                 if result.get("stopped"):
                     return result["stopped"]
-                report = result.get("report") or report
+                last_report = result.get("report") or ""
+                report = last_report or report
                 turns += int(result.get("turns") or 0)
                 agent_session = result.get("session_id") or agent_session
+                lower_rep = last_report.lower()
+                is_transient = (
+                    "empty or malformed response" in lower_rep
+                    or "overloaded" in lower_rep
+                    or "bad gateway" in lower_rep
+                    or "service unavailable" in lower_rep
+                )
+                if is_transient and transient_retries < len(transient_delays):
+                    delay = transient_delays[transient_retries]
+                    transient_retries += 1
+                    self._event("agent.retry_backoff", {
+                        "retry": transient_retries,
+                        "delay_s": delay,
+                        "reason": last_report[:200],
+                    }, task_id=tid)
+                    if self.cancel.wait(delay):
+                        return self._stop(task, session_status="paused",
+                                          reason="cancelled during retry backoff",
+                                          task_status=None, iterations=turns)
+                    continue
                 if not (agent_session and _ANNOUNCES.match(report or "")):
                     break
+                attempt += 1
         finally:
             shutil.rmtree(private, ignore_errors=True)
 
