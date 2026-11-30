@@ -6533,7 +6533,7 @@ function renderAgentEditForm(m) {
       return { value: x.id, label: x.name + ' (' + (x.role || 'agent') + ')' };
     }));
   html += select('manager_id', 'dashboard.field_reports_to', managers, m.manager_id || '');
-  html += '<label>' + esc(tr('dashboard.field_model')) + '<input name="model" class="is-mono" value="' + esc(m.model || '') + '" placeholder="anthropic:claude-3-5-sonnet-latest · openai:gpt-4o · minimax:MiniMax-M3.1 · ollama:llama3.2 · mock:mock-1"></label>';
+  html += '<label>' + esc(tr('dashboard.field_model')) + '<input name="model" class="is-mono" value="' + esc(m.model || '') + '" placeholder="anthropic:claude-3-5-sonnet-latest · openai:gpt-4o · minimax:MiniMax-M3 · ollama:llama3.2 · mock:mock-1"></label>';
   html += '<label>' + esc(tr('dashboard.field_capabilities')) + '<textarea name="capabilities" rows="3">' + esc(m.capabilities || '') + '</textarea></label>';
   html += '<label>' + esc(tr('dashboard.field_contact')) + '<input name="contact" value="' + esc(m.contact || '') + '" placeholder="email, slack, etc"></label>';
   html += '<label>' + esc(tr('dashboard.field_notes')) + '<textarea name="notes" rows="2">' + esc(m.notes || '') + '</textarea></label>';
