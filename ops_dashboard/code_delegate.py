@@ -28,10 +28,10 @@ from typing import Any
 
 log = logging.getLogger("conductloop.code_delegate")
 
-CLASSIFY_DEADLINE_SECONDS = 15.0
+CLASSIFY_DEADLINE_SECONDS = 30.0
 
 # A long session is the point of delegating: the chat does not wait for it.
-MAX_ITERATIONS = 60
+MAX_ITERATIONS = 120
 
 _FILE = re.compile(r"[\w./-]+\.(?:py|js|mjs|ts|tsx|jsx|rs|go|java|kt|swift|rb|php|cs|c|h|cpp|"
                    r"css|scss|html|md|json|toml|ya?ml|sh|sql|ini|cfg)\b", re.I)
@@ -76,7 +76,8 @@ def is_code_task(provider: Any, message: str) -> bool:
     except Exception:
         log.info("code-task check did not answer; the message stays in the chat", exc_info=True)
         return False
-    words = re.findall(r"[A-Za-z]+", raw or "")
+    cleaned = re.sub(r"<think>.*?</think>", " ", raw or "", flags=re.S | re.I)
+    words = re.findall(r"[A-Za-z]+", cleaned)
     return bool(words) and words[0].upper() == "CODE"
 
 
