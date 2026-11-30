@@ -232,7 +232,7 @@ DEFAULT_MODELS = {
     "ollama":    "llama3.2",
     # MiniMax retired MiniMax-M2.7 (404 "is no longer available", code 2069) while
     # its /models list still showed it.
-    "minimax":   "MiniMax-M3",
+    "minimax":   "MiniMax-M3.1",
     "gateway":   "openai/gpt-4o-mini",
     "mock":      "mock-1",
 }

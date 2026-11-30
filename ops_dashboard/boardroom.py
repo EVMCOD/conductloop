@@ -610,7 +610,7 @@ def create_ceo(
             "INSERT INTO team_members "
             "(team_id, name, role, type, level, capabilities, model, notes, "
             " created_at, updated_at, is_ceo, status, status_detail, project_slug, last_active_at) "
-            "VALUES (?, ?, 'ceo', 'ai_agent', 'ceo', ?, 'minimax-portal/MiniMax-M3', ?, ?, ?, 1, 'idle', ?, ?, ?)",
+            "VALUES (?, ?, 'ceo', 'ai_agent', 'ceo', ?, 'minimax-portal/MiniMax-M3.1', ?, ?, ?, 1, 'idle', ?, ?, ?)",
             (
                 team_id,
                 final_name,
