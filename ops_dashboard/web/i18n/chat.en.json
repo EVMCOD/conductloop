@@ -72,6 +72,20 @@
     "code_publishing": "Pushing…",
     "code_pushed": "Pushed {n} commit(s) to {branch}",
     "code_open_pr": "Open the pull request on GitHub",
-    "code_open_sessions": "Open in Sessions"
+    "code_open_sessions": "Open in Sessions",
+    "agent_working": "Working",
+    "agent_waiting": "Waiting",
+    "agent_last_step": "Last step: {step}",
+    "agent_ago": "{s}s ago",
+    "code_progress_count": "{done}/{total} · {percent}%",
+    "code_elapsed": "{time} elapsed",
+    "code_eta": "about {time} left",
+    "code_agents": "Session agents",
+    "code_subagent": "subagent",
+    "code_step_subagent": "Subagent: {name}",
+    "search_threads": "Search chats by topic",
+    "search_clear": "Clear the filter",
+    "search_none": "No chat matches the search.",
+    "project_general": "General"
   }
 }

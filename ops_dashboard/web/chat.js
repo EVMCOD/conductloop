@@ -6,7 +6,7 @@
   'use strict';
 
   var $ = function (id) { return document.getElementById(id); };
-  var state = { agents: [], lead: null, builtin: false, providers: [], current: null, threadId: null, busy: false, starter: false };
+  var state = { agents: [], lead: null, builtin: false, providers: [], current: null, threadId: null, busy: false, starter: false, query: '' };
 
   // The language is the person's choice (the selector in the top bar). Every
   // string the page writes goes through t(); the key is the fallback, so a
@@ -61,6 +61,54 @@
     var t = document.createElement('template');
     t.innerHTML = html.trim();
     return t.content.firstChild;
+  }
+  // How long ago something happened, in seconds.
+  function agoSeconds(ts) { return Math.max(0, Math.floor(Date.now() / 1000 - (ts || 0))); }
+  // A duration a person reads at a glance: 12s, 3m 20s, 1h 05m.
+  function fmtDur(s) {
+    s = Math.max(0, Math.round(s || 0));
+    if (s < 60) return s + 's';
+    var m = Math.floor(s / 60);
+    if (m < 60) return m + 'm ' + (s % 60) + 's';
+    return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+  }
+  // The state of an agent, in the three words the card uses.
+  function agentStatusText(status) {
+    if (status === 'working') return t('chat.agent_working');
+    if (status === 'waiting') return t('chat.agent_waiting');
+    if (status === 'failed') return t('chat.failed');
+    return t('chat.done');
+  }
+  // The status of a session, seen from the outside: working, waiting, done…
+  function sessionStatus(st) {
+    if (st === 'running' || st === 'provisioning' || st === 'closing') return 'working';
+    if (st === 'closed') return 'done';
+    if (st === 'failed') return 'failed';
+    return 'waiting';
+  }
+  // The steps of a plan, whatever shape the event carried them in.
+  function normalizeSteps(steps) {
+    if (!Array.isArray(steps)) return [];
+    var out = [];
+    steps.forEach(function (s) {
+      if (!s) return;
+      var title = String(s.title || s.content || '').trim();
+      if (!title) return;
+      var st = String(s.status || '').toLowerCase();
+      if (['pending', 'in_progress', 'done'].indexOf(st) < 0) st = 'pending';
+      out.push({ title: title.slice(0, 200), status: st });
+    });
+    return out;
+  }
+  // Seconds left, from the pace of the steps already finished. No pace, no
+  // estimate: saying "2 minutes left" without knowing anything would be a lie.
+  function etaSeconds(steps, elapsed) {
+    if (!steps.length) return null;
+    var done = 0;
+    steps.forEach(function (s) { if (s.status === 'done') done++; });
+    if (done >= steps.length) return 0;
+    if (!done || elapsed <= 0) return null;
+    return Math.round((elapsed / done) * (steps.length - done));
   }
   function scrollDown(force) {
     var s = $('scroll');
@@ -219,33 +267,107 @@
     });
   }
   async function loadThreads() {
-    var list = $('threads');
-    list.textContent = '';
     if (!state.current) return;
+    var url = '/api/chat/threads?agent=' + encodeURIComponent(state.current.key);
+    if (state.query) url += '&q=' + encodeURIComponent(state.query);
     var data;
-    try { data = await api('/api/chat/threads?agent=' + encodeURIComponent(state.current.key)); } catch (e) { return; }
-    // `thread`, not `t`: `t` is the translation function this list calls.
-    (data.threads || []).forEach(function (thread) {
-      var li = el('<li class="thread-item" data-id="' + esc(thread.id) + '"><span class="thread-title">' + esc(thread.title) +
-        '</span><button class="thread-del" type="button" title="' + esc(t('chat.delete_thread')) + '">×</button></li>');
-      li.addEventListener('click', function () { openThread(thread.id); closeRail(); });
-      var del = li.querySelector('.thread-del');
-      del.addEventListener('click', async function (ev) {
-        ev.stopPropagation();
-        if (!del.dataset.armed) {          // two clicks: no confirm() dialogs in the app webview
-          del.dataset.armed = '1'; del.textContent = t('chat.delete_confirm');
-          setTimeout(function () { delete del.dataset.armed; del.textContent = '×'; }, 3000);
-          return;
-        }
-        try { await api('/api/chat/threads/' + thread.id + '/delete', { method: 'POST' }); } catch (e) { return; }
-        if (state.threadId === thread.id) newChat();
-        loadThreads();
-      });
-      list.appendChild(li);
-    });
-    $('threads-empty').hidden = list.children.length > 0;
+    try { data = await api(url); } catch (e) { return; }
+    var threads = data.threads || [];
+    renderThreads(threads, data.groups || [], state.query);
+    $('threads-empty').hidden = threads.length > 0;
+    $('threads-no-match').hidden = !(state.query && !threads.length);
     markActive();
   }
+  // The conversations, grouped by project: a header per project with the
+  // number of chats it holds, and the header folds the group away.
+  function renderThreads(threads, groups, term) {
+    var list = $('threads');
+    list.textContent = '';
+    var names = {};
+    (groups || []).forEach(function (g) { names[g.key] = g.name || g.key; });
+    var byGroup = {}, order = [];
+    (groups || []).forEach(function (g) { order.push(g.key); });
+    threads.forEach(function (thread) {
+      var key = thread.project_key || 'general';
+      if (!byGroup[key]) { byGroup[key] = []; if (order.indexOf(key) < 0) order.push(key); }
+      byGroup[key].push(thread);
+      if (!names[key] && thread.project_name) names[key] = thread.project_name;
+    });
+    order.forEach(function (key) {
+      var items = byGroup[key] || [];
+      if (!items.length) return;
+      var name = key === 'general' ? t('chat.project_general') : (names[key] || key);
+      var li = el('<li class="thread-group" data-key="' + esc(key) + '">' +
+        '<button class="thread-group-head" type="button" aria-expanded="true">' +
+        '<span class="thread-group-name">' + esc(name) + '</span>' +
+        '<span class="thread-group-count">' + items.length + '</span></button>' +
+        '<ul class="thread-list-group"></ul></li>');
+      var head = li.querySelector('.thread-group-head');
+      var group = li.querySelector('.thread-list-group');
+      if (collapsedGroups()[key]) { li.classList.add('collapsed'); head.setAttribute('aria-expanded', 'false'); }
+      head.addEventListener('click', function () {
+        var folded = li.classList.toggle('collapsed');
+        head.setAttribute('aria-expanded', folded ? 'false' : 'true');
+        var open = collapsedGroups();
+        if (folded) { open[key] = 1; } else { delete open[key]; }
+        try { localStorage.setItem('chat-folded-groups', JSON.stringify(open)); } catch (e) { /* storage off */ }
+      });
+      items.forEach(function (thread) { group.appendChild(threadItem(thread, term)); });
+      list.appendChild(li);
+    });
+  }
+  // The groups the person folded away: they stay away until they open them.
+  function collapsedGroups() {
+    try { return JSON.parse(localStorage.getItem('chat-folded-groups') || '{}') || {}; }
+    catch (e) { return {}; }
+  }
+  // The word that was searched for, highlighted where it is written. The text
+  // is escaped first: the mark is added after, never before.
+  function highlight(text, term) {
+    var body = esc(text == null ? '' : text);
+    if (!term) return body;
+    var safe = esc(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (!safe) return body;
+    try {
+      return body.replace(new RegExp('(' + safe + ')', 'gi'), '<mark class="hl">$1</mark>');
+    } catch (e) { return body; }
+  }
+  function threadItem(thread, term) {
+    // `thread`, not `t`: `t` is the translation function this list calls.
+    var li = el('<li class="thread-item" data-id="' + esc(thread.id) + '"><span class="thread-title">' +
+      highlight(thread.title, term) + '</span>' +
+      (thread.snippet ? '<span class="thread-snippet">' + highlight(thread.snippet, term) + '</span>' : '') +
+      '<button class="thread-del" type="button" title="' + esc(t('chat.delete_thread')) + '">×</button></li>');
+    li.addEventListener('click', function () { openThread(thread.id); closeRail(); });
+    var del = li.querySelector('.thread-del');
+    del.addEventListener('click', async function (ev) {
+      ev.stopPropagation();
+      if (!del.dataset.armed) {          // two clicks: no confirm() dialogs in the app webview
+        del.dataset.armed = '1'; del.textContent = t('chat.delete_confirm');
+        setTimeout(function () { delete del.dataset.armed; del.textContent = '×'; }, 3000);
+        return;
+      }
+      try { await api('/api/chat/threads/' + thread.id + '/delete', { method: 'POST' }); } catch (e) { return; }
+      if (state.threadId === thread.id) newChat();
+      loadThreads();
+    });
+    return li;
+  }
+  // The search: as the person types, the list is filtered by the server.
+  var searchTimer = null;
+  function onSearch() {
+    var term = $('thread-search').value.trim();
+    state.query = term;
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () { loadThreads(); }, 180);
+  }
+  $('thread-search').addEventListener('input', onSearch);
+  $('thread-search-clear').addEventListener('click', function () {
+    $('thread-search').value = '';
+    state.query = '';
+    loadThreads();
+    $('thread-search').focus();
+  });
   function closeRail() { $('rail').classList.remove('open'); }
   $('rail-toggle').addEventListener('click', function () { $('rail').classList.toggle('open'); });
 
@@ -317,6 +439,37 @@
     card.status.className = 'status ' + cls;
     card.status.innerHTML = '<span class="dot"></span>' + esc(label);
   }
+  // What an agent did last, and how long ago it did it. It is what the card
+  // shows under the task, so a person watching sees the agent is alive.
+  function touchAgent(card, text, ts) {
+    if (!card) return;
+    var clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (clean) card.step = clean.slice(-120);
+    card.ts = ts || Math.floor(Date.now() / 1000);
+    renderLive(card);
+  }
+  function renderLive(card) {
+    if (!card || !card.liveStep) return;
+    card.liveStep.textContent = card.step ? t('chat.agent_last_step', { step: card.step }) : '';
+    if (card.ts) {
+      card.liveAge.hidden = false;
+      card.liveAge.setAttribute('data-age-ts', String(card.ts));
+      card.liveAge.textContent = t('chat.agent_ago', { s: agoSeconds(card.ts) });
+    } else {
+      card.liveAge.hidden = true;
+      card.liveAge.textContent = '';
+      card.liveAge.removeAttribute('data-age-ts');
+    }
+  }
+  // The age of every "last seen" on the page, once a second.
+  function tickAges() {
+    var nodes = document.querySelectorAll('[data-age-ts]');
+    for (var i = 0; i < nodes.length; i++) {
+      var ts = parseInt(nodes[i].getAttribute('data-age-ts'), 10);
+      if (!ts) continue;
+      nodes[i].textContent = t('chat.agent_ago', { s: agoSeconds(ts) });
+    }
+  }
   function showPlan(block, plan) {
     var note = block.node.querySelector('.plan-note');
     if (plan.note) { note.textContent = plan.note; note.hidden = false; }
@@ -334,9 +487,13 @@
     plan.assignments.forEach(function (a) {
       var node = el('<div class="agent-card"><button class="agent-row" type="button">' + avatar({ key: a.agent, avatar: a.avatar, mark: a.mark }) +
         '<div class="agent-meta"><div class="agent-name">' + esc(a.name) + ' <span class="agent-title">· ' + esc(a.title) +
-        '</span></div><div class="task">' + esc(a.task) + '</div></div><span class="status"></span><span class="chev">▶</span></button>' +
+        '</span></div><div class="task">' + esc(a.task) + '</div>' +
+        '<div class="agent-live"><span class="agent-step"></span><span class="agent-age"></span></div></div>' +
+        '<span class="status"></span><span class="chev">▶</span></button>' +
         '<div class="agent-out md"></div></div>');
-      var card = { node: node, status: node.querySelector('.status'), out: renderer(node.querySelector('.agent-out')), done: false };
+      var card = { node: node, status: node.querySelector('.status'), out: renderer(node.querySelector('.agent-out')),
+                   done: false, step: '', ts: 0,
+                   liveStep: node.querySelector('.agent-step'), liveAge: node.querySelector('.agent-age') };
       setStatus(card, '', t('chat.queued'));
       node.querySelector('.agent-row').addEventListener('click', function () {
         if (node.classList.contains('collapsed')) { node.classList.remove('collapsed'); node.classList.add('open'); }
@@ -394,7 +551,13 @@
   function showCodeSession(block, info) {
     if (!info || !info.session_id) return;
     var node = el('<div class="code-card"><div class="code-head"><span class="code-title"></span>' +
-      '<span class="code-state"></span></div><ul class="code-steps"></ul>' +
+      '<span class="code-state"></span></div>' +
+      '<div class="code-progress" hidden><div class="code-progress-top">' +
+      '<span class="code-progress-count"></span><span class="code-progress-time"></span></div>' +
+      '<div class="code-progress-bar"><span class="code-progress-fill"></span></div>' +
+      '<ul class="code-todo"></ul></div>' +
+      '<div class="code-agents" hidden><div class="code-agents-head"></div></div>' +
+      '<ul class="code-steps"></ul>' +
       '<div class="code-report md" hidden></div><div class="code-error" hidden></div>' +
       '<div class="code-actions" hidden><button type="button" class="code-diff-btn"></button>' +
       '<button type="button" class="code-publish-btn"></button>' +
@@ -441,8 +604,15 @@
     });
   }
   function followCodeSession(node, info) {
-    var sid = info.session_id, after = 0, steps = [], lastEventTs = 0;
+    var sid = info.session_id, after = 0, timeline = [], lastEventTs = 0, firstEventTs = 0;
+    var plan = [], agents = {}, sess = null;
     var stateEl = node.querySelector('.code-state'), list = node.querySelector('.code-steps');
+    var prog = node.querySelector('.code-progress');
+    var progCount = node.querySelector('.code-progress-count');
+    var progTime = node.querySelector('.code-progress-time');
+    var progFill = node.querySelector('.code-progress-fill');
+    var progList = node.querySelector('.code-todo');
+    var agentBox = node.querySelector('.code-agents');
     function fmtTime(ts) {
       if (!ts) return '';
       var d = new Date(ts * 1000);
@@ -454,6 +624,79 @@
       if (secs < 60) return ' · hace ' + secs + 's';
       return ' · hace ' + Math.floor(secs / 60) + 'm ' + (secs % 60) + 's';
     }
+    // The checklist of the task: how far along it is, how long it has been
+    // running and how much is left, from the pace of the finished steps.
+    function renderProgress() {
+      if (!plan.length) { prog.hidden = true; return; }
+      prog.hidden = false;
+      var done = 0;
+      plan.forEach(function (s) { if (s.status === 'done') done++; });
+      var total = plan.length;
+      var percent = Math.round(done * 100 / total);
+      progCount.textContent = t('chat.code_progress_count',
+        { done: done, total: total, percent: percent });
+      progFill.style.width = percent + '%';
+      var elapsed = firstEventTs ? Math.max(0, Date.now() / 1000 - firstEventTs) : 0;
+      var eta = etaSeconds(plan, elapsed);
+      var bits = [];
+      if (elapsed > 0) bits.push(t('chat.code_elapsed', { time: fmtDur(elapsed) }));
+      if (eta !== null && eta !== undefined) bits.push(t('chat.code_eta', { time: fmtDur(eta) }));
+      progTime.textContent = bits.join(' · ');
+      progList.textContent = '';
+      plan.forEach(function (s) {
+        var li = document.createElement('li');
+        li.className = 'code-todo-' + s.status;
+        var tick = document.createElement('span');
+        tick.className = 'code-todo-tick';
+        tick.textContent = s.status === 'done' ? '✓' : (s.status === 'in_progress' ? '▸' : '○');
+        var txt = document.createElement('span');
+        txt.className = 'code-todo-text';
+        txt.textContent = s.title;
+        li.appendChild(tick);
+        li.appendChild(txt);
+        progList.appendChild(li);
+      });
+    }
+    // One row per agent of the session: who it is, what it is doing, and how
+    // long ago it did something.
+    function renderAgents() {
+      var keys = Object.keys(agents);
+      if (!keys.length) { agentBox.hidden = true; return; }
+      agentBox.hidden = false;
+      var head = agentBox.querySelector('.code-agents-head');
+      head.textContent = t('chat.code_agents');
+      var rows = agentBox.querySelectorAll('.code-agent-row');
+      for (var i = rows.length - 1; i >= 0; i--) rows[i].remove();
+      keys.forEach(function (k) {
+        var a = agents[k];
+        var row = document.createElement('div');
+        row.className = 'code-agent-row';
+        var name = document.createElement('span');
+        name.className = 'code-agent-name';
+        name.textContent = a.name || '';
+        var role = document.createElement('span');
+        role.className = 'code-agent-role';
+        role.textContent = a.role || '';
+        var st = document.createElement('span');
+        st.className = 'code-agent-status ' + a.status;
+        st.textContent = agentStatusText(a.status);
+        var step = document.createElement('span');
+        step.className = 'code-agent-step';
+        step.textContent = a.step || '';
+        var age = document.createElement('span');
+        age.className = 'code-agent-age';
+        if (a.ts) {
+          age.setAttribute('data-age-ts', String(a.ts));
+          age.textContent = t('chat.agent_ago', { s: agoSeconds(a.ts) });
+        }
+        row.appendChild(name);
+        row.appendChild(role);
+        row.appendChild(st);
+        row.appendChild(step);
+        row.appendChild(age);
+        agentBox.appendChild(row);
+      });
+    }
     async function tick() {
       if (!document.body.contains(node)) return;     // another conversation is open
       try {
@@ -464,13 +707,39 @@
         var ev = await sessionsApi('GET', '/api/sessions/' + sid + '/events?after_id=' + after + '&limit=200');
         after = ev.next_after_id || after;
         (ev.items || []).forEach(function (e) {
-          if (e.created_at) lastEventTs = e.created_at;
+          if (e.created_at) { lastEventTs = e.created_at; if (!firstEventTs) firstEventTs = e.created_at; }
+          var p = e.payload;
+          if (typeof p === 'string') { try { p = JSON.parse(p); } catch (x) { p = null; } }
+          p = p || {};
+          if (e.kind === 'task.plan' && p.steps) { plan = normalizeSteps(p.steps); return; }
+          if (e.kind === 'agent.todo' && p.todos) { plan = normalizeSteps(p.todos); return; }
+          if (e.kind === 'agent.subtask') {
+            var key = 'sub:' + String(p.name || '');
+            if (!agents[key]) {
+              agents[key] = { name: String(p.name || ''), role: t('chat.code_subagent'),
+                              status: 'working', step: '', ts: e.created_at || 0 };
+            }
+            timeline.push(fmtTime(e.created_at)
+                          + t('chat.code_step_subagent', { name: String(p.name || '') }));
+            return;
+          }
           var line = codeStep(e);
-          if (line) steps.push(fmtTime(e.created_at) + line);
+          if (line) {
+            timeline.push(fmtTime(e.created_at) + line);
+            if (sess) { sess.step = line; sess.ts = e.created_at; }
+          }
         });
         list.textContent = '';
-        steps.slice(-12).forEach(function (line) { var li = document.createElement('li'); li.textContent = line; list.appendChild(li); });
+        timeline.slice(-12).forEach(function (line) { var li = document.createElement('li'); li.textContent = line; list.appendChild(li); });
         list.scrollTop = list.scrollHeight;
+        // The session itself is an agent too: it is the one doing the work.
+        sess = agents.session || (agents.session = { name: '', role: '', status: 'waiting', step: '', ts: 0 });
+        sess.name = s.name || sess.name;
+        sess.role = s.role || sess.role;
+        sess.status = sessionStatus(s.status);
+        if (!sess.ts) sess.ts = s.updated_at || s.created_at || 0;
+        renderAgents();
+        renderProgress();
         var done = CODE_TASK_DONE[task.status];
         if (done) {
           stateEl.textContent = t(done);
@@ -568,19 +837,19 @@
       case 'code_session': showCodeSession(block, evt); break;
       case 'agent_start':
         c = block.cards[evt.agent];
-        if (c) { setStatus(c, 'working', t('chat.thinking')); c.node.classList.add('open', 'streaming'); }
+        if (c) { setStatus(c, 'working', t('chat.thinking')); c.node.classList.add('open', 'streaming'); touchAgent(c, ''); }
         break;
       case 'agent_delta':
         c = block.cards[evt.agent];
-        if (c) { if (!c.writing) { c.writing = true; setStatus(c, 'working', 'Writing'); } c.out.add(evt.content); }
+        if (c) { if (!c.writing) { c.writing = true; setStatus(c, 'working', 'Writing'); } c.out.add(evt.content); touchAgent(c, evt.content); }
         break;
       case 'agent_done':
         c = block.cards[evt.agent];
-        if (c) { c.done = true; setStatus(c, 'done', t('chat.done_in', { s: (evt.ms / 1000).toFixed(1) })); c.node.classList.remove('streaming'); }
+        if (c) { c.done = true; setStatus(c, 'done', t('chat.done_in', { s: (evt.ms / 1000).toFixed(1) })); c.node.classList.remove('streaming'); touchAgent(c, ''); }
         break;
       case 'agent_error':
         c = block.cards[evt.agent];
-        if (c) { c.done = true; setStatus(c, 'failed', t('chat.failed')); c.out.add('\n\n_' + evt.message + '_'); }
+        if (c) { c.done = true; setStatus(c, 'failed', t('chat.failed')); c.out.add('\n\n_' + evt.message + '_'); touchAgent(c, evt.message); }
         break;
       case 'synthesis': collapseCards(block); break;
       case 'delta': block.answer.add(evt.content); break;
@@ -674,7 +943,11 @@
         try { showCodeSession(block, JSON.parse(m.content)); } catch (e) { /* bad row */ }
       } else if (m.role.indexOf('agent:') === 0) {
         var c = block.cards[m.role.slice(6)];
-        if (c) { c.out.set(m.content); c.done = true; setStatus(c, 'done', t('chat.done')); c.node.classList.add('collapsed'); }
+        if (c) {
+          c.out.set(m.content); c.done = true; setStatus(c, 'done', t('chat.done'));
+          c.node.classList.add('collapsed');
+          touchAgent(c, m.content, m.created_at);
+        }
       } else if (m.role === 'assistant') {
         block.answer.set(m.content);
         block.answerEl.classList.remove('pending');
@@ -722,6 +995,9 @@
   });
 
   // ---------- boot ----------
+  // The age of every "last seen" on the page moves every second: it is the
+  // difference between an agent that works and one that is stuck.
+  setInterval(tickAges, 1000);
   async function boot() {
     var data;
     try { data = await api('/api/chat/agents'); } catch (e) {

@@ -125,6 +125,25 @@ def _title(message: str) -> str:
     return "Task from the chat"
 
 
+def _prune_worktree(store, session_id: int) -> None:
+    """Free the worktree of a session that was closed to make room.
+
+    The branch and the copy of the repository are left behind by every
+    session; when the session is closed to make room for another one, they
+    go too (the same as when the person closes a session by hand).
+    """
+    session = store.get_session(session_id) or {}
+    path, repo = session.get("worktree_path"), session.get("repo_path")
+    if not (path and repo):
+        return
+    try:
+        from .sessions import worktrees
+
+        worktrees.prune(repo, path, session.get("base_ref") or "HEAD")
+    except Exception as e:
+        log.info("the worktree of session %s was kept: %s", session_id, e)
+
+
 def start(message: str) -> dict:
     """Open a code session for ``message``, queue it as the task and start it.
 
@@ -135,6 +154,7 @@ def start(message: str) -> dict:
     from . import platform_caps
     from . import routes_sessions as rs
     from .sessions import providers
+    from .sessions.limits import SessionLimitError
 
     if not platform_caps.code_sessions_supported():
         return {"ok": False, "error": "platform_unsupported",
@@ -148,16 +168,36 @@ def start(message: str) -> dict:
         return {"ok": False, "error": "no_provider", "message": "no AI provider is set up yet"}
     repo_path = repo["repo_path"]
     base = _base_ref(repo_path)
+    store = rs._store()
+
+    def _open() -> int:
+        return rs.open_code_session(name="From the chat", role="engineer",
+                                    provider=defaults["provider"], model=defaults["model"] or "",
+                                    repo_path=repo_path, base_ref=base,
+                                    budget_cost_cents=defaults["budget_cost_cents"],
+                                    max_iterations=MAX_ITERATIONS)
+
     try:
-        sid = rs.open_code_session(name="From the chat", role="engineer",
-                                   provider=defaults["provider"], model=defaults["model"] or "",
-                                   repo_path=repo_path, base_ref=base,
-                                   budget_cost_cents=defaults["budget_cost_cents"],
-                                   max_iterations=MAX_ITERATIONS)
-    except Exception as e:  # ApiError, SessionValidationError, SessionLimitError…
+        sid = _open()
+    except SessionLimitError as e:
+        # The chat must not be stopped by a session that is not working: the
+        # oldest idle one is closed to make room (its task, if it had one,
+        # goes back to the queue) and the session is opened again. If there is
+        # no idle session to close, the limit is real and the chat says so.
+        closed = store.make_room()
+        for old in closed:
+            _prune_worktree(store, old)
+        if not closed:
+            return {"ok": False, "error": "session_refused",
+                    "message": getattr(e, "message", None) or str(e)}
+        try:
+            sid = _open()
+        except Exception as e2:  # ApiError, SessionValidationError, SessionLimitError…
+            return {"ok": False, "error": "session_refused",
+                    "message": getattr(e2, "message", None) or str(e2)}
+    except Exception as e:  # ApiError, SessionValidationError…
         return {"ok": False, "error": "session_refused",
                 "message": getattr(e, "message", None) or str(e)}
-    store = rs._store()
     tid = store.enqueue_task(title=_title(message), prompt=message, assigned_session_id=sid,
                              created_by="chat")
     session = store.get_session(sid) or {}

@@ -35,6 +35,19 @@ def _ph(values: Iterable[str]) -> str:
 _ACTIVE_SQL = _ph(limits.ACTIVE_SESSION_STATUSES)
 _CLAIMING_SQL = _ph(limits.CLAIMING_SESSION_STATUSES)
 _IN_FLIGHT_SQL = _ph(limits.IN_FLIGHT_TASK_STATUSES)
+_SLOT_HOLDING_SQL = _ph(limits.SLOT_HOLDING_SESSION_STATUSES)
+_WORKING_SQL = _ph(limits.WORKING_TASK_STATUSES)
+
+# The sessions that hold a concurrency slot: the ones that are working, and
+# the idle ones that still have a task in flight. An idle session with
+# nothing in flight is waiting for a human, not working: it does not hold a
+# slot, so it does not stop another session from starting. Only the statuses
+# and the task states of ``limits`` go into this string; the values are
+# always parameters.
+_SLOT_CONDITION = (
+    f"(s.status IN ({_SLOT_HOLDING_SQL}) OR (s.status = 'idle' AND EXISTS ("
+    f"SELECT 1 FROM session_tasks t WHERE t.owner_session_id = s.id "
+    f"AND t.status IN ({_WORKING_SQL}))))")
 
 
 def normalize_repo_path(repo_path: str) -> str:
@@ -212,7 +225,7 @@ class SessionStore:
             if not (r and r[0]):
                 raise SessionValidationError("repo_path", "repo is not marked for multi-agent sessions")
             active = c.execute(
-                f"SELECT COUNT(*) FROM agent_sessions WHERE status IN ({_ACTIVE_SQL})").fetchone()[0]
+                f"SELECT COUNT(*) FROM agent_sessions s WHERE {_SLOT_CONDITION}").fetchone()[0]
             if active >= cap:
                 raise SessionLimitError(f"{active} active sessions; limit is {cap}")
             cur = c.execute(
@@ -264,6 +277,57 @@ class SessionStore:
             return self._row(c.execute(
                 f"SELECT * FROM session_tasks WHERE owner_session_id = ? AND status IN "
                 f"({_IN_FLIGHT_SQL}) ORDER BY id LIMIT 1", (session_id,)).fetchone())
+
+    # ── the concurrency slots ─────────────────────────────────────────────
+    def slot_holders(self) -> list[dict]:
+        """The sessions that hold a concurrency slot, oldest first.
+
+        An idle session with nothing in flight is not one of them: it waits
+        for a human, it does not work, and it must not stop another session
+        from starting.
+        """
+        with self._read() as c:
+            rows = c.execute(
+                f"SELECT s.* FROM agent_sessions s WHERE {_SLOT_CONDITION} ORDER BY s.id").fetchall()
+        return [dict(r) for r in rows]
+
+    def idle_sessions_with_work(self) -> list[dict]:
+        """The idle sessions that still have a task in flight (stuck work)."""
+        with self._read() as c:
+            rows = c.execute(
+                "SELECT s.* FROM agent_sessions s WHERE s.status = 'idle' AND EXISTS ("
+                f"SELECT 1 FROM session_tasks t WHERE t.owner_session_id = s.id "
+                f"AND t.status IN ({_WORKING_SQL})) ORDER BY s.updated_at, s.id").fetchall()
+        return [dict(r) for r in rows]
+
+    def idle_sessions_without_work(self) -> list[dict]:
+        """The idle sessions with nothing in flight: finished, waiting for review."""
+        with self._read() as c:
+            rows = c.execute(
+                "SELECT s.* FROM agent_sessions s WHERE s.status = 'idle' AND NOT EXISTS ("
+                f"SELECT 1 FROM session_tasks t WHERE t.owner_session_id = s.id "
+                f"AND t.status IN ({_WORKING_SQL})) ORDER BY s.updated_at, s.id").fetchall()
+        return [dict(r) for r in rows]
+
+    def make_room(self, *, limit: int = 1) -> list[int]:
+        """Close the oldest idle sessions to make room for a new one.
+
+        The ones with work in flight come first: closing them frees the slot
+        and their task goes back to the queue, where another session can take
+        it. Then the ones with nothing in flight: they are finished, and their
+        worktree is freed. Returns the ids closed.
+        """
+        candidates = self.idle_sessions_with_work() + self.idle_sessions_without_work()
+        closed: list[int] = []
+        for session in candidates[:max(1, int(limit))]:
+            sid = int(session["id"])
+            if not self.set_session_status(sid, "closed",
+                                           last_error="closed to make room for a new session"):
+                continue
+            self.record_event(sid, "session.auto_closed",
+                              dict(reason="idle session closed to make room for a new one"))
+            closed.append(sid)
+        return closed
 
     def heartbeat(self, session_id: int) -> None:
         now = self._now()

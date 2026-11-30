@@ -72,6 +72,20 @@
     "code_publishing": "Subiendo…",
     "code_pushed": "{n} commit(s) subidos a {branch}",
     "code_open_pr": "Abrir la pull request en GitHub",
-    "code_open_sessions": "Abrir en Sesiones"
+    "code_open_sessions": "Abrir en Sesiones",
+    "agent_working": "Trabajando",
+    "agent_waiting": "Esperando",
+    "agent_last_step": "Último paso: {step}",
+    "agent_ago": "hace {s}s",
+    "code_progress_count": "{done}/{total} · {percent}%",
+    "code_elapsed": "{time} transcurrido",
+    "code_eta": "unos {time} restantes",
+    "code_agents": "Agentes de la sesión",
+    "code_subagent": "subagente",
+    "code_step_subagent": "Subagente: {name}",
+    "search_threads": "Buscar chats por tema",
+    "search_clear": "Quitar el filtro",
+    "search_none": "Ningún chat coincide con la búsqueda.",
+    "project_general": "General"
   }
 }

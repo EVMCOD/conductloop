@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .. import brain
-from . import limits, providers, sandbox, worktrees
+from . import limits, plans, providers, sandbox, worktrees
 from .code_tools import CodeTools, ToolDenied, ToolError
 from .paths import PathConflictError
 from .store import SessionStore
@@ -813,6 +813,13 @@ class SessionRunner:
                     plan = str(reply).strip()
                     if plan:
                         self._event("agent.plan", {"plan": plan[:2000]}, task_id=tid)
+                        # A plan written as a checklist ("- [ ] …") is the
+                        # plan of the task: it is kept as steps, so the card
+                        # in the chat can show how far along it is.
+                        steps = plans.parse_plan_steps(plan)
+                        if steps:
+                            self._event("task.plan", {"steps": steps, "source": "text"},
+                                        task_id=tid)
                         messages[0]["content"] = task_text
                         messages.append({"role": "assistant", "content": plan})
                         messages.append({"role": "user", "content": PLAN_GO})

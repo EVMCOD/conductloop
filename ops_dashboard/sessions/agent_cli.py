@@ -46,7 +46,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from . import worktrees
+from . import plans, worktrees
 from .runner import RunOutcome, SessionRunner
 
 # How long one task may run, and how often a resumed run may be asked to go on.
@@ -343,6 +343,17 @@ class AgentCliRunner(SessionRunner):
         elif name == "Bash":
             self._event("tool.run", {"ok": True, "argv": [str(args.get("command") or "")[:80]]},
                         task_id=tid)
+        elif name == "TodoWrite":
+            # The todo list of Claude Code IS the plan of the task: the steps it
+            # is working on and the ones it finished. It is kept as an event
+            # so the card in the chat can paint the checklist while it moves.
+            steps = plans.normalize_todos(args.get("todos"))
+            if steps:
+                self._event("task.plan", {"steps": steps, "source": "todowrite"}, task_id=tid)
+        elif name == "Task":
+            # A subagent: another agent working inside this one.
+            label = str(args.get("description") or args.get("subagent_type") or "").strip()
+            self._event("agent.subtask", {"name": label[:120]}, task_id=tid)
 
 
 def _kill(proc: subprocess.Popen) -> None:

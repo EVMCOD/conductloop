@@ -26,11 +26,21 @@ SESSION_STATUSES = ("created", "provisioning", "idle", "running", "waiting_human
                     "paused", "stalled", "closing", "closed", "failed")
 # Sessions that hold a concurrency slot (everything not terminal).
 ACTIVE_SESSION_STATUSES = tuple(s for s in SESSION_STATUSES if s not in ("closed", "failed"))
+# The statuses that hold a concurrency slot on their own. ``idle`` is not one
+# of them: an idle session is waiting for a human (a task to review, a
+# question to answer), not working, and it must not stop another session from
+# starting. It holds a slot only when it still has a task in flight (see
+# ``WORKING_TASK_STATUSES``): the session itself decides, in the store.
+SLOT_HOLDING_SESSION_STATUSES = tuple(s for s in ACTIVE_SESSION_STATUSES if s != "idle")
 # Sessions allowed to pick up work.
 CLAIMING_SESSION_STATUSES = ("created", "provisioning", "idle", "running")
 TASK_STATUSES = ("queued", "claimed", "running", "needs_review", "done", "blocked",
                  "failed", "cancelled")
 IN_FLIGHT_TASK_STATUSES = ("claimed", "running", "needs_review")
+# The task states that mean the session is working right now. A task in
+# ``needs_review`` is finished work waiting for a human: it does not make the
+# session hold a concurrency slot.
+WORKING_TASK_STATUSES = ("claimed", "running")
 MESSAGE_KINDS = ("info", "request", "handoff", "conflict", "system")
 
 # D5: sessions store a secrets_store item NAME, never a key value. Same shape as

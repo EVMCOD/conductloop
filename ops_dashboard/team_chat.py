@@ -33,7 +33,7 @@ import threading
 import time
 from collections.abc import Iterator
 
-from . import brain, db
+from . import brain, chat_projects, db
 
 MAX_MESSAGE_CHARS = 8000
 MAX_ASSIGNMENTS = 4
@@ -272,18 +272,25 @@ def _ensure_schema(conn) -> None:
         " conversation_id INTEGER PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,"
         " agent_key TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'direct', created_at INTEGER NOT NULL)"
     )
+    # The project a thread belongs to, so the sidebar can group the chats. The
+    # column was added later: an old database gets it here, once.
+    cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(chat_threads)")}
+    if "project_key" not in cols:
+        conn.execute("ALTER TABLE chat_threads ADD COLUMN project_key TEXT")
 
 
 def _new_thread(agent_key: str, mode: str, message: str) -> int:
     title = re.sub(r"\s+", " ", message).strip()[:80] or "chat"
     now = int(time.time())
+    project = chat_projects.classify(title)
     with db.db() as conn:
         _ensure_schema(conn)
         cur = conn.execute("INSERT INTO conversations (title, created_at, updated_at) VALUES (?, ?, ?)",
                            (title, now, now))
         tid = int(cur.lastrowid)
-        conn.execute("INSERT INTO chat_threads (conversation_id, agent_key, mode, created_at) VALUES (?, ?, ?, ?)",
-                     (tid, agent_key, mode, now))
+        conn.execute("INSERT INTO chat_threads (conversation_id, agent_key, mode, created_at, project_key) "
+                     "VALUES (?, ?, ?, ?, ?)",
+                     (tid, agent_key, mode, now, project))
         return tid
 
 
@@ -344,20 +351,153 @@ def _save(thread_id: int, role: str, content: str, provider: str | None = None,
     # The citations are saved with the message that owns them, so that a click
     # on a source can later be matched against the answer it belongs to.
     db.add_message(thread_id, role, content, citations=citations, provider=provider)
+    _reclassify(thread_id)
 
 
-def list_threads(agent_key: str | None = None, limit: int = 30) -> list[dict]:
+def _reclassify(thread_id: int) -> None:
+    """A thread that names a project belongs to it, even when the name came
+    after the first message. A thread that already has a project keeps it."""
+    try:
+        with db.db() as conn:
+            _ensure_schema(conn)
+            row = conn.execute("SELECT project_key FROM chat_threads WHERE conversation_id = ?",
+                               (thread_id,)).fetchone()
+            if row is None:
+                return
+            current = str(row["project_key"] or "")
+            if current and current != chat_projects.GENERAL:
+                return
+            title = conn.execute("SELECT title FROM conversations WHERE id = ?",
+                                 (thread_id,)).fetchone()
+            messages = conn.execute(
+                "SELECT content FROM messages WHERE conversation_id = ? ORDER BY id LIMIT 5",
+                (thread_id,)).fetchall()
+            key = chat_projects.classify_thread(
+                str(title["title"] or "") if title else "",
+                [str(m["content"] or "") for m in messages])
+            if key != chat_projects.GENERAL:
+                conn.execute("UPDATE chat_threads SET project_key = ? WHERE conversation_id = ?",
+                             (key, thread_id))
+    except Exception:
+        return      # a group is a nicety: a failure here must not lose a message
+
+
+def list_threads(agent_key: str | None = None, limit: int = 30, query: str = "") -> list[dict]:
+    """The threads of the sidebar, newest first.
+
+    With ``query``, only the threads whose title, project or messages say it
+    come back, each with a snippet of the message that matched. The word is
+    bound as a parameter and the wildcards of LIKE are escaped, so a search
+    for "100%" does not match everything.
+    """
+    term = str(query or "").strip()
+    like = _like(term) if term else ""
+    _backfill_once()
     with db.db() as conn:
         _ensure_schema(conn)
-        sql = ("SELECT c.id, c.title, c.updated_at, t.agent_key, t.mode FROM chat_threads t "
-               "JOIN conversations c ON c.id = t.conversation_id")
+        sql = ("SELECT c.id AS id, c.title AS title, c.updated_at AS updated_at, "
+               "t.agent_key AS agent_key, t.mode AS mode, t.project_key AS project_key")
         params: list = []
+        if term:
+            sql += (", (SELECT m.content FROM messages m WHERE m.conversation_id = c.id "
+                    "AND m.content LIKE ? ESCAPE '\\' ORDER BY m.id LIMIT 1) AS snippet")
+            params.append(like)
+        sql += " FROM chat_threads t JOIN conversations c ON c.id = t.conversation_id"
+        where: list[str] = []
         if agent_key:
-            sql += " WHERE t.agent_key = ?"
+            where.append("t.agent_key = ?")
             params.append(agent_key)
+        if term:
+            where.append("(c.title LIKE ? ESCAPE '\\' OR IFNULL(t.project_key, '') LIKE ? ESCAPE '\\' "
+                         "OR EXISTS (SELECT 1 FROM messages m2 WHERE m2.conversation_id = c.id "
+                         "AND m2.content LIKE ? ESCAPE '\\'))")
+            params += [like, like, like]
+        if where:
+            sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY c.updated_at DESC LIMIT ?"
         params.append(max(1, min(limit, 100)))
-        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+        rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+    for row in rows:
+        row["project_key"] = row.get("project_key") or chat_projects.GENERAL
+        row["project_name"] = chat_projects.group_name(row["project_key"])
+        row["snippet"] = _snippet(row.get("snippet") or "", term)
+    return rows
+
+
+def _like(term: str) -> str:
+    """A LIKE pattern for a word, with the wildcards of LIKE escaped."""
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return "%" + escaped + "%"
+
+
+def _snippet(text: str, term: str, limit: int = 160) -> str:
+    """The part of a message around the word that was searched for."""
+    body = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not body:
+        return ""
+    if not term:
+        return body[:limit]
+    at = body.lower().find(term.lower())
+    if at < 0:
+        return body[:limit]
+    start = max(0, at - limit // 3)
+    return ("…" if start else "") + body[start:start + limit] + ("…" if start + limit < len(body) else "")
+
+
+def thread_groups(threads: list[dict]) -> list[dict]:
+    """The groups of the sidebar: one per project, with the chats it holds."""
+    counts: dict[str, int] = {}
+    for thread in threads or []:
+        key = str(thread.get("project_key") or chat_projects.GENERAL)
+        counts[key] = counts.get(key, 0) + 1
+    groups = [dict(key=key, name=chat_projects.group_name(key), count=counts[key])
+              for key in counts]
+    groups.sort(key=lambda g: (g["key"] == chat_projects.GENERAL, g["name"].lower(), g["key"]))
+    return groups
+
+
+_backfilled = False
+
+
+def _backfill_once() -> None:
+    """Give a project to the old threads, once per process."""
+    global _backfilled
+    if _backfilled:
+        return
+    _backfilled = True
+    try:
+        backfill_project_keys()
+    except Exception:
+        return
+
+
+def backfill_project_keys() -> int:
+    """Give a project to the threads that have none (the ones from before).
+
+    Idempotent: only the threads without a project are looked at, and a thread
+    that talks about no project stays in the general group.
+    """
+    updated = 0
+    with db.db() as conn:
+        _ensure_schema(conn)
+        rows = conn.execute(
+            "SELECT t.conversation_id AS cid, c.title AS title FROM chat_threads t "
+            "JOIN conversations c ON c.id = t.conversation_id "
+            "WHERE t.project_key IS NULL OR t.project_key = ?",
+            (chat_projects.GENERAL,)).fetchall()
+        for row in rows:
+            cid = int(row["cid"])
+            messages = conn.execute(
+                "SELECT content FROM messages WHERE conversation_id = ? ORDER BY id LIMIT 5",
+                (cid,)).fetchall()
+            key = chat_projects.classify_thread(str(row["title"] or ""),
+                                               [str(m["content"] or "") for m in messages])
+            if key == chat_projects.GENERAL:
+                continue
+            conn.execute("UPDATE chat_threads SET project_key = ? WHERE conversation_id = ?",
+                         (key, cid))
+            updated += 1
+    return updated
 
 
 def get_thread(thread_id: int) -> dict | None:

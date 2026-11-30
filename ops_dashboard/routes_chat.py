@@ -39,7 +39,15 @@ def agents(handler) -> None:
 @_local_only
 def threads(handler) -> None:
     agent = (_qs(handler).get("agent") or [""])[0] or None
-    _send_json(handler, 200, {"ok": True, "threads": team_chat.list_threads(agent)})
+    query = (_qs(handler).get("q") or [""])[0] or ""
+    # A search looks in every conversation: the person is looking for a topic,
+    # not for a chat of one agent. Without a search, the sidebar shows the
+    # chats of the agent in use.
+    scope = None if query else agent
+    found = team_chat.list_threads(scope, query=query)
+    _send_json(handler, 200, {"ok": True, "threads": found,
+                              "groups": team_chat.thread_groups(found),
+                              "query": query})
 
 
 def _thread_id(raw: str) -> int | None:

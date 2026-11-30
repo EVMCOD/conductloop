@@ -35,8 +35,16 @@
       </div>
       <div class="rail-section grow">
         <div class="rail-label" data-i18n="chat.recent">Recent</div>
+        <div class="thread-search">
+          <input id="thread-search" type="search" autocomplete="off" spellcheck="false"
+                 placeholder="Search chats" aria-label="Search chats"
+                 data-i18n-ph="chat.search_threads" data-i18n-label="chat.search_threads" />
+          <button class="thread-search-clear" id="thread-search-clear" type="button" title="Clear filter"
+                  aria-label="Clear filter" data-i18n-title="chat.search_clear" data-i18n-label="chat.search_clear">×</button>
+        </div>
         <ul class="thread-list" id="threads"></ul>
         <p class="rail-empty" id="threads-empty" hidden data-i18n="chat.no_conversations">No conversations yet.</p>
+        <p class="rail-empty" id="threads-no-match" hidden data-i18n="chat.search_none">No chat matches.</p>
       </div>
     </aside>
 

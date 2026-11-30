@@ -231,3 +231,68 @@ select { background: var(--panel); border: 1px solid var(--border-strong); borde
 .code-actions a { font-size: 13px; }
 .code-diff { margin-top: 10px; max-height: 360px; overflow: auto; font-size: 11px; padding: 8px;
   border-radius: 8px; background: var(--code-bg, rgba(127,127,127,.08)); white-space: pre; }
+
+/* What each agent is doing right now: its last step and how long ago that was. */
+.agent-live { display: flex; gap: 8px; align-items: baseline; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.agent-live .agent-step { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
+.agent-live .agent-age { flex: none; }
+
+/* The checklist of a task: how far along it is and how much is left. */
+.code-progress { margin-top: 10px; }
+.code-progress-top { display: flex; gap: 10px; align-items: baseline; font-size: 12px; color: var(--ink-soft); }
+.code-progress-count { font-weight: 600; color: var(--ink); }
+.code-progress-time { margin-left: auto; color: var(--muted); }
+.code-progress-bar { height: 6px; border-radius: 999px; background: var(--code-bg, rgba(127,127,127,.14));
+  overflow: hidden; margin-top: 6px; }
+.code-progress-fill { display: block; height: 100%; width: 0; border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .3s ease; }
+.code-todo { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12.5px; }
+.code-todo li { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; }
+.code-todo-tick { flex: none; width: 14px; color: var(--muted); }
+.code-todo-text { overflow-wrap: anywhere; }
+.code-todo-done .code-todo-tick { color: var(--ok); }
+.code-todo-done .code-todo-text { color: var(--muted); text-decoration: line-through; opacity: .75; }
+.code-todo-in_progress { background: color-mix(in srgb, var(--accent) 10%, transparent); border-radius: 6px; }
+.code-todo-in_progress .code-todo-tick { color: var(--accent); }
+.code-todo-in_progress .code-todo-text { color: var(--ink); font-weight: 600; }
+.code-todo-pending .code-todo-text { color: var(--muted); }
+
+/* One row per agent of a session. */
+.code-agents { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
+.code-agents-head { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+.code-agent-row { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--ink-soft); padding: 2px 0; }
+.code-agent-name { font-weight: 600; color: var(--ink); }
+.code-agent-role { color: var(--muted); }
+.code-agent-status { font-size: 11px; font-weight: 600; border: 1px solid var(--border); border-radius: 999px;
+  padding: 0 8px; white-space: nowrap; }
+.code-agent-status.working { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.code-agent-status.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+.code-agent-status.failed { color: var(--err); border-color: color-mix(in srgb, var(--err) 35%, transparent); }
+.code-agent-step { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.code-agent-age { flex: none; color: var(--muted); }
+
+/* ---------- chats by project, and the search ---------- */
+/* The search sits above the list of conversations: it filters by title,
+   project and what the messages say. */
+.thread-search { display: flex; align-items: center; gap: 4px; padding: 0 8px 8px; }
+.thread-search input { flex: 1; min-width: 0; font-size: 12px; padding: 6px 8px; border-radius: 9px;
+                       border: 1px solid var(--border); background: var(--bubble); color: var(--ink); }
+.thread-search input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.thread-search-clear { flex: none; border: 0; background: transparent; color: var(--muted); cursor: pointer;
+                        font-size: 15px; line-height: 1; padding: 2px 6px; border-radius: 8px; }
+.thread-search-clear:hover { color: var(--ink); background: var(--hover); }
+/* One group per project: the header folds the chats away. */
+.thread-group { list-style: none; }
+.thread-group-head { width: 100%; display: flex; align-items: center; gap: 6px; border: 0; cursor: pointer;
+                     background: transparent; color: var(--cl-ink-faint); font-size: 11px; font-weight: 600;
+                     text-align: left; padding: 8px 10px 4px; }
+.thread-group-head:hover { color: var(--ink); }
+.thread-group-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thread-group-count { font-weight: 600; color: var(--muted); background: var(--hover); border-radius: 999px;
+                       padding: 1px 7px; font-size: 10px; }
+.thread-list-group { list-style: none; margin: 0; padding: 0; }
+.thread-group.collapsed .thread-list-group { display: none; }
+.thread-group.collapsed .thread-group-head .thread-group-name { opacity: .7; }
+.thread-snippet { flex: none; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+                  font-size: 11px; color: var(--muted); }
+mark.hl { background: var(--accent-soft); color: var(--accent); border-radius: 3px; padding: 0 2px; }
