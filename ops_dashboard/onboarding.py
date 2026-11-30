@@ -144,6 +144,137 @@ def checklist() -> dict:
             "required": len(required), "required_passed": required_passed, "checks": items}
 
 
+# --- the setup wizard -------------------------------------------------------
+# Three steps, sixty seconds, no jargon: connect an AI, point at the notes
+# (optional), and start chatting. The person is never asked for a URL, a model
+# name or a budget in euros: the app fills those in.
+
+# The providers the wizard offers, in the order it offers them. The endpoint
+# and the model are the ones this app recommends for each of them.
+WIZARD_PROVIDERS = ("anthropic", "openai", "minimax")
+
+
+def provider_choices() -> list[dict]:
+    """What the wizard offers: the provider, its endpoint and its model.
+
+    The endpoint and the model are shown to nobody: the wizard sends them
+    along when the key is saved, so the person never has to know them.
+    """
+    from . import brain
+
+    out = []
+    for name in WIZARD_PROVIDERS:
+        out.append({
+            "provider": name,
+            "base_url": brain.RECOMMENDED_BASE_URLS.get(name, ""),
+            "model": brain.DEFAULT_MODELS.get(name, ""),
+        })
+    return out
+
+
+def ollama_state() -> dict:
+    """Is Ollama running on this Mac, and which models does it have?
+
+    The wizard offers "free on your Mac" only when the answer is yes: the
+    button detects the local server and picks the model it can answer with.
+    """
+    from . import brain
+
+    models = brain.ollama_models()
+    return {
+        "running": bool(models),
+        "models": models,
+        "model": brain.ollama_pick() or (models[0] if models else ""),
+        "base_url": brain.ollama_base_url(),
+    }
+
+
+def candidate_vaults(limit: int = 6) -> list[dict]:
+    """Folders in ~/Documents that look like a notes vault.
+
+    An Obsidian vault (a folder with a .obsidian folder in it) comes first,
+    then any other folder with notes in it. The wizard offers them so the
+    person picks one instead of typing a path.
+    """
+    from pathlib import Path
+
+    docs = Path.home() / "Documents"
+    out: list[dict] = []
+    seen: set[str] = set()
+
+    def add(path: Path, kind: str) -> None:
+        key = str(path)
+        if key in seen or len(out) >= limit:
+            return
+        seen.add(key)
+        out.append({"path": key, "name": path.name, "kind": kind})
+
+    if not docs.is_dir():
+        return out
+    try:
+        children = sorted(p for p in docs.iterdir() if p.is_dir())
+    except OSError:
+        return out
+    # The vaults of Obsidian itself, and the ones sitting in ~/Documents.
+    for child in children:
+        if (child / ".obsidian").is_dir():
+            add(child, "obsidian")
+    obsidian = docs / "Obsidian"
+    if obsidian.is_dir():
+        try:
+            vaults = sorted(p for p in obsidian.iterdir() if p.is_dir())
+        except OSError:
+            vaults = []
+        for vault in vaults:
+            if (vault / ".obsidian").is_dir():
+                add(vault, "obsidian")
+    # Any other folder with notes in it.
+    for child in children:
+        try:
+            notes = [p for p in child.iterdir() if p.suffix.lower() == ".md"]
+        except OSError:
+            notes = []
+        if notes:
+            add(child, "notes")
+    return out
+
+
+def connect_provider(provider: str, api_key: str | None = None) -> dict:
+    """Connect an AI provider: store its key and fill in the rest.
+
+    The wizard asks for two things only: which provider, and its key. The
+    endpoint and the model are the ones this app recommends, written here so
+    that the person never has to know what a base URL is. The key goes where
+    it belongs (the keychain, or the encrypted file) and is never read back.
+
+    Raises ``ValueError`` when the provider is unknown or the key is missing,
+    and ``secret_vault.VaultLocked`` when this Mac has no keychain and the
+    encrypted file has no passphrase yet.
+    """
+    from . import brain, credentials
+
+    provider = (provider or "").lower().strip()
+    if provider not in WIZARD_PROVIDERS + ("ollama",):
+        raise ValueError(f"unknown provider: {provider}")
+    if provider == "ollama":
+        state = ollama_state()
+        if not state["running"]:
+            raise ValueError("Ollama is not running on this Mac")
+        model = state["model"]
+        base_url = state["base_url"]
+    else:
+        if not (api_key or "").strip():
+            raise ValueError("a key is needed")
+        # The key goes to the keychain (or the encrypted file), never to
+        # config.json in the open.
+        credentials.set_secret(f"byok.{provider}.default", api_key)
+        model = brain.DEFAULT_MODELS.get(provider, "")
+        base_url = brain.RECOMMENDED_BASE_URLS.get(provider, "")
+    brain.set_provider_key(provider, model=model, base_url=base_url, make_default=True)
+    return {"provider": provider, "model": model, "base_url": base_url,
+            "default_provider": provider}
+
+
 # --- first run -------------------------------------------------------------
 # The welcome page is for someone who has just installed the app. "Just
 # installed" is decided from what is on the machine, never from a version

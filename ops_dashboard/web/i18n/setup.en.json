@@ -8,6 +8,8 @@
     "channels_note": " — talk to your agents from Telegram and get the results of finished runs there. Off until you turn it on.",
     "credentials": "Credentials",
     "credentials_note": " — every key this app holds, and where it keeps them. Paste a key there and it goes into the system keychain (or an encrypted file if there is none); the app never shows it again.",
+    "wizard": "Setup assistant",
+    "wizard_note": " — the three-step guide: connect your AI, point it at your notes and start chatting. Sixty seconds, no jargon.",
     "library": "📚 Library",
     "library_intro": "Folders ConductLoop reads and indexes every hour. It never writes to them: its own notes (daily briefing, agent notes, memory export) go to the folder below.",
     "write_vault_label": "Folder for ConductLoop's own notes",

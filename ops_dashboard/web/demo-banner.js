@@ -110,7 +110,7 @@
     var n = st.demo_documents || 0;
     show(fmt(T.text, n), [
       button(T.ask, true, askBrain),
-      button(T.setup, false, function () { window.location.replace('/welcome'); }),
+      button(T.setup, false, function () { window.location.replace('/wizard'); }),
       button(T.remove, false, removeSample)
     ]);
   }

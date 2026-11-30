@@ -12,7 +12,7 @@ from pathlib import Path
 WEB = Path(__file__).resolve().parent.parent / "ops_dashboard" / "web"
 NAV = (WEB / "app-nav.js").read_text(encoding="utf-8")
 # Pages that are not part of the app window (see STANDALONE in app-nav.js).
-STANDALONE = {"welcome.html", "tour.html", "pair.html", "browser.html"}
+STANDALONE = {"welcome.html", "wizard.html", "tour.html", "pair.html", "browser.html"}
 
 
 def _entries(kind):

@@ -1,20 +1,29 @@
-"""First run: the welcome page and the state it needs.
+"""First run: the setup wizard, the welcome page and the state they need.
 
+GET  /wizard                    the 3-step wizard (strict CSP: no inline code,
+                                 nothing remote)
+GET  /wizard.css
+GET  /wizard.js
 GET  /welcome                   the page (strict CSP: no inline code, nothing remote)
 GET  /welcome.css
 GET  /api/onboarding/state      {fresh, dismissed, completed, vault_source, ...}
+GET  /api/onboarding/providers  the providers the wizard offers
+GET  /api/onboarding/ollama     is Ollama running here, and with what models
+GET  /api/onboarding/vaults     the note folders found in ~/Documents
+POST /api/onboarding/connect    {provider, api_key?} — stores the key and fills
+                                 in the endpoint and the model
 POST /api/onboarding/dismiss    "not now": do not show the page again
 POST /api/onboarding/complete   the user went through it
 
 Local only, like the other settings routes. Nothing here ever carries a key:
-the AI key is put in through ``/api/credentials/byok.<provider>.default`` (the
-keychain or the encrypted vault) and its value is never read back.
+the AI key is put in through the encrypted store of the app (the keychain, or
+the encrypted file) and its value is never read back.
 
 ``/welcome`` used to be an alias of ``/tour``; the quick tour stays on ``/tour``.
 """
 from __future__ import annotations
 
-from . import onboarding
+from . import onboarding, secret_vault
 from .routes_learning import PAGE_CSP, _body, _err, _local_only, _send_json, _serve_web
 from .routing import router
 
@@ -22,11 +31,67 @@ router.add("GET", "/welcome", _serve_web("welcome.html", "text/html; charset=utf
                                          {"Content-Security-Policy": PAGE_CSP}))
 router.add("GET", "/welcome.css", _serve_web("welcome.css", "text/css; charset=utf-8"))
 
+router.add("GET", "/wizard", _serve_web("wizard.html", "text/html; charset=utf-8",
+                                        {"Content-Security-Policy": PAGE_CSP}))
+router.add("GET", "/wizard.css", _serve_web("wizard.css", "text/css; charset=utf-8"))
+router.add("GET", "/wizard.js", _serve_web("wizard.js", "text/javascript; charset=utf-8"))
+
 
 @router.get("/api/onboarding/state")
 @_local_only
 def onboarding_state(handler) -> None:
     _send_json(handler, 200, {"ok": True, **onboarding.state()})
+
+
+@router.get("/api/onboarding/providers")
+@_local_only
+def onboarding_providers(handler) -> None:
+    """The providers the wizard offers, with the endpoint and the model it
+    uses for each of them (the wizard never asks the person for those)."""
+    _send_json(handler, 200, {"ok": True, "providers": onboarding.provider_choices()})
+
+
+@router.get("/api/onboarding/ollama")
+@_local_only
+def onboarding_ollama(handler) -> None:
+    """Is the local Ollama running, and which models does it have?"""
+    _send_json(handler, 200, {"ok": True, **onboarding.ollama_state()})
+
+
+@router.get("/api/onboarding/vaults")
+@_local_only
+def onboarding_vaults(handler) -> None:
+    """The note folders found in ~/Documents, so the wizard can offer them."""
+    _send_json(handler, 200, {"ok": True, "vaults": onboarding.candidate_vaults()})
+
+
+@router.post("/api/onboarding/connect")
+@_local_only
+def onboarding_connect(handler) -> None:
+    """Connect an AI provider. Body: {provider, api_key?}.
+
+    The key goes to the keychain (or the encrypted file); the endpoint and
+    the model are the ones this app recommends, so the wizard asks for two
+    things only. The key is never read back and never leaves this Mac.
+    """
+    body = _body(handler) or {}
+    provider = str(body.get("provider") or "").strip()
+    api_key = body.get("api_key")
+    try:
+        result = onboarding.connect_provider(provider,
+                                             str(api_key).strip() if isinstance(api_key, str) else None)
+    except ValueError as e:
+        _err(handler, 400, "bad_request", str(e))
+        return
+    except secret_vault.VaultLocked as e:
+        # This Mac has no keychain and the encrypted file has no passphrase
+        # yet: the wizard asks for one and comes back.
+        _err(handler, 423, "vault_locked", str(e))
+        return
+    except Exception as e:
+        _err(handler, 500, "could_not_connect", f"{type(e).__name__}")
+        return
+    _send_json(handler, 200, {"ok": True, **result})
 
 
 def _mark(handler, kind: str) -> None:

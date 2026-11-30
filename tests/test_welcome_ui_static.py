@@ -148,7 +148,8 @@ def test_the_dashboard_checks_for_a_first_run_and_the_page_is_strict():
     index = (WEB / "index.html").read_text()
     assert '<script src="first-run.js" defer></script>' in index
     src = _code("first-run.js")
-    assert "window.location.replace('/welcome')" in src and "s.fresh === true" in src
+    # A fresh install lands on the three-step wizard, not on this page.
+    assert "window.location.replace('/wizard')" in src and "s.fresh === true" in src
     assert "'/index.html'" in src  # only on the dashboard itself
 
 
@@ -185,10 +186,12 @@ def test_the_sample_banner_only_talks_to_the_onboarding_endpoints():
     src = (WEB / "demo-banner.js").read_text()
     assert not SINKS.search(src)
     assert not re.search(r"https?://", src)
-    for path in re.findall(r"['\"](/(?:api|welcome)[a-z0-9_/.\-]*)", src):
-        # the only page it opens is the welcome guide, and the only API it
+    for path in re.findall(r"['\"](/(?:api|welcome|wizard)[a-z0-9_/.\-]*)", src):
+        # the only page it opens is the setup guide, and the only API it
         # calls is the one that takes the sample away
-        assert path.startswith("/api/onboarding/") or path == "/welcome", path
+        assert path.startswith("/api/onboarding/") or path in ("/welcome", "/wizard"), path
+    # "use my notes" opens the wizard, the guide the first run now uses
+    assert "'/wizard'" in src
 
 
 def test_the_banner_sends_the_user_to_the_brain_with_a_question():

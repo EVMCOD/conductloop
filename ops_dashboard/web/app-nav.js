@@ -132,9 +132,10 @@
   ];
 
   // Pages that are not part of the app window stand on their own: the
-  // first-run guide, the tour, device pairing, and the in-app browser (its
-  // tabs are native views laid out against the window edges).
-  var STANDALONE = ['/welcome', '/tour', '/pair', '/browser'];
+  // first-run guide, the setup wizard, the tour, device pairing, and the
+  // in-app browser (its tabs are native views laid out against the window
+  // edges).
+  var STANDALONE = ['/welcome', '/wizard', '/tour', '/pair', '/browser'];
 
   function esc(s) {
     return String(s).replace(/[&<>"]/g, function (c) {

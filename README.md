@@ -20,9 +20,9 @@ All releases, with checksums: [conductloop-releases](https://github.com/EVMCOD/c
 
 ## The first minute
 
-1. **Open it.** The welcome page asks for the folder with your notes ("Choose…") and indexes it.
+1. **Open it.** The setup wizard walks you through it in three steps: connect your AI (paste a key from Anthropic, OpenAI or MiniMax, use the free one that runs on your own computer, or look around with sample data), point at the folder with your notes, and you are done. Sixty seconds, no jargon.
 2. **Ask or search** from the home page. Each result opens the note.
-3. **Optional:** paste an AI key in Credentials for written answers. It is stored in the system keychain (the Keychain on a Mac) or in an encrypted file, and never shown again.
+3. **Optional:** change any of it later in Setup. The AI key is stored in the system keychain (the Keychain on a Mac) or in an encrypted file, and never shown again.
 
 | Ask your notes | Search them |
 |---|---|

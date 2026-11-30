@@ -8,6 +8,8 @@
     "channels_note": " — habla con tus agentes desde Telegram y recibe allí los resultados de las ejecuciones terminadas. Apagado hasta que lo actives.",
     "credentials": "Credenciales",
     "credentials_note": " — todas las claves que guarda esta app y dónde las guarda. Pega una clave allí y va al llavero del sistema (o a un archivo cifrado si no hay); la app nunca la vuelve a mostrar.",
+    "wizard": "Asistente de configuración",
+    "wizard_note": " — la guía de tres pasos: conecta tu IA, dile dónde están tus notas y empieza a charlar. Sesenta segundos, sin jerga.",
     "library": "📚 Biblioteca",
     "library_intro": "Carpetas que ConductLoop lee e indexa cada hora. Nunca escribe en ellas: sus propias notas (briefing diario, notas de los agentes, exportación de memoria) van a la carpeta de abajo.",
     "write_vault_label": "Carpeta para las notas propias de ConductLoop",

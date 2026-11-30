@@ -35,7 +35,8 @@ CONF_PATH = TAURI / "tauri.conf.json"
 
 # Pages served with the strict PAGE_CSP (default-src 'self', script-src 'self',
 # style-src 'self'): zero inline anything. Every other web/*.html is "legacy".
-STRICT_PAGES = {"sessions.html", "connectors.html", "learning.html", "chat.html", "welcome.html", "jobs.html"}
+STRICT_PAGES = {"sessions.html", "connectors.html", "learning.html", "chat.html", "welcome.html",
+                "jobs.html", "wizard.html"}
 
 # Inline code that the legacy policy has to allow ('unsafe-inline') because the
 # pages still contain it. A RATCHET: lower a number when you refactor, never

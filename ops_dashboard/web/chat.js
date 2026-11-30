@@ -6,7 +6,7 @@
   'use strict';
 
   var $ = function (id) { return document.getElementById(id); };
-  var state = { agents: [], lead: null, builtin: false, providers: [], current: null, threadId: null, busy: false };
+  var state = { agents: [], lead: null, builtin: false, providers: [], current: null, threadId: null, busy: false, starter: false };
 
   // The language is the person's choice (the selector in the top bar). Every
   // string the page writes goes through t(); the key is the fallback, so a
@@ -21,7 +21,10 @@
   var SUGGEST_KEYS = {
     brain: ['chat.suggest_brain_1', 'chat.suggest_brain_2', 'chat.suggest_brain_3'],
     lead: ['chat.suggest_lead_1', 'chat.suggest_lead_2', 'chat.suggest_lead_3'],
-    member: ['chat.suggest_member_1', 'chat.suggest_member_2', 'chat.suggest_member_3']
+    member: ['chat.suggest_member_1', 'chat.suggest_member_2', 'chat.suggest_member_3'],
+    // The setup wizard sends the person here with three buttons that need no
+    // knowledge of the app: what to ask on the very first day.
+    starter: ['chat.starter_1', 'chat.starter_2', 'chat.starter_3']
   };
   function suggestions(kind) {
     return (SUGGEST_KEYS[kind] || SUGGEST_KEYS.brain).map(function (k) { return t(k); });
@@ -278,7 +281,9 @@
     if (a.lead && team.length) html += '<div class="stack">' + team.map(function (t) { return avatar(t, 'sm'); }).join('') + '</div>';
     html += '<div class="suggestions"></div></div>';
     var hero = el(html);
-    var list = suggestions(a.kind === 'brain' ? 'brain' : (a.lead ? 'lead' : 'member'));
+    var list = state.starter
+      ? suggestions('starter')
+      : suggestions(a.kind === 'brain' ? 'brain' : (a.lead ? 'lead' : 'member'));
     list.forEach(function (s) {
       var b = el('<button class="suggestion" type="button">' + esc(s) + '</button>');
       b.addEventListener('click', function () { send(s); });
@@ -739,6 +744,9 @@
     if (sel.value !== saved) sel.value = '';
     renderRail();
     var params = new URLSearchParams(location.search);
+    // The setup wizard ends here: the chat opens with the three buttons that
+    // start somebody off, instead of the ones for somebody who knows the app.
+    state.starter = params.get('starter') === '1';
     var stored = '';
     try { stored = localStorage.getItem('chat-agent') || ''; } catch (e) { /* storage off */ }
     var key = params.get('agent') || stored || state.lead;

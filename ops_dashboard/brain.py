@@ -1489,6 +1489,49 @@ class OllamaProvider(Provider):
         return "(max tool iterations reached)"
 
 
+# ---------- the local model ----------
+
+# The endpoint each provider is reached at. The first-run wizard fills these
+# in on its own: the person picks a provider and pastes a key, never a URL.
+# They are the endpoints the providers use by themselves, so a key bought the
+# ordinary way works right away (MiniMax's Coding Plan is a subscription of
+# its own, and the person who has one sets it as MINIMAX_BASE_URL).
+RECOMMENDED_BASE_URLS = {
+    "anthropic": "https://api.anthropic.com",
+    "openai": "https://api.openai.com/v1",
+    "minimax": "https://api.minimaxi.chat/v1",
+    "ollama": "http://127.0.0.1:11434",
+}
+
+
+def ollama_base_url() -> str:
+    """Where the local Ollama listens."""
+    return (os.environ.get("OLLAMA_BASE_URL") or RECOMMENDED_BASE_URLS["ollama"]).rstrip("/")
+
+
+def ollama_models(base_url: str | None = None) -> list[str]:
+    """The models the local Ollama has — empty when it is not running.
+
+    Never raises: Ollama not being there is an answer, not an error.
+    """
+    url = (base_url or ollama_base_url()).rstrip("/")
+    try:
+        import httpx
+
+        r = httpx.get(f"{url}/api/tags", timeout=2.0)
+        r.raise_for_status()
+        data = r.json()
+        return [str(m.get("name")) for m in (data.get("models") or []) if m.get("name")]
+    except Exception:
+        return []
+
+
+def ollama_pick(base_url: str | None = None) -> str:
+    """The local model to use: the biggest chat-capable one Ollama has."""
+    url = (base_url or ollama_base_url()).rstrip("/")
+    return OllamaProvider._pick_best_local_model(url) or ""
+
+
 # ---------- provider resolution ----------
 
 def _load_config() -> dict:

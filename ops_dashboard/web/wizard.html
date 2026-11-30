@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title data-i18n="wizard.doc_title">Set up ConductLoop — 60 seconds</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/theme.css" />
+  <link rel="stylesheet" href="/wizard.css" />
+  <script src="/csrf.js" defer></script>
+  <script src="/i18n.js" data-i18n-pages="wizard" defer></script>
+  <script src="/locale-switch.js" data-locale-switch="#lang-slot" defer></script>
+  <script src="/wizard.js" defer></script>
+</head>
+<body>
+<script src="/appearance.js"></script>
+  <main class="wrap">
+    <div id="lang-slot" class="lang-slot"></div>
+
+    <header class="head">
+      <h1 data-i18n="wizard.title">Set up ConductLoop in 60 seconds</h1>
+      <p class="lead" data-i18n="wizard.lead">Three short steps and you can start asking. Everything stays on this computer, and you can change any of it later in Settings.</p>
+      <ol class="tabs" id="tabs">
+        <li class="tab current" data-step="1"><span class="num">1</span><span data-i18n="wizard.tab1">Your AI</span></li>
+        <li class="tab" data-step="2"><span class="num">2</span><span data-i18n="wizard.tab2">Your notes</span></li>
+        <li class="tab" data-step="3"><span class="num">3</span><span data-i18n="wizard.tab3">Ready</span></li>
+      </ol>
+    </header>
+
+    <div id="global-error" class="error" role="alert" hidden></div>
+
+    <!-- Step 1: connect an AI. Three ways, and nothing else to fill in. -->
+    <section id="step-1" class="step">
+      <h2 data-i18n="wizard.step1_title">Connect your AI</h2>
+      <p class="sub" data-i18n="wizard.step1_sub">Pick one of the three. There is nothing else to configure.</p>
+
+      <div class="options">
+        <button type="button" class="option" id="opt-key">
+          <span class="option-title" data-i18n="wizard.opt_key_title">Paste your key</span>
+          <span class="option-desc" data-i18n="wizard.opt_key_desc">Anthropic, OpenAI or MiniMax: choose the company and paste the key you copied from your account. Everything else is set for you.</span>
+        </button>
+        <button type="button" class="option" id="opt-ollama">
+          <span class="option-title" data-i18n="wizard.opt_ollama_title">Free on your Mac</span>
+          <span class="option-desc" data-i18n="wizard.opt_ollama_desc">Uses Ollama, the free AI that runs on this computer. We look for it and set it up for you.</span>
+        </button>
+        <button type="button" class="option" id="opt-demo">
+          <span class="option-title" data-i18n="wizard.opt_demo_title">Look around with sample data</span>
+          <span class="option-desc" data-i18n="wizard.opt_demo_desc">Fictional notes to try everything. Nothing is configured and no key is needed.</span>
+        </button>
+      </div>
+
+      <div id="key-panel" class="panel" hidden>
+        <label for="provider" data-i18n="wizard.provider_label">Which company?</label>
+        <select id="provider">
+          <option value="anthropic" data-i18n="wizard.provider_anthropic">Anthropic</option>
+          <option value="openai" data-i18n="wizard.provider_openai">OpenAI</option>
+          <option value="minimax" data-i18n="wizard.provider_minimax">MiniMax</option>
+        </select>
+        <label for="api-key" data-i18n="wizard.key_label">Your key</label>
+        <input id="api-key" type="password" spellcheck="false" autocomplete="off" autocapitalize="off" />
+        <p class="hint" data-i18n="wizard.key_hint">The long string of characters you copied from your account. It is kept in the keychain of this Mac (or in an encrypted file) and never shown again.</p>
+        <div id="passphrase-block" class="panel-sub" hidden>
+          <p class="hint" data-i18n="wizard.pass_hint">This computer has no keychain. Choose a password so your key is kept in an encrypted file. It will be asked again next time you open the app.</p>
+          <label for="passphrase" data-i18n="wizard.pass_label">Password for the encrypted file</label>
+          <input id="passphrase" type="password" spellcheck="false" autocomplete="new-password" />
+          <div class="row">
+            <button type="button" id="save-passphrase" class="ghost" data-i18n="wizard.pass_save">Create the encrypted file</button>
+            <span id="pass-status" class="status" role="status"></span>
+          </div>
+        </div>
+        <div class="row">
+          <button type="button" id="save-key" data-i18n="wizard.key_save">Connect</button>
+          <span id="key-status" class="status" role="status"></span>
+        </div>
+      </div>
+
+      <div id="ollama-panel" class="panel" hidden>
+        <p class="hint" id="ollama-state"></p>
+        <div class="row">
+          <button type="button" id="connect-ollama" data-i18n="wizard.ollama_connect">Use the free one</button>
+          <button type="button" id="check-ollama" class="ghost" data-i18n="wizard.ollama_check">Look again</button>
+          <span id="ollama-status" class="status" role="status"></span>
+        </div>
+      </div>
+
+      <div class="row nav">
+        <button type="button" id="next-1" class="ghost" data-i18n="wizard.next">Continue without connecting</button>
+      </div>
+    </section>
+
+    <!-- Step 2: the notes. Optional: it can be skipped and done later. -->
+    <section id="step-2" class="step" hidden>
+      <h2 data-i18n="wizard.step2_title">Your notes or files</h2>
+      <p class="sub" data-i18n="wizard.step2_sub">Point at the folder with your notes — an Obsidian vault, for example — and the app reads them so it can answer about them. This part is optional: you can do it later in Settings.</p>
+      <div id="vaults" class="vaults" hidden>
+        <p class="hint" data-i18n="wizard.vaults_title">We found these on this computer:</p>
+        <div id="vault-list"></div>
+      </div>
+      <label for="notes-folder" data-i18n="wizard.notes_label">Folder with your notes</label>
+      <input id="notes-folder" type="text" spellcheck="false" autocomplete="off" placeholder="~/Documents/Obsidian/MyVault" data-i18n-ph="wizard.notes_ph" />
+      <div class="row">
+        <button type="button" id="save-notes" data-i18n="wizard.notes_save">Save and read my notes</button>
+        <button type="button" id="skip-notes" class="ghost" data-i18n="wizard.skip">Skip for now</button>
+        <span id="notes-status" class="status" role="status"></span>
+      </div>
+      <div class="row nav">
+        <button type="button" id="back-2" class="ghost" data-i18n="wizard.back">Back</button>
+      </div>
+    </section>
+
+    <!-- Step 3: done. The chat is next, with three buttons to start with. -->
+    <section id="step-3" class="step" hidden>
+      <h2 data-i18n="wizard.step3_title">All set!</h2>
+      <p class="sub" data-i18n="wizard.step3_sub">This is your second brain: ask it about your notes, your code or your numbers.</p>
+      <ul class="value">
+        <li data-i18n="wizard.step3_1">Your notes stay on this computer.</li>
+        <li data-i18n="wizard.step3_2">Your key stays too: it goes to the company you chose and nowhere else.</li>
+        <li data-i18n="wizard.step3_3">The chat opens with three buttons: summarise your notes, plan your week, and what can I do for you.</li>
+      </ul>
+      <div class="row nav">
+        <button type="button" id="to-chat" data-i18n="wizard.to_chat">Start chatting</button>
+        <a class="link" href="/setup" data-i18n="wizard.open_settings">Open Settings</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
