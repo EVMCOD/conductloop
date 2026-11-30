@@ -715,7 +715,7 @@ class SessionRunner:
             prompt_text = system + "".join(str(m.get("content") or "") for m in window)
             prompt_tokens = estimate_tokens(prompt_text)
             spent, budget = float(s["cost_cents_est"]), float(s["budget_cost_cents"])
-            if spent + self._projected_cents(s, prompt_tokens) > budget:
+            if budget > 0 and spent + self._projected_cents(s, prompt_tokens) > budget:
                 self._event("budget.exhausted", {"spent_cents": spent, "budget_cents": budget,
                                                  "projected": True}, task_id=tid)
                 return self._stop(task, session_status="paused",

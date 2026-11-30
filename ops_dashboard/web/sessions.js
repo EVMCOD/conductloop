@@ -29,14 +29,18 @@
       uses: 'Uses {0} · {1} with the key the chat uses.',
       uses_flat: 'Uses {0} · {1} with the key the chat uses. Flat-rate plan: no price per token needed; the limit is the number of iterations.',
       uses_none: 'No AI is set up yet: add a key in Connect AI first.',
-      repo: 'Repository', base: 'Base branch', budget_eur: 'Budget (EUR)', max_iter: 'Max iterations',
+      repo: 'Repository', base: 'Base branch',
+      budget_eur: 'Budget (EUR) — 0 = No limit (Token Plan)',
+      budget_hint: '0 = no limit (token plan): the session only stops when it runs out of iterations.',
+      max_iter: 'Max iterations',
       create: 'Create', inbox: 'Messages to you', load_more: 'Load more', sessions: 'Sessions',
       no_sessions: 'No sessions yet. Mark a repository and create one.',
       running_count: '{0} running (max {1})',
       start: 'Start', stop: 'Stop', close: 'Close', resume: 'Resume', open: 'Open',
-      spent: 'Spent', of: 'of', incl_est: 'includes estimates', real_usage: 'real usage',
+      spent: 'Spent', of: 'of', token_plan: 'Token Plan (no limit)',
+      incl_est: 'includes estimates', real_usage: 'real usage',
       iterations: 'Iterations', heartbeat: 'Heartbeat', never: 'never', ago: '{0} ago',
-      resume_title: 'Resume session', new_budget: 'New budget (EUR)',
+      resume_title: 'Resume session', new_budget: 'New budget (EUR) — 0 = No limit (Token Plan)',
       confirm_stalled: 'I checked the worktree: resume this stalled session',
       cancel: 'Cancel', tasks: 'Task queue', no_tasks: 'No tasks for this session.',
       task_title: 'Task title', task_prompt: 'What should the session do?',
@@ -96,14 +100,18 @@
       uses: 'Usa {0} · {1} con la clave que usa el chat.',
       uses_flat: 'Usa {0} · {1} con la clave que usa el chat. Tarifa plana: no hace falta precio por token; el límite son las iteraciones.',
       uses_none: 'Todavía no hay ninguna IA configurada: añade antes una clave en Conectar IA.',
-      repo: 'Repositorio', base: 'Rama base', budget_eur: 'Presupuesto (EUR)', max_iter: 'Iteraciones máx.',
+      repo: 'Repositorio', base: 'Rama base',
+      budget_eur: 'Presupuesto (EUR) — 0 = Sin límite (Token Plan)',
+      budget_hint: '0 = sin límite (token plan): la sesión solo para cuando se acaban las iteraciones.',
+      max_iter: 'Iteraciones máx.',
       create: 'Crear', inbox: 'Mensajes para ti', load_more: 'Cargar más', sessions: 'Sesiones',
       no_sessions: 'Aún no hay sesiones. Marca un repositorio, pon un precio y crea una.',
       running_count: '{0} en marcha (máx. {1})',
       start: 'Arrancar', stop: 'Parar', close: 'Cerrar', resume: 'Reanudar', open: 'Abrir',
-      spent: 'Gastado', of: 'de', incl_est: 'incluye estimaciones', real_usage: 'uso real',
+      spent: 'Gastado', of: 'de', token_plan: 'Token Plan (sin límite)',
+      incl_est: 'incluye estimaciones', real_usage: 'uso real',
       iterations: 'Iteraciones', heartbeat: 'Latido', never: 'nunca', ago: 'hace {0}',
-      resume_title: 'Reanudar sesión', new_budget: 'Nuevo presupuesto (EUR)',
+      resume_title: 'Reanudar sesión', new_budget: 'Nuevo presupuesto (EUR) — 0 = Sin límite (Token Plan)',
       confirm_stalled: 'He revisado el worktree: reanudar esta sesión atascada',
       cancel: 'Cancelar', tasks: 'Cola de tareas', no_tasks: 'Esta sesión no tiene tareas.',
       task_title: 'Título de la tarea', task_prompt: '¿Qué debe hacer la sesión?',
@@ -371,7 +379,8 @@
     }
     $('s-provider').value = d.provider;
     $('s-model').value = d.model || '';
-    if (d.budget_cost_cents) $('s-budget').value = (d.budget_cost_cents / 100).toFixed(2);
+    // The budget of the form stays at 0 (the default of the field): no limit,
+    // token plan. The session then only stops when it runs out of iterations.
     uses.textContent = t(d.flat_rate ? 'uses_flat' : 'uses', d.provider, d.model || '?');
   }
 
@@ -421,16 +430,20 @@
     return out;
   }
   function budgetBar(s) {
-    var spent = Number(s.cost_cents_est) || 0, total = Number(s.budget_cost_cents) || 1;
-    var pct = Math.max(0, Math.min(100, spent / total * 100));
-    var fill = h('div', { class: 'fill' + (pct >= 100 ? ' over' : pct >= 80 ? ' warn' : '') });
+    var spent = Number(s.cost_cents_est) || 0, total = Number(s.budget_cost_cents) || 0;
+    // A budget of 0 is no limit at all (token plan): there is no bar to fill.
+    var unlimited = total <= 0;
+    var pct = unlimited ? 0 : Math.max(0, Math.min(100, spent / total * 100));
+    var fill = h('div', { class: 'fill' + (unlimited ? '' : pct >= 100 ? ' over' : pct >= 80 ? ' warn' : '') });
     fill.style.width = pct.toFixed(1) + '%';
     return h('div', { class: 'budget' },
       h('div', { class: 'budget-text' },
-        h('span', { class: 'spent', text: t('spent') + ' ' + eur(spent) + ' ' + t('of') + ' ' + eur(total) }),
+        h('span', { class: 'spent', text: unlimited
+          ? t('spent') + ' ' + eur(spent) + ' · ' + t('token_plan')
+          : t('spent') + ' ' + eur(spent) + ' ' + t('of') + ' ' + eur(total) }),
         h('span', { class: 'pill ' + (s.usage_includes_estimates ? 'est' : 'real'),
           text: s.usage_includes_estimates ? t('incl_est') : t('real_usage') })),
-      h('div', { class: 'bar' }, fill));
+      unlimited ? null : h('div', { class: 'bar' }, fill));
   }
   function renderSessions() {
     var box = $('sessions'); clear(box);
@@ -500,7 +513,8 @@
     var s = S.detail && S.detail.session;
     if (!s || RESUMABLE.indexOf(s.status) < 0) return;
     fillResumeReason(s);
-    $('r-budget').value = (Number(s.budget_cost_cents) / 100).toFixed(2);
+    var budget = Number(s.budget_cost_cents) || 0;
+    $('r-budget').value = budget > 0 ? (budget / 100).toFixed(2) : '0';   // 0 = no limit
     $('r-iters').value = s.max_iterations;
     show($('resume-form'), true);
   }
@@ -713,7 +727,7 @@
       var role = $('s-role').value.trim(); if (role) body.role = role;
       if ($('s-provider').value) body.provider = $('s-provider').value;
       var model = $('s-model').value.trim(); if (model) body.model = model;
-      var eur = parseFloat($('s-budget').value); if (isFinite(eur) && eur > 0) body.budget_cost_cents = Math.round(eur * 100);
+      var eur = parseFloat($('s-budget').value); if (isFinite(eur) && eur >= 0) body.budget_cost_cents = Math.round(eur * 100);
       var kr = $('s-keyref').value.trim(); if (kr) body.key_ref = kr;
       var it = parseInt($('s-iters').value, 10); if (isFinite(it)) body.max_iterations = it;
       var d = await api('POST', '/api/sessions', body);

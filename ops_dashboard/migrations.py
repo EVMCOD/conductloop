@@ -16,6 +16,7 @@ append it to MIGRATIONS with the next integer version, done.
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 import time
 from collections.abc import Callable
@@ -180,7 +181,7 @@ def _mig_8_agent_sessions(conn: sqlite3.Connection) -> None:
         # D4: mandatory budget in EUR. Iterations default to 60; the upper limit is
         # enforced in code (sessions.limits) so raising it needs no migration.
         "  budget_currency TEXT NOT NULL DEFAULT 'EUR' CHECK (budget_currency = 'EUR'),"
-        "  budget_cost_cents INTEGER NOT NULL CHECK (budget_cost_cents > 0),"
+        "  budget_cost_cents INTEGER NOT NULL CHECK (budget_cost_cents >= 0),"
         "  budget_tokens INTEGER CHECK (budget_tokens IS NULL OR budget_tokens > 0),"
         "  max_iterations INTEGER NOT NULL DEFAULT 60 CHECK (max_iterations >= 1),"
         "  iterations INTEGER NOT NULL DEFAULT 0,"
@@ -608,6 +609,23 @@ MIGRATIONS.append((13, "learning_ab: optional local A/B of lessons", _mig_13_lea
 _BROWSER_MODES = ("off", "read", "act")
 
 
+def _rename_table_in_create(sql: str, old: str, new: str, label: str = "") -> str:
+    """The CREATE statement of ``old``, with the table renamed to ``new``.
+
+    The name in the stored SQL is not always written the same way: SQLite
+    writes it quoted (``CREATE TABLE "agent_sessions"``) once the table has
+    been renamed, and the original statement may carry ``IF NOT EXISTS``.
+    """
+    pattern = re.compile(
+        r"(CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?)"
+        r"(?:\"{old}\"|'{old}'|\[{old}\]|{old})(?![\w])".format(old=re.escape(old)),
+        re.IGNORECASE)
+    out, n = pattern.subn(lambda m: m.group(1) + new, sql, count=1)
+    if n != 1:
+        raise RuntimeError(f"{label + ': ' if label else ''}could not rename {old}")
+    return out
+
+
 def _mig_20_browser_sessions(conn: sqlite3.Connection) -> None:
     row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' "
                        "AND name = 'agent_sessions'").fetchone()
@@ -633,10 +651,7 @@ def _mig_20_browser_sessions(conn: sqlite3.Connection) -> None:
            + f", browser_mode TEXT NOT NULL DEFAULT 'off' CHECK (browser_mode IN ({modes})),"
            " CHECK ((browser_mode = 'off') = (repo_path IS NOT NULL)),"
            " CHECK (repo_path IS NULL OR base_ref IS NOT NULL))")
-    sql = sql.replace("CREATE TABLE agent_sessions", "CREATE TABLE agent_sessions__v20", 1)
-    sql = sql.replace("CREATE TABLE IF NOT EXISTS agent_sessions", "CREATE TABLE agent_sessions__v20", 1)
-    if "agent_sessions__v20" not in sql:
-        raise RuntimeError("migration 20: could not rename agent_sessions")
+    sql = _rename_table_in_create(sql, "agent_sessions", "agent_sessions__v20", "migration 20")
     indexes = [r[0] for r in conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'agent_sessions' "
         "AND sql IS NOT NULL")]
@@ -1388,3 +1403,88 @@ def _mig_43_site_credentials_to_secrets(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((43, "ga_sites/gsc_sites: the Google credentials move to the secrets store",
                     _mig_43_site_credentials_to_secrets))
+
+
+# ── 44: the token plan (a session with no budget at all) ─────────────────────
+# A session used to have to carry a budget: the table refused anything that
+# was not ``CHECK (budget_cost_cents > 0)``. With a token plan (a subscription:
+# what a token costs does not matter) the budget is 0 — "no limit" — and the
+# session must not stop when it passes it.
+#
+# SQLite cannot relax a CHECK in place, so the table is rebuilt from the SQL it
+# already has (with that one constraint relaxed): the rows are copied one by
+# one and the indexes are recreated. Same procedure as migration 20 (FKs off,
+# rebuild in one transaction, foreign_key_check, restore). No row is lost.
+_OLD_BUDGET_CHECK = re.compile(r"CHECK\s*\(\s*budget_cost_cents\s*>\s*0\s*\)")
+_NEW_BUDGET_CHECK = "CHECK (budget_cost_cents >= 0)"
+
+
+def _fk_problems(conn: sqlite3.Connection) -> set[tuple]:
+    """The rows that break a foreign key, as a set.
+
+    Empty when the check cannot run at all (a foreign key of some other table
+    is already broken): this migration must not be the one that stops.
+    """
+    try:
+        return {tuple(r) for r in conn.execute("PRAGMA foreign_key_check")}
+    except sqlite3.Error:
+        return set()
+
+
+def _mig_44_session_budget_zero(conn: sqlite3.Connection) -> None:
+    """agent_sessions: a budget of 0 cents — no limit (token plan).
+
+    The constraint that said "a session must have a budget" is replaced by
+    "a session has a budget of 0 or more". The rows of the table (and of every
+    table that points at it) stay exactly as they are.
+    """
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' "
+                       "AND name = 'agent_sessions'").fetchone()
+    if row is None:
+        return  # sessions not installed (migration 8 absent): nothing to do
+    sql = str(row[0])
+    if not _OLD_BUDGET_CHECK.search(sql):
+        return  # already relaxed (a fresh DB, or another build): nothing to do
+    sql = _OLD_BUDGET_CHECK.sub(_NEW_BUDGET_CHECK, sql, count=1)
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(agent_sessions)")]
+    sql = _rename_table_in_create(sql, "agent_sessions", "agent_sessions__v44", "migration 44")
+    indexes = [r[0] for r in conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'agent_sessions' "
+        "AND sql IS NOT NULL")]
+    collist = ", ".join(f'"{c}"' for c in cols)
+    # SQLite's documented table-rebuild procedure: foreign_keys OFF (only
+    # possible outside a transaction, so earlier migrations of this run are
+    # committed first), rebuild in one transaction, foreign_key_check, restore.
+    fk_was_on = bool(conn.execute("PRAGMA foreign_keys").fetchone()[0])
+    if conn.in_transaction:
+        conn.commit()
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.execute("SAVEPOINT mig44")
+        try:
+            problems_before = _fk_problems(conn)
+            conn.execute("DROP TABLE IF EXISTS agent_sessions__v44")
+            conn.execute(sql)
+            conn.execute(f"INSERT INTO agent_sessions__v44 ({collist}) "
+                         f"SELECT {collist} FROM agent_sessions")
+            conn.execute("DROP TABLE agent_sessions")
+            conn.execute("ALTER TABLE agent_sessions__v44 RENAME TO agent_sessions")
+            for idx in indexes:
+                conn.execute(idx)
+            # Only a reference broken BY this rebuild is a failure: one that
+            # was already broken before it is not this migration's business.
+            broken = _fk_problems(conn) - problems_before
+            if broken:
+                raise RuntimeError(f"migration 44: {len(broken)} dangling session references")
+            conn.execute("RELEASE mig44")
+        except Exception:
+            conn.execute("ROLLBACK TO mig44")
+            conn.execute("RELEASE mig44")
+            raise
+    finally:
+        if fk_was_on:
+            conn.execute("PRAGMA foreign_keys = ON")
+
+
+MIGRATIONS.append((44, "agent_sessions: a budget of 0 cents (no limit, token plan)",
+                    _mig_44_session_budget_zero))

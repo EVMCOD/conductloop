@@ -244,9 +244,9 @@ class SessionStore:
         sets, args = [], []
         if budget_cost_cents is not None:
             limits.validate_budget(budget_cost_cents, s["budget_currency"], s["budget_tokens"])
-            if budget_cost_cents <= s["cost_cents_est"]:
+            if budget_cost_cents > 0 and budget_cost_cents <= s["cost_cents_est"]:
                 raise SessionValidationError("budget_cost_cents",
-                                             "must be above what the session already spent")
+                                             "must be above what the session already spent (or 0 for unlimited)")
             sets.append("budget_cost_cents = ?")
             args.append(budget_cost_cents)
         if max_iterations is not None:
@@ -698,7 +698,7 @@ class SessionStore:
             t = c.execute("SELECT cost_cents_est, budget_cost_cents, iterations, max_iterations "
                           "FROM agent_sessions WHERE id = ?", (session_id,)).fetchone()
         return {"id": int(cur.lastrowid or 0), "cost_cents_est": cost, "price_missing": missing,
-                "budget_ratio": t["cost_cents_est"] / t["budget_cost_cents"],
+                "budget_ratio": (t["cost_cents_est"] / t["budget_cost_cents"]) if t["budget_cost_cents"] > 0 else 0.0,
                 "iterations_left": t["max_iterations"] - t["iterations"]}
 
     def list_events(self, session_id: int, *, after_id: int = 0, limit: int = 200) -> list[dict]:

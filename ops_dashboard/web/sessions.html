@@ -79,9 +79,10 @@
               <label><span data-i18n="sessions.key_ref">Key reference (key_ref)</span><input id="s-keyref" maxlength="96" autocomplete="off" /></label>
               <p class="hint" data-i18n="sessions.key_ref_hint">Empty: the key the chat uses. Name of another saved key, never the key itself.</p>
               <div class="row">
-                <label><span data-i18n="sessions.budget_eur">Budget (EUR)</span><input id="s-budget" type="number" min="0.01" step="0.01" /></label>
+                <label><span data-i18n="sessions.budget_eur">Budget (EUR) — 0 = No limit (Token Plan)</span><input id="s-budget" type="number" min="0" step="0.01" value="0" /></label>
                 <label><span data-i18n="sessions.max_iter">Max iterations</span><input id="s-iters" type="number" min="1" step="1" /></label>
               </div>
+              <p class="hint" data-i18n="sessions.budget_hint">0 = no limit (token plan): the session only stops when it runs out of iterations.</p>
             </div>
           </details>
           <button type="submit" data-i18n="sessions.create">Create</button>
@@ -117,7 +118,7 @@
           <strong data-i18n="sessions.resume_title">Resume session</strong>
           <p class="hint" id="resume-reason"></p>
           <div class="row">
-            <label><span data-i18n="sessions.new_budget">New budget (EUR)</span><input id="r-budget" type="number" min="0.01" step="0.01" /></label>
+            <label><span data-i18n="sessions.new_budget">New budget (EUR) — 0 = No limit (Token Plan)</span><input id="r-budget" type="number" min="0" step="0.01" /></label>
             <label><span data-i18n="sessions.max_iter">Max iterations</span><input id="r-iters" type="number" min="1" step="1" /></label>
           </div>
           <label class="check" id="r-stalled-wrap" hidden><input type="checkbox" id="r-stalled" /> <span data-i18n="sessions.confirm_stalled">I checked the worktree: resume this stalled session</span></label>

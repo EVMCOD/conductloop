@@ -93,9 +93,9 @@ def validate_budget(budget_cost_cents: object, currency: str, budget_tokens: obj
     if currency != BUDGET_CURRENCY:
         raise SessionValidationError("budget_currency", "budget must be in EUR")
     if not isinstance(budget_cost_cents, int) or isinstance(budget_cost_cents, bool) \
-            or budget_cost_cents <= 0:
+            or budget_cost_cents < 0:
         raise SessionValidationError("budget_cost_cents",
-                                     "a positive budget in EUR cents is mandatory")
+                                     "must be a non-negative integer in EUR cents (0 = unlimited / token plan)")
     if budget_tokens is not None and (not isinstance(budget_tokens, int)
                                       or isinstance(budget_tokens, bool) or budget_tokens <= 0):
         raise SessionValidationError("budget_tokens", "must be a positive integer or None")

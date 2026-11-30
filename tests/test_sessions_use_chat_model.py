@@ -65,7 +65,9 @@ def test_a_session_needs_only_the_repository_and_the_branch(api, chat):  # noqa:
     assert st == 201, r
     s = r["session"]
     assert (s["provider"], s["model"], s["key_ref"]) == ("minimax", brain.DEFAULT_MODELS["minimax"], None)
-    assert s["role"] == "engineer" and s["budget_cost_cents"] == providers.DEFAULT_BUDGET_CENTS
+    assert s["role"] == "engineer"
+    # No budget at all: the session runs on a token plan (no limit).
+    assert s["budget_cost_cents"] == 0
 
 
 def _start_one(api, chat_cfg):  # noqa: F811

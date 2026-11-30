@@ -436,8 +436,19 @@
     });
   }
   function followCodeSession(node, info) {
-    var sid = info.session_id, after = 0, steps = [];
+    var sid = info.session_id, after = 0, steps = [], lastEventTs = 0;
     var stateEl = node.querySelector('.code-state'), list = node.querySelector('.code-steps');
+    function fmtTime(ts) {
+      if (!ts) return '';
+      var d = new Date(ts * 1000);
+      return d.toTimeString().slice(0, 8) + ' · ';
+    }
+    function agoText(ts) {
+      if (!ts) return '';
+      var secs = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+      if (secs < 60) return ' · hace ' + secs + 's';
+      return ' · hace ' + Math.floor(secs / 60) + 'm ' + (secs % 60) + 's';
+    }
     async function tick() {
       if (!document.body.contains(node)) return;     // another conversation is open
       try {
@@ -447,9 +458,14 @@
         var task = (tl.items || []).filter(function (x) { return x.id === info.task_id; })[0] || d.task || {};
         var ev = await sessionsApi('GET', '/api/sessions/' + sid + '/events?after_id=' + after + '&limit=200');
         after = ev.next_after_id || after;
-        (ev.items || []).forEach(function (e) { var line = codeStep(e); if (line) steps.push(line); });
+        (ev.items || []).forEach(function (e) {
+          if (e.created_at) lastEventTs = e.created_at;
+          var line = codeStep(e);
+          if (line) steps.push(fmtTime(e.created_at) + line);
+        });
         list.textContent = '';
-        steps.slice(-6).forEach(function (line) { var li = document.createElement('li'); li.textContent = line; list.appendChild(li); });
+        steps.slice(-12).forEach(function (line) { var li = document.createElement('li'); li.textContent = line; list.appendChild(li); });
+        list.scrollTop = list.scrollHeight;
         var done = CODE_TASK_DONE[task.status];
         if (done) {
           stateEl.textContent = t(done);
@@ -466,9 +482,10 @@
           node.querySelector('.code-publish-btn').hidden = true;
           return;
         }
-        stateEl.textContent = s.runner === 'claude-code'
+        var baseState = s.runner === 'claude-code'
           ? t('chat.code_working_steps', { n: n(s.iterations) })
           : t('chat.code_working', { n: n(s.iterations), max: n(s.max_iterations) });
+        stateEl.textContent = '● ' + baseState + agoText(lastEventTs || s.updated_at);
       } catch (e) {
         stateEl.textContent = t('chat.code_unreachable');
       }

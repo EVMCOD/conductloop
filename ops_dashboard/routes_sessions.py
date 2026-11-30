@@ -332,7 +332,8 @@ def unmark_repo(handler):
 def session_defaults(handler):
     """GET /api/sessions/defaults — what a new session uses when the person
     does not say: the chat's provider and model, with the chat's key, and a
-    budget. The form starts filled in with it."""
+    budget. The form starts filled in with the provider and the model; its
+    budget starts at 0 (no limit, token plan)."""
     return 200, {"ok": True, **providers.session_defaults()}
 
 
@@ -392,8 +393,8 @@ def create_session(handler):
     # No key_ref: the session uses the key the chat uses (Credentials). A
     # key_ref only picks another saved key for this one session.
     key_ref = _str(data, "key_ref", required=False, max_len=200)
-    budget = _int(data.get("budget_cost_cents"), "budget_cost_cents", minimum=1,
-                  default=providers.DEFAULT_BUDGET_CENTS)
+    budget = _int(data.get("budget_cost_cents"), "budget_cost_cents", minimum=0,
+                  default=0)
     kwargs: dict[str, Any] = {}
     if data.get("max_iterations") is not None:
         kwargs["max_iterations"] = _int(data["max_iterations"], "max_iterations")
@@ -610,7 +611,7 @@ def resume_session(handler, sid):
     if budget is not None or iters is not None:
         _store().update_session_limits(
             s["id"],
-            budget_cost_cents=_int(budget, "budget_cost_cents", minimum=1) if budget is not None else None,
+            budget_cost_cents=_int(budget, "budget_cost_cents", minimum=0) if budget is not None else None,
             max_iterations=_int(iters, "max_iterations", minimum=1) if iters is not None else None)
     confirm = data.get("confirm_stalled") is True
     _preflight_provider(s)

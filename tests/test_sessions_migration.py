@@ -111,10 +111,11 @@ def test_schema_checks_are_a_last_line_of_defence(fresh_db):
             "budget_cost_cents, max_iterations, key_ref, budget_currency, created_at, updated_at) "
             "VALUES ('n','r','openai','m','/r','main', ?, ?, ?, ?, 0, 0)")
     conn.execute(base, (100, 60, "byok.openai.default", "EUR"))  # valid
+    conn.execute(base, (0, 60, None, "EUR"))  # valid: 0 = unlimited / token plan
     conn.execute(base, (100, 500, None, "EUR"))  # no schema cap: the limit lives in code
     bad = [
-        (None, 60, None, "EUR"),                       # budget mandatory
-        (0, 60, None, "EUR"),                          # budget > 0
+        (None, 60, None, "EUR"),                       # budget non-null
+        (-1, 60, None, "EUR"),                         # budget >= 0
         (100, 0, None, "EUR"),                         # at least 1 iteration
         (100, 60, None, "USD"),                        # EUR only
         (100, 60, "sk-ant-api03-abcdefghijklmnopqrstuvwxyz", "EUR"),  # a key value
@@ -134,3 +135,84 @@ def test_schema_checks_are_a_last_line_of_defence(fresh_db):
     with pytest.raises(sqlite3.IntegrityError):  # negative / non-EUR price
         conn.execute("INSERT INTO model_prices (provider, model, in_cents_per_mtok, "
                      "out_cents_per_mtok, updated_at) VALUES ('p', 'm', -1, 0, 0)")
+
+
+# ── migration 44: the token plan (a session with no budget at all) ────────────
+_INSERT_SESSION = (
+    "INSERT INTO agent_sessions (name, role, provider, model, repo_path, base_ref, "
+    "budget_cost_cents, max_iterations, key_ref, budget_currency, created_at, updated_at) "
+    "VALUES (?, 'r', 'openai', 'm', '/r', 'main', ?, 60, NULL, 'EUR', 0, 0)")
+
+
+def test_migration_44_relaxes_the_budget_check_and_keeps_the_rows(tmp_path, monkeypatch):
+    """An install from before the token plan: ``agent_sessions`` carried
+    ``CHECK (budget_cost_cents > 0)`` and a session had to have a budget.
+
+    Migration 44 rebuilds the table so a session can have no budget at all
+    (0 = token plan). The rows of the old install survive the rebuild and 0
+    is accepted from then on.
+    """
+    from ops_dashboard import db, migrations
+
+    path = tmp_path / "v43.db"
+    monkeypatch.setenv("CONDUCTLOOP_DB_PATH", str(path))
+    monkeypatch.setattr(db, "DB_PATH", path)
+    db.init_db()                      # the whole schema, as an install has it
+
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    # Put agent_sessions back the way it was before the token plan.
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' "
+                       "AND name = 'agent_sessions'").fetchone()[0]
+    old_sql = sql.replace("budget_cost_cents >= 0", "budget_cost_cents > 0")
+    assert old_sql != sql, "agent_sessions no longer carries the budget check"
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute("DROP TABLE agent_sessions")
+    conn.execute(old_sql)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_asessions_status ON agent_sessions(status)")
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.commit()
+
+    # A session of the old install: it had a budget.
+    conn.execute("INSERT INTO session_repos (repo_path, created_at, updated_at) VALUES ('/r', 0, 0)")
+    conn.execute(_INSERT_SESSION, ("old", 100))
+    conn.commit()
+    with pytest.raises(sqlite3.IntegrityError):   # the old table: a budget is mandatory
+        conn.execute(_INSERT_SESSION, ("no-budget", 0))
+    conn.rollback()
+
+    # The upgrade: the runner applies migration 44 to a DB that is at version 43.
+    conn.execute("PRAGMA user_version = 43")
+    applied = migrations.run_migrations(conn)
+    conn.commit()
+    assert 44 in [v for v, _ in applied]
+
+    # The rows of the old install are still there...
+    rows = [tuple(r) for r in conn.execute(
+        "SELECT name, budget_cost_cents FROM agent_sessions ORDER BY id")]
+    assert rows == [("old", 100)]
+    # ...and a session with no budget at all is accepted now.
+    conn.execute(_INSERT_SESSION, ("token-plan", 0))
+    conn.commit()
+    assert conn.execute("SELECT budget_cost_cents FROM agent_sessions "
+                         "WHERE name = 'token-plan'").fetchone()[0] == 0
+    with pytest.raises(sqlite3.IntegrityError):   # a negative budget is still refused
+        conn.execute(_INSERT_SESSION, ("negative", -1))
+    conn.rollback()
+
+    # The table is the same one, with its index and its references.
+    assert conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'idx_asessions_status'").fetchone()
+    assert not conn.execute("SELECT 1 FROM sqlite_master "
+                            "WHERE name = 'agent_sessions__v44'").fetchone()
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+    # Running it again changes nothing (idempotent, gap-fill safe).
+    migrations._mig_44_session_budget_zero(conn)
+    conn.commit()
+    assert [tuple(r) for r in conn.execute(
+        "SELECT name, budget_cost_cents FROM agent_sessions ORDER BY id")] == \
+        [("old", 100), ("token-plan", 0)]
+    conn.close()

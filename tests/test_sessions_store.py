@@ -76,7 +76,7 @@ def test_configurable_up_to_hard_max_eight(env):
 
 @pytest.mark.parametrize("kw,field", [
     ({"budget_cost_cents": None}, "budget_cost_cents"),
-    ({"budget_cost_cents": 0}, "budget_cost_cents"),
+    ({"budget_cost_cents": -1}, "budget_cost_cents"),
     ({"budget_cost_cents": 1.5}, "budget_cost_cents"),
     ({"budget_cost_cents": True}, "budget_cost_cents"),
     ({"budget_currency": "USD"}, "budget_currency"),
@@ -93,6 +93,22 @@ def test_session_validation(env, kw, field):
         _session(store, repo, **kw)
     assert ei.value.field == field
     assert store.list_sessions() == []
+
+
+def test_a_session_with_no_budget_is_a_token_plan(env):
+    """0 cents is not a missing budget: it is a session with no limit (token
+    plan). Its budget can be raised later and go back to no limit."""
+    store, repo, *_ = env
+    sid = _session(store, repo, name="token-plan", budget_cost_cents=0)
+    assert store.get_session(sid)["budget_cost_cents"] == 0
+    # Nothing stops it because of money: no division by zero either.
+    r = store.record_event(sid, "llm_call", tokens_in=1_000_000, iteration=True)
+    assert r["budget_ratio"] == 0.0
+    # The budget can be raised (the resume form) and go back to no limit.
+    store.update_session_limits(sid, budget_cost_cents=500)
+    assert store.get_session(sid)["budget_cost_cents"] == 500
+    store.update_session_limits(sid, budget_cost_cents=0)
+    assert store.get_session(sid)["budget_cost_cents"] == 0
 
 
 def test_iteration_limit_is_configurable_without_migration(env, monkeypatch):

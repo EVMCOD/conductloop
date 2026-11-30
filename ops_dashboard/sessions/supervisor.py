@@ -117,7 +117,7 @@ class Supervisor:
         if not providers.flat_rate(s["provider"]) \
                 and self.store.model_price(s["provider"], s["model"]) is None:
             raise ResumeBlocked("price_missing", "set a price for this model first")
-        if s["cost_cents_est"] >= s["budget_cost_cents"]:
+        if s["budget_cost_cents"] > 0 and s["cost_cents_est"] >= s["budget_cost_cents"]:
             raise ResumeBlocked("budget_exhausted", "raise the budget first")
         if s["iterations"] >= s["max_iterations"]:
             raise ResumeBlocked("iteration_limit", "raise max_iterations first")

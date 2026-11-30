@@ -203,14 +203,14 @@ def test_create_session_validations_and_limits(api):
     assert st == 400 and r["field"] == "repo_path"                     # repo not marked
     call("POST", "/api/sessions/repos", {"path": repo})
     # Only the repository and the base branch have to be given; role, provider,
-    # model, key and budget default to what the chat uses
-    # (tests/test_sessions_use_chat_model.py).
+    # model and key default to what the chat uses, and the budget to 0 (no
+    # limit, token plan) — tests/test_sessions_use_chat_model.py.
     for missing in ("repo_path", "base_ref"):
         b = dict(base)
         b.pop(missing)
         st, r = call("POST", "/api/sessions", b)
         assert st == 400 and r["error"] == "validation_error" and r["field"] == missing, missing
-    for bad in ({"budget_cost_cents": 0}, {"budget_cost_cents": "10"}, {"budget_cost_cents": 1.5},
+    for bad in ({"budget_cost_cents": -1}, {"budget_cost_cents": "10"}, {"budget_cost_cents": 1.5},
                 {"max_iterations": 121}, {"max_iterations": 0}, {"provider": "evil"},
                 {"base_ref": "--upload-pack=x"}, {"scope_globs": "x"}):
         st, r = call("POST", "/api/sessions", {**base, **bad})
@@ -238,6 +238,23 @@ def test_create_session_validations_and_limits(api):
 
 
 # ── full flow: tasks, run, messages, events, diff, review ──────────────────
+def test_a_session_with_no_budget_at_all_is_a_token_plan(api):
+    """A budget of 0 cents is not a missing budget: it is a session with no
+    limit (token plan). The API accepts it and the session says so."""
+    call, repo = api["call"], str(api["repo"])
+    assert call("POST", "/api/sessions/repos", {"path": repo})[0] == 201
+    st, r = call("POST", "/api/sessions", {"role": "tp", "provider": "ollama", "model": "m",
+                                            "repo_path": repo, "base_ref": "main",
+                                            "budget_cost_cents": 0})
+    assert st == 201, r
+    s = r["session"]
+    assert s["budget_cost_cents"] == 0 and s["budget_eur"] == 0.0
+    # And a session with no budget at all is the same thing.
+    st, r = call("POST", "/api/sessions", {"role": "tp2", "provider": "ollama", "model": "m",
+                                            "repo_path": repo, "base_ref": "main"})
+    assert st == 201, r
+    assert r["session"]["budget_cost_cents"] == 0
+
 
 def test_full_flow_task_run_review_accept_never_merges(api):
     call = api["call"]
