@@ -1630,7 +1630,7 @@ def search(query: str, *, limit: int = 20, source: str | None = None,
                 titles = conn.execute(fsql + " ORDER BY mtime DESC LIMIT 5000", fparams).fetchall()
             scored = process.extract(query, [t["title"] for t in titles],
                                     scorer=fuzz.WRatio, limit=limit, score_cutoff=55)
-            for match_str, score, idx in scored:
+            for _match_str, score, idx in scored:
                 if score < 55: continue
                 t = titles[idx]
                 if t["id"] in seen_ids: continue

@@ -105,8 +105,8 @@ def ask_with_deadline(provider, system: str, messages: list[dict],
     fut = ex.submit(provider.ask, system, messages)
     try:
         return fut.result(timeout=seconds)
-    except _cf.TimeoutError:
-        raise TimeoutError(f"{getattr(provider, 'name', 'llm')} exceeded {seconds:.0f}s deadline")
+    except _cf.TimeoutError as e:
+        raise TimeoutError(f"{getattr(provider, 'name', 'llm')} exceeded {seconds:.0f}s deadline") from e
     finally:
         ex.shutdown(wait=False)
 
@@ -1043,8 +1043,8 @@ class OpenAIProvider(Provider):
     def _client(self):
         try:
             import openai
-        except ImportError:
-            raise RuntimeError("the openai package is required for the OpenAI-compatible provider")
+        except ImportError as e:
+            raise RuntimeError("the openai package is required for the OpenAI-compatible provider") from e
         # The SDK insists on a key; a local server ignores it.
         return openai.OpenAI(api_key=self.api_key or "local", base_url=self.base_url or None,
                              **_sdk_retry_kwargs())
@@ -1185,8 +1185,8 @@ class MiniMaxProvider(Provider):
         try:
             import openai
             return openai.OpenAI(api_key=self.api_key, base_url=self.base_url, **_sdk_retry_kwargs())
-        except ImportError:
-            raise RuntimeError("openai package required for MiniMax provider")
+        except ImportError as e:
+            raise RuntimeError("openai package required for MiniMax provider") from e
 
     @_retry_transient
     def ask(self, system: str, messages: list[dict], **kwargs) -> str:
@@ -1674,7 +1674,7 @@ def set_provider_key(provider: str, *, api_key: str | None = None,
 def list_providers_status() -> list[dict]:
     cfg = _load_config()
     out = []
-    for name, cls in [
+    for name, _cls in [
         ("anthropic", AnthropicProvider),
         ("openai",    OpenAIProvider),
         ("minimax",   MiniMaxProvider),

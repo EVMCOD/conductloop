@@ -40,10 +40,10 @@ def _model():
         return _MODEL
     try:
         from faster_whisper import WhisperModel
-    except ImportError:
+    except ImportError as e:
         raise RuntimeError(
             "faster-whisper not installed. Run: pip install faster-whisper"
-        )
+        ) from e
     name = os.environ.get("WHISPER_MODEL", "base")
     cache = str(_app_paths.path("models", "data/models"))
     os.makedirs(cache, exist_ok=True)

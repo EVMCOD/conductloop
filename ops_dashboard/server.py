@@ -1004,44 +1004,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     (date_range[0], date_range[1], int((qs.get("n") or ["30"])[0])),
                 ).fetchall()
             self._send(200, _json([dict(r) for r in rows]).encode(), "application/json")
-        elif path.startswith("/api/notes/") and path.endswith("/ai-action"):
-            try:
-                doc_id = int(path.split("/")[3])
-                self._notes_ai_action(doc_id)
-            except (ValueError, IndexError):
-                self._send(400, b'{"error":"bad doc id"}', "application/json")
-            return
-        elif path.startswith("/api/notes/") and path.endswith("/save"):
-            try:
-                doc_id = int(path.split("/")[3])
-                self._notes_save(doc_id)
-            except (ValueError, IndexError):
-                self._send(400, b'{"error":"bad doc id"}', "application/json")
-            return
-        elif path.startswith("/api/notes/") and "/ai-action" not in path and "/save" not in path and "/backlinks" not in path and "/links" not in path:
-            try:
-                doc_id = int(path.split("/")[3])
-                self._notes_get(doc_id)
-            except (ValueError, IndexError):
-                self._send(400, b'{"error":"bad doc id"}', "application/json")
-            return
-        elif path.startswith("/api/notes/") and path.endswith("/backlinks"):
-            try:
-                doc_id = int(path.split("/")[3])
-                self._notes_backlinks(doc_id)
-            except (ValueError, IndexError):
-                self._send(400, b'{"error":"bad doc id"}', "application/json")
-            return
-        elif path.startswith("/api/notes/") and path.endswith("/links"):
-            try:
-                doc_id = int(path.split("/")[3])
-                self._notes_links(doc_id)
-            except (ValueError, IndexError):
-                self._send(400, b'{"error":"bad doc id"}', "application/json")
-            return
-        elif path == "/api/backlinks/stats":
-            self._send(200, json.dumps(db.count_links()).encode(), "application/json")
-            return
         elif path == "/api/find":
             exact = (qs.get("path") or [""])[0]
             if exact:
@@ -1427,13 +1389,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
             brain.mark_lessons_used(lessons_used, "".join(full))  # L4
             # Persist (best-effort, atomic via save_conversation_turn — audit 2026-06-23)
             try:
-                conv_id = db.save_conversation_turn(
+                db.save_conversation_turn(
                     title=q[:80], user_content=q,
                     assistant_content="".join(full),
                     citations=citations, provider=meta["provider"], model=meta["model"],
                 )
             except Exception:
-                conv_id = None  # best-effort; SSE response already sent
+                pass  # best-effort; the SSE response was already sent
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as e:
@@ -1907,14 +1869,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     except Exception: pass
                 result = backlinks.run(doc_id=doc_id)
                 self._send(200, json.dumps(result).encode(), "application/json"); return
-            if re.match(r"^/api/notes/\d+/ai-action$", path) and self.command == "POST":
-                try: doc_id = int(path.split("/")[3])
-                except ValueError: self._send(400, b'{"error":"bad id"}', "application/json"); return
-                self._notes_ai_action(doc_id); return
-            if re.match(r"^/api/notes/\d+/save$", path) and self.command == "POST":
-                try: doc_id = int(path.split("/")[3])
-                except ValueError: self._send(400, b'{"error":"bad id"}', "application/json"); return
-                self._notes_save(doc_id); return
             if path == "/api/sentry/projects":
                 self._sentry_projects(); return
             if path == "/api/sentry/seed-mock":
@@ -2356,7 +2310,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
         from . import projects as proj_registry
         # Index all members by team
         all_teams = db.list_teams()
-        teams_by_id = {t["id"]: t for t in all_teams}
         members_by_team: dict[int, list[dict]] = {}
         for t in all_teams:
             members_by_team[t["id"]] = db.list_members(team_id=t["id"])
@@ -4623,61 +4576,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(500, json.dumps({"error": str(e)}).encode(), "application/json"); return
         self._send(200, body, "application/json; charset=utf-8",
                    headers={"Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*"})
-
-    def _notes_ai_action(self, doc_id: int) -> None:
-        """POST /api/notes/<id>/ai-action — run AI transformation on a note."""
-        if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        try: data = self._read_json()
-        except Exception: data = {}
-        action = data.get("action") or ""
-        target_lang = data.get("lang") or data.get("target_lang") or "en"
-        provider = data.get("provider") or None
-        from .indexers import note_ai
-        result = note_ai.run_action(doc_id, action, target_lang=target_lang, provider_name=provider)
-        _pe.send_result(self, result, 200, json.dumps(result, default=str).encode())
-
-    def _notes_save(self, doc_id: int) -> None:
-        """POST /api/notes/<id>/save — update note content."""
-        if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        try: data = self._read_json()
-        except Exception: data = {}
-        content = data.get("content") or ""
-        if not isinstance(content, str):
-            self._send(400, b'{"error":"content must be a string"}', "application/json"); return
-        ok = db.update_document_content(doc_id, content)
-        if not ok:
-            self._send(404, b'{"error":"doc not found"}', "application/json"); return
-        try:
-            db.add_activity("note_saved", f"Doc {doc_id} updated via dashboard")
-        except Exception:
-            pass
-        self._send(200, json.dumps({"ok": True, "doc_id": doc_id, "chars": len(content)}).encode(), "application/json")
-
-    def _notes_get(self, doc_id: int) -> None:
-        """GET /api/notes/<id> — fetch a single note (used by the editor)."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        row = db.get_document(doc_id)
-        if not row:
-            self._send(404, b'{"error":"not found"}', "application/json"); return
-        # Don't expose huge content in list views; this endpoint is for the editor so size is OK
-        self._send(200, json.dumps(row, default=str).encode(), "application/json")
-
-    def _notes_backlinks(self, doc_id: int) -> None:
-        """GET /api/notes/<id>/backlinks — docs that link TO this doc."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        links = db.get_backlinks(doc_id)
-        self._send(200, json.dumps({"doc_id": doc_id, "backlinks": links, "count": len(links)}).encode(), "application/json")
-
-    def _notes_links(self, doc_id: int) -> None:
-        """GET /api/notes/<id>/links — docs that this doc links TO."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        links = db.get_outgoing_links(doc_id)
-        self._send(200, json.dumps({"doc_id": doc_id, "links": links, "count": len(links)}).encode(), "application/json")
 
     def _digest_ai_summary_api(self) -> None:
         """GET /api/digest/ai-summary?date=YYYY-MM-DD — regenerate AI daily summary."""

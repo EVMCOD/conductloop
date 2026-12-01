@@ -24,6 +24,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_locale,  # the language the person chose (2026-11-10)
     routes_marks,  # the marks of the agents (2026-11-12)
     routes_media,  # image / video / speech generation (2026-10-23)
+    routes_notes,  # the notes: the editor, its links and its AI actions (task #22)
     routes_onboarding,  # /welcome: the first run
     routes_pairing,  # /pair: pairing a phone with this machine
     routes_projects,  # the state of a project: list, rollup and report (task #21)

@@ -58,13 +58,10 @@ ignore = ["E501", "E741", "E701", "E702", "B008", "B905", "E402", "S608"]
 # Legacy baseline (ratchet): pre-existing violations grandfathered per file so
 # the rules stay ON for new code. Remove entries as the code is cleaned up.
 # The round-3 fixes cleared cli.py/anomalies/digest/ga and the server.py F821
-# (dead/orphaned code). Remaining are cosmetic (unused locals, raise-from).
-[tool.ruff.lint.per-file-ignores]
-"ops_dashboard/server.py" = ["F841"]
-"ops_dashboard/boardroom.py" = ["B904"]
-"ops_dashboard/brain.py" = ["B904", "B007"]
-"ops_dashboard/db.py" = ["B007"]
-"ops_dashboard/voice.py" = ["B904"]
+# (dead/orphaned code). Task #22 cleared the rest — the server.py F841 (unused
+# locals), the B904 of boardroom/brain/voice (raise without from) and the B007
+# of brain/db (unused loop variables) — so the baseline is empty: there is no
+# per-file ignore left to grant, and a new one has to be earned.
 
 [tool.mypy]
 python_version = "3.13"

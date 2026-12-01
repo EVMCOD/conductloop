@@ -789,8 +789,8 @@ def _ask_with_deadline(provider, system: str, messages: list[dict], seconds: flo
     fut = ex.submit(provider.ask, system, messages)
     try:
         return fut.result(timeout=seconds)
-    except _cf.TimeoutError:
-        raise TimeoutError(f"{getattr(provider, 'name', 'llm')} exceeded {seconds:.0f}s deadline")
+    except _cf.TimeoutError as e:
+        raise TimeoutError(f"{getattr(provider, 'name', 'llm')} exceeded {seconds:.0f}s deadline") from e
     finally:
         ex.shutdown(wait=False)
 
