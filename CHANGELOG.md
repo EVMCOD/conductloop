@@ -2,6 +2,20 @@
 
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
+## 1.2.34 — 2026-12-01 — Token-plan mode, 3-step onboarding wizard, live progress & local apply
+
+### Ready for token plans and non-technical onboarding
+
+- **Token-plan mode (unlimited budget).** Sessions now accept `budget_cost_cents = 0` (Migration 44), removing the mandatory EUR budget gate when running on subscription/token plans.
+- **3-step onboarding wizard (`/wizard`).** A zero-jargon setup flow in Spanish and English: connect your AI provider (or auto-detect Ollama / Demo mode), optionally pick your notes folder, and start chatting immediately.
+
+### Live visibility, organized chats & one-click local apply
+
+- **Live subtask checklist (% and ETA) and per-agent status.** Code session cards in the chat now render structured progress bars, elapsed/remaining time, crossed-out completed subtasks, and live per-agent activity.
+- **Project chat groups and topic search.** Chat threads are automatically grouped by project with a real-time topic search filter in the sidebar.
+- **One-click Apply locally & hot-reload.** Apply a completed session's branch cleanly into your local repository with `POST /api/sessions/<sid>/apply-local`, plus an in-app "Update now" button for local source installs.
+- **Resilience fixes.** Smarter session slot management, exponential backoff on transient gateway errors, fast-path code delegation when a marked repo path is named, and fixed worktree pruning on session close.
+
 ## 1.2.33 — 2026-11-17 — The agent exam, and the runner that passes it
 
 ### The work of a task is not lost any more
