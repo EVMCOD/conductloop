@@ -81,6 +81,23 @@ class DryMergeResult:
     tree: str | None = None
 
 
+@dataclass
+class ApplyResult:
+    """What happened when a branch was merged into the base branch.
+
+    ``ok`` says it happened and ``commit`` is the commit the base branch
+    points at now. When it did not, ``error`` is the machine-readable reason
+    (``repo_dirty``, ``merge_conflict``, ``not_on_base``, ``no_branch``,
+    ``merge_failed``) and ``message`` says it in words.
+    """
+    ok: bool
+    commit: str = ""
+    fast_forward: bool = False
+    error: str = ""
+    message: str = ""
+    files: list[str] = field(default_factory=list)
+
+
 # ── git plumbing ────────────────────────────────────────────────────────────
 
 def _env() -> dict[str, str]:
@@ -104,8 +121,10 @@ def git_argv(*args: str) -> list[str]:
 
 def _git(cwd: str | Path, *args: str, check: bool = True, timeout: int = 60,
          config: tuple[str, ...] = (),
-         _commit: bool = False, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+         _commit: bool = False, stdin: str | None = None,
+         extra: frozenset[str] = frozenset()) -> subprocess.CompletedProcess[str]:
     allowed = _ALLOWED_GIT | _COMMIT_GIT if _commit else _ALLOWED_GIT
+    allowed = allowed | extra
     if not args or args[0] not in allowed:
         raise WorktreeError(f"git {args[0] if args else ''} is not allowed for sessions")
     cmd = git_argv(*[x for kv in config for x in ("-c", kv)], *args)
@@ -368,3 +387,71 @@ def list_session_worktrees(repo_path: str | Path, *,
             out.append({"path": str(p), "branch": wt["branch"].removeprefix("refs/heads/"),
                         "head": wt.get("HEAD", "")})
     return out
+
+
+# ── applying a branch to the local repository ──────────────────────────────
+# The person's own repository, their own branch, their own git: the merge
+# happens in the checkout they already have, on their click. "merge" is NOT in
+# the allow-list the agents use (they never merge anything): it is allowed
+# here, and only here.
+
+_MERGE_GIT = frozenset({"merge"})
+
+
+def current_branch(repo_path: str | Path) -> str:
+    """The branch the main checkout is on ('' when it is a detached HEAD)."""
+    repo = repo_toplevel(repo_path)
+    return _git(repo, "symbolic-ref", "--short", "HEAD", check=False).stdout.strip()
+
+
+def dirty_paths(repo_path: str | Path) -> list[str]:
+    """The paths that make the main checkout dirty (empty = a clean tree)."""
+    repo = repo_toplevel(repo_path)
+    out = _git(repo, "status", "--porcelain=v1", "-z", "--untracked-files=all").stdout
+    return [e[3:] for e in out.split("\0") if len(e) > 3]
+
+
+def apply_branch(repo_path: str | Path, base_ref: str, branch: str) -> ApplyResult:
+    """Merge ``branch`` into ``base_ref`` in the local repository. Never pushes.
+
+    The merge only happens when the checkout is on the base branch and its
+    working tree is clean: the person's repository is not touched while it
+    holds work of their own. A fast-forward is preferred; a clean merge is
+    allowed; a conflict aborts the merge and leaves the repository exactly as
+    it was (nothing is half-merged, nothing is lost).
+    """
+    repo = repo_toplevel(repo_path)
+    if not base_ref or base_ref.startswith("-") or not branch or branch.startswith("-"):
+        raise WorktreeError("refs are required")
+    base = base_ref.removeprefix("refs/heads/")
+    head = current_branch(repo)
+    if head != base:
+        return ApplyResult(False, error="not_on_base",
+                           message=(f"the repository is on {head or 'a detached HEAD'}, "
+                                    f"not on {base}"))
+    dirty = dirty_paths(repo)
+    if dirty:
+        return ApplyResult(False, error="repo_dirty",
+                           message="the repository has changes it has not committed",
+                           files=dirty[:20])
+    if _git(repo, "show-ref", "--verify", "--quiet", f"refs/heads/{branch}",
+            check=False).returncode != 0:
+        return ApplyResult(False, error="no_branch", message=f"the branch {branch} is gone")
+    # A fast-forward moves the base branch to the branch and nothing else.
+    ff = _git(repo, "merge", "--ff-only", branch, check=False, extra=_MERGE_GIT)
+    if ff.returncode == 0:
+        return ApplyResult(True, commit=_git(repo, "rev-parse", "HEAD").stdout.strip(),
+                           fast_forward=True)
+    # Not a fast-forward: a clean merge is allowed, a conflict is not.
+    merge = _git(repo, "merge", "--no-edit", branch, check=False, extra=_MERGE_GIT)
+    if merge.returncode == 0:
+        return ApplyResult(True, commit=_git(repo, "rev-parse", "HEAD").stdout.strip())
+    conflicts = _git(repo, "diff", "--name-only", "--diff-filter=U",
+                     check=False).stdout.split()
+    _git(repo, "merge", "--abort", check=False, extra=_MERGE_GIT)
+    if conflicts:
+        return ApplyResult(False, error="merge_conflict",
+                           message="the branch conflicts with the local repository",
+                           files=conflicts[:20])
+    return ApplyResult(False, error="merge_failed",
+                       message=(merge.stderr or merge.stdout or "git merge failed").strip()[:300])

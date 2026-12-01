@@ -731,6 +731,58 @@ def publish_session(handler, sid):
     return 200, {"ok": True, "branch": branch, "commits": info.ahead, "compare_url": url}
 
 
+# ── apply locally: the branch, into the repository the person already has ──
+
+@route("POST", "/api/sessions/<sid>/apply-local")
+def apply_local(handler, sid):
+    """POST /api/sessions/<sid>/apply-local — integrate the session's branch
+    into the base branch of the local repository, with one click.
+
+    The person's step, on their click, in their own repository: the merge is
+    local (nothing is pushed and nothing is fetched) and it only happens when
+    the repository is on the base branch with a clean working tree — their own
+    uncommitted work is never touched. A fast-forward is preferred and a clean
+    merge is allowed; a conflict aborts the merge and leaves the repository
+    exactly as it was.
+
+    When the merge works, the task is done, the session is closed (that frees
+    its slot) and the event says which commit the base branch points at now.
+    """
+    s = _session_or_404(sid)
+    branch, base, repo = s.get("branch") or "", s.get("base_ref") or "", s.get("repo_path") or ""
+    if not branch.startswith(worktrees.BRANCH_PREFIX) or not repo or not base:
+        raise ApiError(409, "invalid_state", "this session has no branch of its own to apply")
+    if s["status"] == "running":
+        raise ApiError(409, "still_running", "the session is still working; wait until it stops")
+    # The worktree must have committed its work: what is not committed is not
+    # in the branch, so the merge would apply half of the task.
+    if s.get("worktree_path") and os.path.isdir(s["worktree_path"]):
+        try:
+            info = worktrees.inspect(repo, s["worktree_path"], base)
+        except worktrees.WorktreeError:
+            info = None
+        if info is not None and info.dirty:
+            raise ApiError(409, "uncommitted", "the session left changes it did not commit",
+                           files=info.changed[:20])
+    res = worktrees.apply_branch(repo, base, branch)
+    if not res.ok:
+        raise ApiError(409, res.error, res.message, files=res.files)
+    st = _store()
+    task = st.in_flight_task(s["id"])
+    if task is not None and task["status"] == "needs_review":
+        summary = (task.get("result_summary") or "").strip()
+        note = f"applied locally: {res.commit[:7]}"
+        st.set_task_status(task["id"], s["id"], "done",
+                           result_summary=(summary + "\n\n" + note) if summary else note)
+    # The session is closed: its work is integrated, so it must not keep a
+    # concurrency slot while it waits for a review that is not coming.
+    st.set_session_status(s["id"], "closed")
+    st.record_event(s["id"], "session.applied_local",
+                    {"commit": res.commit, "branch": base, "session_branch": branch,
+                     "fast_forward": res.fast_forward})
+    return 200, {"ok": True, "commit": res.commit, "branch": base}
+
+
 # ── page (multi-agent PR 8) ─────────────────────────────────────────────────
 # /sessions serves web/sessions.html with a strict CSP: no inline script or
 # style, same-origin fetches only. All server data is rendered with
