@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import TypedDict
 
 # How long the answer of the reload travels before the process is replaced.
 # The socket dies with the process, so a browser that never saw the 200
@@ -36,7 +37,20 @@ GIT_TIMEOUT = 5
 
 # How long the commit on disk is remembered before git is asked again.
 HEAD_CACHE_SECONDS = 5.0
-_HEAD_CACHE = {"at": 0.0, "sha": ""}
+
+
+class _HeadCache(TypedDict):
+    """The last commit read from disk, and when it was read.
+
+    A typed dict (and not a plain one) so the two values keep their own
+    type: the clock is a float and the commit is a string.
+    """
+
+    at: float
+    sha: str
+
+
+_HEAD_CACHE: _HeadCache = {"at": 0.0, "sha": ""}
 
 
 def is_frozen() -> bool:

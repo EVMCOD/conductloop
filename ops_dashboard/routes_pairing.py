@@ -69,7 +69,9 @@ def lan_ips() -> list[str]:
         pass
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            ips.add(info[4][0])
+            # getaddrinfo types the sockaddr as a tuple of str|int; for
+            # AF_INET its first item is the address itself.
+            ips.add(str(info[4][0]))
     except Exception:
         pass
     return sorted(ip for ip in ips if ip and not ip.startswith("127."))
@@ -97,8 +99,8 @@ def tailscale_ips() -> list[str]:
             continue
     # Fallback: scan interfaces for the CGNAT range Tailscale assigns.
     try:
-        out = subprocess.run(["ifconfig"], capture_output=True, text=True, timeout=4).stdout
-        return re.findall(r"inet (100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+)", out)
+        ifconfig = subprocess.run(["ifconfig"], capture_output=True, text=True, timeout=4).stdout
+        return re.findall(r"inet (100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+)", ifconfig)
     except Exception:
         return []
 

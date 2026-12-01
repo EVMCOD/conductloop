@@ -375,7 +375,7 @@ class SessionStore:
         ``{"lessons": [...], "observations": [...]}`` — empty when the task
         started without any rule.
         """
-        empty = {"lessons": [], "observations": []}
+        empty: dict[str, list[int]] = {"lessons": [], "observations": []}
         try:
             with self._read() as c:
                 row = c.execute(

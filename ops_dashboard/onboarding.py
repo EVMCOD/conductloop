@@ -263,7 +263,10 @@ def connect_provider(provider: str, api_key: str | None = None) -> dict:
         model = state["model"]
         base_url = state["base_url"]
     else:
-        if not (api_key or "").strip():
+        # The key is checked with an explicit "is None" so the type checker
+        # knows it is a string from here on (the check itself is the same
+        # one as before: a missing or blank key is refused).
+        if api_key is None or not api_key.strip():
             raise ValueError("a key is needed")
         # The key goes to the keychain (or the encrypted file), never to
         # config.json in the open.

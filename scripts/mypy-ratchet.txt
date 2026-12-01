@@ -94,3 +94,11 @@ ops_dashboard/seed_agents.py
 ops_dashboard/connector_tools.py
 ops_dashboard/duty.py
 ops_dashboard/routes_duty.py
+ops_dashboard/routes_pairing.py
+ops_dashboard/routes_urls.py
+ops_dashboard/routes_projects.py
+ops_dashboard/routes_notes.py
+ops_dashboard/learning/impact.py
+ops_dashboard/chat_projects.py
+ops_dashboard/system_update.py
+ops_dashboard/routes_system.py
