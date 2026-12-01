@@ -15,6 +15,11 @@ Protection — the SAME gate every local write route uses today (server.py):
     user's browser drive this API): requests carrying a cross-site
     ``Origin`` / ``Sec-Fetch-Site`` are refused with 403 ``forbidden_origin``.
 
+``POST /api/sessions/close-idle`` is stricter than the rest: it closes every
+session that is waiting for a human, so it is for the owner at the machine
+alone (loopback; 403 ``local_only`` otherwise) and a browser with a session
+has to echo the CSRF token (403 ``csrf_token_missing`` otherwise).
+
 Responses never contain key values (sessions only store ``key_ref``) and every
 JSON body is passed through ``limits.redact`` as a last line of defence.
 Errors are stable JSON: ``{"ok": false, "error": <code>, "message": …}``;
@@ -103,6 +108,36 @@ def _origin_ok(handler) -> bool:
         return False
     host = (handler.headers.get("Host") or "").lower()
     return bool(host) and urlparse(origin).netloc.lower() == host
+
+
+def _is_local(handler) -> bool:
+    """True when the request comes from this machine (loopback).
+
+    The same test every other local-only write uses (``routes_system``):
+    a header that says otherwise (``X-Forwarded-For`` / ``X-Relay``) makes the
+    request remote, whatever the socket says.
+    """
+    try:
+        return bool(handler._is_local())
+    except Exception:
+        return False
+
+
+def _csrf_ok(handler) -> bool:
+    """The double-submit echo, when the browser has a session.
+
+    Without a session (the desktop app: nobody logs in) there is no cookie to
+    echo and loopback is the trust boundary. With one, the token has to come
+    back in the header, or a page from another origin could close the
+    sessions through the owner's own browser.
+    """
+    try:
+        cookie = handler._get_cookie("ops_csrf", "")
+    except Exception:
+        return True
+    if not cookie:
+        return True
+    return handler.headers.get("X-CSRF-Token", "") == cookie
 
 
 def _body(handler) -> dict:
@@ -533,6 +568,82 @@ def release_claims(handler):
     return 200, {"ok": True, "released": n}
 
 
+def _close_one(st: SessionStore, s: dict, *, event: dict | None = None) -> dict:
+    """Close one session: stop it, give its task back, close it, prune its
+    worktree. The answer says what happened to the worktree.
+
+    Shared by the close of one session and the close of all the idle ones, so
+    both leave the same things behind (and clean the same worktrees).
+    """
+    sup = supervisor()
+    if not sup.stop(s["id"]):
+        raise ApiError(409, "invalid_state", "session did not stop in time; retry")
+    t = st.in_flight_task(s["id"])
+    if t is not None and t["status"] in ("claimed", "running"):
+        st.set_task_status(t["id"], s["id"], "queued",
+                           result_summary="returned to the queue: session closed")
+    st.set_session_status(s["id"], "closed")
+    st.record_event(s["id"], "session.closed", event or {"by": "user"})
+    # Prune the worktree when it is clean and has no commits to review.
+    # Without this, every session left a full clone and a cl/<role>/<id>
+    # branch behind, forever (worktrees.prune had no caller at all).
+    worktree_kept = s["worktree_path"]
+    pruned = None
+    if s.get("worktree_path") and s.get("repo_path"):
+        try:
+            # The module is already imported at the top of this file: a
+            # relative import of "..sessions" from here is beyond the top
+            # level package, and it raised ImportError — swallowed by the
+            # except below, so the worktree was never pruned.
+            res = worktrees.prune(s["repo_path"], s["worktree_path"],
+                                   s.get("base_ref") or "HEAD")
+            pruned = res.reason
+            if res.removed:
+                worktree_kept = None
+        except Exception as e:
+            pruned = f"kept: {e}"
+    return {"worktree_kept": worktree_kept, "worktree_prune": pruned}
+
+
+# The sessions that are waiting for a human: they hold nothing and work on
+# nothing, so they can be closed all at once.
+IDLE_CLOSABLE_STATUSES = ("idle", "stalled", "waiting_human")
+
+
+@route("POST", "/api/sessions/close-idle")
+def close_idle_sessions(handler):
+    """POST /api/sessions/close-idle — close every session that is waiting
+    for a human and has nothing running.
+
+    One click instead of one click per session: the sessions that are
+    ``idle``, ``stalled`` or ``waiting_human`` and have no task ``claimed``
+    or ``running`` are closed, exactly as if each one had been closed by
+    hand (the same events, the same worktree pruning). The ones that are
+    working are left alone: a session with a task in flight is not idle.
+
+    Only the owner at this machine may do it (loopback), and a browser with
+    a session has to echo the CSRF token: closing sessions is a write.
+    """
+    if not _is_local(handler):
+        raise ApiError(403, "local_only", "only the owner at this machine can close sessions")
+    if not _csrf_ok(handler):
+        raise ApiError(403, "csrf_token_missing", "csrf token missing or invalid")
+    st = _store()
+    working = st.sessions_with_working_tasks()
+    closed = 0
+    for s in st.list_sessions():
+        if s["status"] not in IDLE_CLOSABLE_STATUSES:
+            continue
+        if int(s["id"]) in working:
+            continue        # it has a task in flight: it is not idle
+        try:
+            _close_one(st, s, event={"by": "user", "bulk": "close_idle"})
+        except ApiError:
+            continue        # it did not stop in time: it stays as it was
+        closed += 1
+    return 200, {"ok": True, "closed": closed}
+
+
 @route("GET", "/api/sessions/<sid>")
 def session_detail(handler, sid):
     s = _session_or_404(sid)
@@ -573,36 +684,9 @@ def close_session(handler, sid):
     s = _session_or_404(sid)
     if s["status"] in ("closed", "failed"):
         raise ApiError(409, "invalid_state", f"session is already {s['status']}")
-    sup = supervisor()
-    if not sup.stop(s["id"]):
-        raise ApiError(409, "invalid_state", "session did not stop in time; retry")
     st = _store()
-    t = st.in_flight_task(s["id"])
-    if t is not None and t["status"] in ("claimed", "running"):
-        st.set_task_status(t["id"], s["id"], "queued",
-                           result_summary="returned to the queue: session closed")
-    st.set_session_status(s["id"], "closed")
-    st.record_event(s["id"], "session.closed", {"by": "user"})
-    # Prune the worktree when it is clean and has no commits to review.
-    # Without this, every session left a full clone and a cl/<role>/<id>
-    # branch behind, forever (worktrees.prune had no caller at all).
-    worktree_kept = s["worktree_path"]
-    pruned = None
-    if s.get("worktree_path") and s.get("repo_path"):
-        try:
-            # The module is already imported at the top of this file: a
-            # relative import of "..sessions" from here is beyond the top
-            # level package, and it raised ImportError — swallowed by the
-            # except below, so the worktree was never pruned.
-            res = worktrees.prune(s["repo_path"], s["worktree_path"],
-                                   s.get("base_ref") or "HEAD")
-            pruned = res.reason
-            if res.removed:
-                worktree_kept = None
-        except Exception as e:
-            pruned = f"kept: {e}"
-    return 200, {"ok": True, "session": _public_session(st.get_session(s["id"]) or {}),
-                 "worktree_kept": worktree_kept, "worktree_prune": pruned}
+    out = _close_one(st, s)
+    return 200, {"ok": True, "session": _public_session(st.get_session(s["id"]) or {}), **out}
 
 
 @route("POST", "/api/sessions/<sid>/resume")

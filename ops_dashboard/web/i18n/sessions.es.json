@@ -138,6 +138,9 @@
     "advanced": "Avanzado: rol, modelo, clave, presupuesto",
     "uses": "Usa {0} · {1} con la clave que usa el chat.",
     "uses_flat": "Usa {0} · {1} con la clave que usa el chat. Tarifa plana: no hace falta precio por token; el límite son las iteraciones.",
-    "uses_none": "Todavía no hay ninguna IA configurada: añade antes una clave en Conectar IA."
+    "uses_none": "Todavía no hay ninguna IA configurada: añade antes una clave en Conectar IA.",
+    "close_idle": "Cerrar sesiones inactivas",
+    "close_idle_confirm": "¿Cerrar todas las sesiones que te esperan y no tienen nada en marcha? Sus worktrees se conservan.",
+    "closed_n": "Se han cerrado {0} sesiones."
   }
 }

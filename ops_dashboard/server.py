@@ -21,7 +21,6 @@ from rich.console import Console
 
 from . import (
     db,
-    projects,
     system_update,  # noqa: F401  (captures the commit this process boots from)
 )
 from . import provider_errors as _pe
@@ -419,24 +418,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path.startswith("/icons/"):
             # Serve inline SVG icons
             self._send(404, b"not found")
-        elif path == "/api/projects":
-            self._send(200, _json(projects.all_projects_summary()).encode(), "application/json")
         elif path in ("/ai", "/agents", "/runs", "/setup", "/brain", "/servers", "/credentials"):
             page = STATIC_DIR / (path.lstrip("/") + ".html")
             if page.exists():
                 self._send(200, page.read_bytes(), "text/html; charset=utf-8")
             else:
                 self._send(404, b"not found", "text/plain")
-        elif path == "/api/project":
-            name = (qs.get("name") or [""])[0]
-            if not name:
-                self._send(400, b'{"error":"missing name"}', "application/json")
-                return
-            roll = projects.rollup(name)
-            if not roll:
-                self._send(404, b'{"error":"not found"}', "application/json")
-                return
-            self._send(200, _json(roll).encode(), "application/json")
         elif path == "/api/playbook":
             name = (qs.get("name") or [""])[0]
             if not name:
@@ -977,61 +964,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path == "/api/voice/available":
             from . import voice
             self._send(200, json.dumps({"available": voice.is_available()}).encode(), "application/json")
-        elif path == "/api/project_report":
-            from urllib.parse import parse_qs, urlparse
-
-            from . import db as _db
-            from . import projects as _projects_mod
-            qs = parse_qs(urlparse(self.path).query)
-            key = (qs.get("key") or [""])[0]
-            if not key:
-                self._send(400, b'{"error":"key required"}', "application/json")
-                return
-            d = _projects_mod.rollup(key)
-            if not d:
-                self._send(404, b'{"error":"not found"}', "application/json")
-                return
-            p = d["project"]
-            md = []
-            md.append(f"# {p['name']} — Status report")
-            md.append("")
-            md.append(f"_Auto-generated {datetime.now().strftime('%Y-%m-%d %H:%M')}_")
-            md.append("")
-            md.append("## Phase")
-            md.append("")
-            md.append(f"**{p.get('is_parent') and 'Parent project' or 'Standalone project'}**")
-            if p.get("children"):
-                md.append("")
-                md.append("Sub-products:")
-                for c in p["children"]:
-                    md.append(f"- `{c}`")
-            md.append("")
-            md.append("## URLs")
-            md.append("")
-            if d["urls"]:
-                ok = sum(1 for u in d["urls"] if u["ok"])
-                md.append(f"**{ok}/{len(d['urls'])} up**")
-                md.append("")
-                for u in d["urls"]:
-                    icon = "🟢" if u["ok"] else "🔴"
-                    md.append(f"- {icon} **{u['name']}** ({u['status_code']}) — {u['url']}")
-            else:
-                md.append("_no URLs configured_")
-            md.append("")
-            md.append("## Repositories")
-            md.append("")
-            if d["repos"]:
-                for r in d["repos"]:
-                    md.append(f"- 📁 **{r['name']}** — `{r['path']}`")
-            else:
-                md.append("_no repos on disk_")
-            md.append("")
-            md.append(f"## Mentioned in {len(d['docs'])} docs")
-            md.append("")
-            for doc in d["docs"][:15]:
-                md.append(f"- [{doc['title'] or doc['path'].split('/')[-1]}]({doc['path']})")
-            md.append("")
-            self._send(200, ("\n".join(md)).encode("utf-8"), "text/markdown; charset=utf-8")
         elif path.startswith("/api/ideas/"):
             self._idea_action(path[len("/api/ideas/"):])
         elif path == "/api/skills":

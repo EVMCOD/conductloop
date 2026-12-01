@@ -36,6 +36,9 @@
       create: 'Create', inbox: 'Messages to you', load_more: 'Load more', sessions: 'Sessions',
       no_sessions: 'No sessions yet. Mark a repository and create one.',
       running_count: '{0} running (max {1})',
+      close_idle: 'Close idle sessions',
+      close_idle_confirm: 'Close every session that is waiting for you and has nothing running? Their worktrees are kept.',
+      closed_n: '{0} sessions closed.',
       start: 'Start', stop: 'Stop', close: 'Close', resume: 'Resume', open: 'Open',
       spent: 'Spent', of: 'of', token_plan: 'Token Plan (no limit)',
       incl_est: 'includes estimates', real_usage: 'real usage',
@@ -107,6 +110,9 @@
       create: 'Crear', inbox: 'Mensajes para ti', load_more: 'Cargar más', sessions: 'Sesiones',
       no_sessions: 'Aún no hay sesiones. Marca un repositorio, pon un precio y crea una.',
       running_count: '{0} en marcha (máx. {1})',
+      close_idle: 'Cerrar sesiones inactivas',
+      close_idle_confirm: '¿Cerrar todas las sesiones que te esperan y no tienen nada en marcha? Sus worktrees se conservan.',
+      closed_n: 'Se han cerrado {0} sesiones.',
       start: 'Arrancar', stop: 'Parar', close: 'Cerrar', resume: 'Reanudar', open: 'Abrir',
       spent: 'Gastado', of: 'de', token_plan: 'Token Plan (sin límite)',
       incl_est: 'incluye estimaciones', real_usage: 'uso real',
@@ -734,6 +740,16 @@
       await refresh(true);
       await select(d.session.id);
     }, { selector: 's-provider' }));
+    // One click instead of one click per session: close every session that is
+    // waiting for a human and has nothing running. The server refuses it
+    // from anywhere but this machine (and asks the browser for the CSRF
+    // token), so the button is a shortcut, not a new door.
+    $('close-idle').addEventListener('click', guarded($('action-error'), async function () {
+      if (!(await confirmBox(t('close_idle_confirm')))) return;
+      var d = await api('POST', '/api/sessions/close-idle');
+      showInfo($('action-error'), t('closed_n', d.closed));
+      await refresh(true);
+    }));
     $('resume-form').addEventListener('submit', guarded($('detail-error'), submitResume, { selector: 's-provider' }));
     $('resume-cancel').addEventListener('click', function () { show($('resume-form'), false); });
     $('task-form').addEventListener('submit', guarded($('detail-error'), async function () {

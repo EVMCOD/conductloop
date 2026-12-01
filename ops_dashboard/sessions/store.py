@@ -312,6 +312,24 @@ class SessionStore:
                 f"AND t.status IN ({_WORKING_SQL})) ORDER BY s.updated_at, s.id").fetchall()
         return [dict(r) for r in rows]
 
+    def sessions_with_working_tasks(self) -> set[int]:
+        """The sessions that have a task in flight (claimed or running).
+
+        A session with work in flight is working, whatever its own status
+        says, so it must not be closed behind the task's back: the task goes
+        back to the queue and the work is lost. A task counts for the session
+        that owns it and for the session it was assigned to.
+        """
+        with self._read() as c:
+            rows = c.execute(
+                "SELECT DISTINCT owner_session_id AS sid FROM session_tasks "
+                f"WHERE status IN ({_WORKING_SQL}) AND owner_session_id IS NOT NULL "
+                "UNION "
+                "SELECT DISTINCT assigned_session_id AS sid FROM session_tasks "
+                f"WHERE status IN ({_WORKING_SQL}) AND assigned_session_id IS NOT NULL"
+            ).fetchall()
+        return {int(r[0]) for r in rows}
+
     def make_room(self, *, limit: int = 1) -> list[int]:
         """Close the oldest idle sessions to make room for a new one.
 

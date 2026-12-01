@@ -26,6 +26,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_media,  # image / video / speech generation (2026-10-23)
     routes_onboarding,  # /welcome: the first run
     routes_pairing,  # /pair: pairing a phone with this machine
+    routes_projects,  # the state of a project: list, rollup and report (task #21)
     routes_servers,  # what the product can talk to, and to whom (2026-10-24)
     routes_system,  # "Actualizar ahora": new code on disk, and the restart
     routes_urls,  # the health of the URLs the app watches (task #20)

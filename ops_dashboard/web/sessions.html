@@ -101,7 +101,10 @@
       <div class="card">
         <div class="row between">
           <h2 data-i18n="sessions.sessions">Sessions</h2>
-          <span class="hint" id="running-count"></span>
+          <div class="row">
+            <span class="hint" id="running-count"></span>
+            <button type="button" class="ghost small" id="close-idle" data-i18n="sessions.close_idle">Close idle sessions</button>
+          </div>
         </div>
         <div class="error" id="action-error" hidden></div>
         <div id="sessions" class="sessions"></div>

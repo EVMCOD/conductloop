@@ -138,6 +138,9 @@
     "advanced": "Advanced: role, model, key, budget",
     "uses": "Uses {0} · {1} with the key the chat uses.",
     "uses_flat": "Uses {0} · {1} with the key the chat uses. Flat-rate plan: no price per token needed; the limit is the number of iterations.",
-    "uses_none": "No AI is set up yet: add a key in Connect AI first."
+    "uses_none": "No AI is set up yet: add a key in Connect AI first.",
+    "close_idle": "Close idle sessions",
+    "close_idle_confirm": "Close every session that is waiting for you and has nothing running? Their worktrees are kept.",
+    "closed_n": "{0} sessions closed."
   }
 }
