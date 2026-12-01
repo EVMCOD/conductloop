@@ -60,13 +60,20 @@ def looks_like_code(message: str) -> bool:
 def is_code_task(provider: Any, message: str) -> bool:
     """Whether ``message`` asks to change code in a repository.
 
-    Only asks the model when the textual filter matches; a model that does not
-    answer in time (or fails) leaves the message in the chat.
+    Only asks the model when the textual filter matches; if the message
+    explicitly names a marked repository path alongside code files, classify
+    it directly without risking a slow/flaky classifier round trip.
     """
     if not looks_like_code(message):
         return False
     if getattr(provider, "name", "") == "mock":
         return False
+    text = message or ""
+    if _FILE.search(text):
+        for r in _repos():
+            rp = r.get("repo_path") or ""
+            if rp and rp in text:
+                return True
     from . import brain
 
     try:
