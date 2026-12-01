@@ -86,6 +86,9 @@
     "search_threads": "Buscar chats por tema",
     "search_clear": "Quitar el filtro",
     "search_none": "Ningún chat coincide con la búsqueda.",
-    "project_general": "General"
+    "project_general": "General",
+    "code_apply_local": "Aplicar en local",
+    "code_applying": "Aplicando…",
+    "code_applied": "Aplicado ({sha}) en {branch}"
   }
 }

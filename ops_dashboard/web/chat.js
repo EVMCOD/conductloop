@@ -560,12 +560,14 @@
       '<ul class="code-steps"></ul>' +
       '<div class="code-report md" hidden></div><div class="code-error" hidden></div>' +
       '<div class="code-actions" hidden><button type="button" class="code-diff-btn"></button>' +
+      '<button type="button" class="code-apply-btn"></button>' +
       '<button type="button" class="code-publish-btn"></button>' +
       '<a class="code-pr" hidden target="_blank" rel="noopener noreferrer"></a>' +
       '<a class="code-open" href="/sessions"></a></div><pre class="code-diff" hidden></pre></div>');
     node.querySelector('.code-title').textContent = t('chat.code_title',
       { id: info.session_id, repo: n(info.repo_name), branch: n(info.branch) });
     node.querySelector('.code-diff-btn').textContent = t('chat.code_view_changes');
+    node.querySelector('.code-apply-btn').textContent = t('chat.code_apply_local');
     node.querySelector('.code-publish-btn').textContent = t('chat.code_publish');
     node.querySelector('.code-open').textContent = t('chat.code_open_sessions');
     block.node.querySelector('.msg-body').appendChild(node);
@@ -588,6 +590,20 @@
         pre.hidden = false; diffBtn.textContent = t('chat.code_hide_changes');
       } catch (e) { codeError(node, e.message); }
     });
+    var applyBtn = node.querySelector('.code-apply-btn');
+    if (applyBtn) {
+      applyBtn.addEventListener('click', async function () {
+        applyBtn.disabled = true; applyBtn.textContent = t('chat.code_applying');
+        try {
+          var d = await sessionsApi('POST', '/api/sessions/' + sid + '/apply-local');
+          var sha = (d.commit || '').slice(0, 7);
+          applyBtn.textContent = t('chat.code_applied', { sha: sha, branch: d.branch || '' });
+          window.dispatchEvent(new Event('focus'));
+        } catch (e) {
+          applyBtn.disabled = false; applyBtn.textContent = t('chat.code_apply_local'); codeError(node, e.message);
+        }
+      });
+    }
     var pub = node.querySelector('.code-publish-btn');
     pub.addEventListener('click', async function () {
       pub.disabled = true; pub.textContent = t('chat.code_publishing');

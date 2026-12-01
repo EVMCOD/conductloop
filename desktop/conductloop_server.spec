@@ -61,7 +61,11 @@ datas = pkg_datas + [
 hidden = (
     pkg_hidden
     + _pkg_submodules
-    + ["typer", "rich", "httpx", "segno", "sqlite3"]
+    + [
+        "typer", "rich", "httpx", "segno", "sqlite3",
+        "ops_dashboard.routes_system", "ops_dashboard.system_update",
+        "ops_dashboard.chat_projects", "ops_dashboard.sessions.plans",
+    ]
 )
 
 # The local embedding engine: ONNX instead of torch, so the app embeds

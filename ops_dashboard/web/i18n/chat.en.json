@@ -86,6 +86,9 @@
     "search_threads": "Search chats by topic",
     "search_clear": "Clear the filter",
     "search_none": "No chat matches the search.",
-    "project_general": "General"
+    "project_general": "General",
+    "code_apply_local": "Apply locally",
+    "code_applying": "Applying…",
+    "code_applied": "Applied ({sha}) to {branch}"
   }
 }
