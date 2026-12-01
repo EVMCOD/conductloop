@@ -38,6 +38,7 @@
     "agent_many": "{n} agentes",
     "queued": "En cola",
     "thinking": "Pensando",
+    "writing": "Escribiendo",
     "done_in": "Hecho · {s}s",
     "done": "Hecho",
     "failed": "Falló",

@@ -63,6 +63,18 @@ def test_the_model_decides_only_after_the_filter():
     assert not code_delegate.is_code_task(brain.MockProvider(), TASK)
 
 
+def test_a_database_without_the_sessions_tables_does_not_break_the_chat(tmp_path, monkeypatch):
+    """An old install, or a restore that did not finish, has no session_repos
+    table. The chat asks for the marked repositories on every message that
+    names a file: the answer must not take the whole turn down."""
+    import ops_dashboard.db as _db
+
+    monkeypatch.setattr(_db, "DB_PATH", tmp_path / "old.db")
+    p = _Answers("CODE")
+    assert code_delegate.is_code_task(p, TASK) and p.asked == 1
+    assert code_delegate.pick_repo(TASK) is None
+
+
 def test_the_repository_is_the_marked_one(monkeypatch):
     repos = [{"repo_path": "/w/mosaic", "enabled": 1, "updated_at": 5},
              {"repo_path": "/w/tidepool", "enabled": 1, "updated_at": 9}]

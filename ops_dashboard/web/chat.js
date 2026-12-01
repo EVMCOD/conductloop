@@ -637,8 +637,10 @@
     function agoText(ts) {
       if (!ts) return '';
       var secs = Math.max(0, Math.floor(Date.now() / 1000 - ts));
-      if (secs < 60) return ' · hace ' + secs + 's';
-      return ' · hace ' + Math.floor(secs / 60) + 'm ' + (secs % 60) + 's';
+      // The words come from the dictionary: the card of a code session used
+      // to say "hace 5s" in a page that speaks the person's language.
+      var text = secs < 60 ? secs + 's' : Math.floor(secs / 60) + 'm ' + (secs % 60) + 's';
+      return ' · ' + t('chat.agent_ago', { s: text });
     }
     // The checklist of the task: how far along it is, how long it has been
     // running and how much is left, from the pace of the finished steps.
@@ -857,7 +859,7 @@
         break;
       case 'agent_delta':
         c = block.cards[evt.agent];
-        if (c) { if (!c.writing) { c.writing = true; setStatus(c, 'working', 'Writing'); } c.out.add(evt.content); touchAgent(c, evt.content); }
+        if (c) { if (!c.writing) { c.writing = true; setStatus(c, 'working', t('chat.writing')); } c.out.add(evt.content); touchAgent(c, evt.content); }
         break;
       case 'agent_done':
         c = block.cards[evt.agent];

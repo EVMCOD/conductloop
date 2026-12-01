@@ -89,9 +89,21 @@ def is_code_task(provider: Any, message: str) -> bool:
 
 
 def _repos() -> list[dict]:
+    """The repositories marked for code sessions.
+
+    A database without the sessions tables (an old install, a restore that
+    did not finish) must not break the chat: no marked repositories, and the
+    message stays a chat message. The chat asks this for every message that
+    names a file, so an exception here took the whole turn down.
+    """
     from .sessions.store import SessionStore
 
-    return [r for r in SessionStore().list_repos() if r.get("enabled", 1)]
+    try:
+        rows = SessionStore().list_repos()
+    except Exception:
+        log.info("the marked repositories could not be read", exc_info=True)
+        return []
+    return [r for r in rows if r.get("enabled", 1)]
 
 
 def pick_repo(message: str) -> dict | None:

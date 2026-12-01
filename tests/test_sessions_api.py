@@ -409,13 +409,18 @@ def test_stalled_resumes_only_with_explicit_confirmation(api):
     call("POST", f"/api/sessions/{sid}/stop")
 
 
-def test_close_returns_task_and_keeps_worktree(api):
+def test_close_returns_task_and_prunes_the_worktree(api):
+    """A session with nothing to review leaves no copy of the repository
+    behind: the worktree and its cl/<role>/<id> branch go with it."""
     call = api["call"]
     sid = _setup(api)
     det = call("GET", f"/api/sessions/{sid}")[1]
     wt = det["worktree"]["path"]
     st, r = call("POST", f"/api/sessions/{sid}/close")
-    assert st == 200 and r["session"]["status"] == "closed" and os.path.isdir(wt)
+    assert st == 200 and r["session"]["status"] == "closed"
+    assert r["worktree_prune"] == "removed: clean and no commits"
+    assert r["worktree_kept"] is None
+    assert not os.path.isdir(wt)
     assert call("POST", f"/api/sessions/{sid}/close")[1]["error"] == "invalid_state"
     assert call("POST", f"/api/sessions/{sid}/messages", {"body": "hi"})[0] == 409
 

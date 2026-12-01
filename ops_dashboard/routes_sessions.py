@@ -590,9 +590,12 @@ def close_session(handler, sid):
     pruned = None
     if s.get("worktree_path") and s.get("repo_path"):
         try:
-            from ..sessions import worktrees as _wt
-            res = _wt.prune(s["repo_path"], s["worktree_path"],
-                            s.get("base_ref") or "HEAD")
+            # The module is already imported at the top of this file: a
+            # relative import of "..sessions" from here is beyond the top
+            # level package, and it raised ImportError — swallowed by the
+            # except below, so the worktree was never pruned.
+            res = worktrees.prune(s["repo_path"], s["worktree_path"],
+                                   s.get("base_ref") or "HEAD")
             pruned = res.reason
             if res.removed:
                 worktree_kept = None

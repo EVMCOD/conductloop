@@ -333,6 +333,24 @@ def test_the_chat_page_has_no_words_hardcoded_in_english():
     assert "t('chat.agent_one'" in js
 
 
+def test_the_code_session_card_speaks_the_chosen_language():
+    """The card of a code session had words of its own: "hace 5s" (Spanish)
+    and "Writing" (English), in a page that speaks the person's language."""
+    js = (WEB / "chat.js").read_text()
+    assert "' · hace '" not in js
+    assert '" · hace "' not in js
+    assert "'Writing'" not in js
+    assert '"Writing"' not in js
+    assert "t('chat.agent_ago'" in js
+    assert "t('chat.writing')" in js
+    # and the words it needs are there, in both languages
+    en = json.loads((WEB / "i18n" / "chat.en.json").read_text())["chat"]
+    es = json.loads((WEB / "i18n" / "chat.es.json").read_text())["chat"]
+    assert en["writing"] == "Writing"
+    assert es["writing"] == "Escribiendo"
+    assert "{s}" in en["agent_ago"] and "{s}" in es["agent_ago"]
+
+
 def test_the_app_frame_speaks_the_chosen_language():
     """The frame of the app (the bar, the tree, the toolbar) is what every
     screen sits in: if it stays in English, choosing a language looks broken.

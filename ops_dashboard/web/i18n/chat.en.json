@@ -38,6 +38,7 @@
     "agent_many": "{n} agents",
     "queued": "Queued",
     "thinking": "Thinking",
+    "writing": "Writing",
     "done_in": "Done · {s}s",
     "done": "Done",
     "failed": "Failed",
