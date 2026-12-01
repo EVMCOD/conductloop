@@ -141,6 +141,8 @@ pytest -m "not live"                # hermetic test suite (what CI runs)
 
 Tests marked `live` need the network or real credentials; they never run by default or in CI.
 
+While the app runs from a checkout (`python3 -m ops_dashboard`), it keeps an eye on the commit it booted from: when the code on disk is newer, a quiet **Update now** pill appears in the nav bar, and pressing it restarts the server into the new commit and reloads the page. The two routes behind it are `GET /api/system/update-status` and `POST /api/system/reload`, both for the owner at the machine only. The packaged desktop app updates itself and never reloads.
+
 #### Layout
 ```
 ops_dashboard/          Python package: server.py (HTTP API + UI), cli.py (typer CLI),

@@ -19,7 +19,11 @@ from pathlib import Path
 import typer
 from rich.console import Console
 
-from . import db, projects
+from . import (
+    db,
+    projects,
+    system_update,  # noqa: F401  (captures the commit this process boots from)
+)
 from . import provider_errors as _pe
 from .indexers import live_urls
 from .logging_setup import get_logger

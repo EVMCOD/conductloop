@@ -156,6 +156,122 @@
     document.body.insertAdjacentHTML('afterbegin', svg);
   }
 
+  // ── "Actualizar ahora": there is new code on disk ─────────────────────
+  // The server knows the commit it booted from and the commit that is on
+  // disk right now. When they differ, the code running is old: this pill
+  // offers the restart that picks the new code up (the server replaces
+  // itself with a fresh process). It sits in the head of the nav bar, on
+  // every page, and stays hidden until there is something to update.
+  var UPDATE_POLL_MS = 30000;   // how often the server is asked
+  var UPDATE_WAIT_MS = 400;     // how often the restart is waited for
+  var UPDATE_TRIES = 150;       // ~1 minute before giving up and reloading
+
+  function updatePillHtml() {
+    return '<button class="update-pill" id="update-pill" type="button" hidden' +
+      ' title="Update now" aria-label="Update now"' +
+      ' data-i18n-title="common.update_now" data-i18n-label="common.update_now">' +
+      icon('runs') + '<span class="update-pill-text" data-i18n="common.update_now">Update now</span>' +
+      '</button>';
+  }
+
+  function updatePill() {
+    return document.getElementById('update-pill');
+  }
+
+  function say(el, key) {
+    if (!el) return;
+    if (window._i18n && window._i18n.t) {
+      try {
+        var text = window._i18n.t(key);
+        // A dictionary that has not arrived yet answers with the key: keep
+        // the word that is already on the button instead.
+        if (text && text !== key) el.textContent = text;
+      } catch (e) { /* keep the text */ }
+    }
+  }
+
+  function csrfToken() {
+    var m = document.cookie.match(/(?:^|;\s*)ops_csrf=([^;]+)/);
+    if (!m) return '';
+    try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+  }
+
+  function showUpdatePill(show) {
+    var pill = updatePill();
+    if (pill) pill.hidden = !show;
+  }
+
+  function checkForUpdate() {
+    if (!updatePill()) return;
+    fetch('/api/system/update-status', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (s) {
+        if (!s) return;
+        showUpdatePill(!!(s.update_available && s.can_reload));
+      })
+      .catch(function () { /* the server is busy or gone: ask again later */ });
+  }
+
+  function reloadNow() {
+    var pill = updatePill();
+    if (!pill || pill.disabled) return;
+    pill.disabled = true;
+    say(pill.querySelector('.update-pill-text'), 'common.updating');
+    var headers = { 'Content-Type': 'application/json' };
+    var token = csrfToken();
+    if (token) headers['X-CSRF-Token'] = token;
+    fetch('/api/system/reload', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: headers,
+      body: '{}'
+    }).then(function (r) {
+      if (!r.ok) throw new Error('the server refused the restart');
+      return r.json();
+    }).then(function () {
+      waitForRestart();
+    }).catch(function () {
+      pill.disabled = false;
+      say(pill.querySelector('.update-pill-text'), 'common.update_now');
+    });
+  }
+
+  // The server replaces itself: the socket dies and comes back. Wait for
+  // the new process to answer (the old one still answers for a moment),
+  // and then reload the page, so the browser runs the new code too.
+  function waitForRestart() {
+    var tries = 0;
+    var timer = setInterval(function () {
+      tries += 1;
+      fetch('/api/health', { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (h) {
+          if (!h) return;   // still restarting
+          return fetch('/api/system/update-status', { credentials: 'same-origin' })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (s) {
+              if (s && s.update_available) return;   // the old process is still up
+              clearInterval(timer);
+              window.location.reload();
+            });
+        })
+        .catch(function () { /* down: keep waiting */ });
+      if (tries > UPDATE_TRIES) {
+        clearInterval(timer);
+        window.location.reload();
+      }
+    }, UPDATE_WAIT_MS);
+  }
+
+  function initUpdatePill() {
+    var pill = updatePill();
+    if (!pill) return;
+    pill.addEventListener('click', reloadNow);
+    checkForUpdate();
+    setInterval(checkForUpdate, UPDATE_POLL_MS);
+    window.addEventListener('focus', checkForUpdate);
+  }
+
   function item(it, onDashboard) {
     var kind = it[0], target = it[1], key = it[2], label = it[3], ic = it[4], x = it[5] || {};
     var tail = x.badge
@@ -173,6 +289,7 @@
 
   function render(aside, onDashboard) {
     var html = '<div class="activity-bar-head">' +
+      updatePillHtml() +
       '<button class="activity-bar-pin" id="activity-bar-pin" title="Pin / unpin the activity bar"' +
       ' data-i18n-title="common.pin_activity_bar" aria-label="Pin / unpin the activity bar"' +
       ' data-i18n-label="common.pin_activity_bar">' + icon('sidebar') + '</button></div>';
@@ -230,6 +347,7 @@
     }
     render(aside, onDashboard);
     aside.classList.toggle('pinned', pinned());
+    initUpdatePill();   // the "Actualizar ahora" pill, on every page
     if (onDashboard) return;  // app.js wires the dashboard's own sidebar
 
     document.body.classList.add('has-app-nav');

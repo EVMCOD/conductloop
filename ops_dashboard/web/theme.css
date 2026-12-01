@@ -737,10 +737,38 @@ body.has-app-nav { padding-left: var(--bar-w); }
 .activity-bar > .spacer { flex: 1; min-height: 8px; }
 .activity-bar > .activity-bar-tool { align-self: flex-start; }
 
+/* "Actualizar ahora": there is new code on disk, and the app can restart
+   itself into it. A quiet pill in the head of the nav bar: it only shows
+   when there is something to update, and it says what it is doing while
+   the server restarts. */
+.update-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  margin-right: auto;
+  padding: 2px 9px;
+  border: 1px solid var(--cl-accent);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--cl-accent);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.7;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.update-pill[hidden] { display: none; }
+.update-pill:hover { background: var(--cl-bg-3); }
+.update-pill:disabled { opacity: .6; cursor: progress; }
+.update-pill .cl-icon { width: 13px; height: 13px; color: var(--cl-accent); vertical-align: 0; }
+
 /* Collapsed: a narrow rail of section icons; each section's items open
    beside it on hover, like a menu. */
 .activity-bar:not(.pinned) { padding: 6px 6px 10px; align-items: center; overflow: visible; }
-.activity-bar:not(.pinned) .activity-bar-head { justify-content: center; }
+.activity-bar:not(.pinned) .activity-bar-head { flex-direction: column; align-items: center; gap: 4px; }
+.activity-bar:not(.pinned) .update-pill { margin-right: 0; padding: 2px 5px; }
+.activity-bar:not(.pinned) .update-pill-text { display: none; }
 .activity-bar:not(.pinned) .nav-section { padding: 2px 0; }
 .activity-bar:not(.pinned) .nav-section-label {
   width: 36px; height: 32px;
