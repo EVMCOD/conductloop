@@ -65,6 +65,7 @@ hidden = (
         "typer", "rich", "httpx", "segno", "sqlite3",
         "ops_dashboard.routes_system", "ops_dashboard.system_update",
         "ops_dashboard.chat_projects", "ops_dashboard.sessions.plans",
+        "ops_dashboard.routes_pairing", "ops_dashboard.learning.impact",
     ]
 )
 

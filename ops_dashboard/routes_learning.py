@@ -113,6 +113,22 @@ def learning_recent_lessons(handler) -> None:
         limit=_int_arg(_qs(handler), "limit", learning.observations.RECENT_LIMIT))})
 
 
+@router.get("/api/learning/impact")
+@_local_only
+def learning_impact(handler) -> None:
+    """Did the rules that went into the prompt actually help? (task #19)
+
+    For every lesson (and every observation that became one): the tasks it
+    was in and how many of them came through. The number that tells which
+    rules make the sessions succeed.
+
+    Local only, like the rest of /api/learning: it says how the owner's own
+    sessions go, not what the repository contains.
+    """
+    from .learning import impact
+    _send_json(handler, 200, {"ok": True, **impact.report()})
+
+
 def _observation_id(data: dict) -> int:
     """The id of the observation the owner acted on."""
     oid = data.get("id")

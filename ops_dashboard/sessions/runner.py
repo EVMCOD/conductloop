@@ -578,9 +578,26 @@ class SessionRunner:
             # (how many times the same thing happened), never the path.
             self.store.observe_failure(task_status, reason, session_id=self.session_id,
                                        task_id=task["id"])
+        # Did the rules that went into the prompt help? (task #19)
+        self._record_lesson_outcome(task, task_status)
         self._event("session." + session_status, {"reason": reason, "task_status": task_status},
                     task_id=task["id"])
         return RunOutcome(task_status, session_status, reason, iterations, **extra)
+
+    def _record_lesson_outcome(self, task: dict, task_status: str | None) -> None:
+        """Did the injected rules help? (task #19)
+
+        A task that started with approved rules says how it went when it
+        ends: ``helpful`` when the work came through (``done`` or
+        ``needs_review``) and ``neutral`` when it failed. Over many tasks
+        that is the measurement that tells which rules really make the
+        sessions succeed, and which ones are only noise.
+
+        It never raises: a session must not die because the learning log did
+        not answer.
+        """
+        self.store.observe_lesson_outcome(task["id"], status=task_status or "",
+                                           session_id=self.session_id)
 
     def _price_ok(self, s: dict, task: dict) -> bool:
         if providers.flat_rate(s["provider"]):

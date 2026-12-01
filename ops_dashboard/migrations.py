@@ -1544,3 +1544,31 @@ def _mig_46_learning_observations_decided(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((46, "learning_observations: the owner's decision (lesson or dismissed)",
                     _mig_46_learning_observations_decided))
+
+
+# ── 47: did the injected rules help? (task #19) ───────────────────────────
+def _mig_47_learning_outcomes(conn: sqlite3.Connection) -> None:
+    """How the tasks that started with a rule went.
+
+    One row per rule (``kind``: a lesson or an observation) and per task:
+    ``outcome`` is ``helpful`` when the task came through and ``neutral``
+    when it failed. The same rule is measured again in every task it is in,
+    and the verdict of a task replaces the one it had before.
+
+    Only ids and a code: no text of the task, no path, no secret."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS learning_outcomes ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  kind TEXT NOT NULL CHECK (kind IN ('lesson', 'observation')),"
+        "  ref_id INTEGER NOT NULL,"
+        "  outcome TEXT NOT NULL CHECK (outcome IN ('helpful', 'neutral')),"
+        "  session_id INTEGER NOT NULL DEFAULT 0,"
+        "  task_id INTEGER NOT NULL DEFAULT 0,"
+        "  created_at INTEGER NOT NULL,"
+        "  UNIQUE (kind, ref_id, session_id, task_id))"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_learning_outcomes_ref "
+                 "ON learning_outcomes(kind, ref_id)")
+
+
+MIGRATIONS.append((47, "learning_outcomes: did the injected rules help?", _mig_47_learning_outcomes))

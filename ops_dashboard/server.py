@@ -423,51 +423,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(200, _json(projects.all_projects_summary()).encode(), "application/json")
         elif path == "/api/urls":
             self._send(200, _json(live_urls.latest()).encode(), "application/json")
-        elif path == "/pair":
-            pp = STATIC_DIR / "pair.html"
-            if pp.exists():
-                self._send(200, pp.read_bytes(), "text/html; charset=utf-8")
-            else:
-                self._send(404, b"not found", "text/plain")
         elif path in ("/ai", "/agents", "/runs", "/setup", "/brain", "/servers", "/credentials"):
             page = STATIC_DIR / (path.lstrip("/") + ".html")
             if page.exists():
                 self._send(200, page.read_bytes(), "text/html; charset=utf-8")
             else:
                 self._send(404, b"not found", "text/plain")
-        elif path == "/api/pair/devices":
-            # List paired devices — local only.
-            if not self._is_local():
-                self._send(403, b'{"error":"local only"}', "application/json"); return
-            self._send(200, _json(db.list_device_tokens()).encode(), "application/json")
-        elif path == "/api/pair/network":
-            # Whether a phone can reach this server, now and after a restart — local only.
-            if not self._is_local():
-                self._send(403, b'{"error":"local only"}', "application/json"); return
-            self._send(200, _json(self._network_state()).encode(), "application/json")
-        elif path == "/api/pair/test":
-            # Phone calls this with its Bearer token to confirm pairing works.
-            u = self._current_user()
-            if not u:
-                self._send(401, b'{"error":"unauthorized"}', "application/json"); return
-            self._send(200, _json({"ok": True, "name": u.get("name")}).encode(), "application/json")
-        elif path == "/api/pair/qr.svg":
-            # Render a QR for an arbitrary payload — local only.
-            if not self._is_local():
-                self._send(403, b"local only", "text/plain"); return
-            payload = (qs.get("data") or [""])[0]
-            if not payload:
-                self._send(400, b"missing data", "text/plain"); return
-            try:
-                import io
-
-                import segno
-                buf = io.BytesIO()
-                segno.make(payload, error="m").save(buf, kind="svg", scale=6, border=2)
-                self._send(200, buf.getvalue(), "image/svg+xml",
-                           headers={"Cache-Control": "no-store"})
-            except Exception as e:
-                self._send(500, f"qr error: {e}".encode(), "text/plain")
         elif path == "/api/project":
             name = (qs.get("name") or [""])[0]
             if not name:
@@ -1870,12 +1831,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     )
                     conn.commit()
                 self._send(200, json.dumps(summary, default=str).encode(), "application/json"); return
-            if path == "/api/pair/start":
-                self._pair_start(); return
-            if path == "/api/pair/revoke":
-                self._pair_revoke(); return
-            if path == "/api/pair/network":
-                self._pair_network(); return
             if path == "/api/brain/providers/key":
                 self._provider_set_key(); return
             # ── Boardroom (2026-07-01): POST endpoints
@@ -2986,88 +2941,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
         ip = self.client_address[0] if self.client_address else ""
         return ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost")
 
-    def _lan_ips(self) -> list[str]:
-        """Best-effort LAN IPv4 addresses of this machine (excludes loopback)."""
-        import socket
-        ips: set[str] = set()
-        try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.connect(("8.8.8.8", 80))
-            ips.add(s.getsockname()[0])
-            s.close()
-        except Exception:
-            pass
-        try:
-            for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-                ips.add(info[4][0])
-        except Exception:
-            pass
-        return sorted(ip for ip in ips if ip and not ip.startswith("127."))
-
-    def _tailscale_ips(self) -> list[str]:
-        """Tailscale IPv4(s) of this machine, for remote access from outside the
-        LAN. Empty if Tailscale isn't installed/running. Tailscale uses the
-        100.64.0.0/10 CGNAT range."""
-        import re
-        import shutil
-        import subprocess
-        for exe in (shutil.which("tailscale"),
-                    "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-                    "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"):
-            if not exe:
-                continue
-            try:
-                out = subprocess.run([exe, "ip", "-4"], capture_output=True,
-                                     text=True, timeout=4)
-                ips = [l.strip() for l in out.stdout.splitlines() if l.strip()]
-                if ips:
-                    return ips
-            except Exception:
-                continue
-        # Fallback: scan interfaces for the CGNAT range Tailscale assigns.
-        try:
-            out = subprocess.run(["ifconfig"], capture_output=True, text=True, timeout=4).stdout
-            return re.findall(r"inet (100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+)", out)
-        except Exception:
-            return []
-
-    def _pair_start(self) -> None:
-        """POST /api/pair/start — mint a paired-device token. LOCAL ONLY.
-
-        Body (optional): {"name": "iPhone"}. Returns the raw token ONCE plus a
-        QR payload + candidate LAN URLs the phone can connect to."""
-        if not self._is_local():
-            self._send(403, b'{"error":"pairing must be started on the host machine"}', "application/json"); return
-        try:
-            data = self._read_json()
-        except Exception:
-            data = {}
-        name = (data.get("name") or "device").strip()[:60]
-        # Attach to the single owner user if exactly one exists (single-tenant local).
-        user_id = None
-        try:
-            u = self._current_user()
-            if u and u.get("id"):
-                user_id = u["id"]
-        except Exception:
-            pass
-        raw = db.create_device_token(name=name, user_id=user_id)
-        port = self.server.server_address[1] if getattr(self, "server", None) else 7777
-        # LAN first (fast at home), then Tailscale (works remotely). The phone
-        # tries each and uses the first reachable.
-        lan = [f"http://{ip}:{port}" for ip in self._lan_ips()]
-        ts = [f"http://{ip}:{port}" for ip in self._tailscale_ips()]
-        hosts = lan + [h for h in ts if h not in lan]
-        payload = json.dumps({"v": 1, "name": name, "token": raw, "hosts": hosts},
-                             separators=(",", ":"))
-        self._send(200, _json({
-            "ok": True,
-            "name": name,
-            "token": raw,           # shown ONCE; only the hash is stored
-            "hosts": hosts,
-            "qr_payload": payload,
-        }).encode(), "application/json")
-
     def _agent_run(self) -> None:
         """POST /api/agents/run — run an agent on demand. LOCAL ONLY.
         Body: {id, prompt?}. Wakes the agent via the scheduler (uses the
@@ -3358,46 +3231,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(400, _json({"error": str(e)}).encode(), "application/json")
         except Exception as e:
             self._send(500, _json({"error": str(e)}).encode(), "application/json")
-
-    def _network_state(self) -> dict:
-        from . import network_access
-        bound = self.server.server_address[0] if getattr(self, "server", None) else "127.0.0.1"
-        return {
-            "lan_now": bound not in ("127.0.0.1", "::1", "localhost"),
-            "lan_next": network_access.wanted(),
-            "managed_by_env": network_access.managed_by_env(),
-        }
-
-    def _pair_network(self) -> None:
-        """POST /api/pair/network — let devices on the network reach this server
-        from the next start, or stop. LOCAL ONLY. Body: {"lan": true|false}."""
-        if not self._is_local():
-            self._send(403, b'{"error":"local only"}', "application/json"); return
-        from . import network_access
-        try:
-            data = self._read_json()
-            lan = data["lan"]
-            if not isinstance(lan, bool):
-                raise ValueError
-        except Exception:
-            self._send(400, b'{"error":"lan must be true or false"}', "application/json"); return
-        if network_access.managed_by_env():
-            self._send(409, b'{"error":"network access is set by OPS_ALLOW_MOBILE for this server"}',
-                       "application/json"); return
-        network_access.set_wanted(lan)
-        self._send(200, _json(self._network_state()).encode(), "application/json")
-
-    def _pair_revoke(self) -> None:
-        """POST /api/pair/revoke — revoke a paired device. LOCAL ONLY. Body: {"id": N}."""
-        if not self._is_local():
-            self._send(403, b'{"error":"local only"}', "application/json"); return
-        try:
-            data = self._read_json()
-            tid = int(data["id"])
-        except Exception:
-            self._send(400, b'{"error":"missing id"}', "application/json"); return
-        ok = db.revoke_device_token(tid)
-        self._send(200 if ok else 404, _json({"ok": ok}).encode(), "application/json")
 
     def _set_session_cookie(self, token: str, *, max_age_days: int = 30) -> None:
         """Add Set-Cookie headers to the next response. Call BEFORE self._send.

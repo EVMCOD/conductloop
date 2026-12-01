@@ -346,6 +346,41 @@ class SessionStore:
         with self._read() as c:
             return c.execute(sql + " LIMIT 1", args).fetchone() is not None
 
+    def injected_lessons(self, session_id: int, task_id: int) -> dict:
+        """The rules that went into the first prompt of this task.
+
+        The event ``learning.lessons_injected`` is the record of it: it says
+        which lessons and which observations the task started with. Reading
+        it back (and not the runner's memory) means the outcome of the task
+        can be measured even when the task was resumed by another process.
+
+        ``{"lessons": [...], "observations": [...]}`` — empty when the task
+        started without any rule.
+        """
+        empty = {"lessons": [], "observations": []}
+        try:
+            with self._read() as c:
+                row = c.execute(
+                    "SELECT payload FROM session_events WHERE session_id = ? AND task_id = ? "
+                    "AND kind = 'learning.lessons_injected' ORDER BY id DESC LIMIT 1",
+                    (session_id, task_id)).fetchone()
+        except Exception:
+            return empty
+        if row is None or not row["payload"]:
+            return empty
+        try:
+            payload = json.loads(row["payload"])
+        except (TypeError, ValueError):
+            return empty
+        if not isinstance(payload, dict):
+            return empty
+        out = dict(empty)
+        for key in ("lessons", "observations"):
+            values = payload.get(key)
+            if isinstance(values, list):
+                out[key] = [int(v) for v in values if isinstance(v, int) and not isinstance(v, bool)]
+        return out
+
     def model_price(self, provider: str, model: str) -> dict | None:
         with self._read() as c:
             return self._row(c.execute("SELECT * FROM model_prices WHERE provider = ? AND model = ?",
@@ -514,6 +549,10 @@ class SessionStore:
             self.observe_failure("failed", f"rejected by the owner: {note}" if note
                                  else "rejected by the owner",
                                  session_id=owner, task_id=task_id)
+            # The task reached "needs_review" and was counted as helpful;
+            # the owner rejected it, so it was not: the measurement follows
+            # the task (task #19).
+            self.observe_lesson_outcome(task_id, status="failed", session_id=owner)
         return True
 
     # ── learning (task #16) ───────────────────────────────────────────────
@@ -540,6 +579,37 @@ class SessionStore:
                                 repo_path=repo_path)
         except Exception:
             log.debug("could not record the observation", exc_info=True)
+
+    def observe_lesson_outcome(self, task_id: int, *, status: str,
+                                session_id: int | None = None) -> int:
+        """Did the rules that went into the prompt of this task help? (task #19)
+
+        The rules are read back from the event ``learning.lessons_injected``,
+        so the measurement survives a task that was resumed by another
+        process. The verdict of the task replaces the one it had before: a
+        task that reached ``needs_review`` and was then rejected by the
+        owner ends up counted as ``neutral``.
+
+        It never raises: a session must not die because the learning log did
+        not answer.
+        """
+        try:
+            from ..learning import impact
+            outcome = impact.outcome_for(status)
+            if outcome is None:
+                return 0
+            sid = int(session_id) if session_id else None
+            if not sid:
+                return 0
+            injected = self.injected_lessons(sid, int(task_id))
+            if not injected.get("lessons") and not injected.get("observations"):
+                return 0
+            return impact.record(outcome, lesson_ids=injected.get("lessons"),
+                                 observation_ids=injected.get("observations"),
+                                 session_id=sid, task_id=int(task_id))
+        except Exception:
+            log.debug("could not record the outcome of the injected rules", exc_info=True)
+            return 0
 
     def get_task(self, task_id: int) -> dict | None:
         with self._read() as c:
