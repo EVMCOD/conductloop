@@ -124,7 +124,13 @@
       r_wrong: 'incorrecta', r_missing_citation: 'falta cita', r_bad_citation: 'cita errónea',
       r_outdated: 'desactualizada', r_style: 'estilo', r_unsafe: 'insegura', r_other: 'otro',
       k_provider_error: 'proveedor', k_timeout: 'tiempo agotado', k_broken_citation: 'cita rota',
-      k_tool_error: 'herramienta', k_budget: 'presupuesto', k_eval_regression: 'regresión de eval'
+      k_tool_error: 'herramienta', k_budget: 'presupuesto', k_eval_regression: 'regresión de eval',
+      impact_hint: 'Impacto: de las tareas que llevaron cada regla, cuántas salieron bien. Con menos de 20 tareas es una tendencia, no una estadística.',
+      impact_summary: 'Impacto de las reglas: {0} tareas · {1} ayudaron · {2} neutrales ({3} %)',
+      impact_none: 'Todavía ninguna tarea ha llevado una regla: no hay impacto que medir.',
+      impact_badge: '{0} ayudaron · {1} neutrales · {2} tareas',
+      impact_rate: '{0} % de las tareas salieron bien',
+      impact_low: 'poca señal todavía'
     },
     en: {
       tab_metrics: 'Am I learning?', m_title: 'Am I learning well?', m_7: '7 days', m_30: '30 days', m_90: '90 days',
@@ -238,7 +244,13 @@
       r_wrong: 'wrong', r_missing_citation: 'missing citation', r_bad_citation: 'bad citation',
       r_outdated: 'outdated', r_style: 'style', r_unsafe: 'unsafe', r_other: 'other',
       k_provider_error: 'provider', k_timeout: 'timeout', k_broken_citation: 'broken citation',
-      k_tool_error: 'tool', k_budget: 'budget', k_eval_regression: 'eval regression'
+      k_tool_error: 'tool', k_budget: 'budget', k_eval_regression: 'eval regression',
+      impact_hint: 'Impact: of the tasks that carried each rule, how many went through. Under 20 tasks it is a trend, not statistics.',
+      impact_summary: 'Impact of the rules: {0} tasks · {1} helped · {2} neutral ({3} %)',
+      impact_none: 'No task has carried a rule yet: there is no impact to measure.',
+      impact_badge: '{0} helped · {1} neutral · {2} tasks',
+      impact_rate: '{0} % of the tasks went through',
+      impact_low: 'too little signal yet'
     }
   };
   var T = L.en;
@@ -423,6 +435,46 @@
     return row;
   }
 
+  // ---- The impact of the rules (task #20) ----
+  // A rule that was injected is not a rule that works: the only way to know
+  // is to look at the tasks that carried it. The server counts them; the page
+  // only puts the numbers next to the lesson they belong to.
+  var IMPACT = { byKey: {} };
+
+  async function loadImpact() {
+    var d = null;
+    try {
+      d = await api('GET', '/api/learning/impact');
+    } catch (e) {
+      d = null;   // no impact yet (or an older server): the page goes on
+    }
+    IMPACT.byKey = {};
+    ((d && d.items) || []).forEach(function (it) {
+      IMPACT.byKey[it.kind + ':' + it.id] = it;
+    });
+    var box = $('impact-summary');
+    if (!box) return;
+    if (!d || !d.total) { box.textContent = t('impact_none'); return; }
+    box.textContent = t('impact_summary', d.total, d.helpful, d.neutral, num(d.rate));
+  }
+
+  // The badge of a lesson: how many of the tasks that carried it came
+  // through. Below the sample size of the server it stays neutral: one task
+  // is a coincidence, not a rule that works.
+  function impactBadge(l) {
+    var it = IMPACT.byKey['lesson:' + l.id];
+    if (!it && l.source_ref && String(l.source_ref).indexOf('observation:') === 0) {
+      // A lesson that came from an observation keeps the link to it.
+      it = IMPACT.byKey['observation:' + String(l.source_ref).slice('observation:'.length)];
+    }
+    if (!it || !it.total) return null;
+    var cls = 'pill impact';
+    if (it.enough) cls += it.rate >= 50 ? ' ok' : ' bad';
+    var s = el('span', cls, t('impact_badge', it.helpful, it.neutral, it.total));
+    s.setAttribute('title', it.enough ? t('impact_rate', num(it.rate)) : t('impact_low'));
+    return s;
+  }
+
   function lessonItem(l) {
     var li = el('li');
     var meta = el('div', 'meta');
@@ -432,6 +484,12 @@
     meta.appendChild(el('span', null, t('src_' + l.source_kind) + (l.source_ref ? ' · ' + l.source_ref : '')));
     if (l.provider) meta.appendChild(el('span', 'pill', l.provider + (l.model ? ' · ' + l.model : '') + (l.cost_cents_est ? ' · ' + t('cost', (l.cost_cents_est / 100).toFixed(4)) : '')));
     if (l.use_count) meta.appendChild(el('span', null, t('uses', l.use_count)));
+    // An active rule says how it went: the tasks that carried it and how many
+    // of them came through.
+    if (l.status === 'active') {
+      var badge = impactBadge(l);
+      if (badge) meta.appendChild(badge);
+    }
     li.appendChild(meta);
     if (l.status === 'proposed' || l.status === 'active') {
       var ta = el('textarea', 'lesson'); ta.value = l.text; ta.maxLength = 600; ta.rows = 2;
@@ -812,8 +870,9 @@
   function refresh() {
     $('global-error').hidden = true;
     return loadProposals().then(loadSkills).then(function () {
-      return Promise.all([loadSummary(), loadFeedback(), loadFailures(), loadLessons(), loadEvals(), loadMetrics(), loadRanker()]);
-    }).catch(function (e) { showError(e.message); });
+      // The impact comes first: the lessons are drawn with their numbers.
+      return Promise.all([loadSummary(), loadFeedback(), loadFailures(), loadEvals(), loadMetrics(), loadRanker(), loadImpact()]);
+    }).then(loadLessons).catch(function (e) { showError(e.message); });
   }
 
   function wire() {

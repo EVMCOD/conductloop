@@ -155,6 +155,19 @@ def test_learning_page_full_flow(site, tmp_path):
             pg.wait_for_selector("#lessons-list .pill.st-active")
             assert [r["text"] for r in L.select_for_prompt("precios")] == ["Dar los precios en euros."]
 
+            # The impact of the rule (task #20): next to the active lesson, how
+            # the tasks that carried it went.
+            from ops_dashboard.learning import impact
+            active = L.list_lessons(status="active")
+            assert len(active) == 1
+            impact.record("helpful", lesson_ids=[active[0]["id"]], session_id=1, task_id=1)
+            impact.record("neutral", lesson_ids=[active[0]["id"]], session_id=1, task_id=2)
+            pg.reload()
+            pg.wait_for_selector("#lessons-list li .pill.impact")
+            badge = pg.text_content("#lessons-list li .pill.impact")
+            assert "1 ayudaron" in badge and "1 neutrales" in badge and "2 tareas" in badge
+            assert "2 tareas" in pg.text_content("#impact-summary")
+
             # skill from a note: hostile HTML blocks approval; edit → approve → archive (moved, not deleted)
             pg.keyboard.press("Tab")
             pg.focus("#tab-lessons")
@@ -232,6 +245,10 @@ def test_learning_page_full_flow(site, tmp_path):
             en.click("#tab-metrics")
             en.wait_for_selector("#m-details li")
             assert "Am I learning well?" in en.text_content("#metrics-card")
+            # The impact of the rules says the same thing, in English.
+            en.click("#tab-lessons")
+            en.wait_for_selector("#lessons-list li .pill.impact")
+            assert "helped" in en.text_content("#lessons-list li .pill.impact")
             en.screenshot(path=str(shots / "learning-en.png"), full_page=True)
 
             for page in (pg, en):

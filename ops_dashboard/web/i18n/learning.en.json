@@ -239,6 +239,12 @@
     "url_imported": "Importada a {0}",
     "url_discarded": "Descartada.",
     "url_files": "{0} ficheros",
-    "url_from": "Origen: {0}"
+    "url_from": "Origen: {0}",
+    "impact_hint": "Impact: of the tasks that carried each rule, how many went through. Under 20 tasks it is a trend, not statistics.",
+    "impact_summary": "Impact of the rules: {0} tasks · {1} helped · {2} neutral ({3} %)",
+    "impact_none": "No task has carried a rule yet: there is no impact to measure.",
+    "impact_badge": "{0} helped · {1} neutral · {2} tasks",
+    "impact_rate": "{0} % of the tasks went through",
+    "impact_low": "too little signal yet"
   }
 }

@@ -48,6 +48,8 @@ h2.sub2 { margin-top:16px; font-size:13px; }
 .diag .error { color:var(--cl-danger); margin:0; padding:0; max-width:none; }
 .diag .warning { color:var(--cl-warn); }
 .pill.err { background:var(--cl-danger-soft); color:var(--cl-danger); border-color:transparent; }
+.pill.impact.ok { background:var(--cl-ok-soft); color:var(--cl-ok); border-color:transparent; }
+.pill.impact.bad { background:var(--cl-danger-soft); color:var(--cl-danger); border-color:transparent; }
 .feed li .diag li { padding:1px 0; border:0; display:list-item; }
 input[type=number] { background:var(--cl-bg); color:var(--cl-ink); border:1px solid var(--cl-border); border-radius:8px; padding:6px 9px; font:inherit; font-size:13px; }
 .w-num { width:120px; }

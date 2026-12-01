@@ -421,8 +421,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(404, b"not found")
         elif path == "/api/projects":
             self._send(200, _json(projects.all_projects_summary()).encode(), "application/json")
-        elif path == "/api/urls":
-            self._send(200, _json(live_urls.latest()).encode(), "application/json")
         elif path in ("/ai", "/agents", "/runs", "/setup", "/brain", "/servers", "/credentials"):
             page = STATIC_DIR / (path.lstrip("/") + ".html")
             if page.exists():
@@ -455,10 +453,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             limit = int((qs.get("n") or ["80"])[0])
             rows = db.list_todos(project=project, only_open=only_open, limit=limit)
             self._send(200, _json([dict(r) for r in rows]).encode(), "application/json")
-        elif path == "/api/urls/changes":
-            self._send(200, _json(live_urls.status_changes()).encode(), "application/json")
-        elif path == "/api/urls/stream":
-            self._live_urls_stream(); return
         elif path == "/api/stream":
             self._unified_stream(); return
         elif path == "/api/search/semantic":
@@ -971,15 +965,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                                         "summary": _db.github_summary()}).encode(), "application/json")
             except Exception as e:
                 self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
-        elif path == "/api/url_changes":
-            from . import db as _db
-            qs = parse_qs(urlparse(self.path).query)
-            try: hours = int((qs.get("hours") or ["168"])[0])
-            except Exception: hours = 168
-            try: limit = int((qs.get("limit") or ["50"])[0])
-            except Exception: limit = 50
-            rows = _db.recent_url_changes(hours=hours, limit=limit)
-            self._send(200, _json({"rows": rows}).encode(), "application/json")
         elif path == "/api/voice/notes":
             from . import db as _db
             qs = parse_qs(urlparse(self.path).query)
@@ -4077,42 +4062,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 break
             except Exception:
                 break
-
-    def _live_urls_stream(self) -> None:
-        """GET /api/urls/stream — SSE stream of live URL health changes.
-        Pushes updates whenever a URL is checked (every ~5min by the cron).
-        Falls back to polling every 10s on the client side if no events come."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from .indexers import live_urls
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("X-Accel-Buffering", "no")
-        self.end_headers()
-        try:
-            # Send initial snapshot
-            current = live_urls.latest()
-            self.wfile.write(b"event: snapshot\ndata: " + json.dumps(current).encode() + b"\n\n")
-            self.wfile.flush()
-            seen = {r["id"]: r.get("checked_at") for r in current}
-            import time as _t
-            for _ in range(3600):  # max 1 hour
-                _t.sleep(5.0)
-                rows = live_urls.latest()
-                # Find rows whose checked_at changed
-                updates = [r for r in rows if seen.get(r["id"]) != r.get("checked_at")]
-                if updates:
-                    self.wfile.write(b"event: update\ndata: " + json.dumps(updates).encode() + b"\n\n")
-                    self.wfile.flush()
-                    for r in updates:
-                        seen[r["id"]] = r.get("checked_at")
-                self.wfile.write(b": heartbeat\n\n")
-                self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError):
-            return
-        except Exception:
-            return
 
     def _unified_stream(self) -> None:
         """GET /api/stream — unified SSE that pushes URL health + revenue summary
