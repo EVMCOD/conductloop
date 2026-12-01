@@ -15,6 +15,15 @@ against them *before* falling through to the legacy ``_route``. Patterns use
     def one_task(handler, task_id):
         ...
 
+A segment written ``<rest...>`` is the *tail* of the path: it matches what is
+left of it, slashes included. The legacy chain answered "anything under this
+prefix" with a ``startswith`` plus a hand-written split of the tail, and this
+is how that shape is written down now:
+
+    @router.get("/api/things/<thing_id>/<rest...>")
+    def one_thing(handler, thing_id, rest):
+        ...
+
 Because every route is registered in one place they can be *enumerated*, so a
 declared-but-unhandled endpoint (the class of bug that made /api/health 404)
 becomes a test assertion instead of a silent miss.
@@ -24,15 +33,22 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-_SEG = re.compile(r"<([a-zA-Z_][a-zA-Z0-9_]*)>")
+# "<name>" is one segment; "<name...>" is the tail of the path.
+_SEG = re.compile(r"<([a-zA-Z_][a-zA-Z0-9_]*)(\.\.\.)?>")
 
 
 def _compile(path: str) -> re.Pattern:
-    """"/api/tasks/<id>" -> ^/api/tasks/(?P<id>[^/]+)$"""
+    """"/api/tasks/<id>" -> ^/api/tasks/(?P<id>[^/]+)$
+
+    "/api/things/<id>/<rest...>" -> ^/api/things/(?P<id>[^/]+)/(?P<rest>.*)$
+    """
     parts, pos = [], 0
     for m in _SEG.finditer(path):
         parts.append(re.escape(path[pos:m.start()]))
-        parts.append(f"(?P<{m.group(1)}>[^/]+)")
+        if m.group(2):
+            parts.append(f"(?P<{m.group(1)}>.*)")
+        else:
+            parts.append(f"(?P<{m.group(1)}>[^/]+)")
         pos = m.end()
     parts.append(re.escape(path[pos:]))
     return re.compile("^" + "".join(parts) + "$")
