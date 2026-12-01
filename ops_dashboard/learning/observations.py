@@ -269,7 +269,6 @@ def approve_as_lesson(observation_id: Any, *, scope: str = "global") -> dict:
     link to the lesson (``lesson_id``) and stops being offered.
     """
     from . import lessons as L
-    from .store import LearningError
     row = _row(observation_id)
     if row.get("lesson_id"):
         # Already a lesson: do not create a second one.
