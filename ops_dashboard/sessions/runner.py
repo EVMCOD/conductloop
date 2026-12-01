@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .. import brain
-from . import limits, plans, providers, sandbox, worktrees
+from . import commits, limits, plans, providers, sandbox, worktrees
 from .code_tools import CodeTools, ToolDenied, ToolError
 from .paths import PathConflictError
 from .store import SessionStore
@@ -544,6 +544,11 @@ class SessionRunner:
         if task_status is not None:
             self.store.set_task_status(task["id"], self.session_id, task_status,
                                        result_summary=summary or reason)
+        if task_status in ("blocked", "failed"):
+            # A blockage is a lesson: the learning system keeps the pattern
+            # (how many times the same thing happened), never the path.
+            self.store.observe_failure(task_status, reason, session_id=self.session_id,
+                                       task_id=task["id"])
         self._event("session." + session_status, {"reason": reason, "task_status": task_status},
                     task_id=task["id"])
         return RunOutcome(task_status, session_status, reason, iterations, **extra)
@@ -873,8 +878,10 @@ class SessionRunner:
             return self._stop(task, session_status="idle", reason="cancelled", task_status=None,
                               iterations=n)
         try:
+            # The title of the task may carry the path of the worktree: the
+            # message is cleaned and shortened before it becomes history.
             sha = worktrees.commit_paths(tools.root, sorted(self._written),
-                                         f"cl: task #{tid} {task['title']}"[:200])
+                                         commits.commit_message(tid, task["title"]))
             branch = s["branch"]
             result = worktrees.dry_merge(s["repo_path"], s["base_ref"], branch)
         except worktrees.WorktreeError as e:

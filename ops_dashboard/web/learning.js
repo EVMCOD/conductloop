@@ -104,6 +104,8 @@
       title: 'Aprendizaje',
       subtitle: 'Lo que le has dicho a ConductLoop sobre sus respuestas. Todo se guarda solo en este ordenador.',
       nav_home: 'Panel', nav_ai: 'Conectar IA', summary: 'Resumen', failures_short: 'fallos',
+      recent_lessons: 'Últimas lecciones aprendidas',
+      recent_lessons_empty: 'Ninguna sesión se ha bloqueado todavía.',
       privacy: 'Privacidad',
       privacy_feedback: 'Las valoraciones 👍/👎 se guardan siempre en local cuando las pulsas. Nunca se envían a ningún sitio.',
       failure_toggle: 'Registrar fallos en este ordenador',
@@ -214,6 +216,8 @@
       title: 'Learning',
       subtitle: 'What you told ConductLoop about its answers. Everything stays on this computer.',
       nav_home: 'Dashboard', nav_ai: 'Connect AI', summary: 'Summary', failures_short: 'failures',
+      recent_lessons: 'Latest lessons learned',
+      recent_lessons_empty: 'No session has been blocked yet.',
       privacy: 'Privacy',
       privacy_feedback: '👍/👎 ratings are always stored locally when you click them. They are never sent anywhere.',
       failure_toggle: 'Log failures on this computer',
@@ -324,6 +328,23 @@
       ul.appendChild(li);
     });
     $('failure-toggle').checked = !!d.failure_log.enabled;
+    renderRecentLessons(d.recent_lessons);
+  }
+
+  // What the code sessions learned from their own failures (task #16). The
+  // patterns that keep coming back are the ones worth looking at.
+  function renderRecentLessons(rl) {
+    var ul = $('recent-lessons');
+    if (!ul) return;
+    clear(ul);
+    var items = (rl && rl.items) || [];
+    $('recent-lessons-empty').hidden = items.length > 0;
+    items.forEach(function (it) {
+      var li = el('li');
+      li.appendChild(el('span', null, it.detail || it.signature));
+      li.appendChild(el('span', null, it.recurring ? '×' + it.count : String(it.count)));
+      ul.appendChild(li);
+    });
   }
 
   async function loadFeedback() {

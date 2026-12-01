@@ -1488,3 +1488,37 @@ def _mig_44_session_budget_zero(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((44, "agent_sessions: a budget of 0 cents (no limit, token plan)",
                     _mig_44_session_budget_zero))
+
+
+# ── 45: what the code sessions learn from their own failures (task #16) ───
+def _mig_45_learning_observations(conn: sqlite3.Connection) -> None:
+    """One row per failure pattern of the code sessions.
+
+    A pattern is a kind (``blocked`` / ``failed``) plus a signature (the
+    reason, reduced to a code) plus the repository (a hash of its path, never
+    the path). The row counts how many times the pattern happened and when it
+    was seen for the last time: the same pattern three times in a row is what
+    the owner has to look at.
+
+    No text of the session, no path and no secret land here."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS learning_observations ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  kind TEXT NOT NULL CHECK (kind IN ('blocked', 'failed')),"
+        "  signature TEXT NOT NULL,"
+        "  detail TEXT,"
+        "  repo_hash TEXT NOT NULL DEFAULT '',"
+        "  occurrences INTEGER NOT NULL DEFAULT 1,"
+        "  session_id INTEGER,"
+        "  task_id INTEGER,"
+        "  first_seen INTEGER NOT NULL,"
+        "  last_seen INTEGER NOT NULL,"
+        "  created_at INTEGER NOT NULL,"
+        "  UNIQUE (kind, signature, repo_hash))"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_learning_observations_last "
+                 "ON learning_observations(last_seen)")
+
+
+MIGRATIONS.append((45, "learning_observations: what the sessions learn from their failures",
+                    _mig_45_learning_observations))

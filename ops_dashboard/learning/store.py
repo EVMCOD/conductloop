@@ -238,6 +238,18 @@ def clear_failures() -> int:
 
 # ---------- summary / export ----------
 
+def _recent_lessons() -> dict:
+    """What the code sessions learned lately (task #16).
+
+    A local import: the observations live in their own module and this one
+    must not depend on the order in which the package is imported."""
+    try:
+        from . import observations
+        return observations.recent_lessons()
+    except Exception:
+        return {"total": 0, "patterns": 0, "recurring": 0, "items": []}
+
+
 def summary() -> dict:
     purge_expired()
     with db.db() as conn:
@@ -256,6 +268,7 @@ def summary() -> dict:
                      "down_reasons": {r["reason_code"]: int(r["n"]) for r in reasons}},
         "failure_log": {"enabled": failure_log_enabled(), "retention_days": RETENTION_DAYS,
                         "top": [dict(r) for r in fails]},
+        "recent_lessons": _recent_lessons(),
     }
 
 

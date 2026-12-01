@@ -14,6 +14,7 @@ into events/messages is scrubbed of key-shaped strings before it is stored.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import time
@@ -24,6 +25,8 @@ from typing import Any
 from . import limits, paths
 from .limits import SessionLimitError, SessionValidationError
 from .paths import PathConflictError
+
+log = logging.getLogger("conductloop.sessions")
 
 _RETURNING = sqlite3.sqlite_version_info >= (3, 35, 0)
 
@@ -415,7 +418,12 @@ class SessionStore:
                           "WHERE assigned_session_id = ? AND owner_session_id IS NULL "
                           "AND status IN ('queued', 'blocked')", (now, session_id))
                 self._reconcile_dependencies(c, now)
-            return cur.rowcount == 1
+            changed = cur.rowcount == 1
+        if changed and status == "failed":
+            # A session that could not finish is a lesson too (task #16).
+            self.observe_failure("failed", last_error or "the session failed",
+                                 session_id=session_id)
+        return changed
 
     # ── tasks (D8: user assigns in v1) ────────────────────────────────────
     def enqueue_task(self, *, title: str, prompt: str, assigned_session_id: int | None = None,
@@ -485,7 +493,11 @@ class SessionStore:
         now = self._now()
         status = "done" if accept else "failed"
         summary = ("accepted" if accept else "rejected") + (f" by user: {note}" if note else " by user")
+        owner: int | None = None
         with self._tx() as c:
+            row = c.execute("SELECT owner_session_id FROM session_tasks WHERE id = ?",
+                            (task_id,)).fetchone()
+            owner = int(row["owner_session_id"]) if row and row["owner_session_id"] else None
             cur = c.execute(
                 f"UPDATE session_tasks SET status = ?, "
                 f"owner_session_id = {'owner_session_id' if accept else 'NULL'}, "
@@ -497,7 +509,37 @@ class SessionStore:
             c.execute("UPDATE path_claims SET released_at = ? WHERE task_id = ? "
                       "AND released_at IS NULL", (now, task_id))
             self._reconcile_dependencies(c, now)
-            return True
+        if not accept:
+            # The owner cleared the task: it is a lesson too (task #16).
+            self.observe_failure("failed", f"rejected by the owner: {note}" if note
+                                 else "rejected by the owner",
+                                 session_id=owner, task_id=task_id)
+        return True
+
+    # ── learning (task #16) ───────────────────────────────────────────────
+    def observe_failure(self, kind: str, reason: str | None, *, session_id: int | None = None,
+                        task_id: int | None = None) -> None:
+        """Leave one observation in the learning system.
+
+        A task that ends ``blocked`` or ``failed`` is a lesson: the same
+        blockage three times in a row is a pattern the owner has to see. The
+        observation carries no path, no secret and no text of the session —
+        only what kind of failure it was.
+
+        It never raises: a session must not die because the learning log did
+        not answer.
+        """
+        try:
+            from ..learning import observations
+            sid = int(session_id) if session_id else None
+            repo_path = None
+            if sid:
+                s = self.get_session(sid)
+                repo_path = (s or {}).get("repo_path")
+            observations.record(kind, reason, session_id=sid, task_id=task_id,
+                                repo_path=repo_path)
+        except Exception:
+            log.debug("could not record the observation", exc_info=True)
 
     def get_task(self, task_id: int) -> dict | None:
         with self._read() as c:

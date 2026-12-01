@@ -6,6 +6,7 @@ ops_dashboard/byok_keys.py
 ops_dashboard/migrations.py
 ops_dashboard/sessions/__init__.py
 ops_dashboard/sessions/limits.py
+ops_dashboard/sessions/commits.py
 ops_dashboard/sessions/paths.py
 ops_dashboard/sessions/store.py
 ops_dashboard/sessions/worktrees.py
@@ -36,6 +37,7 @@ ops_dashboard/briefing.py
 ops_dashboard/memory_ai.py
 ops_dashboard/learning/__init__.py
 ops_dashboard/learning/store.py
+ops_dashboard/learning/observations.py
 ops_dashboard/routes_learning.py
 ops_dashboard/routes_skills.py
 ops_dashboard/routes_lessons.py
@@ -86,6 +88,7 @@ ops_dashboard/evals/record.py
 ops_dashboard/evals/runner.py
 ops_dashboard/evals/live.py
 ops_dashboard/redact.py
+ops_dashboard/privacy.py
 ops_dashboard/app_token_guard.py
 ops_dashboard/seed_agents.py
 ops_dashboard/connector_tools.py

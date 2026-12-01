@@ -100,6 +100,19 @@ def learning_summary(handler) -> None:
     _send_json(handler, 200, {"ok": True, **learning.summary()})
 
 
+@router.get("/api/learning/recent-lessons")
+@_local_only
+def learning_recent_lessons(handler) -> None:
+    """The last lessons the code sessions learned (task #16).
+
+    The failure patterns of the sessions that ended blocked or failed, the
+    most recent first: the one that keeps coming back is the one to look at.
+    Local only, like the rest of /api/learning: it says how the owner works,
+    not what the repository contains."""
+    _send_json(handler, 200, {"ok": True, **learning.recent_lessons(
+        limit=_int_arg(_qs(handler), "limit", learning.observations.RECENT_LIMIT))})
+
+
 @router.get("/api/learning/settings")
 @_local_only
 def learning_settings_get(handler) -> None:

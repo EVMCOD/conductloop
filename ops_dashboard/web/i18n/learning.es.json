@@ -183,6 +183,8 @@
     "nav_ai": "Conectar IA",
     "summary": "Resumen",
     "failures_short": "fallos",
+    "recent_lessons": "Últimas lecciones aprendidas",
+    "recent_lessons_empty": "Ninguna sesión se ha bloqueado todavía.",
     "privacy": "Privacidad",
     "privacy_feedback": "Las valoraciones 👍/👎 se guardan siempre en local cuando las pulsas. Nunca se envían a ningún sitio.",
     "failure_toggle": "Registrar fallos en este ordenador",

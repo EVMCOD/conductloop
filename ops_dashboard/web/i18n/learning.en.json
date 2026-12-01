@@ -183,6 +183,8 @@
     "nav_ai": "Connect AI",
     "summary": "Summary",
     "failures_short": "failures",
+    "recent_lessons": "Latest lessons learned",
+    "recent_lessons_empty": "No session has been blocked yet.",
     "privacy": "Privacy",
     "privacy_feedback": "👍/👎 ratings are always stored locally when you click them. They are never sent anywhere.",
     "failure_toggle": "Log failures on this computer",
