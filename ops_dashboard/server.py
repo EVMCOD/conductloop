@@ -650,8 +650,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._revenue_forecast_api(); return
         elif path == "/api/ga/forecast":
             self._ga_forecast_api(); return
-        elif path == "/api/anomalies":
-            self._anomalies_api(); return
         elif path == "/api/digest":
             self._digest_api(); return
         elif path == "/api/digest/ai-summary":
@@ -4482,14 +4480,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
         from .indexers import sentry as sentry_idx
         poll_result = sentry_idx.run(days=7)
         self._send(200, json.dumps({"created": created, "poll": poll_result}, default=str).encode(), "application/json")
-
-    def _anomalies_api(self) -> None:
-        """GET /api/anomalies — recent revenue / GA anomalies (spikes/drops vs 7d baseline)."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from .indexers import anomalies
-        result = anomalies.detect_recent_anomalies()
-        self._send(200, json.dumps(result, default=str).encode(), "application/json")
 
     def _cohorts_api(self) -> None:
         """GET /api/revenue/cohorts?project=X&months=6 — customer retention cohort table."""
