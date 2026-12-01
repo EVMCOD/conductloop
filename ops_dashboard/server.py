@@ -442,19 +442,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(200, _json([dict(r) for r in rows]).encode(), "application/json")
         elif path == "/api/stream":
             self._unified_stream(); return
-        elif path == "/api/search/semantic":
-            from . import embeddings
-            q = (qs.get("q") or [""])[0]
-            if not q:
-                self._send(400, b'{"error":"missing q"}', "application/json")
-                return
-            limit = int((qs.get("n") or ["15"])[0])
-            try:
-                rows = embeddings.search(q, limit=limit)
-            except Exception as e:
-                self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
-                return
-            self._send(200, _json(rows).encode(), "application/json")
         elif path == "/api/brain/ask":
             self._brain_ask()
         elif path == "/api/brain/ask-tools":

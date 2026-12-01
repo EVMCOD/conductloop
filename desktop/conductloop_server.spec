@@ -68,6 +68,7 @@ hidden = (
         "ops_dashboard.routes_pairing", "ops_dashboard.learning.impact",
         "ops_dashboard.routes_urls", "ops_dashboard.routes_projects",
         "ops_dashboard.routes_notes", "ops_dashboard.routes_alerts",
+        "ops_dashboard.routes_vault",
     ]
 )
 

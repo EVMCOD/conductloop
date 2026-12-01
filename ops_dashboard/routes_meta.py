@@ -32,6 +32,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_servers,  # what the product can talk to, and to whom (2026-10-24)
     routes_system,  # "Actualizar ahora": new code on disk, and the restart
     routes_urls,  # the health of the URLs the app watches (task #20)
+    routes_vault,  # the vault: the search over the notes (task #29)
 )
 from .routing import router
 
