@@ -30,6 +30,7 @@ conflict → task ``blocked`` + ``conflict`` message. Never merges, never pushes
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 import threading
@@ -42,6 +43,8 @@ from . import commits, limits, plans, providers, sandbox, worktrees
 from .code_tools import CodeTools, ToolDenied, ToolError
 from .paths import PathConflictError
 from .store import SessionStore
+
+log = logging.getLogger("conductloop.sessions.runner")
 
 # The output budget of one model turn. It used to be 1500 tokens: less than a
 # reasoning model spends before it writes the first line of code, so the
@@ -530,6 +533,32 @@ class SessionRunner:
                **kw: Any) -> dict:
         return self.store.record_event(self.session_id, kind, payload, task_id=task_id, **kw)
 
+    def _lessons_block(self, task: dict, question: str) -> str:
+        """The lessons of the previous sessions, for the first prompt (task #18).
+
+        Only what the owner approved goes in: the rules they turned on and
+        the failure patterns of this repository they turned into rules. The
+        event says what went in, so the timeline of the session shows it and
+        nobody has to guess why the agent knew something.
+
+        It never raises: a session must not die because the learning log did
+        not answer.
+        """
+        try:
+            from ..learning import observations
+            items = observations.select_for_session(question, self._session().get("repo_path"))
+        except Exception:
+            log.debug("could not read the lessons of the previous sessions", exc_info=True)
+            return ""
+        if not items:
+            return ""
+        self._event("learning.lessons_injected", {
+            "lessons": [i["id"] for i in items if i["kind"] == "lesson"],
+            "observations": [i["id"] for i in items if i["kind"] == "observation"],
+            "count": len(items),
+        }, task_id=task.get("id"))
+        return observations.prompt_block(items)
+
     def _stop(self, task: dict, *, session_status: str, reason: str, task_status: str | None,
               iterations: int, summary: str | None = None, **extra: Any) -> RunOutcome:
         # The session stops BEFORE the task is announced as finished. Whoever
@@ -681,12 +710,18 @@ class SessionRunner:
                      + (f"\n\nExpected paths: {', '.join(hints)}" if hints else "")
                      + ("\n\n(Resumed after a pause: earlier work is already in the "
                         "worktree; start with diff.)" if resumed else ""))
+        # What the previous sessions learned (task #18): the rules the owner
+        # approved and the failure patterns of this repository they turned
+        # into rules. They go in the FIRST prompt of the task: they are about
+        # this task, not about the tools.
+        lessons = self._lessons_block(task, task_text)
+        base = task_text + (f"\n\n{lessons}" if lessons else "")
         # The first turn of a task asks for a plan: the files it is going to
         # change and the tests it is going to run. A plan is kept as an event,
         # so the card in the chat shows it, and the agent does not wander.
         planned = resumed
         messages: list[dict] = [{"role": "user", "content":
-                                 task_text + ("" if planned else PLAN_INSTRUCTION)}]
+                                 base + ("" if planned else PLAN_INSTRUCTION)}]
         n = 0
         while True:
             if self.cancel.is_set():
@@ -825,7 +860,7 @@ class SessionRunner:
                         if steps:
                             self._event("task.plan", {"steps": steps, "source": "text"},
                                         task_id=tid)
-                        messages[0]["content"] = task_text
+                        messages[0]["content"] = base
                         messages.append({"role": "assistant", "content": plan})
                         messages.append({"role": "user", "content": PLAN_GO})
                         continue

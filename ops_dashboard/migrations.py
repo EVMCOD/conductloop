@@ -1522,3 +1522,25 @@ def _mig_45_learning_observations(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((45, "learning_observations: what the sessions learn from their failures",
                     _mig_45_learning_observations))
+
+
+# ── 46: what the owner did with an observation (task #17/#18) ─────────────
+def _mig_46_learning_observations_decided(conn: sqlite3.Connection) -> None:
+    """The two columns that say the owner already dealt with an observation.
+
+    ``lesson_id`` is the lesson the observation became (the owner approved
+    it with one click) and ``dismissed_at`` is when the owner threw it away.
+    Both are NULL for the observations that are still waiting for a click:
+    those are the ones the learning page offers.
+    """
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(learning_observations)")}
+    if not columns:
+        return  # no table in this DB (partial install): nothing to do
+    if "lesson_id" not in columns:
+        conn.execute("ALTER TABLE learning_observations ADD COLUMN lesson_id INTEGER")
+    if "dismissed_at" not in columns:
+        conn.execute("ALTER TABLE learning_observations ADD COLUMN dismissed_at INTEGER")
+
+
+MIGRATIONS.append((46, "learning_observations: the owner's decision (lesson or dismissed)",
+                    _mig_46_learning_observations_decided))

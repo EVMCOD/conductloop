@@ -186,8 +186,13 @@ class AgentCliRunner(SessionRunner):
                               reason="no key for this provider", iterations=0)
         model = s["model"] or getattr(provider, "model", "") or ""
         hints = json.loads(task.get("paths_hint") or "[]")
-        prompt = (PREFACE + f"Task #{tid}: {task['title']}\n\n{task['prompt']}"
-                  + (f"\n\nExpected paths: {', '.join(hints)}" if hints else ""))
+        task_text = (f"Task #{tid}: {task['title']}\n\n{task['prompt']}"
+                     + (f"\n\nExpected paths: {', '.join(hints)}" if hints else ""))
+        # What the previous sessions learned (task #18): the same block the
+        # built-in runner puts in its first prompt, so both runners start
+        # knowing what the last ones learned.
+        lessons = self._lessons_block(task, task_text)
+        prompt = PREFACE + task_text + (f"\n\n{lessons}" if lessons else "")
 
         private = tempfile.mkdtemp(prefix="cl-agent-")
         os.chmod(private, 0o700)

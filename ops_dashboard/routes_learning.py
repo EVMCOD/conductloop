@@ -113,6 +113,54 @@ def learning_recent_lessons(handler) -> None:
         limit=_int_arg(_qs(handler), "limit", learning.observations.RECENT_LIMIT))})
 
 
+def _observation_id(data: dict) -> int:
+    """The id of the observation the owner acted on."""
+    oid = data.get("id")
+    if not isinstance(oid, int) or isinstance(oid, bool):
+        raise learning.LearningError("bad_id", "id must be an integer")
+    return oid
+
+
+@router.post("/api/learning/observations/approve")
+@_local_only
+def learning_observation_approve(handler) -> None:
+    """Turn one observation into an active lesson (the owner's click).
+
+    Body: {id, scope?} — the scope is ``global`` by default.
+
+    The click IS the approval (D3): the lesson is created active, and the
+    next session of that repository starts with it.
+    """
+    data = _body(handler)
+    if data is None:
+        return
+    try:
+        lesson = learning.observations.approve_as_lesson(
+            _observation_id(data), scope=data.get("scope") or "global")
+    except learning.LearningError as e:
+        _err(handler, e.status, e.code, e.message)
+        return
+    _send_json(handler, 200, {"ok": True, "lesson": lesson})
+
+
+@router.post("/api/learning/observations/dismiss")
+@_local_only
+def learning_observation_dismiss(handler) -> None:
+    """Throw an observation away: it was never a lesson.
+
+    Body: {id}
+    """
+    data = _body(handler)
+    if data is None:
+        return
+    try:
+        learning.observations.dismiss(_observation_id(data))
+    except learning.LearningError as e:
+        _err(handler, e.status, e.code, e.message)
+        return
+    _send_json(handler, 200, {"ok": True, "dismissed": True})
+
+
 @router.get("/api/learning/settings")
 @_local_only
 def learning_settings_get(handler) -> None:

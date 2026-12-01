@@ -106,6 +106,8 @@
       nav_home: 'Panel', nav_ai: 'Conectar IA', summary: 'Resumen', failures_short: 'fallos',
       recent_lessons: 'Últimas lecciones aprendidas',
       recent_lessons_empty: 'Ninguna sesión se ha bloqueado todavía.',
+      approve_lesson: 'Aprobar como lección',
+      discard: 'Descartar',
       privacy: 'Privacidad',
       privacy_feedback: 'Las valoraciones 👍/👎 se guardan siempre en local cuando las pulsas. Nunca se envían a ningún sitio.',
       failure_toggle: 'Registrar fallos en este ordenador',
@@ -218,6 +220,8 @@
       nav_home: 'Dashboard', nav_ai: 'Connect AI', summary: 'Summary', failures_short: 'failures',
       recent_lessons: 'Latest lessons learned',
       recent_lessons_empty: 'No session has been blocked yet.',
+      approve_lesson: 'Approve as a lesson',
+      discard: 'Discard',
       privacy: 'Privacy',
       privacy_feedback: '👍/👎 ratings are always stored locally when you click them. They are never sent anywhere.',
       failure_toggle: 'Log failures on this computer',
@@ -333,6 +337,10 @@
 
   // What the code sessions learned from their own failures (task #16). The
   // patterns that keep coming back are the ones worth looking at.
+  //
+  // The two ends of the loop (task #18): approve an observation and it
+  // becomes a lesson the next session of that repository starts with;
+  // discard it and it is gone. Nothing happens on its own.
   function renderRecentLessons(rl) {
     var ul = $('recent-lessons');
     if (!ul) return;
@@ -341,8 +349,18 @@
     $('recent-lessons-empty').hidden = items.length > 0;
     items.forEach(function (it) {
       var li = el('li');
-      li.appendChild(el('span', null, it.detail || it.signature));
-      li.appendChild(el('span', null, it.recurring ? '×' + it.count : String(it.count)));
+      var what = el('div', 'row');
+      what.appendChild(el('span', null, it.detail || it.signature));
+      what.appendChild(el('span', null, it.recurring ? '×' + it.count : String(it.count)));
+      var actions = el('div', 'row');
+      actions.appendChild(btn(t('approve_lesson'), 'ghost small', function () {
+        act('/api/learning/observations/approve', { id: it.id });
+      }));
+      actions.appendChild(btn(t('discard'), 'ghost small', function () {
+        act('/api/learning/observations/dismiss', { id: it.id });
+      }));
+      li.appendChild(what);
+      li.appendChild(actions);
       ul.appendChild(li);
     });
   }

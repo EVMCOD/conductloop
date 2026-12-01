@@ -9,7 +9,14 @@ local data dir that the user may choose to share by hand.
 from __future__ import annotations
 
 from . import observations, ranker
-from .observations import recent_lessons, record_observation
+from .observations import (
+    approve_as_lesson,
+    dismiss,
+    prompt_block,
+    recent_lessons,
+    record_observation,
+    select_for_session,
+)
 from .store import (
     FAILURE_KINDS,
     FEEDBACK_REASONS,
@@ -32,8 +39,9 @@ from .store import (
 
 __all__ = [
     "FAILURE_KINDS", "FEEDBACK_REASONS", "FEEDBACK_TARGETS", "RETENTION_DAYS", "LearningError",
-    "clear_failures", "delete_feedback", "export_local", "failure_log_enabled", "list_failures",
-    "list_feedback", "observations", "purge_expired", "ranker", "recent_lessons",
-    "record_failure", "record_feedback", "record_observation", "resolve_brain_message",
+    "approve_as_lesson", "clear_failures", "delete_feedback", "dismiss", "export_local",
+    "failure_log_enabled", "list_failures", "list_feedback", "observations", "prompt_block",
+    "purge_expired", "ranker", "recent_lessons", "record_failure", "record_feedback",
+    "record_observation", "resolve_brain_message", "select_for_session",
     "set_failure_log_enabled", "summary",
 ]

@@ -18,12 +18,18 @@ Task #17 adds the two ends of the loop:
 * the next session starts knowing what the last ones learned
   (``learning.injection``): the lessons the owner approved and the patterns
   of this repository that keep coming back.
+
+Task #18 closes it: the session runner asks this module for the top
+lessons of the repository (``select_for_session``) and puts them in the
+first prompt of the task (``prompt_block``), and the event
+``learning.lessons_injected`` says what went in.
 """
 from __future__ import annotations
 
 import hashlib
 import logging
 import time
+from pathlib import Path
 from typing import Any
 
 from .. import db, privacy
@@ -39,6 +45,11 @@ RECENT_LIMIT = 5
 # A failure that happened once is an accident; the same one twice is a
 # pattern, and a pattern is worth telling the next session about.
 MIN_PATTERN_OCCURRENCES = 2
+# How many lessons go into the first prompt of a task (task #18). Three is
+# what fits in a compact block without drowning the task itself.
+MAX_INJECT = 3
+# How long one injected line may be: the block is a rule, not a paragraph.
+MAX_LINE = 240
 
 # The reasons the runner writes, reduced to a code. The order matters: the
 # first match wins, so the most specific reason comes first ("dry-merge
@@ -299,6 +310,133 @@ def _mark(observation_id: int, *, dismissed: bool = False, lesson_id: int | None
         if dismissed:
             conn.execute("UPDATE learning_observations SET dismissed_at = ? WHERE id = ?",
                          (now, observation_id))
+
+
+# ── the injection (task #18) ───────────────────────────────────────────────
+
+def _compact(text: Any, limit: int = MAX_LINE) -> str:
+    """One short line: the text goes into the prompt of a task."""
+    return " ".join(str(text or "").split())[:limit]
+
+
+def _repo_scope(repo_path: str | None) -> str:
+    """The scope of the lessons of this repository (``repo:<path>``)."""
+    if not repo_path:
+        return ""
+    try:
+        return "repo:" + str(Path(repo_path).expanduser().resolve())
+    except OSError:
+        return ""
+
+
+def approved(repo_path: str | None = None, *, limit: int = 10) -> list[dict]:
+    """The observations of this repository the owner turned into a lesson.
+
+    Only the ones whose lesson is still active: an archived lesson is not a
+    rule any more, so it does not go into the next prompt.
+    """
+    try:
+        with db.db() as conn:
+            rows = conn.execute(
+                "SELECT o.id, o.kind, o.signature, o.detail, o.lesson_id, o.occurrences, o.last_seen"
+                " FROM learning_observations o JOIN lessons l ON l.id = o.lesson_id"
+                " WHERE o.repo_hash = ? AND o.dismissed_at IS NULL AND l.status = 'active'"
+                " ORDER BY o.occurrences DESC, o.last_seen DESC LIMIT ?",
+                (repo_hash(repo_path), max(1, min(int(limit), 50)))).fetchall()
+    except Exception:
+        log.debug("could not read the approved observations", exc_info=True)
+        return []
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        item = dict(r)
+        item["text"] = advice(r["signature"]) or (r["detail"] or "")
+        out.append(item)
+    return out
+
+
+def _active_lessons(repo_path: str | None, question: str) -> list[dict]:
+    """The active lessons that apply to this repository, the best first.
+
+    The lessons of the repository come before the global ones (they are more
+    specific), then the ones that talk about the task, then the most
+    recently approved.
+    """
+    from . import lessons as L
+    try:
+        rows = L.list_lessons(status="active", limit=200)
+    except Exception:
+        log.debug("could not read the lessons", exc_info=True)
+        return []
+    scope = _repo_scope(repo_path)
+    keep = [r for r in rows
+            if str(r.get("scope") or "global") == "global" or str(r.get("scope") or "") == scope]
+    q = L._terms(question or "")
+    keep.sort(key=lambda r: (str(r.get("scope") or "global") == "global",
+                             -len(q & L._terms(str(r.get("text") or ""))),
+                             -(int(r.get("reviewed_at") or 0)), -int(r.get("id") or 0)))
+    return keep
+
+
+def select_for_session(question: str = "", repo_path: str | None = None, *,
+                       limit: int = MAX_INJECT) -> list[dict]:
+    """The top rules the next session of this repository starts with.
+
+    Only what the owner approved goes in:
+
+    * the observations they turned into a lesson (the pattern of *this*
+      repository, with the rule that came out of it);
+    * the active lessons that apply here (global, or of this repository).
+
+    A failure nobody approved is not a rule yet: it waits in the list of
+    recent observations for a click. At most ``limit`` items (three by
+    default): the block goes into the first prompt of the task, so it has
+    to stay small.
+    """
+    top = max(1, min(int(limit), 10))
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    used: set[int] = set()
+    for row in approved(repo_path, limit=top):
+        text = _compact(row.get("text"))
+        if not text or text in seen:
+            continue
+        items.append({"kind": "observation", "id": int(row["id"]),
+                      "lesson_id": int(row["lesson_id"] or 0), "text": text,
+                      "signature": str(row.get("signature") or "")})
+        seen.add(text)
+        used.add(int(row["lesson_id"] or 0))
+        if len(items) >= top:
+            return items
+    for row in _active_lessons(repo_path, question):
+        lesson_id = int(row.get("id") or 0)
+        if lesson_id in used:
+            continue  # the lesson of an observation already injected
+        text = _compact(row.get("text"))
+        if not text or text in seen:
+            continue
+        items.append({"kind": "lesson", "id": lesson_id, "text": text,
+                      "scope": str(row.get("scope") or "global")})
+        seen.add(text)
+        if len(items) >= top:
+            break
+    return items
+
+
+def prompt_block(items: list[dict]) -> str:
+    """The compact block the first prompt of a task carries.
+
+    ``Lessons from previous sessions``: the rules the owner approved and the
+    patterns of this repository that became rules. A few lines, never a
+    paragraph: the prompt belongs to the task.
+    """
+    if not items:
+        return ""
+    lines = ["Lessons from previous sessions (apply them when they fit the task):"]
+    for it in items:
+        text = _compact(it.get("text"))
+        if text:
+            lines.append("- " + text)
+    return "\n".join(lines) if len(lines) > 1 else ""
 
 
 def summary() -> dict:
