@@ -103,14 +103,14 @@ def test_an_observation_counts_the_patterns(tmpdb):
 
 def test_an_observation_keeps_no_path_and_no_secret(tmpdb):
     from ops_dashboard.learning import observations
-    observations.record("blocked", "worktree: /Users/enriquevaleros/repo/.git is locked",
-                        session_id=1, task_id=1, repo_path="/Users/enriquevaleros/repo")
+    observations.record("blocked", "worktree: /Users/alex/repo/.git is locked",
+                        session_id=1, task_id=1, repo_path="/Users/alex/repo")
     item = observations.recent_lessons()["items"][0]
     assert "/Users" not in item["detail"]
-    assert "enriquevaleros" not in item["detail"]
-    assert item["repo"] == observations.repo_hash("/Users/enriquevaleros/repo")
-    assert "enriquevaleros" not in item["repo"]
-    assert observations.repo_hash("/Users/enriquevaleros/repo") != \
+    assert "alex" not in item["detail"]
+    assert item["repo"] == observations.repo_hash("/Users/alex/repo")
+    assert "alex" not in item["repo"]
+    assert observations.repo_hash("/Users/alex/repo") != \
         observations.repo_hash("/Users/otro/repo")
 
 

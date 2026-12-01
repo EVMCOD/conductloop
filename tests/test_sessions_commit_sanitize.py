@@ -24,7 +24,7 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAM
            "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_NOSYSTEM": "1"}
 
 # The titles a task can carry, one per operating system.
-MAC_TITLE = "Fix the crash in /Users/enriquevaleros/ops-dashboard-live/app.py"
+MAC_TITLE = "Fix the crash in /Users/alex/ops-dashboard-live/app.py"
 LINUX_TITLE = "Fix the crash in /home/ana/projects/ops-dashboard/app.py"
 WINDOWS_TITLE = "Fix the crash in C:\\Users\\Bob\\AppData\\ops-dashboard\\app.py"
 
@@ -39,7 +39,7 @@ def _git(cwd, *args):
 def test_a_macos_path_never_reaches_the_commit():
     msg = commits.commit_message(12, MAC_TITLE)
     assert "/Users" not in msg
-    assert "enriquevaleros" not in msg
+    assert "alex" not in msg
     assert "ops-dashboard-live" not in msg
     assert msg.startswith("cl: task #12 ")
 
@@ -174,4 +174,4 @@ def test_the_commit_of_a_session_has_no_path_in_its_message(env):
     subject = _git(worktree, "log", "-1", "--pretty=%s").strip()
     assert subject.startswith("cl: task #")
     assert "/Users" not in subject
-    assert "enriquevaleros" not in subject
+    assert "alex" not in subject
