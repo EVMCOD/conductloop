@@ -78,8 +78,8 @@ def test_a_marked_repository_is_a_group_too(chat_db, registry):
     with db.db() as conn:
         now = int(time.time())
         conn.execute("INSERT INTO session_repos (repo_path, project_key, enabled, created_at, updated_at) "
-                     "VALUES (?, ?, 1, ?, ?)", ("/tmp/deepwick", "", now, now))
-    assert chat_projects.classify("let us look at deepwick") == "deepwick"
+                     "VALUES (?, ?, 1, ?, ?)", ("/tmp/northwind", "", now, now))
+    assert chat_projects.classify("let us look at northwind") == "northwind"
     # A repo with a project of its own belongs to that project.
     with db.db() as conn:
         now = int(time.time())
@@ -90,7 +90,7 @@ def test_a_marked_repository_is_a_group_too(chat_db, registry):
 
 def test_the_name_of_a_group_is_the_name_of_the_project(registry):
     assert chat_projects.group_name("conductloop") == "ConductLoop"
-    assert chat_projects.group_name("deepwick") == "deepwick"
+    assert chat_projects.group_name("northwind") == "northwind"
     assert chat_projects.group_name(chat_projects.GENERAL) == ""
 
 
@@ -172,12 +172,12 @@ def test_the_search_finds_a_chat_by_its_title(chat_db, registry):
 
 def test_the_search_finds_a_chat_by_what_its_messages_say(chat_db, registry):
     tid = _thread(message="a question about nothing in particular")
-    _say(tid, "the answer mentions deepwick somewhere")
-    found = team_chat.list_threads(query="deepwick")
+    _say(tid, "the answer mentions northwind somewhere")
+    found = team_chat.list_threads(query="northwind")
     assert len(found) == 1
     assert found[0]["id"] == tid
     # The snippet shows the word that was searched for.
-    assert "deepwick" in found[0]["snippet"]
+    assert "northwind" in found[0]["snippet"]
 
 
 def test_the_search_finds_a_chat_by_its_project(chat_db, registry):
@@ -228,8 +228,8 @@ def test_the_route_answers_with_the_threads_and_the_groups(chat_db, registry):
     from ops_dashboard.server import DashboardHandler
 
     tid = _thread(message="conductloop is broken")
-    _say(tid, "and deepwick too")
-    _thread(agent_key="builtin:cto", message="deepwick from the cto")
+    _say(tid, "and northwind too")
+    _thread(agent_key="builtin:cto", message="northwind from the cto")
     srv = ThreadingHTTPServer(("127.0.0.1", 0), DashboardHandler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = "http://127.0.0.1:" + str(srv.server_address[1])
@@ -244,11 +244,11 @@ def test_the_route_answers_with_the_threads_and_the_groups(chat_db, registry):
         assert groups["conductloop"] == 1
         assert groups[chat_projects.GENERAL] == 1
         found = json.loads(urllib.request.urlopen(
-            base + "/api/chat/threads?q=deepwick", timeout=10).read())
+            base + "/api/chat/threads?q=northwind", timeout=10).read())
         # The search looks in the conversations of every agent.
         assert len(found["threads"]) == 2
-        assert any("deepwick" in (th["snippet"] or "") for th in found["threads"])
-        assert found["query"] == "deepwick"
+        assert any("northwind" in (th["snippet"] or "") for th in found["threads"])
+        assert found["query"] == "northwind"
     finally:
         srv.shutdown()
 
