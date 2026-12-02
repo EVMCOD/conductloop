@@ -109,3 +109,4 @@ ops_dashboard/routes_agents.py
 ops_dashboard/routes_brain.py
 ops_dashboard/routes_jobs.py
 ops_dashboard/routes_boardroom.py
+ops_dashboard/routes_channels.py

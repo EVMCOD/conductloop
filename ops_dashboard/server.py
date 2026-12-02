@@ -253,15 +253,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # /boardroom/autonomy/<id> → boardroom-autonomy.html
             _serve_boardroom_html("boardroom-autonomy.html"); return
         # ── Discord bridge (2026-07-01) ───────────────────────────────
-        if path == "/api/discord/status":
-            from . import discord_bridge as _dc
-            self._send(200, json.dumps(_dc.status(), default=str).encode(), "application/json")
-            return
-        # ── Slack bridge (2026-07-16) ─────────────────────────────────────────
-        if path == "/api/slack/status":
-            from . import slack_bridge as _sl
-            self._send(200, json.dumps(_sl.status(), default=str).encode(), "application/json")
-            return
+        # The bridges of the Holding CEO (Discord, Slack) answer on the
+        # route registry: they live in routes_channels.py now (task #41).
 
         if path in ("/", "/index.html"):
             html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
@@ -1105,83 +1098,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     return
                 self._send(404, b'{"error":"not found"}', "application/json"); return
             # ── Discord bridge POST endpoints (2026-07-01) ────────────────────
-            if path == "/api/slack/test_send":
-                from . import slack_bridge as _sl_post
-                try: payload = self._read_json()
-                except Exception: payload = {}
-                target_id = (payload.get("channel_id") or payload.get("target_id") or "").strip()
-                text = (payload.get("text") or "👋 test from ConductLoop").strip()
-                if not target_id:
-                    self._send(400, b'{"error":"channel_id required"}', "application/json"); return
-                self._send(200, json.dumps(_sl_post.send_message(target_id, text), default=str).encode(), "application/json"); return
-            if path == "/api/slack/webhook":
-                # Slack Events API webhook. Public POST (Slack calls this without auth).
-                from urllib.parse import urlparse as _up
-
-                from . import slack_bridge as _sl_wh
-                _qs = _up(self.path).query
-                secret = None
-                if _qs:
-                    from urllib.parse import parse_qs
-                    secret = (parse_qs(_qs).get("secret") or [None])[0]
-                # Fail closed: every request is rejected unless SLACK_SIGNING_SECRET
-                # is configured and X-Slack-Signature verifies over the raw body.
-                try:
-                    _len = int(self.headers.get("Content-Length", "0") or 0)
-                except ValueError:
-                    _len = -1
-                if _len < 0 or _len > 1024 * 1024:
-                    self._send(413, b'{"error":"body too large"}', "application/json"); return
-                raw = self.rfile.read(_len) if _len else b""
-                ok, reason = _sl_wh.authorize_request(
-                    body=raw, timestamp=self.headers.get("X-Slack-Request-Timestamp"),
-                    signature=self.headers.get("X-Slack-Signature"), query_secret=secret)
-                if not ok:
-                    status = 503 if reason == "signing_secret_not_configured" else 401
-                    self._send(status, json.dumps({"error": reason}).encode(), "application/json"); return
-                try: payload = json.loads(raw.decode("utf-8") or "{}")
-                except Exception: payload = {}
-                if isinstance(payload, dict) and payload.get("type") == "url_verification":
-                    self._send(200, json.dumps({"challenge": str(payload.get("challenge") or "")}).encode(),
-                               "application/json"); return
-                out = _sl_wh.handle_event(payload if isinstance(payload, dict) else {})
-                self._send(200, json.dumps(out, default=str).encode(), "application/json"); return
-            if path == "/api/discord/test_send":
-                from . import discord_bridge as _dc_post
-                try: payload = self._read_json()
-                except Exception: payload = {}
-                content = (payload.get("content") or "👋 Holding CEO bridge online (test).").strip()
-                username = (payload.get("username") or "ConductLoop Holding CEO").strip()
-                out = _dc_post.send_message(content, username=username)
-                self._send(200, json.dumps(out, default=str).encode(), "application/json")
-                return
-            if path == "/api/discord/webhook":
-                from . import discord_bridge as _dc_post
-                token_header = self.headers.get("X-Discord-Token")
-                if not _dc_post._authorized(token_header):
-                    self._send(403, b'{"error":"unauthorized"}', "application/json"); return
-                try:
-                    length = int(self.headers.get("Content-Length", "0"))
-                    body = self.rfile.read(length).decode("utf-8") if length else ""
-                    update = json.loads(body) if body else {}
-                except Exception as e:
-                    self._send(400, json.dumps({"error": f"bad json: {e}"}).encode(), "application/json"); return
-                try:
-                    result = _dc_post.handle_update(update)
-                    self._send(200, json.dumps(result, default=str).encode(), "application/json")
-                except Exception as e:
-                    self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
-                return
-            if path == "/api/discord/broadcast":
-                from . import discord_bridge as _dc_post
-                try: payload = self._read_json()
-                except Exception: payload = {}
-                content = (payload.get("content") or "").strip()
-                if not content:
-                    self._send(400, b'{"error":"content required"}', "application/json"); return
-                out = _dc_post.send_message(content)
-                self._send(200, json.dumps(out, default=str).encode(), "application/json")
-                return
+            # The bridges of the Holding CEO (Discord, Slack) answer on the
+            # route registry: they live in routes_channels.py now (task #41).
             if path == "/api/code_todos/done":
                 from . import db as _db
                 try:

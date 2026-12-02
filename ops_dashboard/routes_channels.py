@@ -1,4 +1,17 @@
-"""Chat channels (Telegram, Discord): status, on/off, pairing, paired chats.
+"""The channels of the app: the chat channels and the CEO channels.
+
+Two families of routes live here, on the shared route registry:
+
+* the **chat channels** — the Telegram and Discord bots the chairman pairs
+  with (``/api/channels*``): their status, the on/off switch, the pairing and
+  the list of the members of a paired group;
+* the **CEO channels** — the bridges the Holding CEO talks through, Discord
+  and Slack (``/api/discord/*`` and ``/api/slack/*``). They answered from
+  server.py's if/elif chain until task #41.
+
+Nothing is tightened by the move: the routes keep the answers they had (the
+same status codes and the same bodies) and the gate of the server (a session
+from outside the machine, the origin guard for everybody).
 
 GET    /channels                              the page (strict CSP, this machine only)
 
@@ -7,6 +20,14 @@ POST   /api/channels/<telegram|discord>/enable|disable|pairing|default-agent
 DELETE /api/channels/<telegram|discord>/peers/<id>
 POST   /api/channels/<telegram|discord>/peers/<id>/members
 DELETE /api/channels/<telegram|discord>/peers/<id>/members/<uid>
+
+GET    /api/discord/status                    the Discord bridge of the Holding CEO
+POST   /api/discord/test_send                 a test message through the bridge
+POST   /api/discord/webhook                   the inbound webhook of the bridge
+POST   /api/discord/broadcast                 a message to the bridge
+GET    /api/slack/status                      the Slack bridge of the Holding CEO
+POST   /api/slack/test_send                   a test message through the bridge
+POST   /api/slack/webhook                     the Slack Events API webhook
 
 Bot tokens go in through Credentials (``channel.telegram.bot_token``,
 ``channel.discord.bot_token``).
@@ -230,7 +251,8 @@ def discord_allow_member(handler, peer_row: str) -> None:
         return
     body = _body(handler)
     user_id = body.get("user_id")
-    if isinstance(user_id, bool) or not isinstance(user_id, (str, int)) or             not store.allow_member(discord.CHANNEL, peer["peer_id"], user_id,
+    if isinstance(user_id, bool) or not isinstance(user_id, (str, int)) or \
+            not store.allow_member(discord.CHANNEL, peer["peer_id"], user_id,
                                    body.get("username"), by="app"):
         _err(handler, 400, "bad_user_id",
              "user_id: the person's Discord user id (a snowflake)")
@@ -247,4 +269,146 @@ def discord_remove_member(handler, peer_row: str, user_id: str) -> None:
         _err(handler, 404, "not_found", "that person is not on this channel's list")
         return
     _send(handler, 200, {"ok": True, **discord.status()})
+
+
+# ── the CEO channels: the Discord and the Slack bridges ──────────────────
+# These answered from server.py's if/elif chain until task #41. The move
+# changes nothing: the same status codes, the same bodies and the same gate
+# of the server (the registry answers after the auth gate of do_POST and
+# after the origin guard, exactly where the chain did).
+
+
+def _raw_body(handler) -> dict:
+    """The body, read the way the chain read it.
+
+    The chain read the JSON and used it as a dict without checking its type:
+    a body that is a JSON array raised, and the server answered 500. That is
+    kept here, so the move does not change a single answer.
+    """
+    try:
+        return handler._read_json()
+    except Exception:
+        return {}
+
+
+@router.get("/api/discord/status")
+def discord_bridge_status(handler) -> None:
+    """GET /api/discord/status — the Discord bridge of the Holding CEO."""
+    from . import discord_bridge
+    handler._send(200, json.dumps(discord_bridge.status(), default=str).encode(),
+                  "application/json")
+
+
+@router.get("/api/slack/status")
+def slack_bridge_status(handler) -> None:
+    """GET /api/slack/status — the Slack bridge of the Holding CEO."""
+    from . import slack_bridge
+    handler._send(200, json.dumps(slack_bridge.status(), default=str).encode(),
+                  "application/json")
+
+
+@router.post("/api/slack/test_send")
+def slack_test_send(handler) -> None:
+    """POST /api/slack/test_send — a test message through the Slack bridge."""
+    from . import slack_bridge
+    payload = _raw_body(handler)
+    target_id = (payload.get("channel_id") or payload.get("target_id") or "").strip()
+    text = (payload.get("text") or "👋 test from ConductLoop").strip()
+    if not target_id:
+        handler._send(400, b'{"error":"channel_id required"}', "application/json")
+        return
+    out = slack_bridge.send_message(target_id, text)
+    handler._send(200, json.dumps(out, default=str).encode(), "application/json")
+
+
+@router.post("/api/slack/webhook")
+def slack_webhook(handler) -> None:
+    """POST /api/slack/webhook — the Slack Events API webhook.
+
+    Fail closed: every request is refused unless SLACK_SIGNING_SECRET is
+    configured and X-Slack-Signature verifies over the raw body. Without the
+    secret the answer is 503; a signature that does not verify is 401.
+    """
+    from urllib.parse import parse_qs, urlparse
+
+    from . import slack_bridge
+    query = urlparse(handler.path).query
+    secret = None
+    if query:
+        secret = (parse_qs(query).get("secret") or [None])[0]
+    try:
+        length = int(handler.headers.get("Content-Length", "0") or 0)
+    except ValueError:
+        length = -1
+    if length < 0 or length > 1024 * 1024:
+        handler._send(413, b'{"error":"body too large"}', "application/json")
+        return
+    raw = handler.rfile.read(length) if length else b""
+    ok, reason = slack_bridge.authorize_request(
+        body=raw, timestamp=handler.headers.get("X-Slack-Request-Timestamp"),
+        signature=handler.headers.get("X-Slack-Signature"), query_secret=secret)
+    if not ok:
+        status = 503 if reason == "signing_secret_not_configured" else 401
+        handler._send(status, json.dumps({"error": reason}).encode(), "application/json")
+        return
+    try:
+        payload = json.loads(raw.decode("utf-8") or "{}")
+    except Exception:
+        payload = {}
+    if isinstance(payload, dict) and payload.get("type") == "url_verification":
+        handler._send(200, json.dumps({"challenge": str(payload.get("challenge") or "")}).encode(),
+                      "application/json")
+        return
+    out = slack_bridge.handle_event(payload if isinstance(payload, dict) else {})
+    handler._send(200, json.dumps(out, default=str).encode(), "application/json")
+
+
+@router.post("/api/discord/test_send")
+def discord_test_send(handler) -> None:
+    """POST /api/discord/test_send — a test message through the Discord bridge."""
+    from . import discord_bridge
+    payload = _raw_body(handler)
+    content = (payload.get("content") or "👋 Holding CEO bridge online (test).").strip()
+    username = (payload.get("username") or "ConductLoop Holding CEO").strip()
+    out = discord_bridge.send_message(content, username=username)
+    handler._send(200, json.dumps(out, default=str).encode(), "application/json")
+
+
+@router.post("/api/discord/webhook")
+def discord_webhook(handler) -> None:
+    """POST /api/discord/webhook — the inbound webhook of the Discord bridge.
+
+    The token of the bridge (``X-Discord-Token``) is the only credential:
+    without it the answer is 403.
+    """
+    from . import discord_bridge
+    token_header = handler.headers.get("X-Discord-Token")
+    if not discord_bridge._authorized(token_header):
+        handler._send(403, b'{"error":"unauthorized"}', "application/json")
+        return
+    try:
+        length = int(handler.headers.get("Content-Length", "0"))
+        body = handler.rfile.read(length).decode("utf-8") if length else ""
+        update = json.loads(body) if body else {}
+    except Exception as e:
+        handler._send(400, json.dumps({"error": f"bad json: {e}"}).encode(), "application/json")
+        return
+    try:
+        result = discord_bridge.handle_update(update)
+        handler._send(200, json.dumps(result, default=str).encode(), "application/json")
+    except Exception as e:
+        handler._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
+
+
+@router.post("/api/discord/broadcast")
+def discord_broadcast(handler) -> None:
+    """POST /api/discord/broadcast — a message to the Discord bridge."""
+    from . import discord_bridge
+    payload = _raw_body(handler)
+    content = (payload.get("content") or "").strip()
+    if not content:
+        handler._send(400, b'{"error":"content required"}', "application/json")
+        return
+    out = discord_bridge.send_message(content)
+    handler._send(200, json.dumps(out, default=str).encode(), "application/json")
 

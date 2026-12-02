@@ -16,7 +16,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_backups,  # Setup → Backups: take one, list, restore
     routes_boardroom,  # the Boardroom: the CEOs, their threads and their channels (task #36)
     routes_brain,  # the brain: the questions, the conversations, the providers (task #33)
-    routes_channels,  # Telegram channel: talk to agents from a chat app (2026-11-06)
+    routes_channels,  # the channels: the chat channels and the CEO bridges (task #41)
     routes_chat,  # the /chat page and its API
     routes_credentials,  # what the app holds the keys to, and where (2026-10-24)
     routes_duty,  # the standing brief of each agent (2026-11-12)
