@@ -696,18 +696,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                                         "summary": _db.github_summary()}).encode(), "application/json")
             except Exception as e:
                 self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
-        elif path == "/api/voice/notes":
-            from . import db as _db
-            qs = parse_qs(urlparse(self.path).query)
-            project = (qs.get("project") or [None])[0]
-            try: limit = int((qs.get("limit") or ["50"])[0])
-            except Exception: limit = 50
-            self._send(200, _json({"rows": _db.list_voice_notes(project_key=project, limit=limit)}).encode(), "application/json")
-        elif path == "/api/voice/transcribe":
-            self._voice_transcribe()
-        elif path == "/api/voice/available":
-            from . import voice
-            self._send(200, json.dumps({"available": voice.is_available()}).encode(), "application/json")
         elif path.startswith("/api/ideas/"):
             self._idea_action(path[len("/api/ideas/"):])
         elif path == "/api/graph":
@@ -1257,9 +1245,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 except Exception as e:
                     self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
                 return
-            if path == "/api/voice/transcribe":
-                self._voice_transcribe()
-                return
+            # The transcription of a recording (/api/voice/transcribe)
+            # answers on the route registry: it lives in routes_media.py
+            # now (task #42).
             if path == "/api/tasks":
                 # Create a task + (optionally) trigger a run
                 data = self._read_json()
@@ -2048,86 +2036,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         }, default=str).encode()
         self._send(200, body, "application/json")
 
-    def _voice_transcribe(self) -> None:
-        """POST /api/voice/transcribe — multipart form-data or raw audio body.
-
-        Multipart: look for the part named 'audio', use its filename + Content-Type.
-        Raw body: use the request Content-Type header.
-        """
-        from . import voice
-        if not voice.is_available():
-            self._send(503, json.dumps({
-                "error": "faster-whisper not installed",
-                "install_hint": "pip install faster-whisper",
-            }).encode(), "application/json"); return
-        ctype = (self.headers.get("Content-Type") or "").lower()
-        length = int(self.headers.get("Content-Length", "0"))
-        if length == 0:
-            self._send(400, b'{"error":"empty body"}', "application/json"); return
-        body = self.rfile.read(length)
-
-        audio_bytes = b""
-        suffix = ".webm"
-        part_ctype = ctype  # default to top-level for raw bodies
-
-        if ctype.startswith("multipart/form-data"):
-            # Parse multipart, extract the 'audio' part. curl and other clients
-            # often prepend extra dashes to the boundary delimiter beyond the
-            # RFC 7578 standard of exactly two, so normalize before parsing.
-            import re
-            from email.parser import BytesParser
-            from email.policy import default as email_default
-            try:
-                # Detect the actual boundary from the body (strip leading dashes)
-                first_line = body.split(b"\r\n", 1)[0]
-                actual_name = first_line.lstrip(b"-").decode("ascii", errors="replace")
-                # Normalize: replace any 2+ dashes + name with exactly 2 + name
-                normalized_body = re.sub(
-                    rb"^-{2,}" + re.escape(actual_name.encode("ascii", errors="replace")),
-                    b"--" + actual_name.encode("ascii", errors="replace"),
-                    body,
-                )
-                # Fix Content-Type boundary to match
-                normalized_ctype = re.sub(
-                    r"boundary=[^;\s]+", f"boundary={actual_name}", ctype
-                )
-                raw = b"Content-Type: " + normalized_ctype.encode() + b"\r\n\r\n" + normalized_body
-                msg = BytesParser(policy=email_default).parsebytes(raw)
-                if not msg.is_multipart():
-                    raise ValueError("parsed message is not multipart")
-                for part in msg.get_payload():
-                    if part.get_param("name", header="content-disposition") == "audio":
-                        audio_bytes = part.get_payload(decode=True) or b""
-                        fn = part.get_filename() or ""
-                        if "." in fn:
-                            suffix = "." + fn.rsplit(".", 1)[-1].lower()
-                        pctype = (part.get_content_type() or "").lower()
-                        if pctype and ("wav" in pctype or "ogg" in pctype or "mpeg" in pctype
-                                       or "mp4" in pctype or "m4a" in pctype or "flac" in pctype
-                                       or "webm" in pctype):
-                            part_ctype = pctype
-                        break
-            except Exception as e:
-                self._send(400, json.dumps({"error": f"bad multipart: {e}"}).encode(), "application/json")
-                return
-            if not audio_bytes:
-                self._send(400, b'{"error":"no audio part"}', "application/json"); return
-        else:
-            audio_bytes = body
-
-        # Pick extension from part/top Content-Type (more reliable than filename)
-        if "ogg" in part_ctype: suffix = ".ogg"
-        elif "wav" in part_ctype: suffix = ".wav"
-        elif "mpeg" in part_ctype or "mp3" in part_ctype: suffix = ".mp3"
-        elif "mp4" in part_ctype or "m4a" in part_ctype: suffix = ".m4a"
-        elif "flac" in part_ctype: suffix = ".flac"
-        elif "webm" in part_ctype: suffix = ".webm"
-
-        try:
-            result = voice.transcribe_bytes(audio_bytes, suffix=suffix, save_to_db=True)
-            self._send(200, json.dumps(result, ensure_ascii=False).encode("utf-8"), "application/json")
-        except Exception as e:
-            self._send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}).encode("utf-8"), "application/json")
+    # The transcription of a recording (/api/voice/transcribe) answers on
+    # the route registry: it lives in routes_media.py now (task #42).
 
     def _user_todos_list(self) -> None:
         from urllib.parse import parse_qs, urlparse

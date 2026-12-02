@@ -28,7 +28,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_locale,  # the language the person chose (2026-11-10)
     routes_marks,  # the marks of the agents (2026-11-12)
     routes_mcp,  # the MCP servers: the old API and the Conectores page (task #39)
-    routes_media,  # image / video / speech generation (2026-10-23)
+    routes_media,  # image / video / speech generation and the voice notes (task #42)
     routes_notes,  # the notes: the editor, its links and its AI actions (task #22)
     routes_onboarding,  # /welcome: the first run
     routes_pairing,  # /pair: pairing a phone with this machine

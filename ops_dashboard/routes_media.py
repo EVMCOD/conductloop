@@ -1,4 +1,4 @@
-"""Media routes: images, video and speech.
+"""Media routes: images, video, speech and voice notes.
 
 Registered on the shared ``router`` (2026-10-23). The product-facing API:
 
@@ -9,6 +9,13 @@ Registered on the shared ``router`` (2026-10-23). The product-facing API:
 * ``POST /api/media/speech``            — text-to-speech
 * ``POST /api/media/assemble``          — cut clips into one video (ffmpeg)
 * ``GET  /api/media/assets``            — what has been generated
+
+And the voice notes (the transcription of a recording), which answered from
+server.py's if/elif chain until task #42:
+
+* ``GET  /api/voice/available``         — is the local engine installed?
+* ``GET  /api/voice/notes``             — the notes already transcribed
+* ``POST /api/voice/transcribe``        — transcribe a recording (multipart)
 
 Video is asynchronous on purpose: MiniMax-H3 takes minutes to render, so the
 client gets a job id immediately and polls it.
@@ -590,3 +597,154 @@ def media_assets(handler: Any) -> None:
     rows = db_media.list_assets(project_key=project, kind=kind, limit=min(limit, 500))
     jobs = db_media.list_jobs(project_key=project, limit=min(limit, 500))
     _send_json(handler, 200, {"ok": True, "rows": rows, "jobs": jobs})
+
+
+# ── the voice notes: the transcription of a recording ─────────────────────
+# These answered from server.py's if/elif chain until task #42. The move
+# changes nothing: the same status codes, the same bodies (the indented
+# JSON of the old chain) and the same gate of the server (the registry
+# answers after the auth gate of do_POST and after the origin guard).
+
+
+def _indented_json(obj: Any) -> bytes:
+    """The JSON of the old chain: indented, and never a broken character."""
+    return json.dumps(obj, ensure_ascii=False, default=str, indent=2).encode()
+
+
+@router.get("/api/voice/available")
+def voice_available(handler: Any) -> None:
+    """GET /api/voice/available — is the local engine installed?
+
+    The transcription runs on this Mac (faster-whisper), so the page asks
+    before it offers the microphone: without the engine the answer is false
+    and the page says what to install.
+    """
+    from . import voice
+
+    handler._send(200, json.dumps({"available": voice.is_available()}).encode(),
+                  "application/json")
+
+
+@router.get("/api/voice/notes")
+def voice_notes(handler: Any) -> None:
+    """GET /api/voice/notes — the notes already transcribed, newest first.
+
+    ``?project=`` filters by project and ``?limit=`` caps the list (50 by
+    default). The body is the indented JSON of the old chain.
+    """
+    from urllib.parse import parse_qs, urlparse
+
+    from . import db as _db
+
+    qs = parse_qs(urlparse(handler.path).query)
+    project = (qs.get("project") or [None])[0]
+    try:
+        limit = int((qs.get("limit") or ["50"])[0])
+    except Exception:
+        limit = 50
+    # ``db.list_voice_notes`` takes ``project`` (and answers to ``project_key``
+    # too): the same rows the old chain listed.
+    rows = _db.list_voice_notes(project=project, limit=limit)
+    handler._send(200, _indented_json({"rows": rows}), "application/json")
+
+
+def _voice_transcribe(handler: Any) -> None:
+    """The transcription of a recording: multipart form-data or raw audio.
+
+    Multipart: look for the part named 'audio', use its filename +
+    Content-Type. Raw body: use the request Content-Type header.
+    """
+    from . import voice
+
+    if not voice.is_available():
+        handler._send(503, json.dumps({
+            "error": "faster-whisper not installed",
+            "install_hint": "pip install faster-whisper",
+        }).encode(), "application/json")
+        return
+    ctype = (handler.headers.get("Content-Type") or "").lower()
+    length = int(handler.headers.get("Content-Length", "0"))
+    if length == 0:
+        handler._send(400, b'{"error":"empty body"}', "application/json")
+        return
+    body = handler.rfile.read(length)
+
+    audio_bytes = b""
+    suffix = ".webm"
+    part_ctype = ctype  # default to top-level for raw bodies
+
+    if ctype.startswith("multipart/form-data"):
+        # Parse multipart, extract the 'audio' part. curl and other clients
+        # often prepend extra dashes to the boundary delimiter beyond the
+        # RFC 7578 standard of exactly two, so normalize before parsing.
+        import re
+        from email.parser import BytesParser
+        from email.policy import default as email_default
+        try:
+            # Detect the actual boundary from the body (strip leading dashes)
+            first_line = body.split(b"\r\n", 1)[0]
+            actual_name = first_line.lstrip(b"-").decode("ascii", errors="replace")
+            # Normalize: replace any 2+ dashes + name with exactly 2 + name
+            normalized_body = re.sub(
+                rb"^-{2,}" + re.escape(actual_name.encode("ascii", errors="replace")),
+                b"--" + actual_name.encode("ascii", errors="replace"),
+                body,
+            )
+            # Fix Content-Type boundary to match
+            normalized_ctype = re.sub(
+                r"boundary=[^;\s]+", f"boundary={actual_name}", ctype
+            )
+            raw = b"Content-Type: " + normalized_ctype.encode() + b"\r\n\r\n" + normalized_body
+            msg: Any = BytesParser(policy=email_default).parsebytes(raw)
+            if not msg.is_multipart():
+                raise ValueError("parsed message is not multipart")
+            for part in msg.get_payload():
+                if part.get_param("name", header="content-disposition") == "audio":
+                    audio_bytes = part.get_payload(decode=True) or b""
+                    fn = part.get_filename() or ""
+                    if "." in fn:
+                        suffix = "." + fn.rsplit(".", 1)[-1].lower()
+                    pctype = (part.get_content_type() or "").lower()
+                    if pctype and ("wav" in pctype or "ogg" in pctype or "mpeg" in pctype
+                                   or "mp4" in pctype or "m4a" in pctype or "flac" in pctype
+                                   or "webm" in pctype):
+                        part_ctype = pctype
+                    break
+        except Exception as e:
+            handler._send(400, json.dumps({"error": f"bad multipart: {e}"}).encode(),
+                          "application/json")
+            return
+        if not audio_bytes:
+            handler._send(400, b'{"error":"no audio part"}', "application/json")
+            return
+    else:
+        audio_bytes = body
+
+    # Pick extension from part/top Content-Type (more reliable than filename)
+    if "ogg" in part_ctype:
+        suffix = ".ogg"
+    elif "wav" in part_ctype:
+        suffix = ".wav"
+    elif "mpeg" in part_ctype or "mp3" in part_ctype:
+        suffix = ".mp3"
+    elif "mp4" in part_ctype or "m4a" in part_ctype:
+        suffix = ".m4a"
+    elif "flac" in part_ctype:
+        suffix = ".flac"
+    elif "webm" in part_ctype:
+        suffix = ".webm"
+
+    try:
+        result = voice.transcribe_bytes(audio_bytes, suffix=suffix, save_to_db=True)
+        handler._send(200, json.dumps(result, ensure_ascii=False).encode("utf-8"),
+                      "application/json")
+    except Exception as e:
+        handler._send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}).encode("utf-8"),
+                      "application/json")
+
+
+# The transcription is a POST. It is registered for GET too because the old
+# if/elif chain answered it for any method (the origin guard still lists it
+# among the GETs with side effects): a GET must not start answering 404.
+router.add("POST", "/api/voice/transcribe", _voice_transcribe)
+router.add("GET", "/api/voice/transcribe", _voice_transcribe)
