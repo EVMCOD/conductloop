@@ -71,6 +71,7 @@ hidden = (
         "ops_dashboard.routes_vault", "ops_dashboard.routes_health",
         "ops_dashboard.routes_agents",
         "ops_dashboard.routes_brain",
+        "ops_dashboard.routes_jobs",
     ]
 )
 
