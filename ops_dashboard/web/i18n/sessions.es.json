@@ -141,6 +141,16 @@
     "uses_none": "Todavía no hay ninguna IA configurada: añade antes una clave en Conectar IA.",
     "close_idle": "Cerrar sesiones inactivas",
     "close_idle_confirm": "¿Cerrar todas las sesiones que te esperan y no tienen nada en marcha? Sus worktrees se conservan.",
-    "closed_n": "Se han cerrado {0} sesiones."
+    "closed_n": "Se han cerrado {0} sesiones.",
+    "stat_active": "Activas",
+    "stat_waiting": "En espera",
+    "stat_closed": "Cerradas",
+    "stat_total": "Total",
+    "filter_all": "Todas",
+    "filter_active": "Activas",
+    "filter_waiting": "En espera",
+    "filter_closed": "Cerradas",
+    "filter_label": "Filtrar sesiones",
+    "no_sessions_filtered": "Ninguna sesión coincide con este filtro."
   }
 }

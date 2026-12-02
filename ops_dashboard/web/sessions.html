@@ -106,6 +106,33 @@
             <button type="button" class="ghost small" id="close-idle" data-i18n="sessions.close_idle">Close idle sessions</button>
           </div>
         </div>
+        <!-- A compact bar: how many sessions there are, and a quick way to
+             find the ones that wait for the person without scrolling. -->
+        <div class="summary-bar" id="session-summary">
+          <div class="stat" data-stat="active">
+            <span class="stat-value" id="stat-active">0</span>
+            <span class="stat-label" data-i18n="sessions.stat_active">Active</span>
+          </div>
+          <div class="stat" data-stat="waiting">
+            <span class="stat-value" id="stat-waiting">0</span>
+            <span class="stat-label" data-i18n="sessions.stat_waiting">Waiting</span>
+          </div>
+          <div class="stat" data-stat="closed">
+            <span class="stat-value" id="stat-closed">0</span>
+            <span class="stat-label" data-i18n="sessions.stat_closed">Closed</span>
+          </div>
+          <div class="stat" data-stat="total">
+            <span class="stat-value" id="stat-total">0</span>
+            <span class="stat-label" data-i18n="sessions.stat_total">Total</span>
+          </div>
+        </div>
+        <div class="filters" id="session-filters" role="group" aria-label="Filter sessions"
+             data-i18n-label="sessions.filter_label">
+          <button type="button" class="filter" data-filter="all" aria-pressed="true" data-i18n="sessions.filter_all">All</button>
+          <button type="button" class="filter" data-filter="active" aria-pressed="false" data-i18n="sessions.filter_active">Active</button>
+          <button type="button" class="filter" data-filter="waiting" aria-pressed="false" data-i18n="sessions.filter_waiting">Waiting</button>
+          <button type="button" class="filter" data-filter="closed" aria-pressed="false" data-i18n="sessions.filter_closed">Closed</button>
+        </div>
         <div class="error" id="action-error" hidden></div>
         <div id="sessions" class="sessions"></div>
       </div>

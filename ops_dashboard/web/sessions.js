@@ -36,6 +36,9 @@
       create: 'Create', inbox: 'Messages to you', load_more: 'Load more', sessions: 'Sessions',
       no_sessions: 'No sessions yet. Mark a repository and create one.',
       running_count: '{0} running (max {1})',
+      stat_active: 'Active', stat_waiting: 'Waiting', stat_closed: 'Closed', stat_total: 'Total',
+      filter_all: 'All', filter_active: 'Active', filter_waiting: 'Waiting', filter_closed: 'Closed',
+      filter_label: 'Filter sessions', no_sessions_filtered: 'No sessions match this filter.',
       close_idle: 'Close idle sessions',
       close_idle_confirm: 'Close every session that is waiting for you and has nothing running? Their worktrees are kept.',
       closed_n: '{0} sessions closed.',
@@ -110,6 +113,9 @@
       create: 'Crear', inbox: 'Mensajes para ti', load_more: 'Cargar más', sessions: 'Sesiones',
       no_sessions: 'Aún no hay sesiones. Marca un repositorio, pon un precio y crea una.',
       running_count: '{0} en marcha (máx. {1})',
+      stat_active: 'Activas', stat_waiting: 'En espera', stat_closed: 'Cerradas', stat_total: 'Total',
+      filter_all: 'Todas', filter_active: 'Activas', filter_waiting: 'En espera', filter_closed: 'Cerradas',
+      filter_label: 'Filtrar sesiones', no_sessions_filtered: 'Ninguna sesión coincide con este filtro.',
       close_idle: 'Cerrar sesiones inactivas',
       close_idle_confirm: '¿Cerrar todas las sesiones que te esperan y no tienen nada en marcha? Sus worktrees se conservan.',
       closed_n: 'Se han cerrado {0} sesiones.',
@@ -209,6 +215,11 @@
   var TASK_STATUSES = ['queued', 'claimed', 'running', 'needs_review', 'done', 'blocked', 'failed', 'cancelled'];
   var PROVIDERS = ['anthropic', 'openai', 'minimax', 'gateway', 'ollama', 'mock'];
   var RESUMABLE = ['paused', 'waiting_human', 'stalled'];
+  // The sessions that are over: they hold no slot and the person does not
+  // have to look at them again (the same two the page calls terminal).
+  var CLOSED_STATUSES = ['closed', 'failed'];
+  // The pills above the list, in the order they are shown.
+  var FILTERS = ['all', 'active', 'waiting', 'closed'];
   var PAGE = 50;
 
   // ── DOM helpers: text only ────────────────────────────────────────────────
@@ -342,6 +353,7 @@
   // ── state ────────────────────────────────────────────────────────────────
   var S = {
     sessions: [], selected: null, detail: null, reviewTask: null, maxRunning: 0,
+    filter: 'all',
     events: { items: [], after: 0, full: false, sid: null },
     messages: { items: [], after: 0, full: false, sid: null },
     inbox: { items: [], after: 0, full: false },
@@ -451,12 +463,58 @@
           text: s.usage_includes_estimates ? t('incl_est') : t('real_usage') })),
       unlimited ? null : h('div', { class: 'bar' }, fill));
   }
+  // ── the compact bar above the list: counters and quick filters ───────────
+  // Which group a session is in: 'waiting' (it waits for the person: it is
+  // paused, stalled or asking a question), 'closed' (it is over) or 'active'
+  // (the rest: created, provisioning, idle, running, closing). The three
+  // groups cover every status, so the counters always add up to the total.
+  function groupOf(s) {
+    if (CLOSED_STATUSES.indexOf(s.status) >= 0) return 'closed';
+    if (RESUMABLE.indexOf(s.status) >= 0) return 'waiting';
+    return 'active';
+  }
+  function countGroups() {
+    var out = { active: 0, waiting: 0, closed: 0, total: S.sessions.length };
+    S.sessions.forEach(function (s) { out[groupOf(s)] += 1; });
+    return out;
+  }
+  function renderSummary() {
+    var c = countGroups();
+    $('stat-active').textContent = String(c.active);
+    $('stat-waiting').textContent = String(c.waiting);
+    $('stat-closed').textContent = String(c.closed);
+    $('stat-total').textContent = String(c.total);
+  }
+  // The chosen pill says so (aria-pressed), so the filter is not only a
+  // colour: it is also what a screen reader reads out.
+  function renderFilters() {
+    Array.prototype.forEach.call(document.querySelectorAll('#session-filters .filter'), function (btn) {
+      var on = btn.dataset.filter === S.filter;
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.classList.toggle('on', on);
+    });
+  }
+  // The list the pills filter: the same sessions, the newest first, only the
+  // ones of the chosen group. Nothing is asked to the server: the data is
+  // already loaded.
+  function visibleSessions() {
+    var list = S.sessions.slice().reverse();
+    if (S.filter === 'all') return list;
+    return list.filter(function (s) { return groupOf(s) === S.filter; });
+  }
   function renderSessions() {
     var box = $('sessions'); clear(box);
     var running = S.sessions.filter(function (s) { return s.running; }).length;
     $('running-count').textContent = t('running_count', running, S.maxRunning);
-    if (!S.sessions.length) { box.appendChild(h('p', { class: 'hint', text: t('no_sessions') })); return; }
-    S.sessions.slice().reverse().forEach(function (s) {
+    renderSummary();
+    renderFilters();
+    var list = visibleSessions();
+    if (!list.length) {
+      box.appendChild(h('p', { class: 'hint',
+        text: S.sessions.length ? t('no_sessions_filtered') : t('no_sessions') }));
+      return;
+    }
+    list.forEach(function (s) {
       box.appendChild(h('article', { class: 'session' + (S.selected === s.id ? ' selected' : ''),
         dataset: { sid: s.id, status: s.status } },
         h('div', { class: 'row between' },
@@ -740,6 +798,14 @@
       await refresh(true);
       await select(d.session.id);
     }, { selector: 's-provider' }));
+    // The pills filter the list that is already loaded: no request, no scroll
+    // between dozens of closed sessions to find the one that waits.
+    $('session-filters').addEventListener('click', function (ev) {
+      var btn = (ev.target && ev.target.closest) ? ev.target.closest('.filter') : null;
+      if (!btn || !$('session-filters').contains(btn)) return;
+      S.filter = btn.dataset.filter;
+      renderSessions();
+    });
     // One click instead of one click per session: close every session that is
     // waiting for a human and has nothing running. The server refuses it
     // from anywhere but this machine (and asks the browser for the CSRF
