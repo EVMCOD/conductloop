@@ -499,17 +499,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if len(parts) == 2 and parts[1] == "tools":
                 self._connection_tools(cid); return
             self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
-        elif path == "/api/mcp/servers":
-            self._mcp_servers(); return
-        elif path.startswith("/api/mcp/servers/"):
-            tail = path[len("/api/mcp/servers/"):]
-            parts = tail.split("/")
-            name = parts[0]
-            if len(parts) == 1:
-                self._mcp_server_action(name); return
-            if len(parts) == 2 and parts[1] == "discover":
-                self._mcp_discover(name); return
-            self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
         elif path == "/api/teams":
             from urllib.parse import parse_qs, urlparse
 
@@ -1298,11 +1287,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if len(parts) == 2 and parts[1] == "poll":
                     self._revenue_source_poll(sid); return
                 self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
-            if path == "/api/mcp/servers":
-                self._mcp_servers(); return
-            if path.startswith("/api/mcp/servers/") and path.endswith("/discover"):
-                name = path[len("/api/mcp/servers/"):-len("/discover")].rstrip("/")
-                self._mcp_discover(name); return
             if path == "/api/decision":
                 from . import db as _db
                 try:
@@ -1508,7 +1492,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_500(e)
 
     def do_PUT(self) -> None:
-        """PUT /api/playbook/<key>/entry/<id>  PUT /api/user_todos/<id>  PUT /api/ideas/<id>  PUT /api/decision/<id>  PUT /api/members/<id>  PUT /api/teams/<id>  PUT /api/connections/<id>  PUT /api/mcp/servers/<name>  (the agents group answers on the route registry, task #31)"""
+        """PUT /api/playbook/<key>/entry/<id>  PUT /api/user_todos/<id>  PUT /api/ideas/<id>  PUT /api/decision/<id>  PUT /api/members/<id>  PUT /api/teams/<id>  PUT /api/connections/<id>  (the agents group answers on the route registry, task #31; the MCP servers too, task #37)"""
         from urllib.parse import urlparse
 
         # CRITICAL: every state-changing request must be authenticated.
@@ -1542,31 +1526,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 except Exception: payload = {}
                 ok = db.update_connection(cid, **payload)
                 if not ok: self._send(400, b'{"error":"bad update"}', "application/json"); return
-                self._send(200, b'{"ok":true}', "application/json"); return
-            if path.startswith("/api/mcp/servers/") and path.count("/") == 4:
-                name = path[len("/api/mcp/servers/"):]
-                try: payload = self._read_json()
-                except Exception: payload = {}
-                # The user can decide to trust this server's own read-only
-                # annotations; until then every auto tool needs approval.
-                if "trust_readonly" in payload:
-                    try:
-                        from . import mcp_hub
-                        mcp_hub.set_server_trust(name, bool(payload.get("trust_readonly")))
-                    except mcp_hub.HubError as e:
-                        self._send(e.status if hasattr(e, "status") else 400,
-                                   _json({"error": e.code, "message": str(e)}).encode(),
-                                   "application/json")
-                        return
-                command = payload.get("command") or []
-                if isinstance(command, str): command = command.split()
-                # Only overwrite the server configuration when the payload
-                # actually carries one: a trust-only update must not wipe the
-                # command, url or env (2026-10-23).
-                if any(k in payload for k in ("command", "url", "env", "transport")):
-                    db.upsert_mcp_server(name, payload.get("transport", "stdio"),
-                                          command=command, url=payload.get("url"),
-                                          env=payload.get("env"))
                 self._send(200, b'{"ok":true}', "application/json"); return
             if path.startswith("/api/user_todos/"):
                 self._user_todo_action(path[len("/api/user_todos/"):])
@@ -1605,12 +1564,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self._send(200, b'{"ok":true}', "application/json")
                 except ValueError:
                     self._send(400, b'{"error":"bad id"}', "application/json")
-                return
-            if path.startswith("/api/mcp/servers/"):
-                name = path[len("/api/mcp/servers/"):]
-                ok = db.delete_mcp_server(name)
-                if not ok: self._send(404, b'{"error":"not found"}', "application/json"); return
-                self._send(200, b'{"ok":true}', "application/json")
                 return
             if path == "/api/docs/delete":
                 self._docs_delete()
@@ -1725,7 +1678,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         }
 
     def do_DELETE(self) -> None:
-        """DELETE /api/user_todos/<id>  DELETE /api/ideas/<id>  DELETE /api/decision/<id>  DELETE /api/cost/<id>  DELETE /api/members/<id>  DELETE /api/teams/<id>  DELETE /api/connections/<id>  DELETE /api/mcp/servers/<name>  (the agents group answers on the route registry, task #31)"""
+        """DELETE /api/user_todos/<id>  DELETE /api/ideas/<id>  DELETE /api/decision/<id>  DELETE /api/cost/<id>  DELETE /api/members/<id>  DELETE /api/teams/<id>  DELETE /api/connections/<id>  (the agents group answers on the route registry, task #31; the MCP servers too, task #37)"""
         from urllib.parse import urlparse
 
         # Same auth gate as do_PUT — loopback (local owner) bypasses; remote needs bearer.
@@ -1747,11 +1700,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self._connection_action(cid); return
                 except ValueError:
                     self._send(400, b'{"error":"bad id"}', "application/json"); return
-            if path.startswith("/api/mcp/servers/"):
-                name = path[len("/api/mcp/servers/"):].split("/")[0]
-                if not name:
-                    self._send(400, b'{"error":"bad name"}', "application/json"); return
-                self._mcp_server_action(name); return
             if path.startswith("/api/revenue/sources/"):
                 tail = path[len("/api/revenue/sources/"):].split("/")
                 try: sid = int(tail[0])
@@ -2832,76 +2780,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
         from . import connectors
         tools = connectors.tools_for_provider(c["provider"])
         self._send(200, json.dumps({"tools": tools}).encode(), "application/json")
-
-    # ============================================================
-    # MCP servers
-    # ============================================================
-
-    def _mcp_servers(self) -> None:
-        """GET/POST /api/mcp/servers"""
-        if self.command == "GET":
-            rows = db.list_mcp_servers()
-            self._send(200, json.dumps({"rows": rows}).encode(), "application/json")
-        elif self.command == "POST":
-            try: data = self._read_json()
-            except Exception: data = {}
-            name = (data.get("name") or "").strip()
-            transport = (data.get("transport") or "stdio").strip()
-            if not name or transport not in ("stdio", "http", "sse"):
-                self._send(400, b'{"error":"name required, transport in {stdio,http,sse}"}', "application/json"); return
-            command = data.get("command") or []
-            if isinstance(command, str):
-                command = command.split()
-            try:
-                sid = db.upsert_mcp_server(name, transport, command=command,
-                                            url=data.get("url"), env=data.get("env"))
-            except Exception as e:
-                self._send(400, json.dumps({"error": str(e)}).encode(), "application/json"); return
-            self._send(200, json.dumps({"ok": True, "id": sid}).encode(), "application/json")
-        else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
-
-    def _mcp_server_action(self, name: str) -> None:
-        """GET/PUT/DELETE /api/mcp/servers/<name>"""
-        if self.command == "GET":
-            s = db.get_mcp_server(name)
-            if not s: self._send(404, b'{"error":"not found"}', "application/json"); return
-            self._send(200, _json(s).encode(), "application/json")
-        elif self.command == "DELETE":
-            # Through the hub, so keychain secrets, policies, the connector
-            # account and pending actions go too (not just the row).
-            from . import mcp_hub
-            try:
-                mcp_hub.remove_server(name)
-            except mcp_hub.HubError as e:
-                if e.status == 404:
-                    self._send(404, b'{"error":"not found"}', "application/json"); return
-                raise
-            self._send(200, b'{"ok":true}', "application/json")
-        else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
-
-    def _mcp_discover(self, name: str) -> None:
-        """POST /api/mcp/servers/<name>/discover — connect and list tools."""
-        if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        s = db.get_mcp_server(name)
-        if not s: self._send(404, b'{"error":"not found"}', "application/json"); return
-        from . import mcp as mcp_mod
-        try:
-            tools, error = mcp_mod.discover_tools(name, s["transport"],
-                                                  command=s.get("command"),
-                                                  url=s.get("url"),
-                                                  env=s.get("env"))
-        except Exception as e:
-            error = f"discover exception: {type(e).__name__}: {e}"
-            tools = None
-        if error:
-            db.set_mcp_server_error(name, error)
-            self._send(200, json.dumps({"ok": False, "error": error}).encode(), "application/json")
-            return
-        db.cache_mcp_tools(name, tools or [])
-        self._send(200, json.dumps({"ok": True, "tools": tools or []}).encode(), "application/json")
 
     # ============================================================
     # Revenue sources + events

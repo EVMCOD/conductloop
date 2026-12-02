@@ -73,6 +73,7 @@ hidden = (
         "ops_dashboard.routes_brain",
         "ops_dashboard.routes_jobs",
         "ops_dashboard.routes_boardroom",
+        "ops_dashboard.routes_connectors",
     ]
 )
 
