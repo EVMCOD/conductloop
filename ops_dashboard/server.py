@@ -222,7 +222,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
         # ── Boardroom (2026-07-01): chairman-only section. Routed first so
         # it doesn't get shadowed by the generic `/something` patterns below.
-        from . import boardroom as _boardroom
+        # The API of the Boardroom (/api/boardroom/*) answers on the route
+        # registry: it lives in routes_boardroom.py now (task #36).
 
         def _serve_boardroom_html(name: str):
             """Serve a boardroom HTML page by filename. Returns 404 if file missing
@@ -251,120 +252,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if path.startswith("/boardroom/autonomy/") and path.endswith(".html") is False and path.count("/") == 3:
             # /boardroom/autonomy/<id> → boardroom-autonomy.html
             _serve_boardroom_html("boardroom-autonomy.html"); return
-        if path == "/api/boardroom/inbox":
-            user = self._current_user()
-            ok, err = _boardroom.require_chairman(user if user else {"is_admin": 1, "is_chairman": 1})
-            if not ok and not self._is_local():
-                self._send(403, json.dumps({"error": err}).encode(), "application/json"); return
-            self._send(200, json.dumps(_boardroom.inbox(), default=str).encode(), "application/json")
-            return
-        if path == "/api/boardroom/recap":
-            self._send(200, json.dumps(_boardroom.recap(), default=str).encode(), "application/json")
-            return
-        if path == "/api/boardroom/recap/refresh":
-            try: method = self.command
-            except Exception: method = "GET"
-            if method not in ("GET", "POST"):
-                self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-            # Force-regenerate the Holding CEO synthesis (bypass cache).
-            payload = _boardroom._recap_payload()
-            synthesis = _boardroom.recap_synthesis(payload, force=True)
-            self._send(200, json.dumps({"synthesis": synthesis, "regenerated_at": int(__import__('time').time())}, default=str).encode(), "application/json")
-            return
-        if path == "/api/boardroom/vault":
-            kind = (qs.get("kind") or [None])[0]
-            mid = None
-            try: mid = int((qs.get("member_id") or ["0"])[0]) or None
-            except Exception: mid = None
-            since = None
-            try: since = int((qs.get("since") or ["0"])[0]) or None
-            except Exception: since = None
-            items = _boardroom.vault_feed(limit=100, kind=kind, member_id=mid, since=since)
-            kinds = _boardroom.vault_kinds()
-            self._send(200, json.dumps({"items": items, "kinds": kinds, "filters": {"kind": kind, "member_id": mid, "since": since}}, default=str).encode(), "application/json")
-            return
-        if path == "/api/boardroom/directory":
-            self._send(200, json.dumps(_boardroom.directory(), default=str).encode(), "application/json")
-            return
-        if path == "/api/boardroom/portfolio":
-            self._send(200, json.dumps(_boardroom.portfolio(), default=str).encode(), "application/json")
-            return
-        if path == "/api/boardroom/tools":
-            self._send(200, json.dumps({"tools": _boardroom.all_tool_catalog()}).encode(), "application/json")
-            return
-        if path == "/api/boardroom/tools/suggest":
-            slug = (qs.get("slug") or [""])[0]
-            self._send(200, json.dumps({"tools": _boardroom.suggest_tools_for_project(slug)}).encode(), "application/json")
-            return
-        if path.startswith("/api/boardroom/ceo/") and path.endswith("/chat") is False and path.count("/") == 4 and path.endswith("/events") is False:
-            # GET /api/boardroom/ceo/<id>
-            try: ceo_id = int(path.split("/")[4])
-            except ValueError:
-                self._send(400, b'{"error":"bad ceo id"}', "application/json"); return
-            data = _boardroom.ceo_detail(ceo_id)
-            if not data:
-                self._send(404, b'{"error":"not found"}', "application/json"); return
-            self._send(200, json.dumps(data, default=str).encode(), "application/json")
-            return
-        # ── Per-CEO channel bindings (2026-07-16) ────────────────────────
-        if path.startswith("/api/boardroom/ceo/") and path.endswith("/channels") and path.count("/") == 5:
-            try: ceo_id = int(path.split("/")[4])
-            except ValueError:
-                self._send(400, b'{"error":"bad ceo id"}', "application/json"); return
-            from . import ceo_channels as _cc
-            self._send(200, json.dumps({"items": _cc.list_channels(ceo_id)}, default=str).encode(), "application/json")
-            return
-        if path.startswith("/api/boardroom/ceo/") and path.endswith("/channels/stats") and path.count("/") == 6:
-            try: ceo_id = int(path.split("/")[4])
-            except ValueError:
-                self._send(400, b'{"error":"bad ceo id"}', "application/json"); return
-            from . import ceo_channels as _cc
-            chs = _cc.list_channels(ceo_id)
-            self._send(200, json.dumps({
-                "ceo_id": ceo_id,
-                "total": len(chs),
-                "enabled": sum(1 for c in chs if c["enabled"]),
-                "by_platform": {p: sum(1 for c in chs if c["platform"] == p) for p in ("telegram", "discord", "slack")},
-            }).encode(), "application/json")
-            return
-        if path.startswith("/api/boardroom/ceo/") and path.endswith("/events") and path.count("/") == 5:
-            # GET /api/boardroom/ceo/<id>/events — Server-Sent Events stream
-            # of new messages (role=ceo or role=system) since the connection opens.
-            # from_id query param lets the client resume from a known position.
-            try: ceo_id = int(path.split("/")[4])
-            except ValueError:
-                self._send(400, b'{"error":"bad ceo id"}', "application/json"); return
-            from_id = 0
-            try: from_id = int((qs.get("from_id") or ["0"])[0])
-            except Exception: from_id = 0
-            self._boardroom_ceo_stream(ceo_id, from_id=from_id)
-            return
-        if path.startswith("/api/boardroom/autonomy/"):
-            try: ceo_id = int(path.split("/")[4])
-            except ValueError:
-                self._send(400, b'{"error":"bad ceo id"}', "application/json"); return
-            data = _boardroom.get_autonomy(ceo_id)
-            if not data:
-                self._send(404, b'{"error":"not found"}', "application/json"); return
-            self._send(200, json.dumps(data, default=str).encode(), "application/json")
-            return
-        if path == "/api/boardroom/summary":
-            # one-shot payload used by the activity-bar 🏛️ badge
-            inbox_data = _boardroom.inbox()
-            blocked = sum(1 for c in inbox_data["items"] if c["status"] == "blocked")
-            waiting = sum(1 for c in inbox_data["items"] if c["status"] == "waiting")
-            self._send(200, json.dumps({
-                "ceos_total": len(inbox_data["items"]),
-                "blocked": blocked,
-                "waiting": waiting,
-            }).encode(), "application/json")
-            return
-        # ── Starter pack (2026-07-16) — list + seed ─────────────────────────
-        if path == "/api/boardroom/starter-pack":
-            # Return the curated set of CEOs that ship with a fresh install.
-            from .seed_agents import STARTER_PACK
-            self._send(200, json.dumps({"items": STARTER_PACK}).encode(), "application/json")
-            return
         # ── Discord bridge (2026-07-01) ───────────────────────────────
         if path == "/api/discord/status":
             from . import discord_bridge as _dc
@@ -434,12 +321,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send(404, b'{"error":"not found"}', "application/json")
                 return
             self._send(200, _json(data).encode(), "application/json")
-        elif path == "/api/todos":
-            project = qs.get("project", [None])[0]
-            only_open = qs.get("all", [None])[0] is None
-            limit = int((qs.get("n") or ["80"])[0])
-            rows = db.list_todos(project=project, only_open=only_open, limit=limit)
-            self._send(200, _json([dict(r) for r in rows]).encode(), "application/json")
         elif path == "/api/stream":
             self._unified_stream(); return
         # The brain group (the questions, the conversations, the providers,
@@ -1244,162 +1125,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._webhook_dispatch(token)
                 return
             # ── Per-CEO channel bindings (2026-07-16) ─────────────────────
-            if path.startswith("/api/boardroom/ceo/") and path.endswith("/channels") and path.count("/") == 5:
-                try: ceo_id = int(path.split("/")[4])
-                except ValueError:
-                    self._send(400, b'{"error":"bad ceo id"}', "application/json"); return
-                try: payload = self._read_json()
-                except Exception: payload = {}
-                platform = (payload.get("platform") or "").strip()
-                target_id = (payload.get("target_id") or "").strip()
-                target_name = (payload.get("target_name") or "").strip() or None
-                direction = (payload.get("direction") or "both").strip()
-                if not platform or not target_id:
-                    self._send(400, b'{"error":"platform and target_id required"}', "application/json"); return
-                from . import ceo_channels as _cc
-                out = _cc.bind_channel(ceo_id, platform, target_id, target_name, direction)
-                status = 200 if out.get("ok") else 400
-                self._send(status, json.dumps(out, default=str).encode(), "application/json"); return
-            if path.startswith("/api/boardroom/ceo/") and path.endswith("/channels/test") and path.count("/") == 6:
-                # Send a test message from the CEO to all its bound outbound channels.
-                try: ceo_id = int(path.split("/")[4])
-                except ValueError:
-                    self._send(400, b'{"error":"bad ceo id"}', "application/json"); return
-                try: payload = self._read_json()
-                except Exception: payload = {}
-                text = (payload.get("text") or "👋 test from ConductLoop").strip()
-                from . import ceo_channels as _cc
-                self._send(200, json.dumps(_cc.publish_outbound(ceo_id, text, kind="test"), default=str).encode(), "application/json"); return
-            if path.startswith("/api/boardroom/ceo/") and path.endswith("/channels/inbound") and path.count("/") == 6:
-                try: ceo_id = int(path.split("/")[4])
-                except ValueError:
-                    self._send(400, b'{"error":"bad ceo id"}', "application/json"); return
-                try: payload = self._read_json()
-                except Exception: payload = {}
-                platform = (payload.get("platform") or "").strip()
-                target_id = str(payload.get("target_id") or "")
-                text = (payload.get("text") or "").strip()
-                author = (payload.get("author") or "").strip() or None
-                if not platform or not target_id or not text:
-                    self._send(400, b'{"error":"platform, target_id, text required"}', "application/json"); return
-                from . import boardroom as _br_post
-                body = f"[{author}] {text}" if author else text
-                msg = _br_post.append_ceo_message(ceo_id, None, "chairman", body)
-                self._send(200, json.dumps({"ok": True, "appended": msg}, default=str).encode(), "application/json"); return
-            if path.startswith("/api/boardroom/ceo/") and path.count("/") == 6:
-                # /api/boardroom/ceo/<id>/channels/<channel_id>
-                # POST = toggle, DELETE = unbind
-                parts = path.split("/")
-                try:
-                    ceo_id = int(parts[4])
-                    channel_id = int(parts[6])
-                except ValueError:
-                    self._send(400, b'{"error":"bad ceo id or channel id"}', "application/json"); return
-                from . import ceo_channels as _cc
-                if self.command == "DELETE":
-                    out = _cc.unbind_channel(channel_id, ceo_id=ceo_id)
-                else:
-                    try: payload = self._read_json()
-                    except Exception: payload = {}
-                    out = _cc.toggle_channel(channel_id, bool(payload.get("enabled", True)), ceo_id=ceo_id)
-                status = 200 if out.get("ok") else 400
-                self._send(status, json.dumps(out).encode(), "application/json"); return
-            if path.startswith("/api/boardroom/ceo/") and path.endswith("/channels/test"):
-                # Send a test message from the CEO to all its bound outbound channels.
-                try: ceo_id = int(path.split("/")[4])
-                except ValueError:
-                    self._send(400, b'{"error":"bad ceo id"}', "application/json"); return
-                try: payload = self._read_json()
-                except Exception: payload = {}
-                text = (payload.get("text") or "👋 test from ConductLoop").strip()
-                from . import ceo_channels as _cc
-                self._send(200, json.dumps(_cc.publish_outbound(ceo_id, text, kind="test"), default=str).encode(), "application/json"); return
-            if path.startswith("/api/boardroom/ceo/") and path.endswith("/channels/inbound"):
-                # A message arrived from a bound channel. Route it as a chairman
-                # message to the CEO thread.
-                try: ceo_id = int(path.split("/")[4])
-                except ValueError:
-                    self._send(400, b'{"error":"bad ceo id"}', "application/json"); return
-                try: payload = self._read_json()
-                except Exception: payload = {}
-                platform = (payload.get("platform") or "").strip()
-                target_id = str(payload.get("target_id") or "")
-                text = (payload.get("text") or "").strip()
-                author = (payload.get("author") or "").strip() or None
-                if not platform or not target_id or not text:
-                    self._send(400, b'{"error":"platform, target_id, text required"}', "application/json"); return
-                # Manual inbound for a single CEO (gateway or test).
-                # We append a chairman message directly; the full inbound router
-                # (multi-CEO) is in route_inbound(platform, target_id, ...).
-                from . import boardroom as _br_post
-                from . import ceo_channels as _cc
-                body = f"[{author}] {text}" if author else text
-                msg = _br_post.append_ceo_message(ceo_id, None, "chairman", body)
-                self._send(200, json.dumps({"ok": True, "appended": msg}, default=str).encode(), "application/json"); return
-            if path == "/api/boardroom/channels/route-inbound":
-                # Multi-CEO inbound router (called by Telegram/Discord webhooks).
-                try: payload = self._read_json()
-                except Exception: payload = {}
-                platform = (payload.get("platform") or "").strip()
-                target_id = str(payload.get("target_id") or "")
-                text = (payload.get("text") or "").strip()
-                author = (payload.get("author") or "").strip() or None
-                if not platform or not target_id or not text:
-                    self._send(400, b'{"error":"platform, target_id, text required"}', "application/json"); return
-                from . import ceo_channels as _cc
-                out = _cc.route_inbound(platform, target_id, text, author)
-                self._send(200, json.dumps(out, default=str).encode(), "application/json"); return
-            if path == "/api/boardroom/channels/stats":
-                from . import ceo_channels as _cc
-                self._send(200, json.dumps(_cc.stats()).encode(), "application/json"); return
-            if path == "/api/boardroom/seed-starter":
-                # Idempotent seed of the curated CEO starter pack.
-                # Pass {"force": true} to wipe non-Holding CEOs first.
-                try: payload = self._read_json()
-                except Exception: payload = {}
-                force = bool(payload.get("force"))
-                if force and payload.get("confirm") != "delete":
-                    # force wipes every non-Holding CEO/VP/director: demand an
-                    # explicit confirmation token, not just a boolean.
-                    self._send(400, json.dumps({
-                        "ok": False, "error": "confirmation_required", "code": "confirmation_required",
-                        "message": 'force deletes existing AI CEOs; send {"force": true, "confirm": "delete"}',
-                    }).encode(), "application/json"); return
-                from . import db as _db
-                from .seed_agents import seed_starter_pack
-                with _db.get_connection() as conn:
-                    if force:
-                        conn.execute("""
-                            DELETE FROM team_members WHERE type='ai_agent'
-                            AND level IN ('ceo','vp','director')
-                            AND id NOT IN (SELECT id FROM team_members WHERE manager_id IS NULL)
-                        """)
-                    summary = seed_starter_pack(
-                        conn,
-                        chairman_user_id=(self._current_user() or {}).get("id", 0) or 0,
-                    )
-                    conn.commit()
-                self._send(200, json.dumps(summary, default=str).encode(), "application/json"); return
-            # ── Boardroom (2026-07-01): POST endpoints
-            from . import boardroom as _boardroom_post
-            if path == "/api/boardroom/create":
-                self._boardroom_create()
-                return
-            if path.startswith("/api/boardroom/ceo/") and path.endswith("/chat"):
-                self._boardroom_chat()
-                return
+            # The Boardroom's own endpoints (/api/boardroom/*) answer on the
+            # route registry: they live in routes_boardroom.py now (task #36).
             if path.startswith("/api/approvals/"):
                 m = re.match(r"^/api/approvals/(\d+)/(approve|reject)$", path)
                 if m and self.command == "POST":
                     self._approval_action(int(m.group(1)))
                     return
                 self._send(404, b'{"error":"not found"}', "application/json"); return
-            if path == "/api/boardroom/recap/refresh":
-                # Force-regenerate Holding CEO synthesis (POST alias of the GET route).
-                payload = _boardroom_post._recap_payload()
-                synthesis = _boardroom_post.recap_synthesis(payload, force=True)
-                self._send(200, json.dumps({"synthesis": synthesis, "regenerated_at": int(__import__('time').time())}, default=str).encode(), "application/json")
-                return
             # ── Discord bridge POST endpoints (2026-07-01) ────────────────────
             if path == "/api/slack/test_send":
                 from . import slack_bridge as _sl_post
@@ -1842,9 +1575,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._idea_action(path[len("/api/ideas/"):])
                 return
             # ── Boardroom (2026-07-01): PUT autonomy
-            if path.startswith("/api/boardroom/autonomy/"):
-                self._boardroom_set_autonomy()
-                return
+            # (/api/boardroom/autonomy/<id> answers on the route registry:
+            # routes_boardroom.py, task #36.)
             if path.startswith("/api/members/"):
                 # One path for every member update, so a manager change always
                 # goes through the loop check in _member_action.
@@ -2006,17 +1738,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(403, b'{"error":"csrf token missing or invalid"}', "application/json"); return
         try:
             path = urlparse(self.path).path
-            # Per-CEO channel bindings (2026-07-16): DELETE /api/boardroom/ceo/<id>/channels/<channel_id>
-            if path.startswith("/api/boardroom/ceo/") and path.count("/") == 6 and self.command == "DELETE":
-                parts = path.split("/")
-                try:
-                    ceo_id = int(parts[4]); channel_id = int(parts[6])
-                except ValueError:
-                    self._send(400, b'{"error":"bad ceo id or channel id"}', "application/json"); return
-                from . import ceo_channels as _cc_del
-                out = _cc_del.unbind_channel(channel_id, ceo_id=ceo_id)
-                status = 200 if out.get("ok") else 404
-                self._send(status, json.dumps(out).encode(), "application/json"); return
+            # Per-CEO channel bindings (2026-07-16):
+            # DELETE /api/boardroom/ceo/<id>/channels/<channel_id> answers on
+            # the route registry (routes_boardroom.py, task #36).
             if path.startswith("/api/connections/"):
                 try:
                     cid = int(path[len("/api/connections/"):].split("/")[0])
@@ -2285,208 +2009,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost")
 
     # ── Boardroom (2026-07-01) handlers ─────────────────────────────────
-
-    def _boardroom_ceo_stream(self, ceo_id: int, from_id: int = 0) -> None:
-        """Server-Sent Events for live CEO replies.
-        Polls ceo_messages every 1s; emits a data event with the new row payload
-        when role != 'chairman' (i.e. ceo / system). Sends a heartbeat ping every
-        15s so proxies don't time out the connection. Closes on 90s idle or when
-        the client disconnects."""
-        import time as _time
-        with db.get_connection() as conn:
-            row = conn.execute("SELECT id, name FROM team_members WHERE id = ? AND is_ceo = 1", (ceo_id,)).fetchone()
-        if not row:
-            self._send(404, b'{"error":"ceo not found"}', "application/json"); return
-        # Write SSE response headers
-        try:
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Cache-Control", "no-cache, no-transform")
-            self.send_header("Connection", "keep-alive")
-            self.send_header("X-Accel-Buffering", "no")  # nginx hint
-            self.end_headers()
-        except Exception:
-            return
-        last_id = from_id
-        last_ping = _time.time()
-        start = _time.time()
-        conn = db.get_connection()
-        try:
-            while True:
-                if _time.time() - start > 600:
-                    # Hard cap 10 min to avoid zombie connections
-                    break
-                # Poll for new messages
-                rows = conn.execute(
-                    "SELECT id, role, content, created_at, user_id FROM ceo_messages "
-                    "WHERE member_id = ? AND id > ? AND role != 'chairman' "
-                    "ORDER BY id ASC LIMIT 5",
-                    (ceo_id, last_id),
-                ).fetchall()
-                for r in rows:
-                    last_id = max(last_id, int(r["id"]))
-                    payload = json.dumps(dict(r), default=str)
-                    msg = f"event: message\ndata: {payload}\n\n"
-                    try: self.wfile.write(msg.encode("utf-8"))
-                    except Exception: return
-                    try: self.wfile.flush()
-                    except Exception: return
-                # Heartbeat
-                if _time.time() - last_ping > 15:
-                    try:
-                        self.wfile.write(b": heartbeat\n\n")
-                        self.wfile.flush()
-                    except Exception: return
-                    last_ping = _time.time()
-                # Cooperative shutdown check (peer closed)
-                if hasattr(self, "wfile") and self.wfile.closed:
-                    return
-                _time.sleep(1.0)
-        finally:
-            try: conn.close()
-            except Exception: pass
-
-    def _boardroom_create(self) -> None:
-        """POST /api/boardroom/create — Wizard submission (Identity → Tools → Autonomy).
-        Body: {name, project_slug, persona_summary, tier, maturity, tools[]}.
-        Returns the new CEO row (with id). Persists the audit decision."""
-        from . import boardroom as _br
-        user = self._current_user()
-        if not self._is_local():
-            ok, err = _br.require_chairman(user)
-            if not ok:
-                self._send(403, json.dumps({"error": err}).encode(), "application/json"); return
-        try:
-            payload = self._read_json()
-        except Exception:
-            payload = {}
-        name = (payload.get("name") or "").strip()
-        if not name:
-            self._send(400, json.dumps({"error": "name required"}).encode(), "application/json"); return
-        try:
-            ceo = _br.create_ceo(
-                name=name,
-                project_slug=(payload.get("project_slug") or "").strip() or None,
-                persona_summary=(payload.get("persona_summary") or "").strip(),
-                tier=int(payload.get("tier") or 2),
-                maturity=payload.get("maturity") or "traction",
-                tools=list(payload.get("tools") or []),
-                chairman_user_id=user["id"] if user else None,
-            )
-            self._send(200, json.dumps({"ok": True, "ceo": ceo}, default=str).encode(), "application/json")
-        except ValueError as e:
-            self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
-        except Exception as e:
-            self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
-
-    def _boardroom_chat(self) -> None:
-        """POST /api/boardroom/ceo/<id>/chat — Chairman sends a message to a CEO thread.
-        Body: {content}. Returns 202 immediately with the persisted chairman row;
-        spawns a background LLM call that will write the CEO reply under role='ceo'.
-        The thread view (or inbox SSE) should poll to surface the response."""
-        from urllib.parse import urlparse
-
-        from . import boardroom as _br
-        path = urlparse(self.path).path
-        try: ceo_id = int(path.split("/")[4])
-        except (ValueError, IndexError):
-            self._send(400, b'{"error":"bad ceo id"}', "application/json"); return
-        try:
-            payload = self._read_json()
-        except Exception:
-            payload = {}
-        content = (payload.get("content") or "").strip()
-        if not content:
-            self._send(400, b'{"error":"content required"}', "application/json"); return
-        user = self._current_user()
-        # Verify the CEO exists before writing (don't leak 500 instead of 404).
-        with db.get_connection() as conn:
-            row = conn.execute("SELECT id FROM team_members WHERE id = ? AND is_ceo = 1", (ceo_id,)).fetchone()
-        if not row:
-            self._send(404, json.dumps({"error": "ceo not found"}).encode(), "application/json"); return
-        try:
-            msg = _br.append_ceo_message(ceo_id, user["id"] if user else None, "chairman", content)
-            # Spawn background LLM call so the CEO auto-replies.
-            _br.spawn_ceo_reply(ceo_id, msg["id"])
-            # 202 Accepted: chairman row persisted, CEO reply coming async.
-            self._send(202, json.dumps({
-                "ok": True,
-                "message": msg,
-                "status": "thinking",
-                "note": "ceo reply is being generated in the background — refresh the thread in a few seconds",
-            }, default=str).encode(), "application/json")
-        except Exception as e:
-            self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
-
-    def _boardroom_set_autonomy(self) -> None:
-        """PUT /api/boardroom/autonomy/<id> — Save autonomy config for a CEO.
-        Body: {default_tier, maturity_stage, per_action, require_chairman}.
-        Persists audit decision row."""
-        import json as _json
-        from urllib.parse import urlparse
-        path = urlparse(self.path).path
-        try: ceo_id = int(path.split("/")[4])
-        except (ValueError, IndexError):
-            self._send(400, b'{"error":"bad ceo id"}', "application/json"); return
-        try:
-            payload = self._read_json()
-        except Exception:
-            payload = {}
-        user = self._current_user()
-        try:
-            tier = int(payload.get("default_tier") or 2)
-            maturity = payload.get("maturity_stage") or "traction"
-            per_action = payload.get("per_action")
-            if not isinstance(per_action, str):
-                per_action = _json.dumps(per_action or {})
-            require_chairman = int(payload.get("require_chairman") or 0)
-            now = int(__import__("time").time())
-            with db.get_connection() as conn:
-                exists = conn.execute(
-                    "SELECT name FROM team_members WHERE id = ? AND is_ceo = 1", (ceo_id,)
-                ).fetchone()
-                if not exists:
-                    self._send(404, json.dumps({"error": "ceo not found"}).encode(), "application/json"); return
-                cur = conn.execute(
-                    "SELECT 1 FROM autonomy_config WHERE member_id = ?", (ceo_id,)
-                ).fetchone()
-                if cur:
-                    conn.execute(
-                        "UPDATE autonomy_config SET default_tier=?, maturity_stage=?, per_action=?, require_chairman=?, updated_at=? "
-                        "WHERE member_id = ?",
-                        (tier, maturity, per_action, require_chairman, now, ceo_id),
-                    )
-                else:
-                    conn.execute(
-                        "INSERT INTO autonomy_config (member_id, default_tier, maturity_stage, per_action, require_chairman, updated_at) "
-                        "VALUES (?,?,?,?,?,?)",
-                        (ceo_id, tier, maturity, per_action, require_chairman, now),
-                    )
-                ceo_name = conn.execute("SELECT name FROM team_members WHERE id=?", (ceo_id,)).fetchone()
-                ceo_name_str = ceo_name["name"] if ceo_name else f"#{ceo_id}"
-                # Fall back to the configured chairman when no session — keeps the
-                # audit log populated in local dev too.
-                audit_uid = (user.get("id") if (user and user.get("id")) else None)
-                if audit_uid is None:
-                    settings_row = conn.execute(
-                        "SELECT chairman_user_id FROM boardroom_settings WHERE id = 1"
-                    ).fetchone()
-                    audit_uid = settings_row["chairman_user_id"] if settings_row else None
-                if audit_uid:
-                    conn.execute(
-                        "INSERT INTO boardroom_decisions (user_id, member_id, kind, title, body, created_at) "
-                        "VALUES (?, ?, 'autonomy_changed', ?, ?, ?)",
-                        (
-                            audit_uid, ceo_id,
-                            f"Autonomy updated: {ceo_name_str}",
-                            _json.dumps({"tier": tier, "maturity": maturity, "per_action_count": len(_json.loads(per_action) or {})}),
-                            now,
-                        ),
-                    )
-                conn.commit()
-            self._send(200, json.dumps({"ok": True, "member_id": ceo_id}).encode(), "application/json")
-        except Exception as e:
-            self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
+    # The Boardroom's own endpoints (/api/boardroom/*) answer on the route
+    # registry: they live in routes_boardroom.py now (task #36).
 
     def _set_session_cookie(self, token: str, *, max_age_days: int = 30) -> None:
         """Add Set-Cookie headers to the next response. Call BEFORE self._send.

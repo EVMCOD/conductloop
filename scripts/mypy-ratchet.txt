@@ -108,3 +108,4 @@ ops_dashboard/routes_health.py
 ops_dashboard/routes_agents.py
 ops_dashboard/routes_brain.py
 ops_dashboard/routes_jobs.py
+ops_dashboard/routes_boardroom.py
