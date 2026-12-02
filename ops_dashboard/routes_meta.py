@@ -11,6 +11,7 @@ import os
 from . import (  # noqa: F401  (importing this module registers the routes)
     db,
     routes_agent_skills,  # per-agent skill packs for the Boardroom (L7)
+    routes_agents,  # the agents: memory, triggers, logs and the tools (task #31)
     routes_alerts,  # the alerts: spikes, drops and URLs that stopped (task #28)
     routes_backups,  # Setup → Backups: take one, list, restore
     routes_channels,  # Telegram channel: talk to agents from a chat app (2026-11-06)

@@ -551,12 +551,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     d["due_date_iso"] = datetime.fromtimestamp(d["due_date"]).strftime("%Y-%m-%d")
                 out.append(d)
             self._send(200, _json({"rows": out, "month": today.strftime("%Y-%m")}).encode(), "application/json")
-        elif path == "/api/agents/activity":
-            self._agent_activity()
-            return
-        elif path == "/api/agents/activity/stream":
-            self._activity_stream()
-            return
         elif path == "/api/approvals":
             self._approvals()
             return
@@ -567,39 +561,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             token = path[len("/api/webhook/"):]
             self._webhook_dispatch(token)
             return
-        elif path.startswith("/api/agents/"):
-            from urllib.parse import parse_qs, urlparse
-            tail = path[len("/api/agents/"):]
-            parts = tail.split("/")
-            try: mid = int(parts[0])
-            except (ValueError, IndexError):
-                self._send(400, b'{"error":"bad id"}', "application/json"); return
-            if len(parts) == 1:
-                m = db.get_member(mid)
-                if not m: self._send(404, b'{"error":"not found"}', "application/json"); return
-                self._send(200, _json(m).encode(), "application/json")
-                return
-            elif len(parts) == 2 and parts[1] == "memory":
-                self._agent_memory_handler(mid); return
-            elif len(parts) == 3 and parts[1] == "memory":
-                try: mem_id = int(parts[2])
-                except ValueError: self._send(400, b'{"error":"bad memory id"}', "application/json"); return
-                self._agent_memory_action(mid, mem_id); return
-            elif len(parts) == 2 and parts[1] == "triggers":
-                self._agent_trigger_handler(mid); return
-            elif len(parts) == 3 and parts[1] == "triggers":
-                try: tid = int(parts[2])
-                except ValueError: self._send(400, b'{"error":"bad trigger id"}', "application/json"); return
-                self._agent_trigger_action(mid, tid); return
-            elif len(parts) == 2 and parts[1] == "logs":
-                self._agent_logs_handler(mid); return
-            elif len(parts) == 2 and parts[1] == "wake":
-                self._agent_wake_handler(mid); return
-            elif len(parts) == 2 and parts[1] == "stream":
-                self._agent_stream(mid); return
-            elif len(parts) == 2 and parts[1] == "tools":
-                self._agent_tools(mid); return
-            self._send(404, b'{"error":"unknown agent subpath"}', "application/json"); return
         elif path == "/api/revenue/sources":
             self._revenue_sources(); return
         elif path == "/api/revenue/events":
@@ -1697,34 +1658,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if path.startswith("/api/boardroom/ceo/") and path.endswith("/chat"):
                 self._boardroom_chat()
                 return
-            if path == "/api/agents/create":
-                self._agent_create(); return
-            if path == "/api/agents/run":
-                self._agent_run(); return
-            if path.startswith("/api/agents/"):
-                from urllib.parse import parse_qs, urlparse
-                tail = path[len("/api/agents/"):]
-                parts = tail.split("/")
-                try: mid = int(parts[0])
-                except (ValueError, IndexError):
-                    self._send(400, b'{"error":"bad id"}', "application/json"); return
-                if len(parts) == 2 and parts[1] == "memory":
-                    self._agent_memory_handler(mid); return
-                if len(parts) == 2 and parts[1] == "triggers":
-                    self._agent_trigger_handler(mid); return
-                if len(parts) == 2 and parts[1] == "wake":
-                    self._agent_wake_handler(mid); return
-                if len(parts) == 2 and parts[1] == "tools":
-                    self._agent_tools(mid); return
-                if len(parts) == 3 and parts[1] == "memory":
-                    try: mem_id = int(parts[2])
-                    except ValueError: self._send(400, b'{"error":"bad memory id"}', "application/json"); return
-                    self._agent_memory_action(mid, mem_id); return
-                if len(parts) == 3 and parts[1] == "triggers":
-                    try: tid = int(parts[2])
-                    except ValueError: self._send(400, b'{"error":"bad trigger id"}', "application/json"); return
-                    self._agent_trigger_action(mid, tid); return
-                self._send(404, b'{"error":"unknown agent subpath"}', "application/json"); return
             if path.startswith("/api/approvals/"):
                 m = re.match(r"^/api/approvals/(\d+)/(approve|reject)$", path)
                 if m and self.command == "POST":
@@ -2121,7 +2054,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_500(e)
 
     def do_PUT(self) -> None:
-        """PUT /api/playbook/<key>/entry/<id>  PUT /api/user_todos/<id>  PUT /api/ideas/<id>  PUT /api/decision/<id>  PUT /api/members/<id>  PUT /api/teams/<id>  PUT /api/agents/<id>/memory/<id>  PUT /api/agents/<id>/triggers/<id>  PUT /api/connections/<id>  PUT /api/mcp/servers/<name>"""
+        """PUT /api/playbook/<key>/entry/<id>  PUT /api/user_todos/<id>  PUT /api/ideas/<id>  PUT /api/decision/<id>  PUT /api/members/<id>  PUT /api/teams/<id>  PUT /api/connections/<id>  PUT /api/mcp/servers/<name>  (the agents group answers on the route registry, task #31)"""
         from urllib.parse import urlparse
 
         # CRITICAL: every state-changing request must be authenticated.
@@ -2137,6 +2070,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(403, b'{"error":"csrf token missing or invalid"}', "application/json"); return
         try:
             path = urlparse(self.path).path
+            # Route registry: registered PUT routes run after the auth gate
+            # above, before the legacy chain (the same place the POST routes
+            # run). The agents group (task #31) is the first one to answer a
+            # PUT from here.
+            from . import routes_meta  # noqa: F401  (import registers routes)
+            if _router.dispatch(self, "PUT", path):
+                return
             if path == "/api/docs/save":
                 self._docs_save(); return
             if path == "/api/docs/rename":
@@ -2174,21 +2114,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                                           command=command, url=payload.get("url"),
                                           env=payload.get("env"))
                 self._send(200, b'{"ok":true}', "application/json"); return
-            if path.startswith("/api/agents/"):
-                tail = path[len("/api/agents/"):]
-                parts = tail.split("/")
-                try: mid = int(parts[0])
-                except (ValueError, IndexError):
-                    self._send(400, b'{"error":"bad id"}', "application/json"); return
-                if len(parts) == 3 and parts[1] == "memory":
-                    try: mem_id = int(parts[2])
-                    except ValueError: self._send(400, b'{"error":"bad memory id"}', "application/json"); return
-                    self._agent_memory_action(mid, mem_id); return
-                if len(parts) == 3 and parts[1] == "triggers":
-                    try: tid = int(parts[2])
-                    except ValueError: self._send(400, b'{"error":"bad trigger id"}', "application/json"); return
-                    self._agent_trigger_action(mid, tid); return
-                self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
             if path.startswith("/api/user_todos/"):
                 self._user_todo_action(path[len("/api/user_todos/"):])
                 return
@@ -2409,7 +2334,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
 
     def do_DELETE(self) -> None:
-        """DELETE /api/user_todos/<id>  DELETE /api/ideas/<id>  DELETE /api/decision/<id>  DELETE /api/cost/<id>  DELETE /api/members/<id>  DELETE /api/teams/<id>  DELETE /api/agents/<id>/memory/<id>  DELETE /api/agents/<id>/triggers/<id>  DELETE /api/agents/<id>/tools  DELETE /api/connections/<id>  DELETE /api/mcp/servers/<name>"""
+        """DELETE /api/user_todos/<id>  DELETE /api/ideas/<id>  DELETE /api/decision/<id>  DELETE /api/cost/<id>  DELETE /api/members/<id>  DELETE /api/teams/<id>  DELETE /api/connections/<id>  DELETE /api/mcp/servers/<name>  (the agents group answers on the route registry, task #31)"""
         from urllib.parse import urlparse
 
         # Same auth gate as do_PUT — loopback (local owner) bypasses; remote needs bearer.
@@ -2433,23 +2358,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 out = _cc_del.unbind_channel(channel_id, ceo_id=ceo_id)
                 status = 200 if out.get("ok") else 404
                 self._send(status, json.dumps(out).encode(), "application/json"); return
-            if path.startswith("/api/agents/"):
-                tail = path[len("/api/agents/"):]
-                parts = tail.split("/")
-                try: mid = int(parts[0])
-                except (ValueError, IndexError):
-                    self._send(400, b'{"error":"bad id"}', "application/json"); return
-                if len(parts) == 3 and parts[1] == "memory":
-                    try: mem_id = int(parts[2])
-                    except ValueError: self._send(400, b'{"error":"bad memory id"}', "application/json"); return
-                    self._agent_memory_action(mid, mem_id); return
-                if len(parts) == 3 and parts[1] == "triggers":
-                    try: tid = int(parts[2])
-                    except ValueError: self._send(400, b'{"error":"bad trigger id"}', "application/json"); return
-                    self._agent_trigger_action(mid, tid); return
-                if len(parts) == 2 and parts[1] == "tools":
-                    self._agent_tool_unbind(mid); return
-                self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
             if path.startswith("/api/connections/"):
                 try:
                     cid = int(path[len("/api/connections/"):].split("/")[0])
@@ -2788,25 +2696,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
         ip = self.client_address[0] if self.client_address else ""
         return ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost")
 
-    def _agent_run(self) -> None:
-        """POST /api/agents/run — run an agent on demand. LOCAL ONLY.
-        Body: {id, prompt?}. Wakes the agent via the scheduler (uses the
-        configured provider + tools) and logs the run."""
-        if not self._is_local():
-            self._send(403, b'{"error":"local only"}', "application/json"); return
-        try:
-            data = self._read_json()
-            aid = int(data["id"])
-        except Exception:
-            self._send(400, b'{"error":"id required"}', "application/json"); return
-        prompt = (data.get("prompt") or "").strip() or "(manual run)"
-        try:
-            from . import scheduler as sched_mod
-            r = sched_mod._wake_agent(aid, prompt)
-        except Exception as e:
-            self._send(500, _json({"ok": False, "error": str(e)}).encode(), "application/json"); return
-        _pe.send_result(self, r, 200 if r.get("ok") else 500, _json(r).encode())
-
     # ── Boardroom (2026-07-01) handlers ─────────────────────────────────
 
     def _boardroom_ceo_stream(self, ceo_id: int, from_id: int = 0) -> None:
@@ -3010,50 +2899,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"ok": True, "member_id": ceo_id}).encode(), "application/json")
         except Exception as e:
             self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
-
-    def _agent_create(self) -> None:
-        """POST /api/agents/create — create an AI agent. LOCAL ONLY.
-        Body: {name, role?, model?, capabilities?, team_id?, trigger_cron?, prompt?}.
-        Defaults the team to the built-in AI Squad. Optionally adds a cron trigger."""
-        if not self._is_local():
-            self._send(403, b'{"error":"local only"}', "application/json"); return
-        try:
-            data = self._read_json()
-        except Exception:
-            data = {}
-        name = (data.get("name") or "").strip()
-        if not name:
-            self._send(400, b'{"error":"name required"}', "application/json"); return
-        # Resolve team: explicit id, else the built-in AI Squad (seed it if needed).
-        team_id = data.get("team_id")
-        if not team_id:
-            db.seed_default_teams()
-            squad = next((t for t in db.list_teams() if t.get("key") == "ai-squad"), None)
-            if not squad:
-                teams = db.list_teams()
-                squad = teams[0] if teams else None
-            if not squad:
-                self._send(400, b'{"error":"no team available"}', "application/json"); return
-            team_id = squad["id"]
-        try:
-            new_id = db.add_member(
-                team_id=int(team_id), name=name, type="ai_agent",
-                role=(data.get("role") or "agent"), status="active",
-                capabilities=data.get("capabilities"),
-                model=(data.get("model") or "minimax"),
-                notes=data.get("notes"), level="agent",
-            )
-        except Exception as e:
-            self._send(500, _json({"error": str(e)}).encode(), "application/json"); return
-        # Optional: attach a cron trigger so the scheduler wakes it.
-        cron = (data.get("trigger_cron") or "").strip()
-        prompt = (data.get("prompt") or "").strip()
-        if cron and prompt and hasattr(db, "add_trigger"):
-            try:
-                db.add_trigger(new_id, "cron", cron, prompt=prompt)
-            except Exception:
-                pass
-        self._send(200, _json({"ok": True, "id": new_id}).encode(), "application/json")
 
     def _provider_set_key(self) -> None:
         """POST /api/brain/providers/key — BYOK: store a provider API key. LOCAL ONLY.
@@ -3652,128 +3497,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except Exception as e:
             self._send(500, _json({"ok": False, "error": str(e)}).encode(), "application/json")
 
-        # ============================================================
-    # Agent memory / triggers / logs
-    # ============================================================
-
-    def _agent_memory_handler(self, member_id: int) -> None:
-        """GET /api/agents/<id>/memory  POST /api/agents/<id>/memory"""
-        if self.command == "GET":
-            from urllib.parse import parse_qs, urlparse
-            qs = parse_qs(urlparse(self.path).query)
-            search = (qs.get("q") or qs.get("search") or [None])[0]
-            rows = db.list_agent_memory(member_id, search=search)
-            self._send(200, json.dumps({"rows": rows}).encode(), "application/json")
-        elif self.command == "POST":
-            try: data = self._read_json()
-            except Exception: data = {}
-            content = (data.get("content") or "").strip()
-            if not content:
-                self._send(400, b'{"error":"content is required"}', "application/json"); return
-            mid = db.add_agent_memory(member_id, content,
-                                      tags=data.get("tags") or [],
-                                      importance=int(data.get("importance") or 5))
-            db.log_agent_action(member_id, "memory_add",
-                                summary=content[:200],
-                                details={"memory_id": mid, "importance": data.get("importance", 5)})
-            self._send(200, json.dumps({"ok": True, "id": mid}).encode(), "application/json")
-        else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
-
-    def _agent_memory_action(self, member_id: int, memory_id: int) -> None:
-        """PUT/DELETE /api/agents/<mid>/memory/<id>"""
-        # The memory id is a global row id, so the memory must belong to THIS
-        # agent. Without this check, PUT /api/agents/A/memory/<B's id> wrote
-        # into agent B's memory (and DELETE removed it). Fixed 2026-10-23.
-        mem = db.get_agent_memory(memory_id)
-        if not mem or int(mem.get("agent_id") or 0) != int(member_id):
-            self._send(404, b'{"error":"not found"}', "application/json"); return
-        if self.command == "PUT":
-            try: data = self._read_json()
-            except Exception: data = {}
-            ok = db.update_agent_memory(memory_id, **data)
-            if not ok: self._send(400, b'{"error":"bad update"}', "application/json"); return
-            self._send(200, b'{"ok":true}', "application/json")
-        elif self.command == "DELETE":
-            ok = db.delete_agent_memory(memory_id)
-            if not ok: self._send(404, b'{"error":"not found"}', "application/json"); return
-            self._send(200, b'{"ok":true}', "application/json")
-        else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
-
-    def _agent_trigger_handler(self, member_id: int) -> None:
-        """GET/POST /api/agents/<id>/triggers"""
-        if self.command == "GET":
-            rows = db.list_triggers(agent_id=member_id)
-            self._send(200, json.dumps({"rows": rows}).encode(), "application/json")
-        elif self.command == "POST":
-            try: data = self._read_json()
-            except Exception: data = {}
-            kind = (data.get("kind") or "").strip()
-            spec = (data.get("spec") or "").strip()
-            if kind not in ("cron", "webhook", "event") or not spec:
-                self._send(400, b'{"error":"kind in {cron,webhook,event} and spec required"}', "application/json"); return
-            tid = db.add_trigger(member_id, kind, spec,
-                                 prompt=data.get("prompt"),
-                                 enabled=bool(data.get("enabled", True)))
-            self._send(200, json.dumps({"ok": True, "id": tid}).encode(), "application/json")
-        else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
-
-    def _agent_trigger_action(self, member_id: int, trigger_id: int) -> None:
-        """PUT/DELETE /api/agents/<mid>/triggers/<id>"""
-        if self.command == "PUT":
-            try: data = self._read_json()
-            except Exception: data = {}
-            ok = db.update_trigger(trigger_id, **data)
-            if not ok: self._send(400, b'{"error":"bad update"}', "application/json"); return
-            self._send(200, b'{"ok":true}', "application/json")
-        elif self.command == "DELETE":
-            ok = db.delete_trigger(trigger_id)
-            if not ok: self._send(404, b'{"error":"not found"}', "application/json"); return
-            self._send(200, b'{"ok":true}', "application/json")
-        else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
-
-    def _agent_logs_handler(self, member_id: int) -> None:
-        """GET /api/agents/<id>/logs"""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        try: limit = int((qs.get("limit") or ["100"])[0])
-        except Exception: limit = 100
-        action = (qs.get("action") or [None])[0]
-        rows = db.list_agent_logs(member_id, limit=limit, action=action)
-        self._send(200, json.dumps({"rows": rows}).encode(), "application/json")
-
-    def _agent_wake_handler(self, member_id: int) -> None:
-        """POST /api/agents/<id>/wake — manually trigger an agent."""
-        if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        try: data = self._read_json()
-        except Exception: data = {}
-        prompt = (data.get("prompt") or "").strip()
-        from . import scheduler as sched_mod
-        r = sched_mod._wake_agent(member_id, prompt or "(manual wake)")
-        if r["ok"]:
-            self._send(200, json.dumps({"ok": True, "log_id": r["log_id"], "response": r["response"]}).encode(), "application/json")
-        elif r.get("error") == "provider_unavailable":
-            _pe.send_result(self, r, 503, json.dumps(r).encode())
-        else:
-            self._send(500, json.dumps({"ok": False, "error": r.get("error")}).encode(), "application/json")
-
-    def _agent_activity(self) -> None:
-        """GET /api/agents/activity — recent activity across all agents."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        try: hours = int((qs.get("hours") or ["24"])[0])
-        except Exception: hours = 24
-        rows = db.recent_agent_activity(hours=hours)
-        self._send(200, json.dumps({"rows": rows}).encode(), "application/json")
-
     # ============================================================
     # Webhooks: HTTP-triggered agent wake
     # ============================================================
@@ -3852,78 +3575,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
     # ============================================================
     # SSE streaming logs (live activity feed)
     # ============================================================
-
-    def _agent_stream(self, member_id: int) -> None:
-        """GET /api/agents/<id>/stream — SSE stream of new log entries."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("X-Accel-Buffering", "no")
-        self.send_header("Connection", "keep-alive")
-        self.end_headers()
-        # Initial: send last 5 events
-        try:
-            recent = db.list_agent_logs(member_id, limit=5)
-            for r in reversed(recent):
-                self.wfile.write(b"event: log\ndata: " + json.dumps(r).encode() + b"\n\n")
-                self.wfile.flush()
-        except Exception:
-            pass
-        # Poll for new logs every 2s, send via SSE
-        last_seen_id = max((r["id"] for r in recent), default=0)
-        import time as _t
-        for _ in range(1800):  # max ~1h
-            _t.sleep(2.0)
-            try:
-                rows = db.list_agent_logs(member_id, limit=20)
-                new_rows = [r for r in rows if r["id"] > last_seen_id]
-                for r in sorted(new_rows, key=lambda x: x["id"]):
-                    self.wfile.write(b"event: log\ndata: " + json.dumps(r).encode() + b"\n\n")
-                    self.wfile.flush()
-                    last_seen_id = max(last_seen_id, r["id"])
-                # Heartbeat
-                self.wfile.write(b": heartbeat\n\n")
-                self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError):
-                break
-            except Exception:
-                break
-
-    def _activity_stream(self) -> None:
-        """GET /api/agents/activity/stream — SSE stream of activity across all agents."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("X-Accel-Buffering", "no")
-        self.end_headers()
-        try:
-            recent = db.recent_agent_activity(hours=24)[:20]
-            for r in reversed(recent):
-                self.wfile.write(b"event: log\ndata: " + json.dumps(r).encode() + b"\n\n")
-                self.wfile.flush()
-        except Exception:
-            pass
-        last_seen_id = max((r["id"] for r in recent), default=0)
-        import time as _t
-        for _ in range(1800):
-            _t.sleep(2.0)
-            try:
-                rows = db.recent_agent_activity(hours=24)[:50]
-                new_rows = [r for r in rows if r["id"] > last_seen_id]
-                for r in sorted(new_rows, key=lambda x: x["id"]):
-                    self.wfile.write(b"event: log\ndata: " + json.dumps(r).encode() + b"\n\n")
-                    self.wfile.flush()
-                    last_seen_id = max(last_seen_id, r["id"])
-                self.wfile.write(b": heartbeat\n\n")
-                self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError):
-                break
-            except Exception:
-                break
 
     def _unified_stream(self) -> None:
         """GET /api/stream — unified SSE that pushes URL health + revenue summary
@@ -4097,59 +3748,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
     # ============================================================
     # MCP servers
     # ============================================================
-
-    def _agent_tools(self, member_id: int) -> None:
-        """GET/POST/DELETE /api/agents/<id>/tools — list MCP tools bound to this agent,
-        bind a new tool, or unbind one. Mirrors the memory/triggers handler pattern."""
-        if self.command == "GET":
-            bound = db.list_agent_tools(member_id)
-            servers = db.list_mcp_servers(enabled_only=True)
-            available = []
-            for s in servers:
-                try: tools = json.loads(s.get("tools_cache") or "[]")
-                except Exception: tools = []
-                available.append({"server": s["name"], "transport": s["transport"],
-                                  "tools": tools, "cached_at": s.get("tools_cached_at")})
-            self._send(200, json.dumps({"bound": bound, "available": available}).encode(),
-                       "application/json"); return
-        if self.command == "POST":
-            self._agent_tool_bind(member_id); return
-        if self.command == "DELETE":
-            self._agent_tool_unbind(member_id); return
-        self._send(405, b'{"error":"method not allowed"}', "application/json")
-
-    def _agent_tool_bind(self, member_id: int) -> None:
-        """POST /api/agents/<id>/tools — bind a specific MCP tool to the agent.
-        Body: {server: 'name', tool: 'tool_name'}."""
-        if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        try: data = self._read_json()
-        except Exception: data = {}
-        server = (data.get("server") or "").strip()
-        tool = (data.get("tool") or "").strip()
-        if not server or not tool:
-            self._send(400, b'{"error":"server and tool required"}', "application/json"); return
-        db.bind_agent_tool(member_id, server, tool)
-        db.log_agent_action(member_id, "memory_add",
-                            summary=f"bound tool {server}/{tool}",
-                            details={"server": server, "tool": tool})
-        self._send(200, b'{"ok":true}', "application/json")
-
-    def _agent_tool_unbind(self, member_id: int) -> None:
-        """DELETE /api/agents/<id>/tools — unbind tool. Body or query: server, tool."""
-        server = ""
-        tool = ""
-        if self.command == "DELETE":
-            try: data = self._read_json()
-            except Exception: data = {}
-            server = data.get("server") or ""
-            tool = data.get("tool") or ""
-        if not server or not tool:
-            self._send(400, b'{"error":"server and tool required"}', "application/json"); return
-        ok = db.unbind_agent_tool(member_id, server, tool)
-        if not ok:
-            self._send(404, b'{"error":"not bound"}', "application/json"); return
-        self._send(200, b'{"ok":true}', "application/json")
 
     def _mcp_servers(self) -> None:
         """GET/POST /api/mcp/servers"""
