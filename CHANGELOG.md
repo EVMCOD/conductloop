@@ -2,7 +2,12 @@
 
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
-## Unreleased
+## 1.2.35 — 2026-12-02 — Command palette, theme switcher, filters & modular core
+
+### Search, filters & export across the app
+
+- **Summary counters, status filter pills, and real-time search in `/sessions` and `/learning`.** Quickly filter sessions or learned lessons by status and search across titles, roles, or text without reloading the page.
+- **One-click Copy and Export `.md` in chat.** Copy any assistant response to the clipboard or export a full conversation thread as Markdown.
 
 ### The appearance of the app: light, dark or system
 
