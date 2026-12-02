@@ -306,7 +306,8 @@
     { group: 'views', icon: 'gear', key: 'command_palette.view_settings', label: 'Settings', words: 'settings setup configuration', href: '/setup' },
     { group: 'actions', icon: 'plus', key: 'command_palette.action_new_chat', label: 'New chat', words: 'new chat', href: '/chat' },
     { group: 'actions', icon: 'sessions', key: 'command_palette.action_close_idle', label: 'Close idle sessions', words: 'close idle sessions', action: 'closeIdle', confirm: true },
-    { group: 'actions', icon: 'search', key: 'command_palette.action_search_chats', label: 'Search chats', words: 'search chats conversations', href: '/chat?search=1' }
+    { group: 'actions', icon: 'search', key: 'command_palette.action_search_chats', label: 'Search chats', words: 'search chats conversations', href: '/chat?search=1' },
+    { group: 'actions', icon: 'key', key: 'command_palette.action_shortcuts', label: 'Keyboard shortcuts', words: 'keyboard shortcuts keys help', action: 'shortcuts' }
   ];
 
   // The words of the palette, in the language of the person. The dictionary
@@ -468,6 +469,14 @@
   function cmdkRunSelected() {
     var item = CMDK.items[CMDK.selected];
     if (!item) return;
+    if (item.action === 'shortcuts') {
+      // The sheet of shortcuts lives in the page that has one (the chat):
+      // the palette asks for it and the page opens it.
+      cmdkClose();
+      try { window.dispatchEvent(new CustomEvent('cl:shortcuts')); }
+      catch (e) { /* a page without the sheet */ }
+      return;
+    }
     if (item.action === 'closeIdle') {
       if (CMDK.pending !== item.key) {
         CMDK.pending = item.key;

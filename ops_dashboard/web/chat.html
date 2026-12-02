@@ -62,6 +62,8 @@
             <span class="switch" aria-hidden="true"></span>
             <span data-i18n="chat.team_mode">Team mode</span>
           </label>
+          <button class="shortcuts-btn" id="shortcuts-btn" type="button"
+                  data-i18n-title="chat.shortcuts" data-i18n-label="chat.shortcuts">?</button>
           <button class="export-btn" id="export-md" type="button"
                   data-i18n="chat.export_md" data-i18n-title="chat.export_md" data-i18n-label="chat.export_md">Exportar .md</button>
           <select id="provider" aria-label="Model provider"></select>
@@ -73,13 +75,33 @@
       </section>
 
       <footer class="composer-wrap">
-        <form class="composer" id="composer">
-          <textarea id="input" rows="1" placeholder="Message…" aria-label="Message" data-i18n-ph="chat.message_placeholder" data-i18n-label="chat.message_placeholder"></textarea>
-          <button class="send" id="send" type="submit" aria-label="Send" data-i18n-label="chat.send">↑</button>
-        </form>
+        <div class="composer-box">
+          <form class="composer" id="composer">
+            <textarea id="input" rows="1" placeholder="Message…" aria-label="Message" data-i18n-ph="chat.message_placeholder" data-i18n-label="chat.message_placeholder"></textarea>
+            <button class="templates-btn" id="templates-btn" type="button" aria-haspopup="menu" aria-expanded="false"
+                    data-i18n-title="chat.templates" data-i18n-label="chat.templates">▤</button>
+            <button class="send" id="send" type="submit" aria-label="Send" data-i18n-label="chat.send">↑</button>
+          </form>
+          <div class="templates-menu" id="templates-menu" role="menu" hidden
+               data-i18n-label="chat.templates"></div>
+        </div>
         <p class="composer-hint" id="hint"></p>
       </footer>
     </main>
+  </div>
+
+  <!-- The sheet of shortcuts: it says what the keys of the chat do. -->
+  <div class="shortcuts-modal" id="shortcuts-modal" role="dialog" aria-modal="true"
+       aria-labelledby="shortcuts-title" hidden>
+    <div class="shortcuts-box">
+      <div class="shortcuts-head">
+        <h2 class="shortcuts-title" id="shortcuts-title" data-i18n="chat.shortcuts_title">Keyboard shortcuts</h2>
+        <button class="shortcuts-close" id="shortcuts-close" type="button"
+                data-i18n-title="chat.shortcuts_close" data-i18n-label="chat.shortcuts_close">×</button>
+      </div>
+      <ul class="shortcuts-list" id="shortcuts-list"></ul>
+      <p class="shortcuts-hint" data-i18n="chat.shortcuts_hint">Press ? outside the text box to open this sheet again.</p>
+    </div>
   </div>
 </body>
 </html>

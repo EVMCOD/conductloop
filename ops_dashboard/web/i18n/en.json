@@ -187,6 +187,7 @@
     "action_new_chat": "New chat",
     "action_close_idle": "Close idle sessions",
     "action_search_chats": "Search chats",
+    "action_shortcuts": "Keyboard shortcuts",
     "confirm_close_idle": "Close every session that is waiting for a human?",
     "closed_sessions": "{n} idle sessions closed",
     "no_idle_sessions": "There was no idle session to close",
