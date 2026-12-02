@@ -6,7 +6,6 @@ import os
 import re
 import sqlite3
 import threading
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -1271,6 +1270,15 @@ from .db_brainmem import (  # noqa: E402,F401
     memory_list,
     memory_set,
 )
+
+# Tag helpers moved to db_tags.py (2026-12-02). Re-exported so `db.<name>` keeps working.
+from .db_tags import (  # noqa: E402,F401
+    add_tag,
+    all_tags,
+    docs_by_tag,
+    remove_tag,
+    tags_for_doc,
+)
 from .db_teams import (  # noqa: E402,F401
     add_member,
     create_team,
@@ -1284,50 +1292,6 @@ from .db_teams import (  # noqa: E402,F401
     update_member,
     update_team,
 )
-
-# ---- Tag helpers ----
-
-def add_tag(doc_id: int, tag: str) -> None:
-    with db() as conn:
-        conn.execute(
-            "INSERT OR IGNORE INTO doc_tags (doc_id, tag, added_at) VALUES (?, ?, ?)",
-            (doc_id, tag.strip().lower(), int(time.time())),
-        )
-
-
-def remove_tag(doc_id: int, tag: str) -> None:
-    with db() as conn:
-        conn.execute("DELETE FROM doc_tags WHERE doc_id = ? AND tag = ?", (doc_id, tag))
-
-
-def tags_for_doc(doc_id: int) -> list[str]:
-    with db() as conn:
-        rows = conn.execute("SELECT tag FROM doc_tags WHERE doc_id = ? ORDER BY tag", (doc_id,)).fetchall()
-    return [r["tag"] for r in rows]
-
-
-def all_tags() -> list[dict]:
-    with db() as conn:
-        rows = conn.execute(
-            "SELECT tag, COUNT(*) AS c FROM doc_tags GROUP BY tag ORDER BY c DESC"
-        ).fetchall()
-    return [dict(r) for r in rows]
-
-
-def docs_by_tag(tag: str, limit: int = 50) -> list[dict]:
-    with db() as conn:
-        rows = conn.execute(
-            """
-            SELECT d.id, d.source, d.path, d.title, d.mtime
-            FROM documents d
-            JOIN doc_tags t ON t.doc_id = d.id
-            WHERE t.tag = ?
-            ORDER BY d.mtime DESC
-            LIMIT ?
-            """,
-            (tag.lower(), limit),
-        ).fetchall()
-    return [dict(r) for r in rows]
 
 
 def export_conversation_markdown(conversation_id: int) -> str:
