@@ -17,14 +17,14 @@ picks the first available). The model via BRAIN_MODEL.
 Citations: we always return the top-K docs that were sent as context, so the
 user can drill into any of them.
 
-The retrieval and the citations live in ``brain_citations`` (they were moved
-there to keep this module about the providers); their names are re-exported
-here, so nothing outside has to change.
+The retrieval and the citations live in ``brain_citations``, and the blocks of
+numbers a question asks for live in ``brain_context`` (they were moved there
+to keep this module about the providers); their names are re-exported here, so
+nothing outside has to change.
 """
 from __future__ import annotations
 
 import contextvars
-import datetime as dt
 import json
 import logging
 import os
@@ -49,6 +49,19 @@ from .brain_citations import _format_context as _format_context
 from .brain_citations import _keyword_retrieve as _keyword_retrieve
 from .brain_citations import _keyword_terms as _keyword_terms
 from .brain_citations import _retrieve as _retrieve
+
+# The blocks of numbers a question asks for live in their own module
+# (brain_context). Same deal: re-exported under the names they had, so every
+# caller that reached for ``brain._build_revenue_context`` (or the keyword
+# patterns) keeps working.
+from .brain_context import ANOMALY_KEYWORDS as ANOMALY_KEYWORDS
+from .brain_context import GA_KEYWORDS as GA_KEYWORDS
+from .brain_context import REVENUE_KEYWORDS as REVENUE_KEYWORDS
+from .brain_context import SENTRY_KEYWORDS as SENTRY_KEYWORDS
+from .brain_context import _build_anomaly_context as _build_anomaly_context
+from .brain_context import _build_ga_context as _build_ga_context
+from .brain_context import _build_revenue_context as _build_revenue_context
+from .brain_context import _build_sentry_context as _build_sentry_context
 from .fileperms import restrict_to_owner
 
 log = logging.getLogger(__name__)
@@ -1826,216 +1839,6 @@ def set_config(key: str, value: str) -> None:
     cfg = _load_config()
     cfg[key] = value
     _save_config(cfg)
-
-
-# ---------- the context blocks a question asks for ----------
-
-REVENUE_KEYWORDS = re.compile(
-    r"\b("
-    r"revenue|ingresos?|ganancias?|facturaci[oó]n|ventas?|subscriptions?|suscriptores?|"
-    r"mrr|arr|churn|"
-    r"cu[aá]nto\s+(he\s+)?(ganado|vendido|facturado|ingresado)|"
-    r"money|paid|payments?|charges?"
-    r")\b",
-    re.IGNORECASE,
-)
-
-GA_KEYWORDS = re.compile(
-    r"\b("
-    r"analytics|tr[aá]fico|visitas?|usuarios?|visitantes?|page[ -]?views?|sessions?|"
-    r"tr[aá]fico\s+(de|web|del\s+sitio)|"
-    r"cu[aá]nta\s+(gente|visitas|usuarios|visitantes|tr[aá]fico)\s+(ha\s+)?(venido|entrado|visitado)?|"
-    r"cu[aá]nto\s+tr[aá]fico|"
-    r"bounce|engagement|"
-    r"qu[eé]\s+tanto\s+(recibe|entra|llega)\s+(a|en)\s+(la\s+)?(web|p[aá]gina|sitio)"
-    r")\b",
-    re.IGNORECASE,
-)
-
-SENTRY_KEYWORDS = re.compile(
-    r"\b("
-    r"sentry|errores?|bugs?|excepciones?|crashes?|stack[ -]?traces?|"
-    r"qu[eé]\s+(errores?|bugs?|excepciones?|crashes)\s+(hay|tengo|tiene)?|"
-    r"issues?\s+(de|en)\s+(sentry|producci[oó]n|proyecto)|"
-    r"algo\s+(roto|ca[ií]do|fallando)|"
-    r"se\s+(cay[oó]|rompi[oó]|ha\s+ca[ií]do)|"
-    r"est[aá]\s+(roto|ca[ií]do|fallando)"
-    r")\b",
-    re.IGNORECASE,
-)
-
-ANOMALY_KEYWORDS = re.compile(
-    r"\b("
-    r"anomal[ií]as?|alertas?|spikes?|drops?|ca[ií]das?\s+repentinas?|"
-    r"qu[eé]\s+(anomal[ií]as?|alertas)\s+hay|"
-    r"hay\s+algo\s+(raro|extra[nñ]o|fuera\s+de\s+lo\s+normal)|"
-    r"detect[ao]r\s+problemas"
-    r")\b",
-    re.IGNORECASE,
-)
-
-
-def _build_revenue_context(question: str, project_key: str | None = None) -> str:
-    """When the question is about money/revenue, build a tight summary block.
-
-    Includes: total, by source, by project, top 5 events.
-    If a project_key is detected, focuses on that project.
-    """
-    try:
-        summary = db.revenue_summary(project_key=project_key)
-        if summary.get("count", 0) == 0:
-            return ""
-        # If a month is mentioned (e.g. "mayo", "june", "2026-05"), filter by since
-        month_match = re.search(r"\b(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|\d{4}-\d{2})\b", question, re.IGNORECASE)
-        since = None
-        if month_match:
-            m = month_match.group(1).lower()
-            months = {"enero":1,"febrero":2,"marzo":3,"abril":4,"mayo":5,"junio":6,"julio":7,"agosto":8,"septiembre":9,"octubre":10,"noviembre":11,"diciembre":12}
-            if m in months:
-                # Last occurrence of that month (most recent)
-                now = time.gmtime()
-                yr = now.tm_year
-                if months[m] > now.tm_mon:
-                    yr -= 1
-                import calendar
-                _, last_day = calendar.monthrange(yr, months[m])
-                since = int(time.mktime((yr, months[m], 1, 0, 0, 0, 0, 0, 0)))
-                until = int(time.mktime((yr, months[m], last_day, 23, 59, 59, 0, 0, 0))) + 1
-                summary = db.revenue_summary(project_key=project_key, since=since, until=until)
-        lines = []
-        title = "Revenue"
-        if since:
-            import calendar as _cal
-            yr = time.gmtime(since).tm_year
-            mo = time.gmtime(since).tm_mon
-            title = f"Revenue {yr}-{mo:02d} ({_cal.month_name[mo]} {yr})"
-        if project_key:
-            title += f" for project '{project_key}'"
-        lines.append(f"{title}: €{summary['total_cents']/100:,.2f} from {summary['count']} events")
-        if summary.get("by_source"):
-            lines.append("by source: " + ", ".join(
-                f"{r['source_type']}=€{r['total']/100:,.0f}({r['cnt']})"
-                for r in summary["by_source"][:5]
-            ))
-        if summary.get("by_project"):
-            lines.append("by project: " + ", ".join(
-                f"{r['project_key']}=€{r['total']/100:,.0f}({r['cnt']})"
-                for r in summary["by_project"][:6]
-            ))
-        if summary.get("by_type"):
-            lines.append("by event type: " + ", ".join(
-                f"{r['event_type']}=€{r['total']/100:,.0f}({r['cnt']})"
-                for r in summary["by_type"][:5]
-            ))
-        # Top 5 most recent events
-        events = db.list_revenue_events(project_key=project_key, limit=5)
-        if events:
-            lines.append("recent events:")
-            for e in events:
-                d = time.strftime("%Y-%m-%d", time.gmtime(e["occurred_at"]))
-                lines.append(f"  {d} {e['source_type']} {e['project_key']} {e['event_type']} €{e['amount_cents']/100:+.2f} ({e['status']})")
-        return "\n".join(lines)
-    except Exception as e:
-        return f"(revenue lookup failed: {e})"
-
-
-def _build_ga_context(question: str, project_key: str | None = None) -> str:
-    """When the question is about traffic/analytics, build a tight summary.
-
-    Includes: total users/sessions/page_views, per-site breakdown, recent daily trend.
-    """
-    try:
-        # Determine period: default last 7 days, look for "mes" or "30d" etc.
-        days = 7
-        m = re.search(r"\b(\d{1,3})\s*(d[ií]as?|days?)\b", question, re.IGNORECASE)
-        if m:
-            days = max(1, min(int(m.group(1)), 365))
-        elif re.search(r"\b(mes|month|este\s+mes|last\s+month)\b", question, re.IGNORECASE):
-            days = 30
-        # Compute since date
-        since = (dt.date.today() - dt.timedelta(days=days)).isoformat()
-        summary = db.ga_summary(project_key=project_key, since=since)
-        totals = summary.get("totals", {})
-        if totals.get("users", 0) == 0:
-            return ""
-        lines = []
-        title = f"GA4 traffic (last {days}d"
-        if project_key:
-            title += f" for project '{project_key}'"
-        title += ")"
-        lines.append(f"{title}: {totals.get('users', 0):,} users, {totals.get('sessions', 0):,} sessions, {totals.get('page_views', 0):,} page views")
-        eng = totals.get("avg_engagement_rate", 0) * 100
-        bounce = totals.get("avg_bounce_rate", 0) * 100
-        lines.append(f"engagement {eng:.0f}%, bounce {bounce:.0f}%, avg session {totals.get('avg_session_duration', 0):.0f}s")
-        if summary.get("by_site"):
-            lines.append("by site: " + ", ".join(
-                f"{r['display_name']}={r['users']:,}u/{r['sessions']:,}s"
-                for r in summary["by_site"][:8]
-            ))
-        # Recent daily trend
-        daily = db.ga_daily_totals(project_key=project_key, since=since)
-        if daily:
-            recent = daily[-7:]
-            lines.append("recent days: " + ", ".join(
-                f"{d['date'][-5:]}={d['users']:,}u" for d in recent
-            ))
-        return "\n".join(lines)
-    except Exception as e:
-        return f"(ga lookup failed: {e})"
-
-
-def _build_sentry_context(question: str, project_key: str | None = None) -> str:
-    """When the question is about errors/bugs/Sentry, build a tight summary.
-
-    Includes: total issues by level, top 10 most-frequent unresolved issues,
-    recent activity. Filters by project if detected.
-    """
-    try:
-        days = 7
-        m = re.search(r"\b(\d{1,3})\s*(d[ií]as?|days?)\b", question, re.IGNORECASE)
-        if m: days = max(1, min(int(m.group(1)), 90))
-        elif re.search(r"\b(mes|month|esta\s+semana)\b", question, re.IGNORECASE): days = 30
-        since = int(time.time()) - days * 86400
-        summary = db.sentry_summary(since=since)
-        if summary["total"] == 0:
-            return ""
-        lines = []
-        title = f"Sentry issues (last {days}d"
-        if project_key: title += f" for '{project_key}'"
-        title += ")"
-        lines.append(f"{title}: {summary['total']} total")
-        if summary.get("by_level"):
-            lines.append("by level: " + ", ".join(
-                f"{r['level']}={r['cnt']}" for r in summary["by_level"]
-            ))
-        # Top 10 most-frequent unresolved
-        issues = db.list_sentry_issues(project_key=project_key, status="unresolved", limit=10)
-        if issues:
-            lines.append("top unresolved issues:")
-            for it in issues:
-                ts = time.strftime("%Y-%m-%d", time.gmtime(it["last_seen"]))
-                lines.append(f"  {ts} [{it['level']}] {it['title'][:60]} ({it['event_count']} events, last in {it['culprit'][:40] if it['culprit'] else 'unknown'})")
-        return "\n".join(lines)
-    except Exception as e:
-        return f"(sentry lookup failed: {e})"
-
-
-def _build_anomaly_context(question: str, project_key: str | None = None) -> str:
-    """When the question is about anomalies/alerts, build a tight summary."""
-    try:
-        from .indexers import anomalies as _anomalies
-        result = _anomalies.detect_recent_anomalies()
-        if not result["anomalies"]:
-            return ""
-        lines = []
-        lines.append(f"Detected {result['count']} anomalies (high: {result['by_severity']['high']}, medium: {result['by_severity']['medium']}):")
-        for a in result["anomalies"][:8]:
-            sev = a["severity"]
-            icon = "🔴" if sev == "high" else ("🟡" if sev == "medium" else "🔵")
-            lines.append(f"  {icon} {a.get('message')}")
-        return "\n".join(lines)
-    except Exception as e:
-        return f"(anomaly lookup failed: {e})"
 
 
 # ---------- ask ----------
