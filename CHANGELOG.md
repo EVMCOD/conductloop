@@ -4,6 +4,11 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The chats that matter stay at hand
+
+- **A chat can be pinned to the top of the sidebar.** The sidebar is ordered by when each conversation was had, so the one that matters (the plan of the week, the decision of the launch) scrolls away with the rest. One click on the discreet tack of a chat keeps it above the others; the pinned ones have their own little group at the top, and the tack of a pinned chat stays visible so nobody has to hunt for it.
+- **Only the owner can pin a chat.** The pin is written from the machine itself and the page brings the CSRF token back with the request, the same way the rest of the app writes.
+
 ### One door to everything: the command palette
 
 - **⌘K (Ctrl+K on Windows and Linux) opens a command palette, on every page of the app.** A search box over the whole app: the main views (Chat, Sessions, Learning, Projects, the setup wizard, Settings), the actions that are worth one keystroke (a new chat, closing the sessions that wait for a human, looking for a chat) and — from two letters on — the chats that say what was typed. The arrow keys walk the results, Enter opens one, Escape closes it, and the palette speaks the language of the person.

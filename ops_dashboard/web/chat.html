@@ -42,6 +42,10 @@
           <button class="thread-search-clear" id="thread-search-clear" type="button" title="Clear filter"
                   aria-label="Clear filter" data-i18n-title="chat.search_clear" data-i18n-label="chat.search_clear">×</button>
         </div>
+        <div class="pinned-block" id="pinned-block" hidden>
+          <div class="rail-label rail-label-sub" data-i18n="chat.pinned">Pinned</div>
+          <ul class="thread-list pinned-list" id="threads-pinned"></ul>
+        </div>
         <ul class="thread-list" id="threads"></ul>
         <p class="rail-empty" id="threads-empty" hidden data-i18n="chat.no_conversations">No conversations yet.</p>
         <p class="rail-empty" id="threads-no-match" hidden data-i18n="chat.search_none">No chat matches.</p>

@@ -76,6 +76,51 @@ def delete_thread(handler, thread_id) -> None:
     _send_json(handler, 200, {"ok": True})
 
 
+def _csrf_ok(handler) -> bool:
+    """The double-submit echo, when the browser has a session.
+
+    Without a session (the desktop app: nobody logs in) there is no cookie
+    to echo, and loopback is the trust boundary. With one, the token has to
+    come back in the header, or a page from another origin could pin the
+    owner's conversations through the owner's own browser.
+    """
+    try:
+        cookie = handler._get_cookie("ops_csrf", "")
+    except Exception:
+        return True
+    if not cookie:
+        return True
+    return handler.headers.get("X-CSRF-Token", "") == cookie
+
+
+@_local_only
+def pin_thread(handler, thread_id) -> None:
+    """Keep a conversation at the top of the sidebar (or let it go again).
+
+    The conversations are private data of the owner, so the write is only
+    for the machine itself and it has to bring the CSRF token back.
+    """
+    if not _csrf_ok(handler):
+        _err(handler, 403, "csrf_token_missing", "csrf token missing or invalid")
+        return
+    tid = _thread_id(thread_id)
+    if tid is None:
+        _err(handler, 404, "not_found", "no such conversation")
+        return
+    data = _body(handler)
+    if data is None:
+        return
+    wanted = data.get("pinned")
+    if wanted is not None and not isinstance(wanted, bool):
+        _err(handler, 400, "bad_request", "pinned must be true or false")
+        return
+    state = team_chat.set_pinned(tid, wanted)
+    if state is None:
+        _err(handler, 404, "not_found", "no such conversation")
+        return
+    _send_json(handler, 200, {"ok": True, "pinned": state})
+
+
 @_local_only
 def send(handler) -> None:
     data = _body(handler)
@@ -129,4 +174,5 @@ router.add("GET", "/api/chat/agents", agents)
 router.add("GET", "/api/chat/threads", threads)
 router.add("GET", "/api/chat/threads/<thread_id>", thread)
 router.add("POST", "/api/chat/threads/<thread_id>/delete", delete_thread)
+router.add("POST", "/api/chat/threads/<thread_id>/pin", pin_thread)
 router.add("POST", "/api/chat/send", send)

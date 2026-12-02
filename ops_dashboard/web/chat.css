@@ -70,6 +70,18 @@ a { color: var(--accent); }
 .thread-del { opacity: 0; background: transparent; border: 0; cursor: pointer; color: var(--muted); padding: 0 4px; }
 .thread-item:hover .thread-del { opacity: 1; }
 .thread-del:hover { color: var(--err); }
+/* The tack that keeps a conversation at the top of the sidebar. It is
+   discreet: it shows when the mouse is over the chat, and a pinned chat
+   always shows its tack, so nobody has to hunt for it. */
+.thread-pin { opacity: 0; background: transparent; border: 0; cursor: pointer; color: var(--muted);
+              padding: 0 4px; font-size: 12px; line-height: 1; }
+.thread-item:hover .thread-pin { opacity: 1; }
+.thread-pin:hover { color: var(--accent); }
+.thread-pin.on { opacity: 1; color: var(--accent); }
+/* The pinned conversations sit above the groups of the sidebar. */
+.pinned-block { margin-bottom: 2px; }
+.rail-label-sub { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; padding: 8px 8px 4px; }
+.pinned-list { overflow: visible; height: auto; }
 .rail-empty { color: var(--muted); font-size: 12px; padding: 4px 10px; margin: 0; }
 
 /* ---------- avatars ---------- */

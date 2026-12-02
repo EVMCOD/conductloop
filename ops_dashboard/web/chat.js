@@ -372,20 +372,31 @@
     markActive();
   }
   // The conversations, grouped by project: a header per project with the
-  // number of chats it holds, and the header folds the group away.
+  // number of chats it holds, and the header folds the group away. The ones
+  // the owner pinned are not in a group: they sit above them, at the top.
   function renderThreads(threads, groups, term) {
     var list = $('threads');
     list.textContent = '';
+    var pinnedList = $('threads-pinned'), pinnedBlock = $('pinned-block');
+    if (pinnedList) pinnedList.textContent = '';
+    if (pinnedBlock) pinnedBlock.hidden = true;
     var names = {};
     (groups || []).forEach(function (g) { names[g.key] = g.name || g.key; });
-    var byGroup = {}, order = [];
+    var byGroup = {}, order = [], pinned = [];
     (groups || []).forEach(function (g) { order.push(g.key); });
     threads.forEach(function (thread) {
+      // A pinned conversation is one to keep at hand: it goes above the
+      // groups, so it does not scroll away with the rest.
+      if (thread.pinned) { pinned.push(thread); return; }
       var key = thread.project_key || 'general';
       if (!byGroup[key]) { byGroup[key] = []; if (order.indexOf(key) < 0) order.push(key); }
       byGroup[key].push(thread);
       if (!names[key] && thread.project_name) names[key] = thread.project_name;
     });
+    if (pinned.length && pinnedList) {
+      pinned.forEach(function (thread) { pinnedList.appendChild(threadItem(thread, term)); });
+      if (pinnedBlock) pinnedBlock.hidden = false;
+    }
     order.forEach(function (key) {
       var items = byGroup[key] || [];
       if (!items.length) return;
@@ -427,11 +438,20 @@
   }
   function threadItem(thread, term) {
     // `thread`, not `t`: `t` is the translation function this list calls.
+    var pinWord = thread.pinned ? t('chat.unpin') : t('chat.pin');
     var li = el('<li class="thread-item" data-id="' + esc(thread.id) + '"><span class="thread-title">' +
       highlight(thread.title, term) + '</span>' +
       (thread.snippet ? '<span class="thread-snippet">' + highlight(thread.snippet, term) + '</span>' : '') +
+      '<button class="thread-pin' + (thread.pinned ? ' on' : '') + '" type="button" title="' +
+      esc(pinWord) + '" aria-label="' + esc(pinWord) + '">📌</button>' +
       '<button class="thread-del" type="button" title="' + esc(t('chat.delete_thread')) + '">×</button></li>');
     li.addEventListener('click', function () { openThread(thread.id); closeRail(); });
+    // The tack: one click keeps the conversation at the top of the sidebar.
+    var pin = li.querySelector('.thread-pin');
+    pin.addEventListener('click', async function (ev) {
+      ev.stopPropagation();
+      await setPinned(thread.id, !thread.pinned);
+    });
     var del = li.querySelector('.thread-del');
     del.addEventListener('click', async function (ev) {
       ev.stopPropagation();
@@ -445,6 +465,16 @@
       loadThreads();
     });
     return li;
+  }
+  // Keep a conversation at the top of the sidebar (or let it go again).
+  // The write is the owner's alone: the page brings the CSRF token back.
+  async function setPinned(id, pinned) {
+    var opts = { method: 'POST', credentials: 'same-origin',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify({ pinned: !!pinned }) };
+    var c = csrfToken(); if (c) opts.headers['X-CSRF-Token'] = c;
+    try { await api('/api/chat/threads/' + id + '/pin', opts); } catch (e) { return; }
+    loadThreads();
   }
   // The search: as the person types, the list is filtered by the server.
   var searchTimer = null;

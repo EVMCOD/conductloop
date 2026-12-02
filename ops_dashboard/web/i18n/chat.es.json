@@ -100,6 +100,9 @@
     "export_date": "Fecha",
     "export_you": "Tú",
     "export_assistant": "Asistente",
-    "export_untitled": "Chat"
+    "export_untitled": "Chat",
+    "pin": "Fijar arriba",
+    "unpin": "Dejar de fijar",
+    "pinned": "Fijados"
   }
 }

@@ -1572,3 +1572,27 @@ def _mig_47_learning_outcomes(conn: sqlite3.Connection) -> None:
 
 
 MIGRATIONS.append((47, "learning_outcomes: did the injected rules help?", _mig_47_learning_outcomes))
+
+
+# ── 48: the conversations the owner keeps at hand (task #47) ───────────────
+def _mig_48_chat_threads_pinned(conn: sqlite3.Connection) -> None:
+    """A flag on the chat thread: this conversation is one to keep at hand.
+
+    ``pinned`` is a number (0 or 1) on the row of the thread. The sidebar
+    puts the pinned conversations above the rest, so the ones that matter do
+    not scroll away with the others.
+
+    Additive and safe: the column is added here and nowhere else, so an old
+    database gets it exactly once. The table of the chats is created on
+    demand by the chat itself (team_chat._ensure_schema), so a machine that
+    has never had a conversation has no table to change — nothing to do.
+    """
+    columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(chat_threads)")}
+    if not columns:
+        return  # no chats yet: the table is created the first time one is had
+    if "pinned" not in columns:
+        conn.execute("ALTER TABLE chat_threads ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
+
+
+MIGRATIONS.append((48, "chat_threads.pinned: the conversations the owner keeps at hand",
+                    _mig_48_chat_threads_pinned))

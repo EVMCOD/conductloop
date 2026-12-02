@@ -277,6 +277,10 @@ def _ensure_schema(conn) -> None:
     cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(chat_threads)")}
     if "project_key" not in cols:
         conn.execute("ALTER TABLE chat_threads ADD COLUMN project_key TEXT")
+    # The conversations the owner keeps at hand: the sidebar puts them above
+    # the rest. Same story as the project: an old database gets it here, once.
+    if "pinned" not in cols:
+        conn.execute("ALTER TABLE chat_threads ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
 
 
 def _new_thread(agent_key: str, mode: str, message: str) -> int:
@@ -383,7 +387,7 @@ def _reclassify(thread_id: int) -> None:
 
 
 def list_threads(agent_key: str | None = None, limit: int = 30, query: str = "") -> list[dict]:
-    """The threads of the sidebar, newest first.
+    """The threads of the sidebar, the pinned ones first.
 
     With ``query``, only the threads whose title, project or messages say it
     come back, each with a snippet of the message that matched. The word is
@@ -396,7 +400,8 @@ def list_threads(agent_key: str | None = None, limit: int = 30, query: str = "")
     with db.db() as conn:
         _ensure_schema(conn)
         sql = ("SELECT c.id AS id, c.title AS title, c.updated_at AS updated_at, "
-               "t.agent_key AS agent_key, t.mode AS mode, t.project_key AS project_key")
+               "t.agent_key AS agent_key, t.mode AS mode, t.project_key AS project_key, "
+               "t.pinned AS pinned")
         params: list = []
         if term:
             sql += (", (SELECT m.content FROM messages m WHERE m.conversation_id = c.id "
@@ -414,13 +419,16 @@ def list_threads(agent_key: str | None = None, limit: int = 30, query: str = "")
             params += [like, like, like]
         if where:
             sql += " WHERE " + " AND ".join(where)
-        sql += " ORDER BY c.updated_at DESC LIMIT ?"
+        # The conversations the owner pinned come first: they are the ones
+        # that must not scroll away with the rest.
+        sql += " ORDER BY t.pinned DESC, c.updated_at DESC LIMIT ?"
         params.append(max(1, min(limit, 100)))
         rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
     for row in rows:
         row["project_key"] = row.get("project_key") or chat_projects.GENERAL
         row["project_name"] = chat_projects.group_name(row["project_key"])
         row["snippet"] = _snippet(row.get("snippet") or "", term)
+        row["pinned"] = bool(row.get("pinned"))
     return rows
 
 
@@ -501,15 +509,36 @@ def backfill_project_keys() -> int:
 
 
 def get_thread(thread_id: int) -> dict | None:
-    agent_key = _thread_agent(thread_id)
-    if agent_key is None:
-        return None
     with db.db() as conn:
+        _ensure_schema(conn)
+        thread = conn.execute("SELECT agent_key, pinned FROM chat_threads WHERE conversation_id = ?",
+                              (thread_id,)).fetchone()
+        if thread is None:
+            return None
         conv = conn.execute("SELECT id, title, updated_at FROM conversations WHERE id = ?", (thread_id,)).fetchone()
         rows = conn.execute("SELECT role, content, provider, created_at FROM messages "
                             "WHERE conversation_id = ? ORDER BY id", (thread_id,)).fetchall()
-    return {"id": thread_id, "title": conv["title"] if conv else "", "agent": agent_key,
-            "messages": [dict(r) for r in rows]}
+    return {"id": thread_id, "title": conv["title"] if conv else "", "agent": str(thread["agent_key"]),
+            "pinned": bool(thread["pinned"]), "messages": [dict(r) for r in rows]}
+
+
+def set_pinned(thread_id: int, pinned: bool | None = None) -> bool | None:
+    """Keep a conversation at the top of the sidebar (or let it go again).
+
+    ``pinned`` is the wanted state; None means the other one, which is what
+    the button of the page does. Returns the new state, or None when there
+    is no such conversation.
+    """
+    with db.db() as conn:
+        _ensure_schema(conn)
+        row = conn.execute("SELECT pinned FROM chat_threads WHERE conversation_id = ?",
+                           (thread_id,)).fetchone()
+        if row is None:
+            return None
+        state = (not bool(row["pinned"])) if pinned is None else bool(pinned)
+        conn.execute("UPDATE chat_threads SET pinned = ? WHERE conversation_id = ?",
+                     (1 if state else 0, thread_id))
+        return state
 
 
 def delete_thread(thread_id: int) -> bool:
