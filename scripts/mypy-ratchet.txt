@@ -84,6 +84,7 @@ ops_dashboard/db_playbook.py
 ops_dashboard/db_snapshots.py
 ops_dashboard/db_tasks.py
 ops_dashboard/db_urlchanges.py
+ops_dashboard/db_documents.py
 ops_dashboard/evals/__init__.py
 ops_dashboard/evals/__main__.py
 ops_dashboard/evals/cassette.py
