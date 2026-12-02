@@ -56,6 +56,7 @@ ops_dashboard/skills/catalog.py
 ops_dashboard/skills/packs.py
 ops_dashboard/routes_agent_skills.py
 ops_dashboard/indexers/skills.py
+ops_dashboard/brain_citations.py
 ops_dashboard/brain_analytics.py
 ops_dashboard/voice_autofile.py
 ops_dashboard/sync_bundle.py
