@@ -1172,6 +1172,15 @@ from .db_graph import (  # noqa: E402,F401
     todo_summary,
 )
 
+# Idea helpers moved to db_ideas.py (2026-12-02). Re-exported so `db.<name>` keeps working.
+from .db_ideas import (  # noqa: E402,F401
+    add_idea,
+    delete_idea,
+    idea_summary,
+    list_ideas,
+    update_idea,
+)
+
 # Playbook helpers moved to db_playbook.py (2026-07-20). Re-exported so `db.<name>` keeps working.
 from .db_playbook import (  # noqa: E402,F401
     LIST_ITEM_RE,
@@ -1226,84 +1235,6 @@ from .db_usertodos import (  # noqa: E402,F401
     update_user_todo,
     user_todo_summary,
 )
-
-# ---- Idea helpers ----
-
-def add_idea(content: str, project_key: str | None = None, tags: list[str] | None = None) -> int:
-    import json as _json
-    with db() as conn:
-        cur = conn.execute(
-            "INSERT INTO ideas (content, project_key, tags, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-            (content, project_key, _json.dumps(tags or []), int(time.time()), int(time.time())),
-        )
-        new_id = int(cur.lastrowid or 0)
-    # Audit 2026-06-23 H1: dead code post-`return` (unreachable). Moved
-    # activity logging out of the with block, before the return, so it
-    # actually fires.
-    add_activity("idea_added", content[:100], project_key)
-    return new_id
-
-
-def list_ideas(*, status: str | None = None, project_key: str | None = None, limit: int = 200) -> list[dict]:
-    import json as _json
-    with db() as conn:
-        sql = "SELECT * FROM ideas"
-        clauses: list[str] = []
-        params: list = []
-        if status:
-            clauses.append("status = ?")
-            params.append(status)
-        if project_key:
-            clauses.append("project_key = ?")
-            params.append(project_key)
-        if clauses:
-            sql += " WHERE " + " AND ".join(clauses)
-        sql += " ORDER BY created_at DESC LIMIT ?"
-        params.append(limit)
-        rows = conn.execute(sql, params).fetchall()
-    out = []
-    for r in rows:
-        d = dict(r)
-        try: d["tags"] = _json.loads(d["tags"] or "[]")
-        except Exception: d["tags"] = []
-        out.append(d)
-    return out
-
-
-def update_idea(idea_id: int, **fields) -> bool:
-    if not fields: return False
-    allowed = {"content", "project_key", "tags", "status"}
-    sets: list[str] = []
-    params: list = []
-    for k, v in fields.items():
-        if k not in allowed: continue
-        if k == "tags":
-            import json as _json
-            v = _json.dumps(v if isinstance(v, list) else [v])
-        sets.append(f"{k} = ?")
-        params.append(v)
-    if not sets: return False
-    sets.append("updated_at = ?")
-    params.append(int(time.time()))
-    params.append(idea_id)
-    with db() as conn:
-        cur = conn.execute(f"UPDATE ideas SET {', '.join(sets)} WHERE id = ?", params)
-        return cur.rowcount > 0
-
-
-def delete_idea(idea_id: int) -> bool:
-    with db() as conn:
-        cur = conn.execute("DELETE FROM ideas WHERE id = ?", (idea_id,))
-        return cur.rowcount > 0
-
-
-def idea_summary() -> dict:
-    with db() as conn:
-        total = conn.execute("SELECT COUNT(*) AS c FROM ideas").fetchone()["c"]
-        new_count = conn.execute("SELECT COUNT(*) AS c FROM ideas WHERE status = 'new'").fetchone()["c"]
-        in_progress = conn.execute("SELECT COUNT(*) AS c FROM ideas WHERE status = 'in_progress'").fetchone()["c"]
-        done = conn.execute("SELECT COUNT(*) AS c FROM ideas WHERE status = 'done'").fetchone()["c"]
-        return {"total": total, "new": new_count, "in_progress": in_progress, "done": done}
 
 
 def get_conversation(conversation_id: int) -> dict:
