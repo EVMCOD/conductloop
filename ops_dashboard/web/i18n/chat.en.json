@@ -90,6 +90,16 @@
     "project_general": "General",
     "code_apply_local": "Apply locally",
     "code_applying": "Applying…",
-    "code_applied": "Applied ({sha}) to {branch}"
+    "code_applied": "Applied ({sha}) to {branch}",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copy_failed": "Could not copy",
+    "export_md": "Export .md",
+    "export_done": "Exported",
+    "export_empty": "Nothing to export",
+    "export_date": "Date",
+    "export_you": "You",
+    "export_assistant": "Assistant",
+    "export_untitled": "Chat"
   }
 }

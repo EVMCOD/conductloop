@@ -147,6 +147,30 @@ select { background: var(--panel); border: 1px solid var(--border-strong); borde
 .cite { display: inline-block; font-size: 10px; font-weight: 700; color: var(--accent); background: var(--accent-soft);
         border-radius: 5px; padding: 0 4px; margin: 0 1px; vertical-align: 2px; line-height: 15px; }
 
+/* ---------- copy and export ---------- */
+/* The copy button is discreet: it says what it does and gets out of the way. */
+.copy-btn { background: transparent; border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px;
+            font-size: 11.5px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+.copy-btn.copied { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.copy-btn.failed { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
+.msg-actions { display: flex; gap: 8px; margin-top: 8px; }
+/* A block of code keeps its own copy button, above the code. */
+.code-block { margin: 0 0 10px; border: 1px solid var(--border); border-radius: 10px;
+              background: var(--code); overflow: hidden; }
+.code-block .copy-btn { display: block; margin: 6px 8px 0 auto; }
+.md .code-block pre { margin: 0; border: 0; border-radius: 0; background: none; }
+/* The diff of a code session, with its copy button. */
+.code-diff-wrap { margin-top: 10px; }
+.code-diff-wrap .copy-btn { display: block; margin-left: auto; }
+.code-diff-wrap .code-diff { margin-top: 6px; }
+/* The button that writes the conversation down. */
+.export-btn { background: transparent; border: 1px solid var(--border-strong); border-radius: 9px; padding: 5px 10px;
+              font-size: 12px; color: var(--ink-soft); cursor: pointer; white-space: nowrap; }
+.export-btn:hover { border-color: var(--accent); color: var(--accent); }
+.export-btn.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.export-btn.warn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, transparent); }
+
 /* team panel */
 .plan-note { color: var(--ink-soft); font-style: italic; margin: 0 0 10px; }
 .team-panel { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow);

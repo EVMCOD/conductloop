@@ -192,7 +192,12 @@
         i++;
         while (i < lines.length && !/^```/.test(lines[i])) code.push(lines[i++]);
         i++;
-        out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>');
+        // A block of code carries its own copy button: the code is what
+        // people paste somewhere else. The button is filled in after the
+        // markdown is drawn (labelCopyButtons), so the word on it is the one
+        // of the language of the person.
+        out.push('<div class="code-block"><button class="copy-btn code-copy" type="button" data-copy="code"></button>' +
+                 '<pre><code>' + esc(code.join('\n')) + '</code></pre></div>');
         continue;
       }
       var h = /^(#{1,3})\s+(.*)$/.exec(line);
@@ -216,6 +221,12 @@
   // Re-render at most once per frame while text streams in.
   function renderer(target) {
     var text = '', queued = false;
+    function paint() {
+      target.innerHTML = md(text);
+      // The copy buttons of the blocks of code are drawn empty: they are
+      // filled in here, with the word of the language of the person.
+      labelCopyButtons(target);
+    }
     return {
       add: function (chunk) {
         text += chunk;
@@ -224,12 +235,94 @@
         target.rawAnswer = text;
         if (queued) return;
         queued = true;
-        requestAnimationFrame(function () { queued = false; target.innerHTML = md(text); scrollDown(); });
+        requestAnimationFrame(function () { queued = false; paint(); scrollDown(); });
       },
-      set: function (t) { text = t || ''; target.rawAnswer = text; target.innerHTML = md(text); },
+      set: function (value) { text = value || ''; target.rawAnswer = text; paint(); },
       text: function () { return text; }
     };
   }
+
+  // ---------- copy ----------
+  // One click copies what the model wrote, in Markdown: what the person
+  // pastes into a document is the answer, not the markup around it.
+  var FLASH_MS = 1600;
+
+  // The word on a copy button is the one of the language of the person.
+  function labelCopyButtons(root) {
+    var nodes = (root || document).querySelectorAll('.copy-btn');
+    for (var i = 0; i < nodes.length; i++) {
+      var b = nodes[i];
+      if (b._flash) continue;          // it is saying "Copiado" just now
+      b.textContent = t('chat.copy');
+    }
+  }
+  // What a button copies: the Markdown of the answer, the code of a block or
+  // the diff of a code session.
+  function copyTextOf(btn) {
+    var what = btn.getAttribute('data-copy');
+    if (what === 'answer') {
+      var body = btn.closest('.msg-body');
+      var answer = body ? body.querySelector('.answer') : null;
+      return answer ? String(answer.rawAnswer || '') : '';
+    }
+    if (what === 'code') {
+      var block = btn.closest('.code-block');
+      var code = block ? block.querySelector('pre code') : null;
+      return code ? code.textContent : '';
+    }
+    if (what === 'diff') {
+      var wrap = btn.closest('.code-diff-wrap');
+      var diff = wrap ? wrap.querySelector('pre.code-diff') : null;
+      return diff ? diff.textContent : '';
+    }
+    return '';
+  }
+  function copyToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    // A WebView without the async clipboard still copies: a hidden field and
+    // the old command do the work.
+    return new Promise(function (resolve, reject) {
+      var field = document.createElement('textarea');
+      field.value = text;
+      field.setAttribute('readonly', 'readonly');
+      field.style.position = 'fixed';
+      field.style.top = '-1000px';
+      document.body.appendChild(field);
+      field.select();
+      var copied = false;
+      try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
+      field.remove();
+      if (copied) resolve(); else reject(new Error('copy failed'));
+    });
+  }
+  // The button says what happened, and then goes back to what it does.
+  function flash(btn, label, cls, back) {
+    btn.classList.remove('copied', 'failed');
+    btn.textContent = label;
+    if (cls) btn.classList.add(cls);
+    if (btn._flash) clearTimeout(btn._flash);
+    btn._flash = setTimeout(function () {
+      btn.textContent = back();
+      btn.classList.remove('copied', 'failed');
+      btn._flash = null;
+    }, FLASH_MS);
+  }
+  function copyBack() { return t('chat.copy'); }
+  function copyDone(btn) { flash(btn, t('chat.copied'), 'copied', copyBack); }
+  function copyFailed(btn) { flash(btn, t('chat.copy_failed'), 'failed', copyBack); }
+  // One listener for every copy button of the page: the buttons are drawn
+  // again and again while an answer streams in.
+  $('messages').addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.copy-btn') : null;
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    var text = copyTextOf(btn);
+    if (!text) return;
+    copyToClipboard(text).then(function () { copyDone(btn); }, function () { copyFailed(btn); });
+  });
 
   // ---------- theme ----------
   // appearance.js applies the stored choice (or follows the system).
@@ -424,16 +517,25 @@
     var node = el('<div class="msg-agent">' + avatar(agent) + '<div class="msg-body"><div class="msg-head"><span class="msg-name">' +
       esc(agent.name) + '</span><span class="msg-meta"></span></div><p class="plan-note" hidden></p>' +
       '<div class="team-panel" hidden><div class="team-head"><span class="stack"></span><span class="grow"></span></div><div class="cards"></div></div>' +
-      '<div class="answer md pending"></div><div class="sources" hidden></div></div></div>');
+      '<div class="answer md pending"></div>' +
+      '<div class="msg-actions"><button class="copy-btn answer-copy" type="button" data-copy="answer" hidden>' +
+      esc(t('chat.copy')) + '</button></div>' +
+      '<div class="sources" hidden></div></div></div>');
     $('messages').appendChild(node);
     return {
       node: node,
       meta: node.querySelector('.msg-meta'),
       answer: renderer(node.querySelector('.answer')),
       answerEl: node.querySelector('.answer'),
+      copyBtn: node.querySelector('.answer-copy'),
       cards: {},
       started: Date.now()
     };
+  }
+  // The copy button appears when there is something to copy.
+  function showCopy(block) {
+    if (!block || !block.copyBtn) return;
+    block.copyBtn.hidden = !block.answer.text();
   }
   function setStatus(card, cls, label) {
     card.status.className = 'status ' + cls;
@@ -563,7 +665,9 @@
       '<button type="button" class="code-apply-btn"></button>' +
       '<button type="button" class="code-publish-btn"></button>' +
       '<a class="code-pr" hidden target="_blank" rel="noopener noreferrer"></a>' +
-      '<a class="code-open" href="/sessions"></a></div><pre class="code-diff" hidden></pre></div>');
+      '<a class="code-open" href="/sessions"></a></div>' +
+      '<div class="code-diff-wrap" hidden><button class="copy-btn diff-copy" type="button" data-copy="diff"></button>' +
+      '<pre class="code-diff"></pre></div></div>');
     node.querySelector('.code-title').textContent = t('chat.code_title',
       { id: info.session_id, repo: n(info.repo_name), branch: n(info.branch) });
     node.querySelector('.code-diff-btn').textContent = t('chat.code_view_changes');
@@ -571,6 +675,7 @@
     node.querySelector('.code-publish-btn').textContent = t('chat.code_publish');
     node.querySelector('.code-open').textContent = t('chat.code_open_sessions');
     block.node.querySelector('.msg-body').appendChild(node);
+    labelCopyButtons(node);
     wireCodeCard(node, info);
     followCodeSession(node, info);
   }
@@ -581,13 +686,14 @@
   function wireCodeCard(node, info) {
     var sid = info.session_id;
     var diffBtn = node.querySelector('.code-diff-btn');
+    var diffWrap = node.querySelector('.code-diff-wrap');
     var pre = node.querySelector('.code-diff');
     diffBtn.addEventListener('click', async function () {
-      if (!pre.hidden) { pre.hidden = true; diffBtn.textContent = t('chat.code_view_changes'); return; }
+      if (!diffWrap.hidden) { diffWrap.hidden = true; diffBtn.textContent = t('chat.code_view_changes'); return; }
       try {
         var d = await sessionsApi('GET', '/api/sessions/' + sid + '/diff');
         pre.textContent = (d.stat || '') + '\n' + (d.diff || '') + (d.truncated ? '\n…' : '');
-        pre.hidden = false; diffBtn.textContent = t('chat.code_hide_changes');
+        diffWrap.hidden = false; diffBtn.textContent = t('chat.code_hide_changes');
       } catch (e) { codeError(node, e.message); }
     });
     var applyBtn = node.querySelector('.code-apply-btn');
@@ -870,7 +976,7 @@
         if (c) { c.done = true; setStatus(c, 'failed', t('chat.failed')); c.out.add('\n\n_' + evt.message + '_'); touchAgent(c, evt.message); }
         break;
       case 'synthesis': collapseCards(block); break;
-      case 'delta': block.answer.add(evt.content); break;
+      case 'delta': block.answer.add(evt.content); showCopy(block); break;
       case 'error':
         block.answerEl.classList.remove('pending');
         block.node.querySelector('.msg-body').appendChild(el('<div class="error-line">⚠ ' +
@@ -878,6 +984,7 @@
         break;
       case 'done':
         block.answerEl.classList.remove('pending');
+        showCopy(block);
         showSources(block, block.citations);
         break;
     }
@@ -969,6 +1076,7 @@
       } else if (m.role === 'assistant') {
         block.answer.set(m.content);
         block.answerEl.classList.remove('pending');
+        showCopy(block);
         block.meta.textContent = m.provider || '';
         if (block.teamLabel) {
           var n = Object.keys(block.cards).length;
@@ -995,6 +1103,98 @@
     newChat();
     loadThreads();
   }
+
+  // ---------- export ----------
+  // The conversation, written down: the title, the day it was had and the
+  // turns, in the order they happened. The Markdown the model wrote is the
+  // Markdown that goes into the file, not the HTML the page shows.
+  function exportDate() {
+    var d = new Date();
+    var loc = (window._i18n && window._i18n.getLocale) ? window._i18n.getLocale() : 'en';
+    try { return d.toLocaleDateString(loc, { dateStyle: 'long' }); }
+    catch (e) {
+      try { return d.toLocaleDateString(loc); }
+      catch (x) { return d.toISOString().slice(0, 10); }
+    }
+  }
+  function exportSlug(title) {
+    var s = String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return s.slice(0, 60) || 'chat';
+  }
+  function exportFilename(title) {
+    var d = new Date();
+    function two(v) { return (v < 10 ? '0' : '') + v; }
+    return exportSlug(title) + '-' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + '.md';
+  }
+  // The turns of the conversation, as they are on the screen: what the
+  // person asked and what the agent answered.
+  function turnsOnScreen() {
+    var out = [];
+    var nodes = $('messages').children;
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (node.classList.contains('msg-user')) {
+        out.push({ role: 'user', content: node.textContent || '' });
+      } else if (node.classList.contains('msg-agent')) {
+        var answer = node.querySelector('.answer');
+        if (answer && answer.rawAnswer) out.push({ role: 'assistant', content: answer.rawAnswer });
+      }
+    }
+    return out;
+  }
+  function exportBack() { return t('chat.export_md'); }
+  function buildThreadMarkdown(title, turns) {
+    var out = ['# ' + (title || t('chat.export_untitled')), ''];
+    out.push('**' + t('chat.export_date') + ':** ' + exportDate(), '');
+    turns.forEach(function (m) {
+      var who = m.role === 'user' ? t('chat.export_you')
+                                  : (state.current && state.current.name ? state.current.name : t('chat.export_assistant'));
+      out.push('## ' + who, '');
+      out.push(String(m.content || '').trim(), '');
+    });
+    return out.join('\n');
+  }
+  // A download, not a new tab: the desktop window cannot open tabs.
+  function downloadMarkdown(text, filename) {
+    var blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+  }
+  async function exportThread() {
+    var btn = $('export-md');
+    if (!btn) return;
+    var title = '', turns = [];
+    if (state.threadId) {
+      try {
+        var data = await api('/api/chat/threads/' + state.threadId);
+        var thread = data && data.thread ? data.thread : null;
+        if (thread) {
+          title = thread.title || '';
+          // The plan, the notes of the agents and the code session are not
+          // turns of the conversation: the file holds what was said.
+          turns = (thread.messages || []).filter(function (m) {
+            return m && (m.role === 'user' || m.role === 'assistant');
+          });
+        }
+      } catch (e) { turns = []; }
+    }
+    if (!turns.length) turns = turnsOnScreen();
+    if (!turns.length) {
+      flash(btn, t('chat.export_empty'), 'warn', exportBack);
+      return;
+    }
+    downloadMarkdown(buildThreadMarkdown(title, turns), exportFilename(title));
+    flash(btn, t('chat.export_done'), 'done', exportBack);
+  }
+  var exportBtn = $('export-md');
+  if (exportBtn) exportBtn.addEventListener('click', function () { exportThread(); });
 
   // ---------- composer ----------
   function autosize() {
@@ -1066,6 +1266,9 @@
   // alone; only the words around it are redrawn.
   window.addEventListener('localechange', function () {
     if (window._i18n && window._i18n.apply) window._i18n.apply();
+    // The copy buttons are drawn by the page, not by the dictionary: they
+    // are told the new word here.
+    labelCopyButtons(document);
     var sel = $('provider');
     if (sel) {
       var keep = sel.value;
