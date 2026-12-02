@@ -42,6 +42,7 @@
         <p class="hint" data-i18n="learning.recent_lessons">Últimas lecciones aprendidas</p>
         <ul id="recent-lessons" class="list compact"></ul>
         <p class="hint" id="recent-lessons-empty" data-i18n="learning.recent_lessons_empty" hidden>Ninguna sesión se ha bloqueado todavía.</p>
+        <p class="hint" id="recent-lessons-no-match" data-i18n="learning.no_observations_match" hidden>Ninguna observación coincide con el filtro.</p>
       </div>
 
       <div class="card" id="privacy-card">
@@ -74,6 +75,19 @@
           <h2 data-i18n="learning.lessons">Lo que he aprendido</h2>
           <span class="hint" id="lessons-counts"></span>
         </div>
+        <!-- The quick filter of the page: the pills and the search narrow the
+             lessons of this tab and the observations of the summary card.
+             Nothing is asked to the server: the data is already loaded. -->
+        <div class="filters" id="learning-filters" role="group" aria-label="Filtrar lecciones y observaciones"
+             data-i18n-label="learning.filter_label">
+          <button type="button" class="filter" data-filter="all" aria-pressed="true" data-i18n="learning.filter_all">Todas</button>
+          <button type="button" class="filter" data-filter="active" aria-pressed="false" data-i18n="learning.filter_active">Activas</button>
+          <button type="button" class="filter" data-filter="pending" aria-pressed="false" data-i18n="learning.filter_pending">Pendientes</button>
+          <input type="search" id="learning-search" class="learning-search" autocomplete="off"
+                 aria-label="Buscar lecciones y observaciones" data-i18n-label="learning.search_label"
+                 data-i18n-ph="learning.search_ph" placeholder="Busca por texto, regla o categoría" />
+        </div>
+        <p class="hint" data-i18n="learning.filter_hint">El filtro estrecha las lecciones de abajo y las observaciones de la izquierda.</p>
         <p class="hint" data-i18n="learning.lessons_hint">Reglas que tú apruebas. Nada se activa solo: cada propuesta espera tu aprobación y solo se crean cuando pulsas un botón.</p>
         <p class="hint" data-i18n="learning.impact_hint">Impacto: de las tareas que llevaron cada regla, cuántas salieron bien. Con menos de 20 tareas es una tendencia, no una estadística.</p>
         <p class="hint" id="impact-summary"></p>
@@ -103,6 +117,7 @@
         <ul id="review-list" class="list compact"></ul>
         <ul id="lessons-list" class="feed"></ul>
         <p class="hint" id="lessons-empty" data-i18n="learning.no_lessons" hidden>Aún no hay lecciones.</p>
+        <p class="hint" id="lessons-no-match" data-i18n="learning.no_lessons_match" hidden>Ninguna lección coincide con el filtro.</p>
       </div>
 
       <div class="card" id="feedback-card" role="tabpanel" data-panel="feedback">

@@ -72,6 +72,12 @@
       lessons_hint: 'Reglas que tú apruebas. Nada se activa solo: cada propuesta espera tu aprobación y solo se crean cuando pulsas un botón.',
       lessons_mirror: 'Copia de solo lectura en el vault', caps: 'máx. {0} lecciones · ~{1} tokens',
       counts: '{0} propuestas · {1} activas', budget: 'Presupuesto por propuesta con IA (EUR)', save: 'Guardar',
+      filter_all: 'Todas', filter_active: 'Activas', filter_pending: 'Pendientes',
+      filter_label: 'Filtrar lecciones y observaciones',
+      filter_hint: 'El filtro estrecha las lecciones de abajo y las observaciones de la izquierda.',
+      search_ph: 'Busca por texto, regla o categoría', search_label: 'Buscar lecciones y observaciones',
+      no_lessons_match: 'Ninguna lección coincide con el filtro.',
+      no_observations_match: 'Ninguna observación coincide con el filtro.',
       price_provider: 'proveedor', price_model: 'modelo', price_in: '€ entrada / 1M', price_out: '€ salida / 1M',
       price_save: 'Guardar precio', prices_lbl: 'Precios: {0}', no_prices: 'Sin precios: las propuestas con IA de pago se bloquean (Ollama es gratis).',
       lesson_new_ph: 'Nueva lección…', scope_ph: 'global · project:clave · repo:/ruta', lesson_add: 'Añadir',
@@ -192,6 +198,12 @@
       lessons_hint: 'Rules you approve. Nothing activates itself: every proposal waits for your approval and is only created when you click a button.',
       lessons_mirror: 'Read-only copy in the vault', caps: 'max {0} lessons · ~{1} tokens',
       counts: '{0} proposed · {1} active', budget: 'Budget per AI proposal (EUR)', save: 'Save',
+      filter_all: 'All', filter_active: 'Active', filter_pending: 'Pending',
+      filter_label: 'Filter lessons and observations',
+      filter_hint: 'The filter narrows the lessons below and the observations on the left.',
+      search_ph: 'Search by text, rule or category', search_label: 'Search lessons and observations',
+      no_lessons_match: 'No lesson matches this filter.',
+      no_observations_match: 'No observation matches this filter.',
       price_provider: 'provider', price_model: 'model', price_in: '€ in / 1M', price_out: '€ out / 1M',
       price_save: 'Save price', prices_lbl: 'Prices: {0}', no_prices: 'No prices: paid AI proposals are blocked (Ollama is free).',
       lesson_new_ph: 'New lesson…', scope_ph: 'global · project:key · repo:/path', lesson_add: 'Add',
@@ -326,6 +338,80 @@
     for (var i = 0; i < nodes.length; i++) nodes[i].textContent = t(nodes[i].getAttribute('data-i18n'));
     var ph = document.querySelectorAll('[data-i18n-ph]');
     for (var j = 0; j < ph.length; j++) ph[j].setAttribute('placeholder', t(ph[j].getAttribute('data-i18n-ph')));
+    // The label of a group (the filter bar) is also a word of the page.
+    var labels = document.querySelectorAll('[data-i18n-label]');
+    for (var k = 0; k < labels.length; k++) labels[k].setAttribute('aria-label', t(labels[k].getAttribute('data-i18n-label')));
+  }
+
+  // ---- The quick filter of the page (task #65) ----
+  // The lessons and the observations are already loaded: the pills and the
+  // search only narrow what is on the page. Nothing is asked to the server.
+  //
+  // The pills, in the order they are shown (and the only filters the page
+  // knows: a pill with any other name does nothing):
+  //   all      — every lesson and every observation.
+  //   active   — the rules that are already in force (and the ones to review).
+  //   pending  — what waits for the person: the proposals and the new
+  //              observations of the sessions.
+  var FILTERS = ['all', 'active', 'pending'];
+  // What the server sent the last time, so the filter can narrow it again
+  // without asking again.
+  var VIEW = { lessons: [], review: [], observations: [] };
+  // What the person chose: the pill and what was typed.
+  var FILTER = { pill: 'all', query: '' };
+
+  // The lessons the page shows: the ones of the chosen pill that also match
+  // what was typed. The server sends them ordered (proposed first, then
+  // active, then the rest), and the page keeps that order.
+  function visibleLessons() {
+    var list = VIEW.lessons.slice();
+    if (FILTER.pill === 'active') {
+      list = list.filter(function (l) { return l.status === 'active'; });
+    } else if (FILTER.pill === 'pending') {
+      list = list.filter(function (l) { return l.status === 'proposed'; });
+    }
+    var q = (FILTER.query || '').trim().toLowerCase();
+    if (q) list = list.filter(function (l) { return lessonMatches(l, q); });
+    return list;
+  }
+
+  // The observations of the sessions: they are the pending ones (the server
+  // does not offer again the ones that became a lesson or were thrown away).
+  // The "active" pill is about the rules that are already in force, so it
+  // leaves them out.
+  function visibleObservations() {
+    if (FILTER.pill === 'active') return [];
+    var list = VIEW.observations.slice();
+    var q = (FILTER.query || '').trim().toLowerCase();
+    if (q) list = list.filter(function (it) { return observationMatches(it, q); });
+    return list;
+  }
+
+  // The lessons that collected a 👎: they are active ones, so the "active"
+  // pill keeps them and the "pending" one leaves them out.
+  function visibleReview() {
+    if (FILTER.pill === 'pending') return [];
+    var list = VIEW.review.slice();
+    var q = (FILTER.query || '').trim().toLowerCase();
+    if (q) list = list.filter(function (r) { return lessonMatches(r, q); });
+    return list;
+  }
+
+  // What the search looks at in a lesson: its text (the rule), its scope,
+  // where it came from (the category, in the words of the page and in the
+  // ones of the server) and its number. The text is compared in lower case,
+  // so "Northwind" finds "northwind".
+  function lessonMatches(l, q) {
+    var cat = l.source_kind ? t('src_' + l.source_kind) : '';
+    var hay = [l.text, l.scope, l.source_kind, cat, l.source_ref, l.provider, l.model, l.id].join(' ').toLowerCase();
+    return hay.indexOf(q) >= 0;
+  }
+
+  // The observations have their own fields: the detail, the signature (the
+  // rule the session kept repeating) and the kind (the category).
+  function observationMatches(it, q) {
+    var hay = [it.detail, it.signature, it.kind, it.repo, it.count].join(' ').toLowerCase();
+    return hay.indexOf(q) >= 0;
   }
 
   async function loadSummary() {
@@ -344,7 +430,8 @@
       ul.appendChild(li);
     });
     $('failure-toggle').checked = !!d.failure_log.enabled;
-    renderRecentLessons(d.recent_lessons);
+    VIEW.observations = ((d.recent_lessons && d.recent_lessons.items) || []);
+    renderObservations();
   }
 
   // What the code sessions learned from their own failures (task #16). The
@@ -353,12 +440,16 @@
   // The two ends of the loop (task #18): approve an observation and it
   // becomes a lesson the next session of that repository starts with;
   // discard it and it is gone. Nothing happens on its own.
-  function renderRecentLessons(rl) {
+  function renderObservations() {
     var ul = $('recent-lessons');
     if (!ul) return;
     clear(ul);
-    var items = (rl && rl.items) || [];
-    $('recent-lessons-empty').hidden = items.length > 0;
+    var items = visibleObservations();
+    // Two different "there is nothing here": no observation at all, or one
+    // that the filter left out.
+    $('recent-lessons-empty').hidden = VIEW.observations.length > 0;
+    var none = $('recent-lessons-no-match');
+    if (none) none.hidden = !(VIEW.observations.length && !items.length);
     items.forEach(function (it) {
       var li = el('li');
       var what = el('div', 'row');
@@ -515,6 +606,45 @@
     return li;
   }
 
+  // The two lists of the tab: the lessons and the ones that collected a 👎.
+  // They are the ones the pills and the search narrow.
+  function renderLessons() {
+    var ul = $('lessons-list');
+    if (!ul) return;
+    clear(ul);
+    var list = visibleLessons();
+    // Two different "there is nothing here": no lesson at all, or one that the
+    // filter left out.
+    $('lessons-empty').hidden = VIEW.lessons.length > 0;
+    var none = $('lessons-no-match');
+    if (none) none.hidden = !(VIEW.lessons.length && !list.length);
+    list.forEach(function (l) { ul.appendChild(lessonItem(l)); });
+    var rv = $('review-list');
+    clear(rv);
+    visibleReview().forEach(function (r) {
+      var li = el('li');
+      li.appendChild(el('span', null, 'L' + r.id + ' · ' + t('review_lbl', r.downvotes)));
+      rv.appendChild(li);
+    });
+  }
+
+  // The pills and the search narrow the two lists of the page: the lessons of
+  // the tab and the observations of the summary card.
+  function renderFiltered() {
+    renderFilters();
+    renderLessons();
+    renderObservations();
+  }
+
+  // The chosen pill says so, for the screen readers too.
+  function renderFilters() {
+    var pills = document.querySelectorAll('#learning-filters .filter');
+    for (var i = 0; i < pills.length; i++) {
+      var on = pills[i].getAttribute('data-filter') === FILTER.pill;
+      pills[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
   async function loadLessons() {
     var d = await api('GET', '/api/learning/lessons');
     var s = d.settings;
@@ -528,17 +658,9 @@
     $('prices').textContent = pk.length ? t('prices_lbl', pk.map(function (k) {
       return k + ' (' + s.prices[k].eur_in_per_mtok + ' / ' + s.prices[k].eur_out_per_mtok + ')';
     }).join(', ')) : t('no_prices');
-    var rv = $('review-list');
-    clear(rv);
-    d.review.forEach(function (r) {
-      var li = el('li');
-      li.appendChild(el('span', null, 'L' + r.id + ' · ' + t('review_lbl', r.downvotes)));
-      rv.appendChild(li);
-    });
-    var ul = $('lessons-list');
-    clear(ul);
-    $('lessons-empty').hidden = d.lessons.length > 0;
-    d.lessons.forEach(function (l) { ul.appendChild(lessonItem(l)); });
+    VIEW.lessons = d.lessons || [];
+    VIEW.review = d.review || [];
+    renderLessons();
   }
 
   async function loadFailures() {
@@ -876,6 +998,30 @@
   }
 
   function wire() {
+    // The pills: they narrow the lessons and the observations that are
+    // already on the page. Nothing is asked to the server.
+    $('learning-filters').addEventListener('click', function (ev) {
+      var btn = (ev.target && ev.target.closest) ? ev.target.closest('.filter') : null;
+      if (!btn || !$('learning-filters').contains(btn)) return;
+      if (FILTERS.indexOf(btn.getAttribute('data-filter')) < 0) return;   // a pill we do not know
+      FILTER.pill = btn.getAttribute('data-filter');
+      renderFiltered();
+    });
+    // The quick search, next to the pills: it narrows the same lists as the
+    // person types (the text of the rule, its scope, the category), and it
+    // combines with the chosen pill — both have to match.
+    $('learning-search').addEventListener('input', function () {
+      FILTER.query = $('learning-search').value;
+      renderFiltered();
+    });
+    // Escape empties the field, for the people who type instead of clicking
+    // the little cross the browser draws on it.
+    $('learning-search').addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape') return;
+      $('learning-search').value = '';
+      FILTER.query = '';
+      renderFiltered();
+    });
     $('rating-filter').addEventListener('change', function () { loadFeedback().catch(function (e) { showError(e.message); }); });
     $('failure-toggle').addEventListener('change', function (ev) {
       api('POST', '/api/learning/settings', { failure_log_enabled: !!ev.target.checked })
@@ -1026,6 +1172,8 @@
         .then(function (d) { var p = $('export-path'); p.textContent = t('exported', d.path); p.hidden = false; })
         .catch(function (e) { showError(e.message); });
     });
+    // The pills of the page start on "all": the state and the page agree.
+    renderFilters();
   }
 
   // The words arrive over the network: the page paints when they are here,
