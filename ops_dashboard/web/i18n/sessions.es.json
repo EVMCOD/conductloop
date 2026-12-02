@@ -151,6 +151,9 @@
     "filter_waiting": "En espera",
     "filter_closed": "Cerradas",
     "filter_label": "Filtrar sesiones",
-    "no_sessions_filtered": "Ninguna sesión coincide con este filtro."
+    "no_sessions_filtered": "Ninguna sesión coincide con este filtro.",
+    "search_ph": "Busca por nombre, rama, modelo o id",
+    "search_label": "Buscar sesiones",
+    "no_sessions_search": "Ninguna sesión coincide con tu búsqueda."
   }
 }

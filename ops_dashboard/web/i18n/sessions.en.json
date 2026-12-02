@@ -151,6 +151,9 @@
     "filter_waiting": "Waiting",
     "filter_closed": "Closed",
     "filter_label": "Filter sessions",
-    "no_sessions_filtered": "No sessions match this filter."
+    "no_sessions_filtered": "No sessions match this filter.",
+    "search_ph": "Search by name, branch, model or id",
+    "search_label": "Search sessions",
+    "no_sessions_search": "No session matches your search."
   }
 }

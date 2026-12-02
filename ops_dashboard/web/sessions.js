@@ -39,6 +39,8 @@
       stat_active: 'Active', stat_waiting: 'Waiting', stat_closed: 'Closed', stat_total: 'Total',
       filter_all: 'All', filter_active: 'Active', filter_waiting: 'Waiting', filter_closed: 'Closed',
       filter_label: 'Filter sessions', no_sessions_filtered: 'No sessions match this filter.',
+      search_ph: 'Search by name, branch, model or id', search_label: 'Search sessions',
+      no_sessions_search: 'No session matches your search.',
       close_idle: 'Close idle sessions',
       close_idle_confirm: 'Close every session that is waiting for you and has nothing running? Their worktrees are kept.',
       closed_n: '{0} sessions closed.',
@@ -116,6 +118,8 @@
       stat_active: 'Activas', stat_waiting: 'En espera', stat_closed: 'Cerradas', stat_total: 'Total',
       filter_all: 'Todas', filter_active: 'Activas', filter_waiting: 'En espera', filter_closed: 'Cerradas',
       filter_label: 'Filtrar sesiones', no_sessions_filtered: 'Ninguna sesión coincide con este filtro.',
+      search_ph: 'Busca por nombre, rama, modelo o id', search_label: 'Buscar sesiones',
+      no_sessions_search: 'Ninguna sesión coincide con tu búsqueda.',
       close_idle: 'Cerrar sesiones inactivas',
       close_idle_confirm: '¿Cerrar todas las sesiones que te esperan y no tienen nada en marcha? Sus worktrees se conservan.',
       closed_n: 'Se han cerrado {0} sesiones.',
@@ -218,7 +222,8 @@
   // The sessions that are over: they hold no slot and the person does not
   // have to look at them again (the same two the page calls terminal).
   var CLOSED_STATUSES = ['closed', 'failed'];
-  // The pills above the list, in the order they are shown.
+  // The pills above the list, in the order they are shown (and the only
+  // filters the page knows: a pill with any other name does nothing).
   var FILTERS = ['all', 'active', 'waiting', 'closed'];
   var PAGE = 50;
 
@@ -353,7 +358,7 @@
   // ── state ────────────────────────────────────────────────────────────────
   var S = {
     sessions: [], selected: null, detail: null, reviewTask: null, maxRunning: 0,
-    filter: 'all',
+    filter: 'all', query: '',
     events: { items: [], after: 0, full: false, sid: null },
     messages: { items: [], after: 0, full: false, sid: null },
     inbox: { items: [], after: 0, full: false },
@@ -478,6 +483,9 @@
     S.sessions.forEach(function (s) { out[groupOf(s)] += 1; });
     return out;
   }
+  // The counters describe every session there is (not only the ones the
+  // pills and the search leave visible): they are the summary of the page,
+  // the list below is what was asked for.
   function renderSummary() {
     var c = countGroups();
     $('stat-active').textContent = String(c.active);
@@ -494,13 +502,24 @@
       btn.classList.toggle('on', on);
     });
   }
-  // The list the pills filter: the same sessions, the newest first, only the
-  // ones of the chosen group. Nothing is asked to the server: the data is
-  // already loaded.
+  // The list the pills and the search filter: the same sessions, the newest
+  // first, only the ones of the chosen group that also match what was typed.
+  // Nothing is asked to the server: the data is already loaded.
   function visibleSessions() {
     var list = S.sessions.slice().reverse();
-    if (S.filter === 'all') return list;
-    return list.filter(function (s) { return groupOf(s) === S.filter; });
+    if (S.filter !== 'all') {
+      list = list.filter(function (s) { return groupOf(s) === S.filter; });
+    }
+    var q = (S.query || '').trim().toLowerCase();
+    if (q) list = list.filter(function (s) { return matchesQuery(s, q); });
+    return list;
+  }
+  // What the search looks at: the four things that tell one session from
+  // another — its name, its branch, its model and its number. The text is
+  // compared in lower case, so "Northwind" finds "northwind".
+  function matchesQuery(s, q) {
+    var hay = [s.name, s.branch, s.model, s.id].join(' ').toLowerCase();
+    return hay.indexOf(q) >= 0;
   }
   function renderSessions() {
     var box = $('sessions'); clear(box);
@@ -510,8 +529,8 @@
     renderFilters();
     var list = visibleSessions();
     if (!list.length) {
-      box.appendChild(h('p', { class: 'hint',
-        text: S.sessions.length ? t('no_sessions_filtered') : t('no_sessions') }));
+      box.appendChild(h('p', { class: 'hint', text: !S.sessions.length ? t('no_sessions')
+        : (S.query || '').trim() ? t('no_sessions_search') : t('no_sessions_filtered') }));
       return;
     }
     list.forEach(function (s) {
@@ -803,7 +822,23 @@
     $('session-filters').addEventListener('click', function (ev) {
       var btn = (ev.target && ev.target.closest) ? ev.target.closest('.filter') : null;
       if (!btn || !$('session-filters').contains(btn)) return;
+      if (FILTERS.indexOf(btn.dataset.filter) < 0) return;   // a pill we do not know
       S.filter = btn.dataset.filter;
+      renderSessions();
+    });
+    // The quick search, next to the pills: it narrows the same list as the
+    // person types (name, branch, model or id), and it combines with the
+    // chosen pill — both have to match. Nothing is asked to the server.
+    $('session-search').addEventListener('input', function () {
+      S.query = $('session-search').value;
+      renderSessions();
+    });
+    // Escape empties the field, for the people who type instead of clicking
+    // the little cross the browser draws on it.
+    $('session-search').addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape') return;
+      $('session-search').value = '';
+      S.query = '';
       renderSessions();
     });
     // One click instead of one click per session: close every session that is

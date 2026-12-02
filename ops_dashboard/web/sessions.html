@@ -132,6 +132,11 @@
           <button type="button" class="filter" data-filter="active" aria-pressed="false" data-i18n="sessions.filter_active">Active</button>
           <button type="button" class="filter" data-filter="waiting" aria-pressed="false" data-i18n="sessions.filter_waiting">Waiting</button>
           <button type="button" class="filter" data-filter="closed" aria-pressed="false" data-i18n="sessions.filter_closed">Closed</button>
+          <!-- The quick search, next to the pills: it narrows the list that is
+               already loaded as the person types (name, branch, model, id). -->
+          <input type="search" id="session-search" class="session-search" autocomplete="off"
+                 aria-label="Search sessions" data-i18n-label="sessions.search_label"
+                 data-i18n-ph="sessions.search_ph" placeholder="Search by name, branch, model or id" />
         </div>
         <div class="error" id="action-error" hidden></div>
         <div id="sessions" class="sessions"></div>
