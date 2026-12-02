@@ -59,6 +59,7 @@ ops_dashboard/indexers/skills.py
 ops_dashboard/brain_cache.py
 ops_dashboard/brain_citations.py
 ops_dashboard/brain_context.py
+ops_dashboard/brain_local.py
 ops_dashboard/brain_analytics.py
 ops_dashboard/voice_autofile.py
 ops_dashboard/sync_bundle.py
