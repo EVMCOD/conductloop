@@ -641,20 +641,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._digest_api(); return
         elif path == "/api/digest/ai-summary":
             self._digest_ai_summary_api(); return
-        elif path == "/api/status.json":
-            self._status_json(); return
-        elif path == "/status":
-            self._status_page(); return
         elif path == "/api/revenue/cohorts":
             self._cohorts_api(); return
         elif path == "/api/cost/seed-mock":
             self._cost_seed_mock(); return
         elif path == "/api/ga/sites":
             self._ga_sites(); return
-        elif path == "/api/status.json":
-            self._status_json(); return
-        elif path == "/status":
-            self._status_page(); return
         elif path == "/api/ga/metrics":
             self._ga_metrics(); return
         elif path == "/api/ga/summary":
@@ -4518,23 +4510,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             parts.append('</ul></div>')
         parts.append('</div></body></html>')
         self._send(200, ''.join(parts).encode(), "text/html; charset=utf-8")
-
-    def _status_json(self) -> None:
-        """GET /api/status.json — public status JSON (no auth, for status page)."""
-        from .indexers import live_urls
-        rows = live_urls.latest()
-        # Find max checked_at
-        checked_at = max((r.get("checked_at") for r in rows if r.get("checked_at")), default=0)
-        self._send(200, json.dumps({"rows": rows, "checked_at": checked_at}, default=str).encode(), "application/json",
-                   headers={"Cache-Control": "no-cache, must-revalidate", "Access-Control-Allow-Origin": "*"})
-
-    def _status_page(self) -> None:
-        """GET /status — public status page (HTML)."""
-        path = STATIC_DIR / "status.html"
-        if not path.exists():
-            self._send(404, b"status page not found", "text/plain"); return
-        body = path.read_bytes()
-        self._send(200, body, "text/html", headers={"Cache-Control": "no-cache, must-revalidate"})
 
     def _i18n_serve(self, api_path: str) -> None:
         """GET /api/i18n/<locale>.json — serve a translation JSON file.

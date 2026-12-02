@@ -104,3 +104,4 @@ ops_dashboard/system_update.py
 ops_dashboard/routes_system.py
 ops_dashboard/routes_alerts.py
 ops_dashboard/routes_vault.py
+ops_dashboard/routes_health.py

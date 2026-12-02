@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import os
-import time
 
 from . import (  # noqa: F401  (importing this module registers the routes)
     db,
@@ -18,6 +17,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_chat,  # the /chat page and its API
     routes_credentials,  # what the app holds the keys to, and where (2026-10-24)
     routes_duty,  # the standing brief of each agent (2026-11-12)
+    routes_health,  # is the app alive? the health check and the stats (task #30)
     routes_holding_ceo,  # Boardroom: choose the Holding CEO (2026-11-06)
     routes_jobs,  # the jobs the app runs on its own (2026-11-12)
     routes_learning,  # the Aprendizaje page (L3)
@@ -36,19 +36,8 @@ from . import (  # noqa: F401  (importing this module registers the routes)
 )
 from .routing import router
 
-
-def _version() -> str:
-    # The desktop app passes its own version to the bundled server (there is no
-    # package metadata inside the PyInstaller bundle).
-    app = os.environ.get("CONDUCTLOOP_APP_VERSION", "").strip()
-    if app:
-        return app[:32]
-    try:
-        from importlib.metadata import version
-        return version("conductloop")
-    except Exception:
-        return "dev"
-
+# isort: split
+# The import below is deliberately kept out of the block above.
 # Connectors framework: importing the module registers the /connectors page and
 # /api/connectors/* routes. Placed here (not at EOF / the import line) so it
 # does not collide with the other PRs that register route modules.
@@ -103,40 +92,8 @@ def confirm_css(handler) -> None:
     handler._send(200, body, "text/css; charset=utf-8")
 
 
-
-@router.get("/api/health")
-@router.get("/health")
-def health(handler) -> None:
-    """Public health check: cheap, and 503 when the DB is unreachable so a
-    server stuck with a dead DB is recycled instead of looking 'up'. Enriched
-    with version + schema migration version for observability."""
-    db_ok = True
-    schema_version = None
-    try:
-        from . import migrations
-        with db.get_connection() as conn:
-            conn.execute("SELECT 1")
-            schema_version = migrations.current_version(conn)
-    except Exception:
-        db_ok = False
-    payload = {"ok": db_ok, "service": "conductloop", "db": db_ok,
-               "version": _version(), "schema_version": schema_version,
-               "ts": int(time.time())}
-    # Instance id: the desktop app passes a random one per launch and uses it
-    # to check that the process listening on the port is really the one it
-    # spawned — otherwise a local process that grabbed the port first would
-    # receive the boot nonce and become the app's privileged origin
-    # (2026-10-23). The app looks for the whole id in the body, so it is echoed
-    # in full: a shortened one never matched and the window waited ~2.5 min,
-    # then loaded without the boot nonce and got 403 app_token_required.
-    instance = (os.environ.get("CONDUCTLOOP_INSTANCE_ID") or "").strip()
-    if instance and os.environ.get("CONDUCTLOOP_APP_TOKEN"):
-        payload["instance"] = instance
-    handler._send(
-        200 if db_ok else 503,
-        json.dumps(payload).encode(),
-        "application/json",
-    )
+# The health check and the stats moved to their own module (task #30): the
+# group is in routes_health.py, imported above with the other route modules.
 
 
 def _json_ok(handler, obj) -> None:
@@ -163,11 +120,6 @@ def provider_events(handler) -> None:
     except ValueError:
         limit = 50
     _json_ok(handler, {"events": brain.recent_provider_events(max(1, min(limit, 100)))})
-
-
-@router.get("/api/stats")
-def stats(handler) -> None:
-    _json_ok(handler, db.stats())
 
 
 @router.get("/api/tags")

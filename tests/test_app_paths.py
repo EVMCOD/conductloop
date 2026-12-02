@@ -54,9 +54,9 @@ def test_env_override_wins(tmp_path, monkeypatch):
 
 
 def test_health_reports_the_desktop_app_version(monkeypatch):
-    from ops_dashboard import routes_meta
+    from ops_dashboard import routes_health
     monkeypatch.setenv("CONDUCTLOOP_APP_VERSION", "1.3.0")
-    assert routes_meta._version() == "1.3.0"
+    assert routes_health._version() == "1.3.0"
 
 
 def test_desktop_app_finds_the_project_registry(tmp_path, monkeypatch):

@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-from ops_dashboard import routes_meta
+from ops_dashboard import routes_health
 
 LIB_RS = Path(__file__).resolve().parent.parent / "desktop" / "src-tauri" / "src" / "lib.rs"
 
@@ -23,7 +23,7 @@ class _Handler:
 
 def _health():
     h = _Handler()
-    routes_meta.health(h)
+    routes_health.health(h)
     return h.body
 
 
