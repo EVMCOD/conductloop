@@ -466,10 +466,12 @@ def test_a_broken_pack_does_not_stop_the_agent_from_waking_up(env, monkeypatch):
 
 def test_the_agents_page_shows_the_shifts():
     html = (WEB / "agents.html").read_text(encoding="utf-8")
+    # The page ships no inline code: the shifts are drawn by agents.js.
+    js = (WEB / "agents.js").read_text(encoding="utf-8")
     assert 'id="shifts"' in html
-    assert "/api/agents/duties" in html
-    assert "/shift" in html
-    assert "shift_stale" in html
+    assert "/api/agents/duties" in js
+    assert "/shift" in js
+    assert "shift_stale" in js
 
 
 def test_both_languages_say_the_same_about_the_shifts():

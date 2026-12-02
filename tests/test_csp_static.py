@@ -36,7 +36,7 @@ CONF_PATH = TAURI / "tauri.conf.json"
 # Pages served with the strict PAGE_CSP (default-src 'self', script-src 'self',
 # style-src 'self'): zero inline anything. Every other web/*.html is "legacy".
 STRICT_PAGES = {"sessions.html", "connectors.html", "learning.html", "chat.html", "welcome.html",
-                "jobs.html", "wizard.html"}
+                "jobs.html", "wizard.html", "agents.html"}
 
 # Inline code that the legacy policy has to allow ('unsafe-inline') because the
 # pages still contain it. A RATCHET: lower a number when you refactor, never
@@ -45,7 +45,6 @@ STRICT_PAGES = {"sessions.html", "connectors.html", "learning.html", "chat.html"
 # attributes inside string literals).
 LEGACY_INLINE = {
     # file: (inline <script> blocks, on*= handlers, style= attributes, <style> blocks)
-    "agents.html": (1, 0, 7, 1),
     "ai.html": (1, 0, 11, 1),
     "app.js": (0, 16, 833, 0),
     "boardroom-autonomy.html": (1, 0, 3, 1),
@@ -265,9 +264,10 @@ def test_tauri_updater_and_backend_origin_are_not_a_webview_concern():
 # ── the server's policies (what the WebView enforces on the real UI) ───────
 
 def _server_policies():
-    from ops_dashboard import routes_connectors, routes_learning, routes_sessions
+    from ops_dashboard import routes_agents, routes_connectors, routes_learning, routes_sessions
     from ops_dashboard.server import LEGACY_PAGE_CSP
-    return LEGACY_PAGE_CSP, {routes_learning.PAGE_CSP, routes_sessions.PAGE_CSP, routes_connectors.PAGE_CSP}
+    return LEGACY_PAGE_CSP, {routes_learning.PAGE_CSP, routes_sessions.PAGE_CSP,
+                              routes_connectors.PAGE_CSP, routes_agents.PAGE_CSP}
 
 
 def test_legacy_server_csp_minimum_and_no_wildcards():
@@ -411,5 +411,5 @@ def test_server_sends_the_legacy_policy_on_legacy_pages_and_strict_on_strict(ser
     assert checked >= 4
     h = _headers(server + "/")
     assert h.get_all("Content-Security-Policy") == [legacy]
-    for path in ("/sessions", "/connectors", "/learning", "/welcome"):
+    for path in ("/sessions", "/connectors", "/learning", "/welcome", "/agents"):
         assert set(_headers(server + path).get_all("Content-Security-Policy")) <= stricts, path

@@ -165,6 +165,8 @@ def test_the_panel_draws_the_mark_and_falls_back_to_the_emoji():
 
 
 def test_the_agents_page_draws_the_mark():
-    src = (WEB / "agents.html").read_text(encoding="utf-8")
+    html = (WEB / "agents.html").read_text(encoding="utf-8")
+    # The page ships no inline code: the marks are drawn by agents.js.
+    src = (WEB / "agents.js").read_text(encoding="utf-8")
     assert "/assets/agents/" in src, "the agents page does not draw the marks"
-    assert "/agent-marks.css" in src, "the agents page does not load the movement"
+    assert "/agent-marks.css" in html, "the agents page does not load the movement"

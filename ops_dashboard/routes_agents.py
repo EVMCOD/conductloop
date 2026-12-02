@@ -44,6 +44,7 @@ matches the first route that fits, so a module that owns a path under
 from __future__ import annotations
 
 import json
+import os
 import time
 from typing import Any
 
@@ -53,6 +54,10 @@ from . import (
     routes_duty,  # noqa: F401  (/api/agents/duties, /api/agents/<id>/shift)
 )
 from . import provider_errors as _pe
+
+# The strict policy of the pages that ship no inline code (the same one the
+# /sessions, /connectors, /learning and /chat pages use).
+from .routes_learning import PAGE_CSP
 from .routing import router
 
 
@@ -572,3 +577,32 @@ def agents_unknown_delete(handler, rest) -> None:
         handler._send(400, b'{"error":"bad id"}', "application/json")
         return
     _unknown_path(handler, b'{"error":"unknown subpath"}')
+
+
+# ── the page (/agents) ─────────────────────────────────────────────────────
+# The page of the agents ships no inline code: the script is agents.js and
+# the styles are agents.css. So it is served with the strict policy of the
+# other pages that do the same (script-src 'self', style-src 'self'): no
+# inline script, no inline style, no event handler. The data still comes
+# from the API above, with its own gates.
+_WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+
+
+def _serve_web(name: str, ctype: str, headers: dict | None = None):
+    """Serve a file of the web directory (the page and its two files)."""
+    def serve(handler) -> None:
+        try:
+            with open(os.path.join(_WEB_DIR, name), "rb") as fh:
+                body = fh.read()
+        except FileNotFoundError:
+            handler._send(404, b"not found", "text/plain")
+            return
+        handler._send(200, body, ctype, headers or None)
+    return serve
+
+
+_CSP_HEADERS = {"Content-Security-Policy": PAGE_CSP}
+
+router.add("GET", "/agents", _serve_web("agents.html", "text/html; charset=utf-8", _CSP_HEADERS))
+router.add("GET", "/agents.css", _serve_web("agents.css", "text/css; charset=utf-8"))
+router.add("GET", "/agents.js", _serve_web("agents.js", "text/javascript; charset=utf-8"))

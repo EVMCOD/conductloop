@@ -298,7 +298,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path.startswith("/icons/"):
             # Serve inline SVG icons
             self._send(404, b"not found")
-        elif path in ("/ai", "/agents", "/runs", "/setup", "/brain", "/servers", "/credentials"):
+        elif path in ("/ai", "/runs", "/setup", "/brain", "/servers", "/credentials"):
+            # /agents is not here: it is served by routes_agents.py with the
+            # strict policy (the page ships no inline code).
             page = STATIC_DIR / (path.lstrip("/") + ".html")
             if page.exists():
                 self._send(200, page.read_bytes(), "text/html; charset=utf-8")
