@@ -13,6 +13,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_agent_skills,  # per-agent skill packs for the Boardroom (L7)
     routes_agents,  # the agents: memory, triggers, logs and the tools (task #31)
     routes_alerts,  # the alerts: spikes, drops and URLs that stopped (task #28)
+    routes_analytics,  # the analytics: revenue, GA, GSC and the digest (task #44)
     routes_backups,  # Setup → Backups: take one, list, restore
     routes_boardroom,  # the Boardroom: the CEOs, their threads and their channels (task #36)
     routes_brain,  # the brain: the questions, the conversations, the providers (task #33)

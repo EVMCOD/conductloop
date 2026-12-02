@@ -378,16 +378,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             token = path[len("/api/webhook/"):]
             self._webhook_dispatch(token)
             return
-        elif path == "/api/revenue/sources":
-            self._revenue_sources(); return
-        elif path == "/api/revenue/events":
-            self._revenue_events(); return
-        elif path == "/api/revenue/summary":
-            self._revenue_summary(); return
-        elif path == "/api/revenue/daily":
-            self._revenue_daily(); return
-        elif path == "/api/revenue/seed-mock":
-            self._revenue_seed_mock(); return
         elif path == "/api/sentry/projects":
             self._sentry_projects(); return
         elif path == "/api/sentry/issues":
@@ -409,34 +399,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if len(parts) == 2 and parts[1] == "poll":
                 self._sentry_project_poll(sid); return
             self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
-        elif path == "/api/revenue/margin":
-            self._revenue_margin(); return
-        elif path == "/api/revenue/forecast":
-            self._revenue_forecast_api(); return
-        elif path == "/api/ga/forecast":
-            self._ga_forecast_api(); return
-        elif path == "/api/digest":
-            self._digest_api(); return
-        elif path == "/api/digest/ai-summary":
-            self._digest_ai_summary_api(); return
-        elif path == "/api/revenue/cohorts":
-            self._cohorts_api(); return
         elif path == "/api/cost/seed-mock":
             self._cost_seed_mock(); return
-        elif path == "/api/ga/sites":
-            self._ga_sites(); return
-        elif path == "/api/ga/metrics":
-            self._ga_metrics(); return
-        elif path == "/api/ga/summary":
-            self._ga_summary(); return
-        elif path == "/api/ga/daily":
-            self._ga_daily(); return
-        elif path == "/api/gsc/sites":
-            self._gsc_sites(); return
-        elif path == "/api/gsc/summary":
-            self._gsc_summary(); return
-        elif path == "/api/gsc/daily":
-            self._gsc_daily(); return
         elif path == "/api/risk":
             from urllib.parse import parse_qs, urlparse
 
@@ -446,35 +410,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             result = risk_mod.run_assessment(project_key=project)
             self._send(200, json.dumps(result, default=str).encode(), "application/json")
             return
-            self._ga_daily(); return
-        elif path == "/api/ga/seed-mock":
-            self._ga_seed_mock(); return
-        elif path.startswith("/api/ga/sites/"):
-            tail = path[len("/api/ga/sites/"):]
-            parts = tail.split("/")
-            try: sid = int(parts[0])
-            except (ValueError, IndexError):
-                self._send(400, b'{"error":"bad id"}', "application/json"); return
-            if len(parts) == 1:
-                self._ga_site_action(sid); return
-            if len(parts) == 2 and parts[1] == "test":
-                self._ga_site_test(sid); return
-            if len(parts) == 2 and parts[1] == "poll":
-                self._ga_site_poll(sid); return
-            self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
-        elif path.startswith("/api/revenue/sources/"):
-            tail = path[len("/api/revenue/sources/"):]
-            parts = tail.split("/")
-            try: sid = int(parts[0])
-            except (ValueError, IndexError):
-                self._send(400, b'{"error":"bad id"}', "application/json"); return
-            if len(parts) == 1:
-                self._revenue_source_action(sid); return
-            if len(parts) == 2 and parts[1] == "test":
-                self._revenue_source_test(sid); return
-            if len(parts) == 2 and parts[1] == "poll":
-                self._revenue_source_poll(sid); return
-            self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
+        # The analytics (the revenue, the GA4 properties, the Search Console
+        # properties and the daily digest) answer on the route registry: they
+        # live in routes_analytics.py now (task #44).
         # The settings of the app (the connections it holds and their
         # credentials) answer on the route registry: they live in
         # routes_settings.py now (task #43).
@@ -1082,10 +1020,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self._send(200, b'{"ok":true}', "application/json")
                 except Exception as e:
                     self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
-            if path == "/api/revenue/sources":
-                self._revenue_sources(); return
-            if path == "/api/revenue/seed-mock":
-                self._revenue_seed_mock(); return
             if path == "/api/backlinks/scan":
                 from .indexers import backlinks
                 doc_id = None
@@ -1111,48 +1045,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if len(parts) == 2 and parts[1] == "poll":
                     self._sentry_project_poll(sid); return
                 self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
-            if path == "/api/revenue/margin":
-                self._revenue_margin(); return
             if path == "/api/cost/seed-mock":
                 self._cost_seed_mock(); return
-            if path == "/api/digest":
-                self._digest_api(); return
             if path == "/api/auth/signup":
                 self._auth_signup(); return
             if path == "/api/auth/login":
                 self._auth_login(); return
             if path == "/api/auth/logout":
                 self._auth_logout(); return
-            if path == "/api/ga/sites":
-                self._ga_sites(); return
-            if path == "/api/ga/seed-mock":
-                self._ga_seed_mock(); return
-            if path.startswith("/api/ga/sites/"):
-                tail = path[len("/api/ga/sites/"):]
-                parts = tail.split("/")
-                try: sid = int(parts[0])
-                except (ValueError, IndexError):
-                    self._send(400, b'{"error":"bad id"}', "application/json"); return
-                if len(parts) == 2 and parts[1] == "test":
-                    self._ga_site_test(sid); return
-                if len(parts) == 2 and parts[1] == "poll":
-                    self._ga_site_poll(sid); return
-                self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
-                return
+            # The analytics (the revenue, the GA4 properties, the Search
+            # Console properties and the daily digest) answer on the route
+            # registry: they live in routes_analytics.py now (task #44).
             # The settings of the app (the connections it holds and their
             # credentials) answer on the route registry: they live in
             # routes_settings.py now (task #43).
-            if path.startswith("/api/revenue/sources/"):
-                tail = path[len("/api/revenue/sources/"):]
-                parts = tail.split("/")
-                try: sid = int(parts[0])
-                except (ValueError, IndexError):
-                    self._send(400, b'{"error":"bad id"}', "application/json"); return
-                if len(parts) == 2 and parts[1] == "test":
-                    self._revenue_source_test(sid); return
-                if len(parts) == 2 and parts[1] == "poll":
-                    self._revenue_source_poll(sid); return
-                self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
             if path == "/api/decision":
                 from . import db as _db
                 try:
@@ -1527,7 +1433,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         }
 
     def do_DELETE(self) -> None:
-        """DELETE /api/user_todos/<id>  DELETE /api/ideas/<id>  DELETE /api/decision/<id>  DELETE /api/cost/<id>  DELETE /api/members/<id>  DELETE /api/teams/<id>  (the agents group answers on the route registry, task #31; the MCP servers too, task #37; the settings of the app, task #43)"""
+        """DELETE /api/user_todos/<id>  DELETE /api/ideas/<id>  DELETE /api/decision/<id>  DELETE /api/cost/<id>  DELETE /api/members/<id>  DELETE /api/teams/<id>  DELETE /api/revenue/sources/<id>  DELETE /api/ga/sites/<id>  (the agents group answers on the route registry, task #31; the MCP servers too, task #37; the settings of the app, task #43; the analytics, task #44)"""
         from urllib.parse import urlparse
 
         # Same auth gate as do_PUT — loopback (local owner) bypasses; remote needs bearer.
@@ -1546,18 +1452,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # The settings of the app (the connections it holds and their
             # credentials) answer on the route registry too: they live in
             # routes_settings.py now (task #43).
-            if path.startswith("/api/revenue/sources/"):
-                tail = path[len("/api/revenue/sources/"):].split("/")
-                try: sid = int(tail[0])
-                except (ValueError, IndexError):
-                    self._send(400, b'{"error":"bad id"}', "application/json"); return
-                self._revenue_source_action(sid); return
-            if path.startswith("/api/ga/sites/"):
-                tail = path[len("/api/ga/sites/"):].split("/")
-                try: sid = int(tail[0])
-                except (ValueError, IndexError):
-                    self._send(400, b'{"error":"bad id"}', "application/json"); return
-                self._ga_site_action(sid); return
+            # The analytics (the revenue, the GA4 properties, the Search
+            # Console properties and the daily digest) answer on the route
+            # registry too: they live in routes_analytics.py now (task #44).
             if path.startswith("/api/sentry/projects/"):
                 tail = path[len("/api/sentry/projects/"):].split("/")
                 try: sid = int(tail[0])
@@ -2439,133 +2336,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except Exception:
             return
 
+    # The analytics of the app (the revenue, the GA4 properties, the Search
+    # Console properties and the daily digest) answer on the route registry:
+    # they live in routes_analytics.py now (task #44).
+
     # The connections hub (Cloudflare / GitHub / Notion / etc. / MCP) answers
     # on the route registry: it lives in routes_settings.py now (task #43).
-
-    # ============================================================
-    # Revenue sources + events
-    # ============================================================
-
-    def _revenue_sources(self) -> None:
-        """GET/POST /api/revenue/sources — list or add a revenue source."""
-        if self.command == "GET":
-            from urllib.parse import parse_qs, urlparse
-            qs = parse_qs(urlparse(self.path).query)
-            rows = db.list_revenue_sources(
-                project_key=(qs.get("project") or [None])[0],
-                source_type=(qs.get("type") or [None])[0],
-                enabled_only=(qs.get("enabled_only") or ["0"])[0] in ("1", "true", "yes"),
-            )
-            self._send(200, json.dumps({"rows": rows}).encode(), "application/json")
-        elif self.command == "POST":
-            try: data = self._read_json()
-            except Exception: data = {}
-            name = (data.get("name") or "").strip()
-            source_type = (data.get("source_type") or "").strip()
-            project_key = (data.get("project_key") or "").strip()
-            connection_id = data.get("connection_id")
-            currency = (data.get("currency") or "USD").upper()
-            if not name or not source_type or not project_key:
-                self._send(400, b'{"error":"name, source_type, project_key required"}', "application/json"); return
-            existing = db.get_revenue_source_by_name(name)
-            if existing:
-                self._send(409, json.dumps({"error": "name already exists", "id": existing["id"]}).encode(), "application/json"); return
-            sid = db.add_revenue_source(
-                name=name, source_type=source_type, project_key=project_key,
-                connection_id=int(connection_id) if connection_id else None,
-                currency=currency,
-            )
-            self._send(200, json.dumps({"ok": True, "id": sid}).encode(), "application/json")
-        else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
-
-    def _revenue_source_action(self, source_id: int) -> None:
-        """GET/PUT/DELETE /api/revenue/sources/<id>"""
-        if self.command == "GET":
-            row = db.get_revenue_source(source_id)
-            if not row: self._send(404, b'{"error":"not found"}', "application/json"); return
-            self._send(200, json.dumps(row, default=str).encode(), "application/json")
-        elif self.command == "PUT":
-            try: data = self._read_json()
-            except Exception: data = {}
-            ok = db.update_revenue_source(source_id, **data)
-            if not ok: self._send(400, b'{"error":"bad update"}', "application/json"); return
-            self._send(200, b'{"ok":true}', "application/json")
-        elif self.command == "DELETE":
-            ok = db.delete_revenue_source(source_id)
-            if not ok: self._send(404, b'{"error":"not found"}', "application/json"); return
-            self._send(200, b'{"ok":true}', "application/json")
-        else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
-
-    def _revenue_source_test(self, source_id: int) -> None:
-        """POST /api/revenue/sources/<id>/test — test connection without inserting."""
-        if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from .indexers import revenue
-        ok, message = revenue.test_source(source_id)
-        self._send(200, json.dumps({"ok": ok, "message": message}).encode(), "application/json")
-
-    def _revenue_source_poll(self, source_id: int) -> None:
-        """POST /api/revenue/sources/<id>/poll — fetch new events from this source."""
-        if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        row = db.get_revenue_source(source_id)
-        if not row: self._send(404, b'{"error":"not found"}', "application/json"); return
-        from .indexers import revenue
-        result = revenue.run(source_name=row["name"])
-        self._send(200, json.dumps(result, default=str).encode(), "application/json")
-
-    def _revenue_events(self) -> None:
-        """GET /api/revenue/events — list with filters."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        try: limit = int((qs.get("limit") or ["100"])[0])
-        except Exception: limit = 100
-        try: since = int((qs.get("since") or [None])[0]) if qs.get("since") else None
-        except Exception: since = None
-        try: until = int((qs.get("until") or [None])[0]) if qs.get("until") else None
-        except Exception: until = None
-        rows = db.list_revenue_events(
-            project_key=(qs.get("project") or [None])[0],
-            source_type=(qs.get("type") or [None])[0],
-            event_type=(qs.get("event") or [None])[0],
-            status=(qs.get("status") or [None])[0],
-            since=since, until=until, limit=limit,
-        )
-        self._send(200, json.dumps({"rows": rows}).encode(), "application/json")
-
-    def _revenue_forecast_api(self) -> None:
-        """GET /api/revenue/forecast?days=30&project=X — linear projection."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        try: days = int((qs.get("days") or ["30"])[0])
-        except Exception: days = 30
-        project = (qs.get("project") or [None])[0]
-        result = db.revenue_forecast(days=days, project_key=project)
-        self._send(200, json.dumps(result, default=str).encode(), "application/json")
-
-    def _ga_forecast_api(self) -> None:
-        """GET /api/ga/forecast?metric=users|page_views&days=30 — linear projection."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        try: days = int((qs.get("days") or ["30"])[0])
-        except Exception: days = 30
-        metric = (qs.get("metric") or ["users"])[0]
-        project = (qs.get("project") or [None])[0]
-        try:
-            result = db.ga_forecast(days=days, metric=metric, project_key=project)
-        except ValueError as e:
-            # Unknown metric — the column name is whitelisted inside
-            # db.ga_forecast, so this is a client error, not a server fault.
-            self._send(400, json.dumps({"error": str(e)}).encode(), "application/json"); return
-        self._send(200, json.dumps(result, default=str).encode(), "application/json")
 
     def _sentry_projects(self) -> None:
         """GET/POST /api/sentry/projects — list or add a Sentry project."""
@@ -2685,18 +2461,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
         poll_result = sentry_idx.run(days=7)
         self._send(200, json.dumps({"created": created, "poll": poll_result}, default=str).encode(), "application/json")
 
-    def _cohorts_api(self) -> None:
-        """GET /api/revenue/cohorts?project=X&months=6 — customer retention cohort table."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        try: months = int((qs.get("months") or ["6"])[0])
-        except Exception: months = 6
-        project = (qs.get("project") or [None])[0]
-        result = db.customer_cohorts(project_key=project, months=months)
-        self._send(200, json.dumps(result, default=str).encode(), "application/json")
-
     def _changelog_page(self) -> None:
         """GET /changelog — rendered changelog page."""
         data = _changelog_data()
@@ -2754,93 +2518,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self._send(200, body, "application/json; charset=utf-8",
                    headers={"Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*"})
 
-    def _digest_ai_summary_api(self) -> None:
-        """GET /api/digest/ai-summary?date=YYYY-MM-DD — regenerate AI daily summary."""
-        from urllib.parse import parse_qs, urlparse
-
-        from .indexers import ai_summary as ai_mod
-        qs = parse_qs(urlparse(self.path).query)
-        target_str = (qs.get("date") or [None])[0]
-        target = None
-        if target_str:
-            try:
-                import datetime as _dt
-                target = _dt.date.fromisoformat(target_str)
-            except Exception:
-                self._send(400, b'{"error":"bad date format (YYYY-MM-DD)"}', "application/json"); return
-        try:
-            result = ai_mod.generate_ai_summary(target, provider_name=(qs.get("provider") or [None])[0])
-            self._send(200, json.dumps(result, default=str).encode(), "application/json")
-        except _pe.ProviderUnavailableError as e:
-            _pe.send(self, e)
-        except Exception as e:
-            self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
-
-    def _digest_api(self) -> None:
-        """GET /api/digest?date=YYYY-MM-DD — build/send daily digest.
-        POST /api/digest — same as GET but with body {date, send: bool}."""
-        from urllib.parse import parse_qs, urlparse
-
-        from .indexers import digest as digest_mod
-        if self.command == "GET":
-            qs = parse_qs(urlparse(self.path).query)
-            target_str = (qs.get("date") or [None])[0]
-            target = None
-            if target_str:
-                try:
-                    import datetime as _dt
-                    target = _dt.date.fromisoformat(target_str)
-                except Exception:
-                    self._send(400, b'{"error":"bad date format (YYYY-MM-DD)"}', "application/json"); return
-            path = digest_mod.save_digest(target)
-            md = path.read_text(encoding="utf-8")
-            self._send(200, json.dumps({"date": (target or digest_mod.dt.date.today() - digest_mod.dt.timedelta(days=1)).isoformat(),
-                                       "path": str(path), "markdown": md}, default=str).encode(), "application/json")
-        elif self.command == "POST":
-            try: data = self._read_json()
-            except Exception: data = {}
-            target_str = data.get("date")
-            target = None
-            if target_str:
-                import datetime as _dt
-                target = _dt.date.fromisoformat(target_str)
-            send = bool(data.get("send", True))
-            path = digest_mod.save_digest(target)
-            md = path.read_text(encoding="utf-8")
-            send_result = None
-            if send:
-                send_result = digest_mod.send_digest(md, target_date=target)
-            self._send(200, json.dumps({"path": str(path), "send": send_result}, default=str).encode(), "application/json")
-        else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
-
-    def _revenue_margin(self) -> None:
-        """GET /api/revenue/margin — per-project revenue / costs / margin."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        try: since = int((qs.get("since") or [None])[0]) if qs.get("since") else None
-        except Exception: since = None
-        try: until = int((qs.get("until") or [None])[0]) if qs.get("until") else None
-        except Exception: until = None
-        rows = db.revenue_margin_by_project(since=since, until=until)
-        # Add grand total
-        total = {
-            "project_key": "TOTAL",
-            "revenue_cents": sum(r.get("revenue_cents", 0) or 0 for r in rows),
-            "revenue_count": sum(r.get("revenue_count", 0) or 0 for r in rows),
-            "cost_cents": sum(r.get("cost_cents", 0) or 0 for r in rows),
-            "cost_count": sum(r.get("cost_count", 0) or 0 for r in rows),
-            "margin_cents": 0,
-            "margin_pct": None,
-        }
-        total["margin_cents"] = total["revenue_cents"] - total["cost_cents"]
-        if total["revenue_cents"] > 0:
-            total["margin_pct"] = round((total["margin_cents"] / total["revenue_cents"]) * 100, 1)
-        rows.append(total)
-        self._send(200, json.dumps({"rows": rows}, default=str).encode(), "application/json")
-
     def _cost_seed_mock(self) -> None:
         """POST /api/cost/seed-mock — create realistic monthly costs per project
         for the current and previous 2 months. Idempotent (skips existing periods)."""
@@ -2884,292 +2561,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     )
                     created.append({"id": cid, "project": project_key, "provider": provider, "period": period, "eur": amount_cents/100})
         self._send(200, json.dumps({"created": len(created), "items": created[:20]}, default=str).encode(), "application/json")
-
-    def _revenue_summary(self) -> None:
-        """GET /api/revenue/summary — aggregate totals + breakdowns."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        try: since = int((qs.get("since") or [None])[0]) if qs.get("since") else None
-        except Exception: since = None
-        try: until = int((qs.get("until") or [None])[0]) if qs.get("until") else None
-        except Exception: until = None
-        result = db.revenue_summary(
-            project_key=(qs.get("project") or [None])[0],
-            source_type=(qs.get("type") or [None])[0],
-            since=since, until=until,
-        )
-        self._send(200, json.dumps(result, default=str).encode(), "application/json")
-
-    def _revenue_daily(self) -> None:
-        """GET /api/revenue/daily — time-series, one bucket per day."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        try: since = int((qs.get("since") or [None])[0]) if qs.get("since") else None
-        except Exception: since = None
-        try: until = int((qs.get("until") or [None])[0]) if qs.get("until") else None
-        except Exception: until = None
-        rows = db.revenue_daily_buckets(
-            project_key=(qs.get("project") or [None])[0],
-            source_type=(qs.get("type") or [None])[0],
-            since=since, until=until,
-        )
-        self._send(200, json.dumps({"rows": rows}).encode(), "application/json")
-
-    def _revenue_seed_mock(self) -> None:
-        """POST /api/revenue/seed-mock — create one mock source per project for testing/demo.
-        Body (optional): {projects: ['mosaic','verdant'], currency: 'USD'}"""
-        if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        try: data = self._read_json()
-        except Exception: data = {}
-        projects = data.get("projects") or ["mosaic", "verdant"]
-        currency = (data.get("currency") or "USD").upper()
-        created = []
-        for project in projects:
-            name = f"mock-{project}"
-            existing = db.get_revenue_source_by_name(name)
-            if existing:
-                created.append({"name": name, "id": existing["id"], "existed": True})
-                continue
-            sid = db.add_revenue_source(name=name, source_type="mock", project_key=project, currency=currency)
-            created.append({"name": name, "id": sid, "existed": False})
-        # Poll all mock sources to populate events
-        from .indexers import revenue as rev_idx
-        poll_result = rev_idx.run()
-        self._send(200, json.dumps({"created": created, "poll": poll_result}, default=str).encode(), "application/json")
-
-    # ============================================================
-    # GA4 sites + metrics
-    # ============================================================
-
-    def _ga_sites(self) -> None:
-        """GET/POST /api/ga/sites — list or add a GA property."""
-        if self.command == "GET":
-            from urllib.parse import parse_qs, urlparse
-            qs = parse_qs(urlparse(self.path).query)
-            rows = db.list_ga_sites(
-                project_key=(qs.get("project") or [None])[0],
-                enabled_only=(qs.get("enabled_only") or ["0"])[0] in ("1", "true", "yes"),
-            )
-            # Don't leak service_account_json in list
-            for r in rows:
-                r.pop("service_account_json", None)
-            self._send(200, json.dumps({"rows": rows}, default=str).encode(), "application/json")
-        elif self.command == "POST":
-            try: data = self._read_json()
-            except Exception: data = {}
-            property_id = (data.get("property_id") or "").strip()
-            display_name = (data.get("display_name") or "").strip()
-            project_key = (data.get("project_key") or "").strip()
-            if not property_id or not display_name or not project_key:
-                self._send(400, b'{"error":"property_id, display_name, project_key required"}', "application/json"); return
-            # The credential goes into the secrets store, not into the row:
-            # a refresh token in clear text in the database is what this
-            # replaces.
-            blob = (data.get("service_account_json") or "").strip()
-            try:
-                sid = db.add_ga_site(
-                    property_id=property_id, display_name=display_name, project_key=project_key,
-                    url=data.get("url"),
-                    source_type="ga4" if blob else None,
-                    enabled=bool(data.get("enabled", True)),
-                )
-            except Exception as e:
-                self._send(400, json.dumps({"error": str(e)}).encode(), "application/json"); return
-            if blob:
-                from . import site_credentials
-                try:
-                    site_credentials.set_ga_credentials(sid, blob)
-                except Exception as e:
-                    db.delete_ga_site(sid)
-                    self._send(400, json.dumps({"error": f"could not store the credentials: {e}"}).encode(), "application/json"); return
-            self._send(200, json.dumps({"ok": True, "id": sid}).encode(), "application/json")
-        else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
-
-    def _ga_site_action(self, site_id: int) -> None:
-        """GET/PUT/DELETE /api/ga/sites/<id>"""
-        if self.command == "GET":
-            row = db.get_ga_site(site_id)
-            if not row: self._send(404, b'{"error":"not found"}', "application/json"); return
-            # The credential never leaves the machine through the API.
-            row.pop("service_account_json", None)
-            self._send(200, json.dumps(row, default=str).encode(), "application/json")
-        elif self.command == "PUT":
-            try: data = self._read_json()
-            except Exception: data = {}
-            blob = (data.get("service_account_json") or "").strip()
-            if blob:
-                from . import site_credentials
-                try:
-                    site_credentials.set_ga_credentials(site_id, blob)
-                except Exception as e:
-                    self._send(400, json.dumps({"error": f"could not store the credentials: {e}"}).encode(), "application/json"); return
-                data.pop("service_account_json", None)
-            ok = db.update_ga_site(site_id, **data)
-            if not ok: self._send(400, b'{"error":"bad update"}', "application/json"); return
-            self._send(200, b'{"ok":true}', "application/json")
-        elif self.command == "DELETE":
-            ok = db.delete_ga_site(site_id)
-            if not ok: self._send(404, b'{"error":"not found"}', "application/json"); return
-            from . import site_credentials
-            try:
-                site_credentials.delete_ga_credentials(site_id)
-            except Exception:
-                pass
-            self._send(200, b'{"ok":true}', "application/json")
-        else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
-
-    def _ga_site_test(self, site_id: int) -> None:
-        """POST /api/ga/sites/<id>/test — test connection without fetching."""
-        if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from .indexers import ga as ga_idx
-        ok, message = ga_idx.test_site(site_id)
-        self._send(200, json.dumps({"ok": ok, "message": message}).encode(), "application/json")
-
-    def _ga_site_poll(self, site_id: int) -> None:
-        """POST /api/ga/sites/<id>/poll — fetch metrics for this site."""
-        if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        row = db.get_ga_site(site_id)
-        if not row: self._send(404, b'{"error":"not found"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        try: days = int((qs.get("days") or ["7"])[0])
-        except Exception: days = 7
-        from .indexers import ga as ga_idx
-        result = ga_idx.run(site_id=site_id, days=days)
-        self._send(200, json.dumps(result, default=str).encode(), "application/json")
-
-    def _ga_metrics(self) -> None:
-        """GET /api/ga/metrics — daily metrics with filters."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        try: limit = int((qs.get("limit") or ["365"])[0])
-        except Exception: limit = 365
-        try: site_id = int((qs.get("site") or [None])[0]) if qs.get("site") else None
-        except Exception: site_id = None
-        rows = db.list_ga_metrics_daily(
-            project_key=(qs.get("project") or [None])[0],
-            site_id=site_id,
-            since=(qs.get("since") or [None])[0],
-            until=(qs.get("until") or [None])[0],
-            limit=limit,
-        )
-        self._send(200, json.dumps({"rows": rows}, default=str).encode(), "application/json")
-
-    def _ga_summary(self) -> None:
-        """GET /api/ga/summary — totals + per-site breakdown."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        result = db.ga_summary(
-            project_key=(qs.get("project") or [None])[0],
-            since=(qs.get("since") or [None])[0],
-            until=(qs.get("until") or [None])[0],
-        )
-        self._send(200, json.dumps(result, default=str).encode(), "application/json")
-
-    def _ga_daily(self) -> None:
-        """GET /api/ga/daily — time-series totals across sites."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        rows = db.ga_daily_totals(
-            project_key=(qs.get("project") or [None])[0],
-            since=(qs.get("since") or [None])[0],
-            until=(qs.get("until") or [None])[0],
-        )
-        self._send(200, json.dumps({"rows": rows}, default=str).encode(), "application/json")
-
-    def _gsc_sites(self) -> None:
-        """GET /api/gsc/sites — list Search Console properties."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        rows = db.list_gsc_sites(
-            project_key=(qs.get("project") or [None])[0],
-            enabled_only=(qs.get("enabled_only") or ["0"])[0] in ("1", "true", "yes"),
-        )
-        # Don't leak credentials_json in list
-        for r in rows:
-            r.pop("credentials_json", None)
-        self._send(200, json.dumps({"rows": rows}, default=str).encode(), "application/json")
-
-    def _gsc_summary(self) -> None:
-        """GET /api/gsc/summary — totals + per-site breakdown."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        result = db.gsc_summary(
-            project_key=(qs.get("project") or [None])[0],
-            since=(qs.get("since") or [None])[0],
-            until=(qs.get("until") or [None])[0],
-        )
-        self._send(200, json.dumps(result, default=str).encode(), "application/json")
-
-    def _gsc_daily(self) -> None:
-        """GET /api/gsc/daily — per-day rows (optionally per site/project)."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        sid = (qs.get("site") or [None])[0]
-        rows = db.gsc_daily(
-            site_id=int(sid) if sid else None,
-            project_key=(qs.get("project") or [None])[0],
-            since=(qs.get("since") or [None])[0],
-            until=(qs.get("until") or [None])[0],
-        )
-        self._send(200, json.dumps({"rows": rows}, default=str).encode(), "application/json")
-
-    def _ga_seed_mock(self) -> None:
-        """POST /api/ga/seed-mock — create one mock GA site per known URL/project for dev/demo.
-        Body (optional): {projects: [{key,url,name}], days: 30}"""
-        if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        try: data = self._read_json()
-        except Exception: data = {}
-        days = int(data.get("days") or 30)
-        # Default: every known project gets a mock GA site
-        from . import projects as proj_mod
-        sites = data.get("projects") or [
-            {"key": p.key, "name": p.name, "url": f"https://{p.key}.example.com"}
-            for p in proj_mod.PROJECTS
-        ]
-        created = []
-        for s in sites:
-            key = s.get("key") if isinstance(s, dict) else s
-            name = (s.get("name") if isinstance(s, dict) else s) or key
-            url = s.get("url") if isinstance(s, dict) else f"https://{key}.example.com"
-            prop_id = f"mock-{key}"
-            # Skip if exists
-            existing = None
-            for r in db.list_ga_sites():
-                if r["property_id"] == prop_id:
-                    existing = r; break
-            if existing:
-                created.append({"property_id": prop_id, "id": existing["id"], "existed": True})
-                continue
-            sid = db.add_ga_site(
-                property_id=prop_id, display_name=name, project_key=key, url=url,
-            )
-            created.append({"property_id": prop_id, "id": sid, "existed": False})
-        from .indexers import ga as ga_idx
-        poll_result = ga_idx.run(days=days)
-        self._send(200, json.dumps({"created": created, "poll": poll_result}, default=str).encode(), "application/json")
 
     def _add_report(self, path: str) -> None:
         """Add a new sub-agent reporting to an existing member (POST /api/members/<id>/reports)."""
