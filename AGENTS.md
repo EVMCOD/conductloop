@@ -38,6 +38,7 @@ sessions.
 
 | Method | Path | Purpose |
 |--------|------|---------|
+| `GET`  | `/api/agents` | The agents of the org (the list of them) |
 | `GET`  | `/api/agents/activity` | Recent activity across all agents |
 | `GET`  | `/api/agents/{id}` | Agent detail (alias of `/api/members/{id}`) |
 | `GET`  | `/api/agents/{id}/memory?q=` | List memories (optional search) |
@@ -138,6 +139,7 @@ curl -X POST http://localhost:7777/api/agents/100/triggers \
 
 | Endpoint | What |
 |---|---|
+| `GET /api/agents` | The agents of the org (the list of them) |
 | `POST /api/agents/create` | Create an agent |
 | `POST /api/agents/run` | Run an agent once: `{"id", "prompt"?}` (local only) |
 | `GET /api/agents/activity` (+ `/stream`, SSE) | Recent activity of all agents |

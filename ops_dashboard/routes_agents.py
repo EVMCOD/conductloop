@@ -4,8 +4,8 @@ One question: *what are the agents doing?* An agent is a member of the org
 (the row of ``team_members`` with ``type='ai_agent'``), and this group is
 everything the product does with them:
 
-* the agent itself — ``GET /api/agents/<id>`` (the same row as
-  ``/api/members/<id>``);
+* the agents themselves — ``GET /api/agents`` (the list of them) and
+  ``GET /api/agents/<id>`` (the same row as ``/api/members/<id>``);
 * what it remembers — ``/memory`` — and what wakes it up — ``/triggers``;
 * what it did — ``/logs``, ``/activity`` and the two live streams;
 * the tools bound to it — ``/tools``;
@@ -136,6 +136,21 @@ def agents_activity_stream(handler) -> None:
             break
         except Exception:
             break
+
+
+# ── the agents of the org ─────────────────────────────────────────────────
+
+@router.get("/api/agents")
+def agents_list(handler) -> None:
+    """GET /api/agents — the agents of the org.
+
+    An agent is a member of the org (the row of ``team_members`` with
+    ``type='ai_agent'``), the same rows ``/api/members`` lists. The group
+    had the detail of one agent but no way to ask for all of them, so the
+    page had to go through the members API to draw the list.
+    """
+    agents = [m for m in db.list_members() if m.get("type") == "ai_agent"]
+    handler._send(200, _json(agents).encode(), "application/json")
 
 
 # ── the agent itself ──────────────────────────────────────────────────────

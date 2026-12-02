@@ -45,7 +45,7 @@ analytics history.
 |---|---|
 | `/` | The dashboard: projects, live URLs, revenue, anomalies |
 | `/brain` | Ask the Brain about the demo notes (with no key it answers with a mock provider that says so) |
-| `/setup` | The readiness checklist — what is missing before real use |
+| `/setup` (also `/settings`) | The readiness checklist — what is missing before real use |
 | `/credentials` | Where API keys go: the OS keychain, or an encrypted file; values are never shown again |
 | `/servers` | Which server (cloud, local, installed binary) answers chat, image, video, speech and search |
 | `/chat`, `/agents`, `/connectors`, `/sessions` | The AI team, agents, connectors and agent sessions |

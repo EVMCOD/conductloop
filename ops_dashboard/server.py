@@ -36,6 +36,20 @@ console = Console()
 
 STATIC_DIR = Path(__file__).resolve().parent / "web"
 
+# The pages that are a file of the web directory, served as they are: the
+# path the browser asks for -> the file that answers it.
+# "/settings" is the same page as "/setup": the nav calls that group
+# "Settings", so the name people type has to work too.
+_STATIC_PAGES = {
+    "/ai": "ai.html",
+    "/runs": "runs.html",
+    "/setup": "setup.html",
+    "/settings": "setup.html",
+    "/brain": "brain.html",
+    "/servers": "servers.html",
+    "/credentials": "credentials.html",
+}
+
 # Content-Security-Policy of the dashboard pages that are not on the strict policy
 # yet. The desktop window loads the UI from this server (http://localhost:7777),
 # so `app.security.csp` in tauri.conf.json does NOT apply to it (Tauri only adds
@@ -298,10 +312,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path.startswith("/icons/"):
             # Serve inline SVG icons
             self._send(404, b"not found")
-        elif path in ("/ai", "/runs", "/setup", "/brain", "/servers", "/credentials"):
+        elif path in _STATIC_PAGES:
             # /agents is not here: it is served by routes_agents.py with the
             # strict policy (the page ships no inline code).
-            page = STATIC_DIR / (path.lstrip("/") + ".html")
+            page = STATIC_DIR / _STATIC_PAGES[path]
             if page.exists():
                 self._send(200, page.read_bytes(), "text/html; charset=utf-8")
             else:
