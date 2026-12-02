@@ -2,6 +2,14 @@
 
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
+## Unreleased
+
+### One door to everything: the command palette
+
+- **⌘K (Ctrl+K on Windows and Linux) opens a command palette, on every page of the app.** A search box over the whole app: the main views (Chat, Sessions, Learning, Projects, the setup wizard, Settings), the actions that are worth one keystroke (a new chat, closing the sessions that wait for a human, looking for a chat) and — from two letters on — the chats that say what was typed. The arrow keys walk the results, Enter opens one, Escape closes it, and the palette speaks the language of the person.
+- **The button that opens it sits in the head of the nav**, next to the pin: a small magnifier and the shortcut, out of the way until it is needed.
+- **Closing the idle sessions from the palette asks first.** The second Enter confirms it, and the palette says how many sessions were closed.
+
 ## 1.2.34 — 2026-12-01 — Token-plan mode, 3-step onboarding wizard, live progress & local apply
 
 ### Ready for token plans and non-technical onboarding

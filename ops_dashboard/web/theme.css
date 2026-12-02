@@ -645,6 +645,7 @@ body.has-app-nav { padding-left: var(--bar-w); }
 }
 .activity-bar-head {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   padding: 2px 0 4px;
 }
@@ -822,6 +823,137 @@ body.has-app-nav { padding-left: var(--bar-w); }
 }
 .activity-bar-reopen:hover { color: var(--cl-ink); }
 .app.no-bar .activity-bar-reopen { display: flex; }
+
+/* ── The command palette (⌘K) ───────────────────────────────────────────
+   A modal over the app: a search box, the results and the keys that walk
+   them. app-nav.js builds it in the page, so it follows the light/dark of
+   the app without a word of inline style. */
+.cmdk {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh var(--cl-space-4) var(--cl-space-4);
+  background: var(--cl-scrim);
+}
+.cmdk[hidden] { display: none; }
+.cmdk-box {
+  width: min(560px, 100%);
+  max-height: 68vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--cl-bg-raised);
+  border-radius: var(--cl-radius-lg);
+  box-shadow: var(--cl-shadow-3);
+  overflow: hidden;
+}
+.cmdk-head {
+  display: flex;
+  align-items: center;
+  gap: var(--cl-space-2);
+  padding: var(--cl-space-3) var(--cl-space-4);
+  border-bottom: 1px solid var(--cl-border);
+}
+.cmdk-head .cl-icon { width: 16px; height: 16px; color: var(--cl-ink-faint); }
+.cmdk-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cl-ink);
+  font: inherit;
+  font-size: var(--cl-text-md);
+  outline: none;
+}
+.cmdk-input::placeholder { color: var(--cl-ink-faint); }
+.cmdk-kbd,
+.cmdk-trigger-key {
+  font-family: var(--cl-font-ui);
+  font-size: var(--cl-text-xs);
+  color: var(--cl-ink-muted);
+  background: var(--cl-bg-2);
+  border-radius: var(--cl-radius-xs);
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+.cmdk-list {
+  list-style: none;
+  margin: 0;
+  padding: var(--cl-space-2);
+  overflow-y: auto;
+}
+.cmdk-group {
+  padding: var(--cl-space-2) var(--cl-space-3) var(--cl-space-1);
+  font-size: var(--cl-text-xs);
+  font-weight: var(--cl-weight-semibold);
+  color: var(--cl-ink-faint);
+}
+.cmdk-item {
+  display: flex;
+  align-items: center;
+  gap: var(--cl-space-3);
+  padding: 6px var(--cl-space-3);
+  border-radius: var(--cl-radius-sm);
+  color: var(--cl-ink);
+  font-size: var(--cl-text-base);
+  cursor: default;
+}
+.cmdk-item .cl-icon { width: 15px; height: 15px; flex: none; color: var(--cl-ink-muted); }
+.cmdk-item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmdk-item-hint { color: var(--cl-ink-faint); font-size: var(--cl-text-xs); }
+.cmdk-item.is-active { background: var(--cl-accent); color: var(--cl-on-accent); }
+.cmdk-item.is-active .cl-icon,
+.cmdk-item.is-active .cmdk-item-hint { color: var(--cl-on-accent); }
+.cmdk-empty {
+  padding: var(--cl-space-5) var(--cl-space-3);
+  color: var(--cl-ink-muted);
+  text-align: center;
+}
+.cmdk-status {
+  padding: var(--cl-space-2) var(--cl-space-4);
+  border-top: 1px solid var(--cl-border);
+  color: var(--cl-ink-soft);
+  font-size: var(--cl-text-sm);
+}
+.cmdk-status[hidden] { display: none; }
+.cmdk-status.is-error { color: var(--cl-danger); }
+.cmdk-foot {
+  display: flex;
+  gap: var(--cl-space-4);
+  padding: var(--cl-space-2) var(--cl-space-4);
+  border-top: 1px solid var(--cl-border);
+  background: var(--cl-bg-soft);
+  color: var(--cl-ink-muted);
+  font-size: var(--cl-text-xs);
+}
+.cmdk-foot kbd {
+  font-family: var(--cl-font-ui);
+  background: var(--cl-bg-raised);
+  border-radius: var(--cl-radius-xs);
+  padding: 0 4px;
+}
+
+/* The discreet button that opens the palette, in the head of the nav: the
+   one piece of chrome every page of the app window has. */
+.cmdk-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
+  margin-right: 2px;
+  background: var(--cl-bg-raised);
+  border: 1px solid var(--cl-border-2);
+  border-radius: var(--cl-radius-sm);
+  color: var(--cl-ink-muted);
+  cursor: pointer;
+}
+.cmdk-trigger:hover { background: var(--cl-bg-3); color: var(--cl-ink); }
+.cmdk-trigger .cl-icon { width: 13px; height: 13px; }
+.activity-bar:not(.pinned) .cmdk-trigger { width: 28px; padding: 0; justify-content: center; }
+.activity-bar:not(.pinned) .cmdk-trigger-key { display: none; }
 
 
 /* ── Pages inside the app window (body.has-app-nav) ────────────────────

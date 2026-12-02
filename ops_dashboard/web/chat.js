@@ -1052,6 +1052,12 @@
     // not sent, so a link alone never spends a call on the user's key.
     var ask = params.get('q');
     if (ask && !thread) { $('input').value = ask.slice(0, 4000); autosize(); }
+    // The command palette sends the person here to look for a chat: the
+    // search box is what they came for, so it is the one that gets the focus.
+    if (params.get('search')) {
+      var box = $('thread-search');
+      if (box) box.focus();
+    }
     loadThreads();
   }
 

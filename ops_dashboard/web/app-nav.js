@@ -272,6 +272,396 @@
     window.addEventListener('focus', checkForUpdate);
   }
 
+  // ── The command palette (⌘K / Ctrl+K) ─────────────────────────────────
+  // A Raycast-style palette over the whole app: the shortcut opens it, the
+  // letters typed filter it, the arrow keys walk the results, Enter opens
+  // one and Escape closes it.
+  //
+  // It knows the main views of the app, the actions that are worth one
+  // keystroke and — from two letters on — the chats that say what was typed.
+  // It lives in this file, the one every page of the app window loads, so
+  // the shortcut is the same everywhere; the words come from the shared
+  // dictionary (command_palette.*), so it speaks the language of the person.
+  var CMDK = {
+    open: false,
+    query: '',
+    items: [],
+    selected: 0,
+    threads: [],
+    timer: null,
+    seq: 0,
+    pending: null,     // the action that waits for a second Enter
+    lastFocus: null
+  };
+
+  // The commands of the palette. group: the list it belongs to; words: what
+  // the search matches besides the label; href: the page it opens; action:
+  // what it does instead of opening a page.
+  var CMDK_COMMANDS = [
+    { group: 'views', icon: 'chat', key: 'command_palette.view_chat', label: 'Chat', words: 'chat conversations', href: '/chat' },
+    { group: 'views', icon: 'sessions', key: 'command_palette.view_sessions', label: 'Sessions', words: 'sessions', href: '/sessions' },
+    { group: 'views', icon: 'book', key: 'command_palette.view_learning', label: 'Learning', words: 'learning', href: '/learning' },
+    { group: 'views', icon: 'folder', key: 'command_palette.view_projects', label: 'Projects', words: 'projects dashboard', href: '/' },
+    { group: 'views', icon: 'sparkle', key: 'command_palette.view_wizard', label: 'Setup wizard', words: 'wizard setup start', href: '/wizard' },
+    { group: 'views', icon: 'gear', key: 'command_palette.view_settings', label: 'Settings', words: 'settings setup configuration', href: '/setup' },
+    { group: 'actions', icon: 'plus', key: 'command_palette.action_new_chat', label: 'New chat', words: 'new chat', href: '/chat' },
+    { group: 'actions', icon: 'sessions', key: 'command_palette.action_close_idle', label: 'Close idle sessions', words: 'close idle sessions', action: 'closeIdle', confirm: true },
+    { group: 'actions', icon: 'search', key: 'command_palette.action_search_chats', label: 'Search chats', words: 'search chats conversations', href: '/chat?search=1' }
+  ];
+
+  // The words of the palette, in the language of the person. The dictionary
+  // may not have arrived yet (it comes over the network): the English word
+  // that is already written in the code stands until it does.
+  function phrase(key, fallback, vars) {
+    if (window._i18n && window._i18n.t) {
+      try {
+        var text = window._i18n.t(key, vars);
+        if (text && text !== key) return text;
+      } catch (e) { /* the dictionary is not here yet */ }
+    }
+    return fallback;
+  }
+
+  function shortcut() {
+    var mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
+    return mac ? '⌘K' : 'Ctrl+K';
+  }
+
+  // "Aprendizaje" and "aprendizaje" are the same word to the person.
+  function fold(text) {
+    var s = String(text == null ? '' : text).toLowerCase();
+    if (s.normalize) s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return s;
+  }
+
+  function groupLabel(group) {
+    if (group === 'views') return phrase('command_palette.views', 'Views');
+    if (group === 'actions') return phrase('command_palette.actions', 'Actions');
+    return phrase('command_palette.chats', 'Chats');
+  }
+
+  function commandItems() {
+    var out = [];
+    CMDK_COMMANDS.forEach(function (c) {
+      var label = phrase(c.key, c.label);
+      out.push({
+        group: c.group,
+        icon: c.icon,
+        key: c.key,
+        label: label,
+        words: fold(label + ' ' + c.words + ' ' + c.label),
+        href: c.href,
+        action: c.action,
+        confirm: !!c.confirm
+      });
+    });
+    return out;
+  }
+
+  // The commands that answer what was typed, plus the chats (when there
+  // are any). Two letters are enough to look for a chat: one letter would
+  // ask the server for everything.
+  function filteredItems() {
+    var q = fold(CMDK.query.trim());
+    var base = commandItems();
+    if (!q) return base;
+    return base.filter(function (item) {
+      return item.words.indexOf(q) !== -1;
+    });
+  }
+
+  function searchChats() {
+    var q = CMDK.query.trim();
+    if (q.length < 2) { CMDK.threads = []; cmdkRender(); return; }
+    var seq = ++CMDK.seq;
+    fetch('/api/chat/threads?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (seq !== CMDK.seq || !data) return;   // a newer search has the answer
+        CMDK.threads = (data.threads || []).slice(0, 8).map(function (th) {
+          var title = th.title || th.snippet || '';
+          return {
+            group: 'chats',
+            icon: 'chat',
+            label: title || ('Chat ' + th.id),
+            words: fold(title + ' ' + (th.snippet || '') + ' ' + (th.project_name || '')),
+            hint: th.project_name || '',
+            href: '/chat?thread=' + encodeURIComponent(th.id)
+          };
+        });
+        cmdkRender();
+      })
+      .catch(function () { /* the chats are private to this Mac: no results */ });
+  }
+
+  function cmdkRender() {
+    var list = document.getElementById('cmdk-list');
+    if (!list) return;
+    var items = filteredItems().concat(CMDK.threads);
+    CMDK.items = items;
+    if (CMDK.selected >= items.length) CMDK.selected = Math.max(0, items.length - 1);
+    if (!items.length) {
+      list.innerHTML = '<li class="cmdk-empty">' + esc(phrase('command_palette.empty', 'Nothing found')) + '</li>';
+      return;
+    }
+    var html = '';
+    var group = null;
+    items.forEach(function (item, i) {
+      if (item.group !== group) {
+        group = item.group;
+        html += '<li class="cmdk-group" role="presentation">' + esc(groupLabel(group)) + '</li>';
+      }
+      var active = i === CMDK.selected;
+      html += '<li class="cmdk-item' + (active ? ' is-active' : '') + '" role="option"' +
+        ' id="cmdk-item-' + i + '" aria-selected="' + (active ? 'true' : 'false') + '" data-i="' + i + '">' +
+        icon(item.icon) +
+        '<span class="cmdk-item-label">' + esc(item.label) + '</span>' +
+        (item.hint ? '<span class="cmdk-item-hint">' + esc(item.hint) + '</span>' : '') +
+        '</li>';
+    });
+    list.innerHTML = html;
+    var row = list.querySelector('.cmdk-item.is-active');
+    if (!row) return;
+    row.scrollIntoView({ block: 'nearest' });
+    var input = document.getElementById('cmdk-input');
+    if (input) input.setAttribute('aria-activedescendant', row.id);
+  }
+
+  // The highlight moves without rebuilding the list: the list the person
+  // is looking at does not blink under the pointer.
+  function cmdkSelect(i) {
+    CMDK.selected = i;
+    var list = document.getElementById('cmdk-list');
+    if (!list) return;
+    var rows = list.querySelectorAll('.cmdk-item');
+    for (var k = 0; k < rows.length; k++) {
+      var on = k === i;
+      rows[k].classList.toggle('is-active', on);
+      rows[k].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    var row = list.querySelector('.cmdk-item.is-active');
+    if (!row) return;
+    row.scrollIntoView({ block: 'nearest' });
+    var input = document.getElementById('cmdk-input');
+    if (input) input.setAttribute('aria-activedescendant', row.id);
+  }
+
+  function cmdkMove(step) {
+    if (!CMDK.items.length) return;
+    // A question that is waiting for an answer is dropped when the person
+    // walks to another result.
+    CMDK.pending = null;
+    cmdkStatus('', false);
+    cmdkSelect(Math.min(Math.max(CMDK.selected + step, 0), CMDK.items.length - 1));
+  }
+
+  function cmdkStatus(text, isError) {
+    var el = document.getElementById('cmdk-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('is-error', !!isError);
+    el.hidden = !text;
+  }
+
+  // The action that closes the idle sessions is the one that ends work, so
+  // it asks first: the second Enter confirms it.
+  function cmdkRunSelected() {
+    var item = CMDK.items[CMDK.selected];
+    if (!item) return;
+    if (item.action === 'closeIdle') {
+      if (CMDK.pending !== item.key) {
+        CMDK.pending = item.key;
+        cmdkStatus(phrase('command_palette.confirm_close_idle',
+          'Close every session that is waiting for a human?'), false);
+        return;
+      }
+      CMDK.pending = null;
+      cmdkCloseIdle();
+      return;
+    }
+    cmdkClose();
+    cmdkGo(item);
+  }
+
+  function cmdkGo(item) {
+    if (!item || !item.href) return;
+    // The dashboard is already open: change the view in place instead of
+    // loading the whole app again.
+    if (item.href === '/' && typeof window.setView === 'function') {
+      window.setView('files');
+      return;
+    }
+    window.location.href = item.href;
+  }
+
+  function cmdkCloseIdle() {
+    var headers = { 'Content-Type': 'application/json' };
+    var token = csrfToken();
+    if (token) headers['X-CSRF-Token'] = token;
+    fetch('/api/sessions/close-idle', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: headers,
+      body: '{}'
+    }).then(function (r) {
+      return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+    }).then(function (res) {
+      if (!res.ok) throw new Error('the server refused');
+      var n = res.data && typeof res.data.closed === 'number' ? res.data.closed : 0;
+      var msg = n
+        ? phrase('command_palette.closed_sessions', n + ' idle sessions closed', { n: n })
+        : phrase('command_palette.no_idle_sessions', 'There was no idle session to close');
+      cmdkStatus(msg, false);
+      if (window.notify) window.notify(msg);
+    }).catch(function () {
+      var msg = phrase('command_palette.close_idle_failed', 'The idle sessions could not be closed');
+      cmdkStatus(msg, true);
+      if (window.notifyError) window.notifyError(msg);
+    });
+  }
+
+  function cmdkOnKey(e) {
+    if (e.key === 'ArrowDown') { e.preventDefault(); e.stopImmediatePropagation(); cmdkMove(1); return; }
+    if (e.key === 'ArrowUp') { e.preventDefault(); e.stopImmediatePropagation(); cmdkMove(-1); return; }
+    if (e.key === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); cmdkRunSelected(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); cmdkClose(); return; }
+    if (e.key === 'Tab') e.preventDefault();   // the keyboard stays in the search box
+  }
+
+  // The palette is built the first time it is opened: a page that is never
+  // asked for it carries nothing.
+  function cmdkBuild() {
+    var box = document.getElementById('cmdk');
+    if (box) return box;
+    if (!document.body) return null;
+    box = document.createElement('div');
+    box.id = 'cmdk';
+    box.className = 'cmdk';
+    box.hidden = true;
+    box.innerHTML =
+      '<div class="cmdk-box" role="dialog" aria-modal="true" aria-label="Command palette"' +
+      ' data-i18n-label="command_palette.open">' +
+      '<div class="cmdk-head">' +
+      icon('search') +
+      '<input class="cmdk-input" id="cmdk-input" type="text" autocomplete="off" spellcheck="false"' +
+      ' placeholder="Search commands, views and chats..." aria-label="Command palette"' +
+      ' data-i18n-ph="command_palette.placeholder" data-i18n-label="command_palette.placeholder" />' +
+      '<kbd class="cmdk-kbd">' + esc(shortcut()) + '</kbd>' +
+      '</div>' +
+      '<ul class="cmdk-list" id="cmdk-list" role="listbox"></ul>' +
+      '<div class="cmdk-status" id="cmdk-status" hidden></div>' +
+      '<div class="cmdk-foot">' +
+      '<span><kbd>↑</kbd> <kbd>↓</kbd> <span data-i18n="command_palette.hint_navigate">navigate</span></span>' +
+      '<span><kbd>↵</kbd> <span data-i18n="command_palette.hint_open">open</span></span>' +
+      '<span><kbd>esc</kbd> <span data-i18n="command_palette.hint_close">close</span></span>' +
+      '</div>' +
+      '</div>';
+    document.body.appendChild(box);
+
+    var input = document.getElementById('cmdk-input');
+    input.addEventListener('input', function () {
+      CMDK.query = input.value;
+      CMDK.selected = 0;
+      CMDK.pending = null;
+      cmdkStatus('', false);
+      // Fewer than two letters ask the server for nothing.
+      if (input.value.trim().length < 2) CMDK.threads = [];
+      cmdkRender();
+      if (CMDK.timer) clearTimeout(CMDK.timer);
+      CMDK.timer = setTimeout(searchChats, 160);
+    });
+    input.addEventListener('keydown', cmdkOnKey);
+
+    var list = document.getElementById('cmdk-list');
+    list.addEventListener('click', function (e) {
+      var row = e.target.closest ? e.target.closest('.cmdk-item') : null;
+      if (!row) return;
+      CMDK.selected = parseInt(row.getAttribute('data-i'), 10) || 0;
+      cmdkRunSelected();
+    });
+    list.addEventListener('mousemove', function (e) {
+      var row = e.target.closest ? e.target.closest('.cmdk-item') : null;
+      if (!row) return;
+      var i = parseInt(row.getAttribute('data-i'), 10);
+      if (i === CMDK.selected) return;
+      cmdkSelect(i);
+    });
+
+    // A click outside the box closes the palette, like every other modal.
+    box.addEventListener('click', function (e) {
+      if (e.target === box) cmdkClose();
+    });
+
+    if (window._i18n && window._i18n.apply) {
+      try { window._i18n.apply(box); } catch (e) { /* the words stay in English */ }
+    }
+    if (window._i18n && window._i18n.onLocaleChange) {
+      window._i18n.onLocaleChange(function () {
+        var b = document.getElementById('cmdk');
+        if (!b) return;
+        try { window._i18n.apply(b); } catch (e) { /* the words stay as they are */ }
+        if (CMDK.open) cmdkRender();
+      });
+    }
+    return box;
+  }
+
+  function cmdkOpen() {
+    var box = cmdkBuild();
+    if (!box) return;
+    CMDK.lastFocus = document.activeElement;
+    CMDK.open = true;
+    CMDK.query = '';
+    CMDK.threads = [];
+    CMDK.selected = 0;
+    CMDK.pending = null;
+    var input = document.getElementById('cmdk-input');
+    input.value = '';
+    cmdkStatus('', false);
+    box.hidden = false;
+    cmdkRender();
+    input.focus();
+  }
+
+  function cmdkClose() {
+    var box = document.getElementById('cmdk');
+    if (box) box.hidden = true;
+    CMDK.open = false;
+    CMDK.pending = null;
+    if (CMDK.lastFocus && CMDK.lastFocus.focus) {
+      try { CMDK.lastFocus.focus(); } catch (e) { /* the page took it back */ }
+    }
+    CMDK.lastFocus = null;
+  }
+
+  function cmdkToggle() {
+    if (CMDK.open) cmdkClose(); else cmdkOpen();
+  }
+
+  function initCommandPalette() {
+    // The shortcut works everywhere, even with the cursor in a text box:
+    // that is how a palette is meant to be used.
+    document.addEventListener('keydown', function (e) {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      if (String(e.key).toLowerCase() !== 'k') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      cmdkToggle();
+    });
+    var trigger = document.getElementById('cmdk-trigger');
+    if (trigger) trigger.addEventListener('click', cmdkToggle);
+  }
+
+  // The discreet button that opens the palette, in the head of the nav:
+  // the one piece of chrome every page of the app window has.
+  function cmdkTriggerHtml() {
+    return '<button class="cmdk-trigger" id="cmdk-trigger" type="button"' +
+      ' title="Command palette" aria-label="Command palette"' +
+      ' data-i18n-title="command_palette.open" data-i18n-label="command_palette.open">' +
+      icon('search') + '<kbd class="cmdk-trigger-key">' + esc(shortcut()) + '</kbd>' +
+      '</button>';
+  }
+
   function item(it, onDashboard) {
     var kind = it[0], target = it[1], key = it[2], label = it[3], ic = it[4], x = it[5] || {};
     var tail = x.badge
@@ -290,6 +680,7 @@
   function render(aside, onDashboard) {
     var html = '<div class="activity-bar-head">' +
       updatePillHtml() +
+      cmdkTriggerHtml() +
       '<button class="activity-bar-pin" id="activity-bar-pin" title="Pin / unpin the activity bar"' +
       ' data-i18n-title="common.pin_activity_bar" aria-label="Pin / unpin the activity bar"' +
       ' data-i18n-label="common.pin_activity_bar">' + icon('sidebar') + '</button></div>';
@@ -348,6 +739,7 @@
     render(aside, onDashboard);
     aside.classList.toggle('pinned', pinned());
     initUpdatePill();   // the "Actualizar ahora" pill, on every page
+    initCommandPalette();   // the ⌘K palette, on every page
     if (onDashboard) return;  // app.js wires the dashboard's own sidebar
 
     document.body.classList.add('has-app-nav');
