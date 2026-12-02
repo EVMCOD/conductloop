@@ -1232,7 +1232,17 @@
     t.style.height = 'auto';
     t.style.height = Math.min(t.scrollHeight, 220) + 'px';
   }
-  $('input').addEventListener('input', autosize);
+  function onComposerInput() {
+    autosize();
+    // A slash in an empty box opens the library of prompts: the shortest way
+    // to it, for the hands that already type it.
+    if ($('input').value === '/') {
+      $('input').value = '';
+      autosize();
+      openTemplates();
+    }
+  }
+  $('input').addEventListener('input', onComposerInput);
   $('input').addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($('input').value); }
   });
@@ -1240,6 +1250,170 @@
   $('new-chat').addEventListener('click', function () { if (!state.busy) newChat(); });
   $('provider').addEventListener('change', function () {
     try { localStorage.setItem('chat-provider', $('provider').value); } catch (e) { /* storage off */ }
+  });
+
+  // ---------- prompt templates ----------
+  // A small library of prompts: the four the app brings and the ones the
+  // person writes. The built-in ones name their words in the dictionary
+  // (chat.tpl_*), so they speak the language of the person; the custom ones
+  // live in this browser (localStorage), never on the server.
+  var TEMPLATES_STORAGE = 'cl_custom_prompts';
+  var BUILTIN_TEMPLATES = [
+    { id: 'day_summary', title: 'chat.tpl_day_summary', text: 'chat.tpl_day_summary_text', key: true },
+    { id: 'code_audit', title: 'chat.tpl_code_audit', text: 'chat.tpl_code_audit_text', key: true },
+    { id: 'vault_notes', title: 'chat.tpl_vault_notes', text: 'chat.tpl_vault_notes_text', key: true },
+    { id: 'plan_task', title: 'chat.tpl_plan_task', text: 'chat.tpl_plan_task_text', key: true }
+  ];
+
+  // The templates the person wrote, read from this browser.
+  function customTemplates() {
+    var raw = [];
+    try { raw = JSON.parse(localStorage.getItem(TEMPLATES_STORAGE) || '[]'); } catch (e) { raw = []; }
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(function (x) {
+      return x && typeof x.title === 'string' && x.title.trim() && typeof x.text === 'string' && x.text.trim();
+    }).map(function (x) {
+      return { id: String(x.id || ''), title: x.title.slice(0, 60), text: x.text.slice(0, 4000) };
+    });
+  }
+  function storeTemplates(list) {
+    try { localStorage.setItem(TEMPLATES_STORAGE, JSON.stringify(list)); } catch (e) { /* storage off */ }
+  }
+  // The words of a template: the dictionary for the built-in ones, the
+  // person's own words for the rest.
+  function templateWords(tpl) {
+    if (!tpl) return { title: '', text: '' };
+    if (tpl.key) return { title: t(tpl.title), text: t(tpl.text) };
+    return { title: String(tpl.title || ''), text: String(tpl.text || '') };
+  }
+
+  function templatesOpen() { return !$('templates-menu').hidden; }
+  function openTemplates() {
+    renderTemplates();
+    $('templates-menu').hidden = false;
+    $('templates-btn').setAttribute('aria-expanded', 'true');
+  }
+  function closeTemplates() {
+    $('templates-menu').hidden = true;
+    $('templates-btn').setAttribute('aria-expanded', 'false');
+  }
+
+  // The menu: the built-in templates, the ones of the person, and the way to
+  // save what is in the box as a new one.
+  function renderTemplates() {
+    var menu = $('templates-menu');
+    menu.textContent = '';
+    menu.appendChild(el('<div class="templates-head">' + esc(t('chat.templates_builtin')) + '</div>'));
+    BUILTIN_TEMPLATES.forEach(function (tpl) { menu.appendChild(templateRow(tpl, false)); });
+    var mine = customTemplates();
+    menu.appendChild(el('<div class="templates-head">' + esc(t('chat.templates_custom')) + '</div>'));
+    if (!mine.length) menu.appendChild(el('<p class="templates-empty">' + esc(t('chat.templates_none')) + '</p>'));
+    mine.forEach(function (tpl) { menu.appendChild(templateRow(tpl, true)); });
+    menu.appendChild(el('<div class="templates-sep"></div>'));
+    var save = el('<button class="templates-save" type="button">' + esc(t('chat.templates_save')) + '</button>');
+    save.addEventListener('click', function () { showTemplateForm(); });
+    menu.appendChild(save);
+  }
+
+  // One row of the menu: the name of the template, and — for the ones the
+  // person wrote — the button that throws them away.
+  function templateRow(tpl, custom) {
+    var words = templateWords(tpl);
+    var row = el('<div class="templates-row"></div>');
+    var pick = el('<button class="templates-item" type="button">' + esc(words.title) + '</button>');
+    pick.addEventListener('click', function () { applyTemplate(words.text); });
+    row.appendChild(pick);
+    if (custom) {
+      var del = el('<button class="templates-del" type="button" title="' + esc(t('chat.templates_delete')) +
+        '" aria-label="' + esc(t('chat.templates_delete')) + '">×</button>');
+      del.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        deleteTemplate(tpl.id, del);
+      });
+      row.appendChild(del);
+    }
+    return row;
+  }
+
+  // The template lands in the box, and the cursor waits at its end: the
+  // person reads it before sending it.
+  function applyTemplate(text) {
+    closeTemplates();
+    var box = $('input');
+    box.focus();
+    var start = box.selectionStart == null ? box.value.length : box.selectionStart;
+    var end = box.selectionEnd == null ? start : box.selectionEnd;
+    var before = box.value.slice(0, start);
+    var after = box.value.slice(end);
+    box.value = before + text + after;
+    var pos = before.length + text.length;
+    box.setSelectionRange(pos, pos);
+    autosize();
+  }
+
+  // Throwing a template away asks first: two clicks, no dialog.
+  function deleteTemplate(id, btn) {
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = '1';
+      btn.textContent = '!';
+      btn.title = t('chat.templates_delete_confirm');
+      setTimeout(function () {
+        delete btn.dataset.armed;
+        btn.textContent = '×';
+        btn.title = t('chat.templates_delete');
+      }, 3000);
+      return;
+    }
+    storeTemplates(customTemplates().filter(function (x) { return x.id !== id; }));
+    renderTemplates();
+  }
+
+  // Saving: the text of the box becomes a template with a name of its own.
+  function showTemplateForm() {
+    var menu = $('templates-menu');
+    menu.textContent = '';
+    var form = el('<div class="templates-form"></div>');
+    var name = el('<input class="templates-name" type="text" maxlength="60" placeholder="' +
+      esc(t('chat.templates_name')) + '" aria-label="' + esc(t('chat.templates_name')) + '" />');
+    var actions = el('<div class="templates-actions"></div>');
+    var ok = el('<button class="templates-ok" type="button">' + esc(t('chat.templates_save_confirm')) + '</button>');
+    var cancel = el('<button class="templates-cancel" type="button">' + esc(t('chat.templates_cancel')) + '</button>');
+    function save() {
+      var body = $('input').value.trim();
+      if (!body) { name.focus(); return; }
+      var title = name.value.trim() || body.split('\n')[0].slice(0, 60);
+      var list = customTemplates();
+      list.push({ id: 'c' + Date.now().toString(36), title: title, text: body });
+      storeTemplates(list);
+      renderTemplates();
+    }
+    ok.addEventListener('click', save);
+    cancel.addEventListener('click', function () { renderTemplates(); });
+    name.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); save(); }
+      if (ev.key === 'Escape') { ev.preventDefault(); closeTemplates(); }
+    });
+    actions.appendChild(ok);
+    actions.appendChild(cancel);
+    form.appendChild(name);
+    form.appendChild(actions);
+    menu.appendChild(form);
+    name.focus();
+  }
+
+  $('templates-btn').addEventListener('click', function (ev) {
+    ev.stopPropagation();
+    if (templatesOpen()) closeTemplates(); else openTemplates();
+  });
+  // A click outside closes the menu; the keys of the box keep working.
+  document.addEventListener('click', function (ev) {
+    if (!templatesOpen()) return;
+    var menu = $('templates-menu');
+    if (menu.contains(ev.target) || $('templates-btn').contains(ev.target)) return;
+    closeTemplates();
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && templatesOpen()) closeTemplates();
   });
 
   // ---------- boot ----------
@@ -1314,6 +1488,8 @@
     renderRail();
     if (state.current) { renderHeader(); updateHint(); }
     if (!$('messages').children.length) renderEmpty();
+    // The library of prompts says its names in the new language too.
+    if (templatesOpen()) renderTemplates();
     loadThreads();
   });
 

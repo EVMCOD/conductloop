@@ -103,6 +103,24 @@
     "export_untitled": "Chat",
     "pin": "Fijar arriba",
     "unpin": "Dejar de fijar",
-    "pinned": "Fijados"
+    "pinned": "Fijados",
+    "templates": "Plantillas de prompts",
+    "templates_builtin": "Integradas",
+    "templates_custom": "Mis plantillas",
+    "templates_none": "Todavía no has guardado ninguna.",
+    "templates_save": "Guardar el texto del cuadro como plantilla",
+    "templates_save_confirm": "Guardar",
+    "templates_cancel": "Cancelar",
+    "templates_name": "Nombre de la plantilla",
+    "templates_delete": "Eliminar",
+    "templates_delete_confirm": "¿Eliminar?",
+    "tpl_day_summary": "Resumen del día",
+    "tpl_day_summary_text": "Haz un resumen de mi día: qué he hecho, qué sigue abierto y cuál es el siguiente paso prioritario.",
+    "tpl_code_audit": "Auditar código",
+    "tpl_code_audit_text": "Audita el código que te pase: busca errores, casos límite, riesgos de seguridad y deuda técnica. Para cada hallazgo, dime el archivo, la línea y la corrección concreta.",
+    "tpl_vault_notes": "Revisar notas del vault",
+    "tpl_vault_notes_text": "Revisa mis notas del vault sobre el tema que te indique: dime lo que no encaja, lo que falta y las tres cosas que debería hacer ahora.",
+    "tpl_plan_task": "Planificar tarea",
+    "tpl_plan_task_text": "Planifica esta tarea: pasos numerados, los archivos que hay que tocar, los riesgos y cómo se comprueba cada paso."
   }
 }
