@@ -111,3 +111,4 @@ ops_dashboard/routes_jobs.py
 ops_dashboard/routes_boardroom.py
 ops_dashboard/routes_channels.py
 ops_dashboard/routes_media.py
+ops_dashboard/routes_settings.py

@@ -475,23 +475,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if len(parts) == 2 and parts[1] == "poll":
                 self._revenue_source_poll(sid); return
             self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
-        elif path == "/api/connections/catalog":
-            self._connections_catalog(); return
-        elif path == "/api/connections":
-            self._connections(); return
-        elif path.startswith("/api/connections/"):
-            tail = path[len("/api/connections/"):]
-            parts = tail.split("/")
-            try: cid = int(parts[0])
-            except (ValueError, IndexError):
-                self._send(400, b'{"error":"bad id"}', "application/json"); return
-            if len(parts) == 1:
-                self._connection_action(cid); return
-            if len(parts) == 2 and parts[1] == "test":
-                self._connection_test(cid); return
-            if len(parts) == 2 and parts[1] == "tools":
-                self._connection_tools(cid); return
-            self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
+        # The settings of the app (the connections it holds and their
+        # credentials) answer on the route registry: they live in
+        # routes_settings.py now (task #43).
         elif path == "/api/teams":
             from urllib.parse import parse_qs, urlparse
 
@@ -1153,17 +1139,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self._ga_site_poll(sid); return
                 self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
                 return
-            if path == "/api/connections":
-                self._connections(); return
-            if path.startswith("/api/connections/"):
-                tail = path[len("/api/connections/"):]
-                parts = tail.split("/")
-                try: cid = int(parts[0])
-                except (ValueError, IndexError):
-                    self._send(400, b'{"error":"bad id"}', "application/json"); return
-                if len(parts) == 2 and parts[1] == "test":
-                    self._connection_test(cid); return
-                self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
+            # The settings of the app (the connections it holds and their
+            # credentials) answer on the route registry: they live in
+            # routes_settings.py now (task #43).
             if path.startswith("/api/revenue/sources/"):
                 tail = path[len("/api/revenue/sources/"):]
                 parts = tail.split("/")
@@ -1380,7 +1358,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send_500(e)
 
     def do_PUT(self) -> None:
-        """PUT /api/playbook/<key>/entry/<id>  PUT /api/user_todos/<id>  PUT /api/ideas/<id>  PUT /api/decision/<id>  PUT /api/members/<id>  PUT /api/teams/<id>  PUT /api/connections/<id>  (the agents group answers on the route registry, task #31; the MCP servers too, task #37)"""
+        """PUT /api/playbook/<key>/entry/<id>  PUT /api/user_todos/<id>  PUT /api/ideas/<id>  PUT /api/decision/<id>  PUT /api/members/<id>  PUT /api/teams/<id>  (the agents group answers on the route registry, task #31; the MCP servers too, task #37; the settings of the app, task #43)"""
         from urllib.parse import urlparse
 
         # CRITICAL: every state-changing request must be authenticated.
@@ -1407,14 +1385,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._docs_save(); return
             if path == "/api/docs/rename":
                 self._docs_rename(); return
-            if path.startswith("/api/connections/"):
-                try: cid = int(path[len("/api/connections/"):].split("/")[0])
-                except ValueError: self._send(400, b'{"error":"bad id"}', "application/json"); return
-                try: payload = self._read_json()
-                except Exception: payload = {}
-                ok = db.update_connection(cid, **payload)
-                if not ok: self._send(400, b'{"error":"bad update"}', "application/json"); return
-                self._send(200, b'{"ok":true}', "application/json"); return
             if path.startswith("/api/user_todos/"):
                 self._user_todo_action(path[len("/api/user_todos/"):])
                 return
@@ -1443,15 +1413,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self._send(400, b'{"error":"bad id"}', "application/json")
                 except Exception as e:
                     self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
-                return
-            if path.startswith("/api/connections/"):
-                try:
-                    cid = int(path[len("/api/connections/"):].split("/")[0])
-                    ok = db.delete_connection(cid)
-                    if not ok: self._send(404, b'{"error":"not found"}', "application/json"); return
-                    self._send(200, b'{"ok":true}', "application/json")
-                except ValueError:
-                    self._send(400, b'{"error":"bad id"}', "application/json")
                 return
             if path == "/api/docs/delete":
                 self._docs_delete()
@@ -1566,7 +1527,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         }
 
     def do_DELETE(self) -> None:
-        """DELETE /api/user_todos/<id>  DELETE /api/ideas/<id>  DELETE /api/decision/<id>  DELETE /api/cost/<id>  DELETE /api/members/<id>  DELETE /api/teams/<id>  DELETE /api/connections/<id>  (the agents group answers on the route registry, task #31; the MCP servers too, task #37)"""
+        """DELETE /api/user_todos/<id>  DELETE /api/ideas/<id>  DELETE /api/decision/<id>  DELETE /api/cost/<id>  DELETE /api/members/<id>  DELETE /api/teams/<id>  (the agents group answers on the route registry, task #31; the MCP servers too, task #37; the settings of the app, task #43)"""
         from urllib.parse import urlparse
 
         # Same auth gate as do_PUT — loopback (local owner) bypasses; remote needs bearer.
@@ -1582,12 +1543,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # Per-CEO channel bindings (2026-07-16):
             # DELETE /api/boardroom/ceo/<id>/channels/<channel_id> answers on
             # the route registry (routes_boardroom.py, task #36).
-            if path.startswith("/api/connections/"):
-                try:
-                    cid = int(path[len("/api/connections/"):].split("/")[0])
-                    self._connection_action(cid); return
-                except ValueError:
-                    self._send(400, b'{"error":"bad id"}', "application/json"); return
+            # The settings of the app (the connections it holds and their
+            # credentials) answer on the route registry too: they live in
+            # routes_settings.py now (task #43).
             if path.startswith("/api/revenue/sources/"):
                 tail = path[len("/api/revenue/sources/"):].split("/")
                 try: sid = int(tail[0])
@@ -2481,115 +2439,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except Exception:
             return
 
-    # ============================================================
-    # Connections hub (Cloudflare / GitHub / Notion / etc. / MCP)
-    # ============================================================
-
-    def _connections_catalog(self) -> None:
-        """GET /api/connections/catalog — static list of supported providers."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from . import connectors
-        self._send(200, _json(connectors.list_provider_catalog()).encode(), "application/json")
-
-    def _connections(self) -> None:
-        """GET/POST /api/connections"""
-        if self.command == "GET":
-            from urllib.parse import parse_qs, urlparse
-            qs = parse_qs(urlparse(self.path).query)
-            provider = (qs.get("provider") or [None])[0]
-            rows = db.list_connections(provider=provider)
-            # Strip credentials from list response (just show what's configured)
-            safe = []
-            for r in rows:
-                stored = r.get("credentials") or ""
-                is_encrypted = stored.startswith("enc:")
-                creds_keys = []
-                if is_encrypted:
-                    # Try to decrypt just to read the keys (without exposing values)
-                    try:
-                        dec = db._decrypt_credentials(stored)
-                        creds_keys = list(dec.keys())
-                    except Exception: pass
-                elif stored.startswith("plain:"):
-                    try:
-                        creds_keys = list(json.loads(stored[5:]).keys())
-                    except Exception: pass
-                else:
-                    try:
-                        creds_keys = list(json.loads(stored).keys())
-                    except Exception: pass
-                safe.append({
-                    "id": r["id"], "provider": r["provider"], "name": r["name"],
-                    "status": r["status"], "enabled": bool(r["enabled"]),
-                    "last_used_at": r["last_used_at"], "last_check_at": r["last_check_at"],
-                    "last_error": r["last_error"],
-                    "credential_keys": creds_keys,
-                    "encrypted": is_encrypted,
-                    "created_at": r["created_at"], "updated_at": r["updated_at"],
-                })
-            self._send(200, json.dumps({"rows": safe}).encode(), "application/json")
-        elif self.command == "POST":
-            try: data = self._read_json()
-            except Exception: data = {}
-            provider = (data.get("provider") or "").strip()
-            name = (data.get("name") or "").strip()
-            credentials = data.get("credentials") or {}
-            if not provider or not name:
-                self._send(400, b'{"error":"provider and name required"}', "application/json"); return
-            if not isinstance(credentials, dict):
-                self._send(400, b'{"error":"credentials must be object"}', "application/json"); return
-            try:
-                cid = db.add_connection(provider, name, credentials, config=data.get("config"))
-            except Exception as e:
-                self._send(400, json.dumps({"error": str(e)}).encode(), "application/json"); return
-            self._send(200, json.dumps({"ok": True, "id": cid}).encode(), "application/json")
-        else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
-
-    def _connection_action(self, conn_id: int) -> None:
-        """GET/PUT/DELETE /api/connections/<id>"""
-        if self.command == "GET":
-            c = db.get_connection_by_id(conn_id)
-            if not c: self._send(404, b'{"error":"not found"}', "application/json"); return
-            # Include credentials (UI needs them for re-edit) but keep server-side
-            self._send(200, _json(c).encode(), "application/json")
-        elif self.command == "PUT":
-            try: data = self._read_json()
-            except Exception: data = {}
-            ok = db.update_connection(conn_id, **data)
-            if not ok: self._send(400, b'{"error":"bad update"}', "application/json"); return
-            self._send(200, b'{"ok":true}', "application/json")
-        elif self.command == "DELETE":
-            ok = db.delete_connection(conn_id)
-            if not ok: self._send(404, b'{"error":"not found"}', "application/json"); return
-            self._send(200, b'{"ok":true}', "application/json")
-        else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
-
-    def _connection_test(self, conn_id: int) -> None:
-        """POST /api/connections/<id>/test — validate credentials and update status."""
-        if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        c = db.get_connection_by_id(conn_id)
-        if not c: self._send(404, b'{"error":"not found"}', "application/json"); return
-        from . import connectors
-        ok, error, info = connectors.test_connection(c["provider"], c["credentials"])
-        db.record_connection_check(conn_id, ok=ok, error=error)
-        if ok:
-            self._send(200, json.dumps({"ok": True, "info": info}).encode(), "application/json")
-        else:
-            self._send(200, json.dumps({"ok": False, "error": error}).encode(), "application/json")
-
-    def _connection_tools(self, conn_id: int) -> None:
-        """GET /api/connections/<id>/tools — list tools this connection exposes."""
-        if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        c = db.get_connection_by_id(conn_id)
-        if not c: self._send(404, b'{"error":"not found"}', "application/json"); return
-        from . import connectors
-        tools = connectors.tools_for_provider(c["provider"])
-        self._send(200, json.dumps({"tools": tools}).encode(), "application/json")
+    # The connections hub (Cloudflare / GitHub / Notion / etc. / MCP) answers
+    # on the route registry: it lives in routes_settings.py now (task #43).
 
     # ============================================================
     # Revenue sources + events

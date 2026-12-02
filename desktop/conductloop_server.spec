@@ -78,6 +78,7 @@ hidden = (
         "ops_dashboard.routes_skills",
         "ops_dashboard.routes_channels",
         "ops_dashboard.routes_media",
+        "ops_dashboard.routes_settings",
     ]
 )
 
