@@ -89,6 +89,7 @@ ops_dashboard/db_ideas.py
 ops_dashboard/db_search.py
 ops_dashboard/db_tags.py
 ops_dashboard/notes_parser.py
+ops_dashboard/notes_graph.py
 ops_dashboard/evals/__init__.py
 ops_dashboard/evals/__main__.py
 ops_dashboard/evals/cassette.py
