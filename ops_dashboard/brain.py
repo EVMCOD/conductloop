@@ -23,6 +23,11 @@ prompt the provider keeps, the models a server has) live in ``brain_cache``
 (they were moved there to keep this module about the providers); their names
 are re-exported here, so nothing outside has to change.
 
+The registry of the providers — which one answers, with which key and model —
+lives in ``brain_registry``. Same deal: re-exported under the names they had,
+so every caller that reached for ``brain.resolve_provider`` (or for the status
+of the providers) keeps working.
+
 The protocol every provider speaks, the mock (no key, no network) and the
 local one (Ollama) live in ``brain_local``; their names are re-exported here
 too, so a caller that reached for ``brain.MockProvider`` (or for the protocol)
@@ -34,15 +39,12 @@ import json
 import logging
 import os
 import re
-import threading
 import time
-from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import app_paths as _app_paths
 from . import brain_cache as _brain_cache
-from . import byok_keys, db, projects
+from . import db, projects
 
 # The caches live in their own module (brain_cache): the markers that ask a
 # provider to keep the stable part of a conversation, and the models an
@@ -113,7 +115,36 @@ from .brain_local import is_transient_error as is_transient_error
 from .brain_local import ollama_base_url as ollama_base_url
 from .brain_local import ollama_models as ollama_models
 from .brain_local import ollama_pick as ollama_pick
-from .fileperms import restrict_to_owner
+
+# The registry of the providers — which one answers, with which key and model,
+# and what happens when one of them just failed — lives in its own module
+# (brain_registry). Same deal: re-exported under the names they had, so every
+# caller that reached for ``brain.resolve_provider`` (or for the status of the
+# providers) keeps working.
+from .brain_registry import _AUTO_ORDER as _AUTO_ORDER
+from .brain_registry import _PROVIDER_COOLDOWN_SECONDS as _PROVIDER_COOLDOWN_SECONDS
+from .brain_registry import _PROVIDER_EVENTS as _PROVIDER_EVENTS
+from .brain_registry import _PROVIDER_KEY_FIELD as _PROVIDER_KEY_FIELD
+from .brain_registry import _PROVIDER_LAST_FAILURE as _PROVIDER_LAST_FAILURE
+from .brain_registry import CONFIG_PATH as CONFIG_PATH
+from .brain_registry import DEFAULT_MODELS as DEFAULT_MODELS
+from .brain_registry import RECOMMENDED_BASE_URLS as RECOMMENDED_BASE_URLS
+from .brain_registry import ProviderError as ProviderError
+from .brain_registry import ProviderUnavailableError as ProviderUnavailableError
+from .brain_registry import _auto_order as _auto_order
+from .brain_registry import _clear_provider_failure as _clear_provider_failure
+from .brain_registry import _load_config as _load_config
+from .brain_registry import _local_endpoint as _local_endpoint
+from .brain_registry import _mark_provider_failure as _mark_provider_failure
+from .brain_registry import _provider_cooldown_remaining as _provider_cooldown_remaining
+from .brain_registry import _provider_is_in_cooldown as _provider_is_in_cooldown
+from .brain_registry import _record_provider_event as _record_provider_event
+from .brain_registry import _save_config as _save_config
+from .brain_registry import list_providers_status as list_providers_status
+from .brain_registry import recent_provider_events as recent_provider_events
+from .brain_registry import resolve_provider as resolve_provider
+from .brain_registry import set_config as set_config
+from .brain_registry import set_provider_key as set_provider_key
 
 log = logging.getLogger(__name__)
 
@@ -188,17 +219,6 @@ def ask_with_deadline(provider, system: str, messages: list[dict],
         raise TimeoutError(f"{getattr(provider, 'name', 'llm')} exceeded {seconds:.0f}s deadline") from e
     finally:
         ex.shutdown(wait=False)
-
-
-class ProviderError(RuntimeError):
-    """A provider call failed with a user-actionable condition (auth, balance, rate, downstream).
-    The .code attribute holds a stable identifier so the UI can pick an appropriate
-    remedy; .message is safe-to-show for the user."""
-    def __init__(self, code: str, message: str, status: int | None = None):
-        super().__init__(message)
-        self.code = code
-        self.message = message
-        self.status = status
 
 
 def _translate_provider_error(e: Exception, provider_name: str) -> ProviderError:
@@ -297,64 +317,17 @@ def _classify_provider_error(e: Exception, provider_name: str) -> ProviderError:
         500,
     )
 
-CONFIG_PATH = _app_paths.config_path()
-
 # MiniMax's monthly Coding Plan is served on its Anthropic-compatible API, not
 # on the pay-as-you-go balance (api.minimaxi.chat/v1).
 MINIMAX_CODING_PLAN_URL = "https://api.minimax.io/anthropic"
 # M3 reasons before answering, and the reasoning counts against max_tokens.
 CODING_PLAN_MAX_TOKENS = 8000
 
-DEFAULT_MODELS = {
-    "anthropic": "claude-3-5-sonnet-latest",
-    "openai":    "gpt-4o-mini",
-    # The local one has its own default in brain_local, next to the provider.
-    "ollama":    DEFAULT_OLLAMA_MODEL,
-    # MiniMax retired MiniMax-M2.7 (404 "is no longer available", code 2069) while
-    # its /models list still showed it.
-    "minimax":   "MiniMax-M3",
-    "gateway":   "openai/gpt-4o-mini",
-    "mock":      "mock-1",
-}
-
 # Which models an OpenAI-compatible server has, asked once and remembered.
 # The cache itself lives in brain_cache; these are the names it always had.
 _OPENAI_MODELS_CACHE = _brain_cache.MODELS_CACHE
 _OPENAI_MODELS_TTL = _brain_cache.MODELS_TTL
 
-
-# The order the brain tries providers in when nobody chose one. Local first.
-_AUTO_ORDER = ("ollama", "anthropic", "openai", "gateway", "minimax", "mock")
-
-
-def _auto_order(cfg: dict | None = None) -> list[str]:
-    """The order the providers are tried in when nobody chose one.
-
-    Local first: Ollama, then an OpenAI-compatible server on this machine,
-    then the cloud providers, and the mock as a safe floor. The same rule
-    the media providers follow — work done here is free and private.
-    """
-    cfg = cfg if cfg is not None else {}
-    order = list(_AUTO_ORDER)
-    openai_base = os.environ.get("OPENAI_BASE_URL") or cfg.get("openai_base_url")
-    if _local_endpoint(openai_base):
-        order.remove("openai")
-        order.insert(1, "openai")
-    return order
-
-
-def _local_endpoint(base_url: str | None) -> bool:
-    """Is this endpoint on this machine?
-
-    Local work is free, private and has no rate limit, so a local server is
-    used before a cloud one — the same rule the media providers follow.
-    """
-    if not base_url:
-        return False
-    host = base_url.split("//")[-1].split("/")[0].split(":")[0].strip().lower()
-    if not host:
-        return False
-    return host in ("localhost", "127.0.0.1", "0.0.0.0", "::1") or host.endswith(".local")
 
 SYSTEM_PROMPT_BASE = """\
 You are the user's ops brain. You have access to their personal knowledge base:
@@ -939,303 +912,6 @@ class GatewayProvider(MiniMaxProvider):
         self._meter(resp)
         self.last_usage = _resp_usage(resp)
         return (resp.choices[0].message.content or "").strip() or "(empty response)"
-
-
-# ---------- the endpoints of the providers ----------
-
-# The endpoint each provider is reached at. The first-run wizard fills these
-# in on its own: the person picks a provider and pastes a key, never a URL.
-# They are the endpoints the providers use by themselves, so a key bought the
-# ordinary way works right away (MiniMax's Coding Plan is a subscription of
-# its own, and the person who has one sets it as MINIMAX_BASE_URL). The local
-# one has its own default in brain_local, next to the provider.
-RECOMMENDED_BASE_URLS = {
-    "anthropic": "https://api.anthropic.com",
-    "openai": "https://api.openai.com/v1",
-    "minimax": "https://api.minimaxi.chat/v1",
-    "ollama": DEFAULT_OLLAMA_BASE_URL,
-}
-
-
-# ---------- provider resolution ----------
-
-def _load_config() -> dict:
-    if CONFIG_PATH.exists():
-        try:
-            return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-        except Exception:
-            return {}
-    return {}
-
-
-def _save_config(cfg: dict) -> None:
-    # Atomic replace + owner-only perms: config.json may still hold plaintext
-    # BYOK keys when the OS keychain is unavailable (see byok_keys).
-    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = CONFIG_PATH.with_name(CONFIG_PATH.name + ".tmp")
-    tmp.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
-    restrict_to_owner(tmp)
-    os.replace(tmp, CONFIG_PATH)
-
-
-# Config keys that hold a provider's API key (BYOK).
-_PROVIDER_KEY_FIELD = {
-    "anthropic": "anthropic_api_key",
-    "openai": "openai_api_key",
-    "minimax": "minimax_api_key",
-    "gateway": "gateway_api_key",
-}
-
-# Fix #2 follow-up: remember providers that just blew up with auth/balance
-# errors so we don't keep hammering them for the next 10 minutes.
-_PROVIDER_LAST_FAILURE: dict[str, float] = {}
-_PROVIDER_COOLDOWN_SECONDS = 600  # 10 min
-
-
-def _provider_is_in_cooldown(name: str) -> bool:
-    ts = _PROVIDER_LAST_FAILURE.get(name)
-    if not ts:
-        return False
-    if (time.time() - ts) > _PROVIDER_COOLDOWN_SECONDS:
-        _PROVIDER_LAST_FAILURE.pop(name, None)
-        return False
-    return True
-
-
-def _mark_provider_failure(name: str) -> None:
-    _PROVIDER_LAST_FAILURE[name] = time.time()
-    log.warning("provider %s marked failed; cooldown %ss begins", name, _PROVIDER_COOLDOWN_SECONDS)
-
-
-def _clear_provider_failure(name: str) -> None:
-    if name in _PROVIDER_LAST_FAILURE:
-        _PROVIDER_LAST_FAILURE.pop(name, None)
-
-
-# Every time provider resolution switches away from what was configured or
-# requested we record it here (and log a WARNING), so the switch is never
-# silent. Bounded, in-memory, process-local; exposed via
-# recent_provider_events() and GET /api/providers/events.
-_PROVIDER_EVENTS: deque[dict] = deque(maxlen=100)
-_PROVIDER_EVENTS_LOCK = threading.Lock()
-
-
-def _record_provider_event(kind: str, **fields) -> dict:
-    event = {"ts": int(time.time()), "kind": kind, **fields}
-    with _PROVIDER_EVENTS_LOCK:
-        _PROVIDER_EVENTS.append(event)
-    log.warning("provider event %s: %s", kind,
-                ", ".join(f"{k}={v}" for k, v in fields.items()))
-    return event
-
-
-def recent_provider_events(limit: int = 50) -> list[dict]:
-    """Most recent provider fallback/refusal events, newest first."""
-    with _PROVIDER_EVENTS_LOCK:
-        items = list(_PROVIDER_EVENTS)
-    return items[::-1][: max(0, limit)]
-
-
-class ProviderUnavailableError(ProviderError):
-    """An explicitly requested provider can't be used right now (e.g. cooldown).
-
-    Raised instead of silently switching to another provider."""
-
-    def __init__(self, provider: str, reason: str, message: str, *,
-                 model: str | None = None, retry_after: int | None = None):
-        super().__init__("provider_unavailable", message, status=503)
-        self.provider = provider
-        self.reason = reason
-        self.model = model
-        self.retry_after = retry_after
-
-    def payload(self) -> dict:
-        """Stable, secret-free JSON body for HTTP/SSE responses. The UI keys
-        off ``error == "provider_unavailable"`` and shows ``provider``."""
-        return {
-            "ok": False,
-            "error": "provider_unavailable",
-            "code": "provider_unavailable",
-            "provider": self.provider,
-            "model": self.model,
-            "retry_after": self.retry_after,
-            "reason": self.reason,
-            "message": self.message,
-        }
-
-
-def _provider_cooldown_remaining(name: str) -> int:
-    """Seconds left in ``name``'s cooldown (0 if none)."""
-    ts = _PROVIDER_LAST_FAILURE.get(name)
-    if not ts:
-        return 0
-    return max(0, int(round(ts + _PROVIDER_COOLDOWN_SECONDS - time.time())))
-
-
-def set_provider_key(provider: str, *, api_key: str | None = None,
-                     model: str | None = None, base_url: str | None = None,
-                     make_default: bool = False) -> dict:
-    """BYOK: store a provider's API key / model / base_url locally.
-    Returns the updated provider status list. Keys go to the OS keychain when
-    available (config.json keeps only a ref) and otherwise to config.json on
-    this machine, as before (see byok_keys). Never transmitted anywhere except
-    to the provider."""
-    provider = (provider or "").lower().strip()
-    if provider not in ("anthropic", "openai", "minimax", "gateway", "ollama"):
-        raise ValueError(f"unknown provider: {provider}")
-    cfg = _load_config()
-    if api_key is not None and provider in _PROVIDER_KEY_FIELD:
-        byok_keys.store_api_key(provider, api_key, cfg)
-    if model:
-        cfg[f"{provider}_model"] = model.strip()
-    if base_url:
-        cfg[f"{provider}_base_url"] = base_url.strip()
-    if make_default:
-        cfg["default_provider"] = provider
-    _save_config(cfg)
-    return list_providers_status()
-
-
-def list_providers_status() -> list[dict]:
-    cfg = _load_config()
-    out = []
-    for name, _cls in [
-        ("anthropic", AnthropicProvider),
-        ("openai",    OpenAIProvider),
-        ("minimax",   MiniMaxProvider),
-        ("gateway",   GatewayProvider),
-        ("ollama",    OllamaProvider),
-        ("mock",      MockProvider),
-    ]:
-        if name == "anthropic":
-            p = AnthropicProvider(api_key=byok_keys.get_api_key("anthropic", cfg))
-        elif name == "openai":
-            p = OpenAIProvider(api_key=byok_keys.get_api_key("openai", cfg),
-                               base_url=os.environ.get("OPENAI_BASE_URL") or cfg.get("openai_base_url"))
-        elif name == "minimax":
-            p = MiniMaxProvider(
-                api_key=byok_keys.get_api_key("minimax", cfg),
-                base_url=os.environ.get("MINIMAX_BASE_URL") or cfg.get("minimax_base_url"),
-            )
-        elif name == "gateway":
-            p = GatewayProvider(
-                api_key=byok_keys.get_api_key("gateway", cfg),
-                model=cfg.get("gateway_model"),
-                base_url=os.environ.get("GATEWAY_BASE_URL") or cfg.get("gateway_base_url"),
-            )
-        elif name == "ollama":
-            p = OllamaProvider(model=os.environ.get("OLLAMA_MODEL") or cfg.get("ollama_model"))
-        else:
-            p = MockProvider()
-        row = {"name": name, "available": p.available(), "model": getattr(p, "model", None),
-               "base_url": getattr(p, "base_url", "") or "",
-               "local": _local_endpoint(getattr(p, "base_url", "") or ""),
-               "key_storage": byok_keys.key_storage(name, cfg) if name in byok_keys.PROVIDERS else None}
-        if name == "minimax":
-            row["plan"] = "coding" if isinstance(p, MiniMaxProvider) and p._anthropic() else "payg"
-        out.append(row)
-    return out
-
-
-def resolve_provider(name: str | None = None, *, model: str | None = None,
-                     strict: bool | None = None) -> Provider:
-    """Pick a provider by name, or auto-pick the first available.
-
-    ``model`` pins the model for this call only (it wins over the global
-    ``BRAIN_MODEL`` / ``OLLAMA_MODEL`` env and config), so parallel callers can
-    use different models of the same provider. It only applies to an explicit
-    provider; with ``auto`` it is ignored (models are provider-specific).
-
-    ``strict`` (default: True when ``name`` is passed explicitly and isn't
-    ``"auto"``) refuses to switch providers: a requested provider in cooldown
-    raises :class:`ProviderUnavailableError` instead of falling back. Non-strict
-    resolution (no name → env/config default) keeps the historic fallback to
-    ``auto`` but records it via :func:`recent_provider_events` + a WARNING log
-    and tags the returned provider with ``fallback_from``.
-
-    Auto priority (Fix #2): local Ollama first when up; then byok cloud providers
-    in their declared order; finally mock as a guaranteed safe fallback.
-    The order before this fix favored MiniMax just because it had a key configured,
-    even when balance was 0 — so the user saw a 402 every time instead of a
-    perfectly working local LLM sitting at :11434.
-    """
-    if strict is None:
-        strict = name is not None and name != "" and name.lower() != "auto"
-    cfg = _load_config()
-    name = (name or os.environ.get("BRAIN_PROVIDER") or cfg.get("default_provider") or "auto").lower()
-    fallback_from: str | None = None
-    if name != "auto" and _provider_is_in_cooldown(name):
-        if strict:
-            _record_provider_event("refused", provider=name, model=model,
-                                   reason="cooldown")
-            raise ProviderUnavailableError(
-                name, "cooldown",
-                f"Provider '{name}' failed recently and is cooling down "
-                f"(up to {_PROVIDER_COOLDOWN_SECONDS // 60} min). It was requested "
-                f"explicitly, so ConductLoop won't switch to another provider. "
-                f"Check its key/balance or pick another provider.",
-                model=model, retry_after=_provider_cooldown_remaining(name),
-            )
-        # Non-strict (configured default): keep the historic behaviour — fall
-        # through to a working provider — but never silently.
-        fallback_from = name
-        name = "auto"
-    if name == "auto":
-        if model:
-            log.debug("resolve_provider: model %r ignored in auto mode", model)
-        # Local first: Ollama, then an OpenAI-compatible server on this
-        # machine, then the cloud providers, and the mock as a safe floor.
-        order = _auto_order(cfg)
-        status = list_providers_status()
-        chosen: Provider = MockProvider()
-        for n in order:
-            if any(s["name"] == n and s["available"] for s in status) \
-                    and not _provider_is_in_cooldown(n):
-                chosen = resolve_provider(n, strict=False)
-                break
-        if fallback_from:
-            _record_provider_event("fallback", requested=fallback_from,
-                                   chosen=chosen.name, reason="cooldown")
-            chosen.fallback_from = fallback_from  # type: ignore[attr-defined]
-        return chosen
-    if name == "anthropic":
-        return AnthropicProvider(
-            api_key=byok_keys.get_api_key("anthropic", cfg),
-            model=model or os.environ.get("BRAIN_MODEL") or cfg.get("anthropic_model"),
-        )
-    if name == "openai":
-        return OpenAIProvider(
-            api_key=byok_keys.get_api_key("openai", cfg),
-            model=model or os.environ.get("BRAIN_MODEL") or cfg.get("openai_model"),
-            base_url=os.environ.get("OPENAI_BASE_URL") or cfg.get("openai_base_url"),
-        )
-    if name == "minimax":
-        return MiniMaxProvider(
-            api_key=byok_keys.get_api_key("minimax", cfg),
-            model=model or os.environ.get("BRAIN_MODEL") or cfg.get("minimax_model"),
-            base_url=os.environ.get("MINIMAX_BASE_URL") or cfg.get("minimax_base_url"),
-        )
-    if name == "gateway":
-        return GatewayProvider(
-            api_key=byok_keys.get_api_key("gateway", cfg),
-            model=model or os.environ.get("BRAIN_MODEL") or cfg.get("gateway_model"),
-            base_url=os.environ.get("GATEWAY_BASE_URL") or cfg.get("gateway_base_url"),
-        )
-    if name == "ollama":
-        return OllamaProvider(
-            model=model or os.environ.get("OLLAMA_MODEL") or cfg.get("ollama_model"),
-            base_url=os.environ.get("OLLAMA_BASE_URL") or cfg.get("ollama_base_url", DEFAULT_OLLAMA_BASE_URL),
-        )
-    if name == "mock":
-        return MockProvider(model=model)
-    raise ValueError(f"unknown provider: {name}")
-
-
-def set_config(key: str, value: str) -> None:
-    """Store a config value in config.json (see app_paths.config_path)."""
-    cfg = _load_config()
-    cfg[key] = value
-    _save_config(cfg)
 
 
 # ---------- ask ----------

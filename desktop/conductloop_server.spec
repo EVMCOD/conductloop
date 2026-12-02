@@ -75,6 +75,7 @@ hidden = (
         "ops_dashboard.brain_citations",
         "ops_dashboard.brain_context",
         "ops_dashboard.brain_local",
+        "ops_dashboard.brain_registry",
         "ops_dashboard.routes_jobs",
         "ops_dashboard.routes_boardroom",
         "ops_dashboard.routes_connectors",
