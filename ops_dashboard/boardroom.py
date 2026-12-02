@@ -9,6 +9,10 @@ a CEO has, what the other CEOs said, and the prompts that carry it all —
 lives in ``boardroom_context.py``; this module re-exports its names, so
 every caller that reached for ``boardroom._peers_block`` (or for the rest of
 the context) keeps working.
+
+The roles of the C-Suite — what a seat is (persona, autonomy tier,
+maturity, tools), the tool catalog, and the statuses a seat is seen in —
+live in ``boardroom_roles.py``; this module re-exports those names too.
 """
 from __future__ import annotations
 
@@ -16,7 +20,7 @@ import json
 import os
 import time
 
-from . import boardroom_context, db
+from . import boardroom_context, boardroom_roles, db
 
 # The context the C-Suite answers with moved to boardroom_context.py
 # (2026-12-02): who the agents work for, the skills a CEO has installed,
@@ -35,6 +39,20 @@ _HOLDING_CEO_PROMPT = boardroom_context.HOLDING_CEO_PROMPT
 # How many peer answers a CEO sees, and how long each one may be.
 PEER_ANSWERS_LIMIT = boardroom_context.PEER_ANSWERS_LIMIT
 PEER_ANSWER_CHARS = boardroom_context.PEER_ANSWER_CHARS
+
+# The roles of the C-Suite moved to boardroom_roles.py (2026-12-02): the
+# shape of a seat (persona, tier, maturity, tools), the catalog of tools it
+# may hold, and the statuses it is seen in. The names are re-exported here,
+# so `boardroom._badge_for` (and the rest of them) keeps working.
+_STATUS_BADGES = boardroom_roles.STATUS_BADGES
+_badge_for = boardroom_roles.badge_for
+_STATUS_KEYWORDS = boardroom_roles.STATUS_KEYWORDS
+_detect_chairman_intent = boardroom_roles.detect_chairman_intent
+_TOOL_DEFAULTS_BY_PROJECT = boardroom_roles.TOOL_DEFAULTS_BY_PROJECT
+_DEFAULT_TOOLS = boardroom_roles.BASE_TOOLS
+_configured_tool_defaults = boardroom_roles.configured_tool_defaults
+suggest_tools_for_project = boardroom_roles.suggest_tools_for_project
+all_tool_catalog = boardroom_roles.tool_catalog
 
 # --- Authorization --------------------------------------------------------
 
@@ -67,20 +85,6 @@ def current_chairman_id() -> int | None:
 
 
 # --- Inbox ----------------------------------------------------------------
-
-_STATUS_BADGES = {
-    "idle":     ("🟢", "idle"),
-    "working":  ("🟢", "working"),
-    "waiting":  ("🟡", "waiting"),
-    "blocked":  ("🔴", "blocked"),
-    "paused":   ("⚪", "paused"),
-    "active":   ("🟢", "active"),
-}
-
-
-def _badge_for(team_status: str | None) -> tuple[str, str]:
-    return _STATUS_BADGES.get((team_status or "").lower(), ("⚪", team_status or "unknown"))
-
 
 def inbox() -> dict:
     """Return the chairman's inbox: list of all CEOs (incl. Holding) with last activity."""
@@ -159,8 +163,8 @@ def ceo_detail(ceo_id: int) -> dict | None:
         ).fetchall()
     out = dict(row)
     out["autonomy"] = dict(autonomy) if autonomy else {
-        "default_tier": 2,
-        "maturity_stage": "traction",
+        "default_tier": boardroom_roles.DEFAULT_TIER,
+        "maturity_stage": boardroom_roles.DEFAULT_MATURITY,
         "per_action": "{}",
         "require_chairman": 0,
     }
@@ -252,7 +256,7 @@ def generate_ceo_reply(member_id: int, trigger_msg_id: int | None = None) -> dic
         persona = ceo.get("capabilities") or "experienced CEO"
         autonomy = ceo.get("autonomy", {})
         thread = ceo.get("messages", [])[-12:]  # last 12 turns
-        tier = autonomy.get("default_tier") or 2
+        tier = autonomy.get("default_tier") or boardroom_roles.DEFAULT_TIER
 
         system_prompt = boardroom_context.ceo_reply_prompt(
             ceo_name=ceo_name,
@@ -401,111 +405,7 @@ def spawn_ceo_reply(member_id: int, trigger_msg_id: int | None = None) -> bool:
     return True
 
 
-# Status intent detection — parses chairman messages and infers status transitions
-# so the Inbox badge stays in sync with reality. Pure keyword matching (no LLM)
-# keeps it fast and deterministic. The detail field on team_members surfaces the
-# reason so the chairman can see why a CEO flipped states.
-
-_STATUS_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
-    # Ordered most-urgent first. We pick the first match in declaration order
-    # so 'blocked' wins over 'waiting' wins over 'paused' wins over 'working'.
-    # Words are substring-matched case-insensitively (no word boundaries),
-    # so ambiguous present-tense 'approve' is intentionally omitted to avoid
-    # the false positive that flipped 'approved!' into 'waiting'.
-    ("waiting", ("approval", "approval needed", "needs decision", "need decision",
-                 "wait for you", "needs you", "your call", "esperando",
-                 "necesito decisión", "requires approval",
-                 "go/no-go", "go no go", "sign-off", "sign off")),
-    ("blocked", ("blocked on", "blocked by", "blocked", "bloqueado",
-                 "can't proceed", "cannot proceed", "stuck", "no puedo avanzar",
-                 "incident")),
-    ("working", ("approved", "go ahead", "proceed", "ship it",
-                 "approved,", "approved.", "approved!",
-                 "launch", "go.", "adelante", "procede", "sigue", "continue")),
-    ("paused", ("pause", "paused", "on hold", "hold", "cancel", "stop")),
-]
-
-
-def _detect_chairman_intent(content: str) -> dict | None:
-    """Parse the chairman message and return {status, detail} if a status-pivot
-    keyword is detected. Returns None when no clear intent (default behavior).
-
-    Strategy: walk _STATUS_KEYWORDS in declaration order and return on first
-    match. That's enough — the keywords are tuned so ambiguous ones ('approve'
-    without '-d' / '-al') are absent."""
-    if not content:
-        return None
-    text = content.lower()
-    for status, kws in _STATUS_KEYWORDS:
-        for kw in kws:
-            if kw in text:
-                return {
-                    "status": status,
-                    "detail": f"chairman: '…{kw}…' detected",
-                }
-    return None
-
-
 # --- Wizard: create a new CEO --------------------------------------------
-
-# Tool suggestions keyed by project slug — the wizard uses these as defaults.
-# Built in: only the generic ``holdco``. Your own projects go in config.json:
-#   {"boardroom": {"tool_defaults_by_project": {"my-app": ["publish_blog_post"]}}}
-# (a config entry replaces the built-in one for that slug; unknown tool names
-# and values of the wrong type are ignored).
-_TOOL_DEFAULTS_BY_PROJECT: dict[str, list[str]] = {
-    "holdco": ["read_analytics_source", "read_finance_report", "schedule_chairman_brief"],
-}
-_DEFAULT_TOOLS = ["read_file", "write_file", "search_vault", "write_to_vault", "send_message", "request_chairman_decision"]
-
-
-def _configured_tool_defaults() -> dict[str, list[str]]:
-    """``boardroom.tool_defaults_by_project`` from config.json, validated."""
-    from . import app_paths
-
-    try:
-        raw = json.loads(app_paths.config_path().read_text(encoding="utf-8"))
-        cfg = raw["boardroom"]["tool_defaults_by_project"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return {}
-    if not isinstance(cfg, dict):
-        return {}
-    known = {t["name"] for t in all_tool_catalog()}
-    out: dict[str, list[str]] = {}
-    for slug, tools in cfg.items():
-        if isinstance(slug, str) and isinstance(tools, list):
-            out[slug] = [t for t in tools if isinstance(t, str) and t in known]
-    return out
-
-
-def suggest_tools_for_project(slug: str | None) -> list[str]:
-    defaults = {**_TOOL_DEFAULTS_BY_PROJECT, **_configured_tool_defaults()}
-    if slug and slug in defaults:
-        return list(_DEFAULT_TOOLS) + list(defaults[slug])
-    return list(_DEFAULT_TOOLS)
-
-
-def all_tool_catalog() -> list[dict]:
-    """Return the static catalog of tools the wizard shows."""
-    return [
-        {"name": "read_file",                    "category": "base", "description": "Read a file from the vault or a repo."},
-        {"name": "write_file",                   "category": "base", "description": "Write a file to disk."},
-        {"name": "search_vault",                 "category": "base", "description": "Full-text search across the indexed vault."},
-        {"name": "write_to_vault",               "category": "base", "description": "Append a markdown entry to the vault."},
-        {"name": "send_message",                 "category": "base", "description": "Send an outbound message (Slack/Discord/SMS)."},
-        {"name": "request_chairman_decision",    "category": "base", "description": "Escalate a choice to the chairman in the Inbox."},
-        {"name": "post_to_discord",              "category": "community", "description": "Post a message in the Discord channel."},
-        {"name": "schedule_tweet",               "category": "community", "description": "Schedule a tweet for later posting."},
-        {"name": "read_analytics_source",        "category": "analytics",        "description": "Pull GA4 / Sentry summary."},
-        {"name": "draft_outreach_email",         "category": "marketing",       "description": "Draft an outreach email for chairman approval."},
-        {"name": "publish_blog_post",            "category": "marketing",       "description": "Publish a post on the marketing site."},
-        {"name": "monitor_signups",              "category": "marketing",       "description": "Watch the waitlist for new signups."},
-        {"name": "monitor_support_threads",      "category": "support",         "description": "Watch the support inbox."},
-        {"name": "draft_release_notes",          "category": "engineering",     "description": "Draft release notes for a version."},
-        {"name": "read_finance_report",          "category": "finance",         "description": "Pull the portfolio revenue forecast."},
-        {"name": "schedule_chairman_brief",      "category": "holdco",          "description": "Queue a Daily Recap entry for chairman."},
-    ]
-
 
 def create_ceo(
     *,
@@ -521,11 +421,15 @@ def create_ceo(
     if not name or not name.strip():
         raise ValueError("name is required")
     name = name.strip()
-    persona_summary = persona_summary.strip() or "30-year VC mindset. Reliable, brief, decisive."
-    tier = max(1, min(4, int(tier)))
-    if maturity not in {"chaotic", "traction", "scale", "mature", "pause"}:
-        maturity = "traction"
-    tools = tools or []
+    # The shape of the seat — who it is, how far it may act, what it holds —
+    # is decided in boardroom_roles.py, so the wizard and the endpoint cannot
+    # disagree about it.
+    seat = boardroom_roles.seat_template(
+        persona=persona_summary, tier=tier, maturity=maturity, tools=tools)
+    persona_summary = seat["persona"]
+    tier = seat["tier"]
+    maturity = seat["maturity"]
+    tools = seat["tools"]
     now = int(time.time())
 
     # The chairman's team owns new CEOs.
@@ -550,9 +454,9 @@ def create_ceo(
                 team_id,
                 final_name,
                 persona_summary,
-                f"Created by Boardroom on {time.strftime('%Y-%m-%d')}. Persona: {persona_summary[:120]}",
+                boardroom_roles.seat_notes(persona_summary, time.strftime('%Y-%m-%d')),
                 now, now,
-                f"Tools: {len(tools)} enabled · tier {tier} · {maturity}",
+                seat["status_detail"],
                 project_slug,
                 now,
             ),
@@ -575,7 +479,7 @@ def create_ceo(
                 (
                     chairman_user_id,
                     ceo_id,
-                    f"New CEO created: {final_name}",
+                    boardroom_roles.seat_audit_title(final_name),
                     json.dumps({
                         "project_slug": project_slug,
                         "tier": tier,
@@ -609,7 +513,10 @@ def get_autonomy(member_id: int) -> dict | None:
         ).fetchone()
     out = dict(m)
     out["autonomy"] = dict(a) if a else {
-        "default_tier": 2, "maturity_stage": "traction", "per_action": "{}", "require_chairman": 0,
+        "default_tier": boardroom_roles.DEFAULT_TIER,
+        "maturity_stage": boardroom_roles.DEFAULT_MATURITY,
+        "per_action": "{}",
+        "require_chairman": 0,
     }
     try:
         out["autonomy"]["per_action_obj"] = json.loads(out["autonomy"]["per_action"])
