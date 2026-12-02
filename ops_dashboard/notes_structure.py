@@ -16,6 +16,10 @@ This module does three things:
 And it writes the map where the next agent will find it: the point of a
 second brain is not that it answers well, it is that it does not matter
 which agent is looking at it.
+
+The reader of the vault's own convention — the frontmatter, the wikilinks,
+the headings — lives in ``notes_parser.py``; this module re-exports its
+names, so every caller keeps working.
 """
 from __future__ import annotations
 
@@ -26,7 +30,21 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import db, projects, vault_conventions
+from . import db, notes_parser, projects, vault_conventions
+
+# The reader of the vault's own convention moved to notes_parser.py
+# (2026-12-02): the frontmatter, the wikilinks, the headings and the notes
+# of the vault. The names are re-exported here, so `notes_structure._frontmatter`
+# (and the rest of them) keeps working.
+_frontmatter = notes_parser.frontmatter
+_headings = notes_parser.headings
+_is_heading = notes_parser.is_heading
+_link_targets = notes_parser.link_targets
+_read_notes = notes_parser.read_notes
+_section_of = notes_parser.section_of
+_sections_of = notes_parser.sections_of
+stems_in = notes_parser.stems_in
+
 
 log = logging.getLogger("conductloop.notes")
 
@@ -189,77 +207,9 @@ def _vault_roots() -> list[Path]:
 
 
 # ── the vault's own convention ────────────────────────────────────────────
-
-_WIKILINK_RE = re.compile(r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
-_FM_KEY_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_ -]*)\s*:\s*(.+?)\s*$")
-
-
-def _frontmatter(text: str) -> dict[str, str]:
-    """The frontmatter of a note, as plain strings.
-
-    Deliberately not a YAML parser: the values here are a status, a type,
-    a tag list. A note that does not fit is not broken by it.
-    """
-    if not text.startswith("---"):
-        return {}
-    end = text.find("\n---", 3)
-    if end == -1:
-        return {}
-    out: dict[str, str] = {}
-    for line in text[4:end].splitlines():
-        m = _FM_KEY_RE.match(line)
-        if m:
-            out[m.group(1).strip().lower()] = m.group(2).strip().strip("\"'")
-    return out
-
-
-def _link_targets(text: str) -> set[str]:
-    """The note names a piece of text links to."""
-    out: set[str] = set()
-    for m in _WIKILINK_RE.finditer(text):
-        target = m.group(1).strip().rstrip("\\")
-        if not target or target.startswith("#"):
-            continue
-        out.add(target.split("/")[-1].removesuffix(".md"))
-    return out
-
-
-def _read_notes(roots: list[Path]) -> list[dict[str, Any]]:
-    """Every note of the vault, with what its frontmatter says about it."""
-    out: list[dict[str, Any]] = []
-    for root in roots:
-        for path in root.rglob("*.md"):
-            try:
-                text = path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
-            fm = _frontmatter(text)
-            try:
-                rel = str(path.relative_to(root))
-            except ValueError:
-                rel = path.name
-            out.append({
-                "stem": path.stem,
-                "rel": rel,
-                "path": str(path),
-                "frontmatter": fm,
-                "type": (fm.get("type") or "").lower(),
-                "status": (fm.get("status") or "").lower(),
-                "tags": [t.strip().lstrip("#").lower()
-                         for t in re.findall(r"[^\[\],\s]+", fm.get("tags", ""))],
-                "title": fm.get("title") or path.stem,
-                "links": _link_targets(text),
-                "headings": [(i + 1, line.lstrip("#").strip())
-                             for i, line in enumerate(text.splitlines())
-                             if line.startswith("#")],
-                "mtime": int(path.stat().st_mtime),
-                "in_projects": rel.startswith("projects/"),
-                # A project page sits directly in the projects folder; the
-                # notes inside its own folder are its documentation.
-                "is_project_page": rel.startswith("projects/")
-                and rel.count("/") == 1,
-            })
-    return out
+#
+# The reader of that convention — the frontmatter, the wikilinks, the
+# headings, the notes of the vault — lives in ``notes_parser.py``.
 
 
 def index_drift(*, roots: list[Path] | None = None) -> dict[str, Any]:
@@ -414,34 +364,6 @@ def unlinked_notes(*, roots: list[Path] | None = None, limit: int = 12) -> list[
     return out
 
 
-def _sections_of(text: str) -> list[dict[str, Any]]:
-    """The sections of an index, with the notes each one lists.
-
-    A heading opens a section; the entries under it are the notes it
-    mentions. The heading hierarchy is kept, so a section knows the group
-    it belongs to ("SaaS" under "🟢 Activos").
-    """
-    sections: list[dict[str, Any]] = []
-    current: dict[str, Any] | None = None
-    group = ""
-    for line in text.splitlines():
-        heading = re.match(r"^(#{2,3})\s+(.+?)\s*$", line)
-        if heading:
-            level = len(heading.group(1))
-            title = heading.group(2).strip()
-            if level == 2:
-                group = title
-            current = {"title": title, "group": group, "entries": []}
-            sections.append(current)
-            continue
-        entry = re.match(r"^\s*[-*]\s+\[\[([^\]|]+)", line)
-        if entry and current is not None:
-            target = entry.group(1).strip().rstrip("\\").split("/")[-1].removesuffix(".md")
-            if target:
-                current["entries"].append(target)
-    return sections
-
-
 def propose_index_lines(*, roots: list[Path] | None = None) -> dict[str, Any]:
     """The lines that would put the missing projects back in the index.
 
@@ -497,9 +419,7 @@ def propose_index_lines(*, roots: list[Path] | None = None) -> dict[str, Any]:
             "hub": best_hub[1],
         })
 
-    headings = [m.group(2).strip() for m in
-                re.finditer(r"^(#{1,6})\s+(.+?)\s*$", text, re.M)] \
-        if (text := _index_text(roots)) else []
+    headings = _headings(text) if (text := _index_text(roots)) else []
 
     proposals: list[dict[str, Any]] = []
     for stem in drift["missing_from_index"]:
@@ -623,41 +543,6 @@ def index_path(*, roots: list[Path] | None = None) -> Path | None:
     return best[1] if best and best[0] else None
 
 
-def _is_heading(line: str, heading: str) -> bool:
-    m = re.match(r"^#{1,6}\s+(.+?)\s*$", line)
-    return bool(m) and m.group(1).strip().lower() == heading.strip().lower()
-
-
-def stems_in(lines: list[str]) -> list[str]:
-    """The note names in a list of index lines."""
-    out = []
-    for line in lines:
-        m = re.match(r"^-\s+\[\[([^\]|]+)", line)
-        if m:
-            out.append(m.group(1).strip())
-    return out
-
-
-def _section_of(text: str, heading: str) -> tuple[int, int] | None:
-    """The line range of a section: where it starts and where it ends."""
-    lines = text.splitlines()
-    start = None
-    level = 0
-    for i, line in enumerate(lines):
-        m = re.match(r"^(#{1,6})\s+(.+?)\s*$", line)
-        if not m:
-            continue
-        if start is None and heading.lower() in m.group(2).lower():
-            start = i
-            level = len(m.group(1))
-            continue
-        if start is not None and len(m.group(1)) <= level:
-            return (start, i)
-    if start is None:
-        return None
-    return (start, len(lines))
-
-
 def _insert_into_section(lines: list[str], heading: str, entries: list[str]) -> tuple[list[str], bool]:
     """Put the entries in the section, where they cannot be mistaken for
     something else.
@@ -746,8 +631,7 @@ def _home_for(status: str, guessed: str, text: str) -> str:
     the tags decides which subsection inside it. A section that is not
     there is not invented: the line is left for the user to place.
     """
-    headings = [m.group(2).strip() for m in
-                re.finditer(r"^(#{1,6})\s+(.+?)\s*$", text, re.M)]
+    headings = _headings(text)
     # The guess from the tags is more precise than the status: it knows
     # WHICH subsection, and not only which group.
     if guessed and any(h.strip() == guessed.strip() for h in headings):

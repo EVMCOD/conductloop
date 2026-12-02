@@ -80,6 +80,7 @@ hidden = (
         "ops_dashboard.db_ideas",
         "ops_dashboard.db_search",
         "ops_dashboard.db_tags",
+        "ops_dashboard.notes_parser",
         "ops_dashboard.routes_jobs",
         "ops_dashboard.routes_boardroom",
         "ops_dashboard.routes_connectors",
