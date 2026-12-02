@@ -717,24 +717,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"available": voice.is_available()}).encode(), "application/json")
         elif path.startswith("/api/ideas/"):
             self._idea_action(path[len("/api/ideas/"):])
-        elif path == "/api/skills":
-            from urllib.parse import parse_qs, urlparse
-
-            from .indexers import skills as skills_idx
-            qs = parse_qs(urlparse(self.path).query)
-            rows = skills_idx.list_skills(
-                category=qs.get("category", [None])[0],
-                subcategory=qs.get("subcategory", [None])[0],
-                query=qs.get("q", [None])[0],
-            )
-            self._send(200, _json({"rows": rows, "summary": skills_idx.skills_summary()}).encode(), "application/json")
-        elif path.startswith("/api/skills/by/"):
-            from urllib.parse import urlparse
-
-            from .indexers import skills as skills_idx
-            key = path[len("/api/skills/by/"):]
-            rows = skills_idx.list_skills(query=key)
-            self._send(200, _json({"rows": rows, "key": key}).encode(), "application/json")
         elif path == "/api/graph":
             limit = int((qs.get("limit") or ["500"])[0])
             self._send(200, _json(db.build_relations(limit=limit)).encode(), "application/json")

@@ -1,11 +1,21 @@
-"""Skills routes for the "Aprendizaje" page (PR L5). Local-only, like the
-rest of /api/learning (registered by importing this module from
-routes_learning). Nothing here fetches anything remote (D16)."""
+"""The skills routes of the app. Two groups live here, and they are not the
+same thing:
+
+* ``/api/learning/skills*`` — the skills of the "Aprendizaje" page (PR L5).
+  Local-only, like the rest of /api/learning. Nothing here fetches anything
+  remote (D16).
+* ``/api/skills*`` — the index API the dashboard drives: the list of the
+  indexed skills and the lookup by key. It answered from server.py's if/elif
+  chain until task #40, and it is **not** local-only: it keeps the gate of
+  the server (a session from outside the machine, the origin guard for
+  everybody), exactly as it had.
+"""
 from __future__ import annotations
 
+import json
 from urllib.parse import parse_qs, urlparse
 
-from .routes_learning import _body, _err, _local_only, _send_json
+from .routes_learning import _body, _err, _local_only, _qs, _send_json
 from .routing import router
 from .skills import catalog
 
@@ -150,3 +160,51 @@ def skills_import(handler) -> None:
     counters = _reindex()
     _send_json(handler, 200, {**_state(), **result, "counters": counters})
 
+
+# ── the skills index API (/api/skills*) ────────────────────────────────────
+# These two paths answered from server.py's if/elif chain until task #40.
+# They are NOT local-only: they keep the gate of the server (a session from
+# outside the machine, the origin guard for everybody), exactly as they had.
+# Nothing about them is tightened here.
+#
+# The answers are the ones of the old chain, byte for byte: the indented JSON
+# of ``_json`` (not the compact one of the /api/learning group) and the plain
+# "application/json" type.
+
+
+def _json(obj) -> str:
+    """The JSON of the old chain: indented, and never a surprise."""
+    return json.dumps(obj, ensure_ascii=False, default=str, indent=2)
+
+
+@router.get("/api/skills")
+def skills_index_list(handler) -> None:
+    """GET /api/skills — the indexed skills and the summary of the index.
+
+    Query: ``category``, ``subcategory`` and ``q`` (a search over the name,
+    the description and the key). The old chain took the first value of each
+    one and ignored the rest, and so does this.
+    """
+    from .indexers import skills as skills_idx
+    qs = _qs(handler)
+    rows = skills_idx.list_skills(
+        category=qs.get("category", [None])[0],
+        subcategory=qs.get("subcategory", [None])[0],
+        query=qs.get("q", [None])[0],
+    )
+    handler._send(200, _json({"rows": rows, "summary": skills_idx.skills_summary()}).encode(),
+                  "application/json")
+
+
+@router.get("/api/skills/by/<rest...>")
+def skills_index_by(handler, rest: str) -> None:
+    """GET /api/skills/by/<key> — the skills whose name, description or key
+    contains the key.
+
+    The tail of the path is the key, slashes included: the old chain took
+    everything after "/api/skills/by/" and searched for it, and so does this.
+    """
+    from .indexers import skills as skills_idx
+    key = rest
+    rows = skills_idx.list_skills(query=key)
+    handler._send(200, _json({"rows": rows, "key": key}).encode(), "application/json")

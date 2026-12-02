@@ -75,6 +75,7 @@ hidden = (
         "ops_dashboard.routes_boardroom",
         "ops_dashboard.routes_connectors",
         "ops_dashboard.routes_mcp",
+        "ops_dashboard.routes_skills",
     ]
 )
 
