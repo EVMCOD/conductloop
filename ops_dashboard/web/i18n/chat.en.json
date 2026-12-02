@@ -121,6 +121,16 @@
     "tpl_vault_notes": "Review the vault notes",
     "tpl_vault_notes_text": "Review my vault notes on the topic I give you: tell me what does not fit, what is missing and the three things I should do now.",
     "tpl_plan_task": "Plan a task",
-    "tpl_plan_task_text": "Plan this task: numbered steps, the files to touch, the risks and how every step is checked."
+    "tpl_plan_task_text": "Plan this task: numbered steps, the files to touch, the risks and how every step is checked.",
+    "shortcuts": "Keyboard shortcuts",
+    "shortcuts_title": "Keyboard shortcuts",
+    "shortcuts_close": "Close",
+    "shortcuts_hint": "Press ? outside the text box to open this sheet again.",
+    "shortcut_new_chat": "New chat, with the cursor in the message box",
+    "shortcut_search": "Search the chats by topic",
+    "shortcut_templates": "Open the prompt templates",
+    "shortcut_palette": "Open the command palette",
+    "shortcut_escape": "Close what is open and go back to the message box",
+    "shortcut_send": "Send the message (Shift+Enter for a new line)"
   }
 }

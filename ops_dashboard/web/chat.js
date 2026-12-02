@@ -1412,9 +1412,115 @@
     if (menu.contains(ev.target) || $('templates-btn').contains(ev.target)) return;
     closeTemplates();
   });
-  document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape' && templatesOpen()) closeTemplates();
+
+  // ---------- keyboard shortcuts ----------
+  // The keys that save the hands, in the style of Raycast or Linear: a new
+  // chat, the search of the chats, the palette. And the key that gets out of
+  // the way: Escape closes what is open and brings the cursor back.
+  var IS_MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '');
+  function modKey() { return IS_MAC ? '⌘' : 'Ctrl'; }
+  function shiftKey() { return IS_MAC ? '⇧' : 'Shift'; }
+
+  // The sheet of shortcuts: what the keys do, in the keyboard of the person.
+  function shortcutRows() {
+    return [
+      { keys: [modKey(), shiftKey(), 'O'], label: 'chat.shortcut_new_chat' },
+      { keys: [modKey(), shiftKey(), 'F'], label: 'chat.shortcut_search' },
+      { keys: ['/'], label: 'chat.shortcut_templates' },
+      { keys: [modKey(), 'K'], label: 'chat.shortcut_palette' },
+      { keys: ['Esc'], label: 'chat.shortcut_escape' },
+      { keys: ['Enter'], label: 'chat.shortcut_send' }
+    ];
+  }
+  function renderShortcuts() {
+    var list = $('shortcuts-list');
+    if (!list) return;
+    list.textContent = '';
+    shortcutRows().forEach(function (row) {
+      var li = el('<li class="shortcuts-row"></li>');
+      var keys = el('<span class="shortcuts-keys"></span>');
+      row.keys.forEach(function (k) { keys.appendChild(el('<kbd class="shortcuts-kbd">' + esc(k) + '</kbd>')); });
+      li.appendChild(keys);
+      li.appendChild(el('<span class="shortcuts-label">' + esc(t(row.label)) + '</span>'));
+      list.appendChild(li);
+    });
+  }
+  function shortcutsOpen() {
+    var modal = $('shortcuts-modal');
+    return !!modal && !modal.hidden;
+  }
+  function openShortcuts() {
+    renderShortcuts();
+    var modal = $('shortcuts-modal');
+    if (!modal) return;
+    modal.hidden = false;
+    var close = $('shortcuts-close');
+    if (close) close.focus();
+  }
+  function closeShortcuts() {
+    var modal = $('shortcuts-modal');
+    if (modal) modal.hidden = true;
+  }
+  // The cursor goes back to the box of the message: that is where the hands
+  // were and where they have to be.
+  function focusComposer() {
+    var box = $('input');
+    if (box) box.focus();
+  }
+  // The person is writing: the keys of the page stay out of the way.
+  function writing(target) {
+    if (!target) return false;
+    var tag = (target.tagName || '').toLowerCase();
+    return tag === 'input' || tag === 'textarea' || target.isContentEditable === true;
+  }
+
+  document.addEventListener('keydown', function (e) {
+    // ⌘⇧O / Ctrl+Shift+O: a new chat, with the cursor in the box.
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'O' || e.key === 'o')) {
+      e.preventDefault();
+      if (!state.busy) newChat();
+      focusComposer();
+      return;
+    }
+    // ⌘⇧F / Ctrl+Shift+F: the search of the chats by topic.
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'F' || e.key === 'f')) {
+      e.preventDefault();
+      var search = $('thread-search');
+      if (search) {
+        search.focus();
+        if (search.select) search.select();
+      }
+      return;
+    }
+    // Escape: close the menus that are open and go back to the box.
+    if (e.key === 'Escape') {
+      var closed = false;
+      if (shortcutsOpen()) { closeShortcuts(); closed = true; }
+      if (templatesOpen()) { closeTemplates(); closed = true; }
+      if (closed) e.preventDefault();
+      focusComposer();
+      return;
+    }
+    // "?": the sheet of shortcuts, for the hands that are not writing.
+    if (e.key === '?' && !writing(e.target)) {
+      e.preventDefault();
+      openShortcuts();
+    }
   });
+
+  var shortcutsBtn = $('shortcuts-btn');
+  if (shortcutsBtn) shortcutsBtn.addEventListener('click', function () { openShortcuts(); });
+  var shortcutsClose = $('shortcuts-close');
+  if (shortcutsClose) shortcutsClose.addEventListener('click', function () { closeShortcuts(); focusComposer(); });
+  var shortcutsModal = $('shortcuts-modal');
+  if (shortcutsModal) {
+    shortcutsModal.addEventListener('click', function (e) {
+      if (e.target === shortcutsModal) { closeShortcuts(); focusComposer(); }
+    });
+  }
+  // The command palette (⌘K) can ask for the sheet of shortcuts: the pages
+  // that have one open it, the others do nothing.
+  window.addEventListener('cl:shortcuts', function () { openShortcuts(); });
 
   // ---------- boot ----------
   // The age of every "last seen" on the page moves every second: it is the
@@ -1488,8 +1594,9 @@
     renderRail();
     if (state.current) { renderHeader(); updateHint(); }
     if (!$('messages').children.length) renderEmpty();
-    // The library of prompts says its names in the new language too.
-    if (templatesOpen()) renderTemplates();
+    // The sheet of shortcuts is drawn by the page: it says the same things
+    // in the new language.
+    if (shortcutsOpen()) renderShortcuts();
     loadThreads();
   });
 

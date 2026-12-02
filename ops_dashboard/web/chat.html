@@ -62,6 +62,8 @@
             <span class="switch" aria-hidden="true"></span>
             <span data-i18n="chat.team_mode">Team mode</span>
           </label>
+          <button class="shortcuts-btn" id="shortcuts-btn" type="button"
+                  data-i18n-title="chat.shortcuts" data-i18n-label="chat.shortcuts">?</button>
           <button class="export-btn" id="export-md" type="button"
                   data-i18n="chat.export_md" data-i18n-title="chat.export_md" data-i18n-label="chat.export_md">Exportar .md</button>
           <select id="provider" aria-label="Model provider"></select>
@@ -86,6 +88,20 @@
         <p class="composer-hint" id="hint"></p>
       </footer>
     </main>
+  </div>
+
+  <!-- The sheet of shortcuts: it says what the keys of the chat do. -->
+  <div class="shortcuts-modal" id="shortcuts-modal" role="dialog" aria-modal="true"
+       aria-labelledby="shortcuts-title" hidden>
+    <div class="shortcuts-box">
+      <div class="shortcuts-head">
+        <h2 class="shortcuts-title" id="shortcuts-title" data-i18n="chat.shortcuts_title">Keyboard shortcuts</h2>
+        <button class="shortcuts-close" id="shortcuts-close" type="button"
+                data-i18n-title="chat.shortcuts_close" data-i18n-label="chat.shortcuts_close">×</button>
+      </div>
+      <ul class="shortcuts-list" id="shortcuts-list"></ul>
+      <p class="shortcuts-hint" data-i18n="chat.shortcuts_hint">Press ? outside the text box to open this sheet again.</p>
+    </div>
   </div>
 </body>
 </html>

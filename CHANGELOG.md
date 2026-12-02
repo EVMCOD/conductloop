@@ -4,6 +4,14 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The keys of the chat, and the sheet that says what they do
+
+- **⌘⇧O (Ctrl+Shift+O) opens a new chat with the cursor in the box.** The chat is used with the hands on the keyboard: a new conversation is one keystroke away, and the cursor is already where the message goes.
+- **⌘⇧F (Ctrl+Shift+F) goes to the search of the chats by topic.** The same search the palette opens, without leaving the page.
+- **Escape closes what is open and brings the cursor back.** The menu of the prompt templates, the sheet of shortcuts: both get out of the way with the same key, and the message box takes the cursor back.
+- **A discreet sheet of shortcuts: the "?" of the bar of the chat, or the command palette (⌘K).** It lists the keys of the chat in the keyboard of the person (⌘ and ⇧ on the Mac, Ctrl and Shift elsewhere) and it speaks the language of the person.
+- **A library of prompt templates.** A slash in an empty box opens it: four prompts come with the app (the summary of the day, the audit of the code, the review of the vault notes and the plan of a task) and the ones the person writes are saved in the browser, never on the server.
+
 ### The chats that matter stay at hand
 
 - **A chat can be pinned to the top of the sidebar.** The sidebar is ordered by when each conversation was had, so the one that matters (the plan of the week, the decision of the launch) scrolls away with the rest. One click on the discreet tack of a chat keeps it above the others; the pinned ones have their own little group at the top, and the tack of a pinned chat stays visible so nobody has to hunt for it.

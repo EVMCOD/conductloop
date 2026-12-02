@@ -121,6 +121,16 @@
     "tpl_vault_notes": "Revisar notas del vault",
     "tpl_vault_notes_text": "Revisa mis notas del vault sobre el tema que te indique: dime lo que no encaja, lo que falta y las tres cosas que debería hacer ahora.",
     "tpl_plan_task": "Planificar tarea",
-    "tpl_plan_task_text": "Planifica esta tarea: pasos numerados, los archivos que hay que tocar, los riesgos y cómo se comprueba cada paso."
+    "tpl_plan_task_text": "Planifica esta tarea: pasos numerados, los archivos que hay que tocar, los riesgos y cómo se comprueba cada paso.",
+    "shortcuts": "Atajos de teclado",
+    "shortcuts_title": "Atajos de teclado",
+    "shortcuts_close": "Cerrar",
+    "shortcuts_hint": "Pulsa ? fuera del cuadro de texto para volver a abrir esta hoja.",
+    "shortcut_new_chat": "Nuevo chat, con el cursor en el cuadro de mensaje",
+    "shortcut_search": "Buscar los chats por tema",
+    "shortcut_templates": "Abrir las plantillas de prompts",
+    "shortcut_palette": "Abrir la paleta de comandos",
+    "shortcut_escape": "Cerrar lo que esté abierto y volver al cuadro de mensaje",
+    "shortcut_send": "Enviar el mensaje (Mayús+Intro para una línea nueva)"
   }
 }

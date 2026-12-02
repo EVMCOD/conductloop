@@ -187,6 +187,7 @@
     "action_new_chat": "Nuevo chat",
     "action_close_idle": "Cerrar sesiones inactivas",
     "action_search_chats": "Buscar chats",
+    "action_shortcuts": "Atajos de teclado",
     "confirm_close_idle": "¿Cerrar todas las sesiones que esperan a una persona?",
     "closed_sessions": "{n} sesiones inactivas cerradas",
     "no_idle_sessions": "No había ninguna sesión inactiva que cerrar",
