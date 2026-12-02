@@ -442,54 +442,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(200, _json([dict(r) for r in rows]).encode(), "application/json")
         elif path == "/api/stream":
             self._unified_stream(); return
-        elif path == "/api/brain/ask":
-            self._brain_ask()
-        elif path == "/api/brain/ask-tools":
-            self._brain_ask_tools()
-        elif path == "/api/brain/conversations":
-            # The UI asked for this and it did not exist: the agent panel sat
-            # on "loading…" forever and "export chat" always said "no
-            # conversations yet". 2026-10-23.
-            try:
-                limit = int((qs.get("limit") or ["50"])[0])
-            except Exception:
-                limit = 50
-            member_id = (qs.get("member_id") or [None])[0]
-            agent_key = f"m:{member_id}" if member_id else None
-            rows = db.list_conversations(limit=limit, agent_key=agent_key)
-            self._send(200, _json(rows).encode(), "application/json")
-        elif path == "/api/brain/conversation":
-            conv_id = int((qs.get("id") or ["0"])[0])
-            data = db.get_conversation(conv_id)
-            if not data:
-                self._send(404, b'{"error":"not found"}', "application/json")
-                return
-            self._send(200, _json(data).encode(), "application/json")
-        elif path == "/api/brain/conversation/export":
-            conv_id = int((qs.get("id") or ["0"])[0])
-            md = db.export_conversation_markdown(conv_id)
-            if not md:
-                self._send(404, b'{"error":"not found"}', "application/json")
-                return
-            # An attachment, so the page can save it with <a download>: the
-            # desktop window has no tab to open it in (window.open did nothing).
-            self._send(200, md.encode("utf-8"), "text/markdown; charset=utf-8", headers={
-                "Content-Disposition": f'attachment; filename="conversation-{conv_id}.md"',
-            })
-        elif path == "/api/brain/briefing":
-            from . import brain
-            self._send(200, _json({"text": brain.briefing()}).encode(), "application/json")
-        elif path == "/api/brain/providers":
-            from . import brain
-            self._send(200, _json(brain.list_providers_status()).encode(), "application/json")
-        elif path == "/api/brain/templates":
-            from . import templates
-            self._send(200, _json(templates.list_templates()).encode(), "application/json")
-        elif path == "/api/brain/memory":
-            self._send(200, _json(db.memory_list()).encode(), "application/json")
-        elif path == "/api/brain/stream":
-            self._brain_stream()
-            return  # SSE response handles its own headers
+        # The brain group (the questions, the conversations, the providers,
+        # the map of the brain) answers on the route registry: it lives in
+        # routes_brain.py now (task #33).
         elif path == "/api/snapshot/diff":
             from . import snapshots
             d = snapshots.diff(day=qs.get("day", [None])[0])
@@ -516,18 +471,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             try: limit = int((qs.get("limit") or ["50"])[0])
             except Exception: limit = 50
             self._send(200, _json(_db.recent_activity(limit=limit)).encode(), "application/json")
-        elif path == "/api/brain/search":
-            from urllib.parse import parse_qs, urlparse
-
-            from . import db as _db
-            qs = parse_qs(urlparse(self.path).query)
-            q = (qs.get("q") or [""])[0].strip()
-            rows = _db.list_brain_conversations_text(limit=500) if not q else _db.list_brain_conversations_text(limit=500)
-            # simple filter
-            if q:
-                ql = q.lower()
-                rows = [r for r in rows if ql in (r.get("content") or "").lower() or ql in (r.get("title") or "").lower()]
-            self._send(200, _json({"rows": rows[:50]}).encode(), "application/json")
         elif path == "/api/calendar":
             from urllib.parse import parse_qs, urlparse
 
@@ -1046,8 +989,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(200, _json(tree).encode(), "application/json")
         elif path == "/api/hierarchy/balance-suggestions":
             self._send(200, _json(db.hierarchy_balance_suggestions()).encode(), "application/json")
-        elif path == "/api/brain/grafo":
-            self._send(200, _json(self._brain_grafo()).encode(), "application/json")
         elif path == "/api/tasks" or (path.startswith("/api/tasks/") and re.match(r"^/api/tasks/\d+(?:/runs)?/?$", path)):
             from urllib.parse import parse_qs, urlparse
             qs = parse_qs(urlparse(self.path).query)
@@ -1129,218 +1070,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._route()
         except Exception as e:
             self._send_500(e)
-
-    def _brain_grafo(self) -> dict:
-        """Return a radial graph of the brain's contents.
-
-        Returns:
-          {
-            center: {id, label, type},
-            sections: [
-              {id, label, type, color, count, items: [{id, label, type, sub, count}]}
-            ],
-            edges: [{from, to}],   # from = section id or center; to = item id
-          }
-        """
-        from . import projects as proj_registry
-        from .indexers import live_urls
-
-        nodes: list[dict] = []
-        edges: list[dict] = []
-        seen: set[str] = set()
-
-        def add(node_id: str, label: str, type_: str, sub: str = "", count: int = 0) -> None:
-            if node_id in seen: return
-            seen.add(node_id)
-            nodes.append({"id": node_id, "label": label, "type": type_, "sub": sub, "count": count})
-
-        # Center node
-        add("center", "Brain", "center")
-
-        # Section 1: Projects
-        for p in proj_registry.PROJECTS:
-            add(f"proj:{p.key}", p.name, "project", "Projects", len(getattr(p, "aliases", []) or []))
-            edges.append({"from": "center", "to": f"proj:{p.key}"})
-
-        # Section 2: Recent documents (top 20 by mtime)
-        with db.db() as conn:
-            docs = conn.execute(
-                "SELECT id, source, path, title, mtime FROM documents ORDER BY mtime DESC LIMIT 20"
-            ).fetchall()
-        for d in docs:
-            title = (d["title"] or d["path"].split("/")[-1] or "(untitled)")[:50]
-            doc_id = f"doc:{d['id']}"
-            add(doc_id, title, d["source"] or "doc", "Recent", 0)
-            edges.append({"from": "center", "to": doc_id})
-
-        # Section 3: Open tasks
-        tasks = db.list_tasks(status="running", limit=10) + db.list_tasks(status="queued", limit=10)
-        # also include done tasks from last 7 days
-        with db.db() as conn:
-            from time import time as _now
-            done_recent = conn.execute(
-                "SELECT * FROM tasks WHERE status = 'done' AND updated_at > ? ORDER BY updated_at DESC LIMIT 10",
-                (_now() - 7 * 86400,),
-            ).fetchall()
-        for t in list(tasks) + [dict(r) for r in done_recent]:
-            t_id = f"task:{t['id']}"
-            add(t_id, t["title"][:50], "task", "Tasks", 0)
-            edges.append({"from": "center", "to": t_id})
-
-        # Section 4: URLs (live)
-        try:
-            url_snap = live_urls.latest()
-        except Exception:
-            url_snap = []
-        for u in url_snap:
-            ok = u.get("ok", False)
-            u_id = f"url:{u['name']}"
-            add(u_id, u["name"], "url_" + ("ok" if ok else "down"), "URLs", 0)
-            edges.append({"from": "center", "to": u_id})
-
-        # Section 5: Open user todos
-        with db.db() as conn:
-            todos = conn.execute(
-                "SELECT id, content, project_key FROM user_todos WHERE status = 'open' ORDER BY priority DESC, created_at DESC LIMIT 10"
-            ).fetchall()
-        for t in todos:
-            t_id = f"todo:{t['id']}"
-            add(t_id, t["content"][:50], "todo", "To do", 0)
-            edges.append({"from": "center", "to": t_id})
-
-        # Section 6: People (top active team members)
-        with db.db() as conn:
-            people = conn.execute(
-                "SELECT id, name, type, role, level FROM team_members WHERE status = 'active' ORDER BY level LIMIT 12"
-            ).fetchall()
-        for p in people:
-            p_id = f"person:{p['id']}"
-            add(p_id, p["name"], p["type"] or "person", "People", 0)
-            edges.append({"from": "center", "to": p_id})
-
-        # Cross-links: project -> recent docs that mention it
-        for d in docs:
-            doc_id = f"doc:{d['id']}"
-            dpath = (d["path"] or "").lower()
-            for p in proj_registry.PROJECTS:
-                if p.key.lower() in dpath:
-                    edges.append({"from": f"proj:{p.key}", "to": doc_id})
-
-        # Cross-links: project -> its tasks
-        for t in list(tasks):
-            if t.get("project_key"):
-                edges.append({"from": f"proj:{t['project_key']}", "to": f"task:{t['id']}"})
-
-        # Cross-links: project -> its URLs (by name match)
-        for u in url_snap:
-            for p in proj_registry.PROJECTS:
-                if any(a.lower() in u.get("name", "").lower() for a in getattr(p, "aliases", []) or [p.key.lower()]):
-                    edges.append({"from": f"proj:{p.key}", "to": f"url:{u['name']}"})
-
-        return {"center": {"id": "center", "label": "Brain", "type": "center"}, "nodes": nodes, "edges": edges}
-
-    def _brain_stream(self) -> None:
-        from urllib.parse import parse_qs, urlparse
-        try:
-            qs = parse_qs(urlparse(self.path).query)
-            q = (qs.get("question") or [""])[0].strip()
-            if not q:
-                self._send(400, b"missing question")
-                return
-            provider = (qs.get("provider") or [None])[0]
-            from . import brain
-            # Build context (retrieval) BEFORE sending headers
-            project_key = brain._detect_project(q)
-            docs = brain._retrieve(q, k=8, project_key=project_key)
-            from .web_ask import guard_web_docs  # browser PR 7: web clips are untrusted
-            docs, web_rules = guard_web_docs(docs)
-            context, citations = brain._format_context(docs)
-            system = brain.SYSTEM_PROMPT_BASE.format(today=time.strftime("%Y-%m-%d"), preferences="(none yet)")
-            system, lessons_used = brain.apply_lessons(system, q, project_key)  # L4
-            system += "\n\nRelevant context (cite with [N]):\n" + (context or "(no matches)") + web_rules
-            messages = [{"role": "user", "content": q}]
-            provider_obj = brain.resolve_provider(provider)
-        except _pe.ProviderUnavailableError as e:
-            _pe.send(self, e); return
-        except Exception as _e:
-            import sys as _sys
-            import traceback as _tb
-            _sys.stderr.write(f"[_brain_stream setup] EXC: {type(_e).__name__}: {_e}\n")
-            _tb.print_exc(file=_sys.stderr)
-            _sys.stderr.flush()
-            try:
-                self.send_response(500)
-                self.send_header("Content-Type", "text/plain")
-                self.send_header("Content-Length", str(len(str(_e).encode())))
-                self.end_headers()
-                self.wfile.write(str(_e).encode())
-            except Exception:
-                pass
-            return
-        # Send SSE headers
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("X-Accel-Buffering", "no")
-        self.end_headers()
-        import json as _json
-        meta = {
-            "type": "meta",
-            "citations": citations,
-            "provider": provider_obj.name,
-            "model": getattr(provider_obj, "model", None),
-            "project_key": project_key,
-            "lessons_used": lessons_used,
-        }
-        try:
-            self.wfile.write(b"data: " + _json.dumps(meta).encode() + b"\n\n")
-            self.wfile.flush()
-        except Exception:
-            return
-        # Stream the LLM (Fix #1: if provider fails AFTER meta is sent, we still
-        # emit a structured error event so the client shows a useful message)
-        try:
-            full = []
-            _stream_iter = provider_obj.stream(system, messages)
-        except Exception as _stream_setup_err:
-            from . import brain as _brain_err
-            _perr = _brain_err._translate_provider_error(_stream_setup_err, provider_obj.name)
-            try:
-                self.wfile.write(b"data: " + _json.dumps({
-                    "type": "error",
-                    "code": _perr.code,
-                    "error": _perr.message,
-                    "recoverable": _perr.code in ("rate_limited", "provider_down", "unreachable", "provider_overloaded"),
-                }, ensure_ascii=False).encode() + b"\n\n")
-                self.wfile.flush()
-            except Exception:
-                pass
-            return
-        try:
-            for chunk in _stream_iter:
-                full.append(chunk)
-                evt = {"type": "delta", "content": chunk}
-                self.wfile.write(b"data: " + _json.dumps(evt, ensure_ascii=False).encode() + b"\n\n")
-                self.wfile.flush()
-            self.wfile.write(b"data: " + _json.dumps({"type": "done"}).encode() + b"\n\n")
-            self.wfile.flush()
-            brain.mark_lessons_used(lessons_used, "".join(full))  # L4
-            # Persist (best-effort, atomic via save_conversation_turn — audit 2026-06-23)
-            try:
-                db.save_conversation_turn(
-                    title=q[:80], user_content=q,
-                    assistant_content="".join(full),
-                    citations=citations, provider=meta["provider"], model=meta["model"],
-                )
-            except Exception:
-                pass  # best-effort; the SSE response was already sent
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-        except Exception as e:
-            try:
-                self.wfile.write(b"data: " + _json.dumps({"type": "error", "message": str(e)}).encode() + b"\n\n")
-            except Exception:
-                pass
 
     def _task_stream(self, path: str) -> None:
         """Server-Sent Events stream of a task run.
@@ -1473,6 +1202,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # Public POSTs: signup/login.
         # Pairing POSTs skip session+CSRF but are hard-gated to localhost inside
         # their handlers (only someone at the machine can pair a new device).
+        # /api/brain/providers/key answers on the route registry now
+        # (routes_brain.py, task #33) but keeps its place here: the key of a
+        # provider is stored by the machine itself, never from the network.
         _PUBLIC_POSTS = {"/api/auth/signup", "/api/auth/login",
                          "/api/pair/start", "/api/pair/revoke",
                          "/api/brain/providers/key", "/api/agents/create", "/api/agents/run"}
@@ -1648,8 +1380,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     )
                     conn.commit()
                 self._send(200, json.dumps(summary, default=str).encode(), "application/json"); return
-            if path == "/api/brain/providers/key":
-                self._provider_set_key(); return
             # ── Boardroom (2026-07-01): POST endpoints
             from . import boardroom as _boardroom_post
             if path == "/api/boardroom/create":
@@ -1664,12 +1394,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self._approval_action(int(m.group(1)))
                     return
                 self._send(404, b'{"error":"not found"}', "application/json"); return
-            if path == "/api/brain/ask":
-                self._brain_ask()
-                return
-            if path == "/api/brain/ask-tools":
-                self._brain_ask_tools()
-                return
             if path == "/api/boardroom/recap/refresh":
                 # Force-regenerate Holding CEO synthesis (POST alias of the GET route).
                 payload = _boardroom_post._recap_payload()
@@ -1753,9 +1477,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     self._send(400, b'{"error":"content required"}', "application/json"); return
                 out = _dc_post.send_message(content)
                 self._send(200, json.dumps(out, default=str).encode(), "application/json")
-                return
-            if path == "/api/brain/memory":
-                self._brain_memory_set()
                 return
             if path == "/api/code_todos/done":
                 from . import db as _db
@@ -2271,68 +1992,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             "orphans": {"teams": orphan_teams, "members": []},
         }
 
-    def _brain_ask_tools(self) -> None:
-        from . import brain
-        from . import tools as brain_tools
-        length = int(self.headers.get("Content-Length", "0"))
-        body = self.rfile.read(length).decode("utf-8") if length else "{}"
-        try:
-            data = json.loads(body)
-        except Exception:
-            self._send(400, b'{"error":"bad json"}', "application/json")
-            return
-        q = (data.get("question") or "").strip()
-        if not q:
-            self._send(400, b'{"error":"question required"}', "application/json")
-            return
-        provider_name = data.get("provider")
-        try:
-            provider = brain.resolve_provider(provider_name)
-            if not provider.supports_tools():
-                self._send(400, b'{"error":"provider does not support tools"}', "application/json")
-                return
-            project_key = brain._detect_project(q)
-            today = time.strftime("%Y-%m-%d")
-            prefs = db.memory_list()
-            pref_str = "\n".join(f"- {p['key']}: {p['value']}" for p in prefs) or "(none yet)"
-            system = brain.SYSTEM_PROMPT_BASE.format(today=today, preferences=pref_str) + (
-                "\n\nThere are no numbered excerpts here: cite facts from tool results by "
-                "source, like [obsidian:filename.md] or [repo:name].")
-            messages = [{"role": "user", "content": q}]
-            tool_log = []
-            def on_call(name, args, result):
-                tool_log.append({"name": name, "args": args, "ok": result.get("ok", False)})
-            prov_tools = brain_tools.tools_for_anthropic() if provider.name == "anthropic" else brain_tools.tools_for_openai()
-            # The tools are in the API call; the prompt is what tells the
-            # model what they are and when a question needs one.
-            from .connector_tools import prompt_block as _connector_prompt
-            try:
-                answer = provider.ask_with_tools(
-                    system + _connector_prompt(), messages, prov_tools, on_tool_call=on_call)
-            except Exception as e:
-                perr = brain._translate_provider_error(e, provider.name)
-                self._send(perr.status or 502, _json({
-                    "error": perr.message, "code": perr.code,
-                    "provider": provider.name, "recoverable": perr.code in ("rate_limited","provider_down","unreachable","provider_overloaded"),
-                }, ensure_ascii=False).encode(), "application/json; charset=utf-8")
-                return
-            conv_id = db.save_conversation_turn(
-                title=q[:80], user_content=q, assistant_content=answer,
-                provider=provider.name, model=getattr(provider, "model", None),
-            )
-            self._send(200, _json({
-                "conversation_id": conv_id,
-                "answer": answer,
-                "provider": provider.name,
-                "model": getattr(provider, "model", None),
-                "project_key": project_key,
-                "tool_log": tool_log,
-            }).encode(), "application/json")
-        except _pe.ProviderUnavailableError as e:
-            _pe.send(self, e)
-        except Exception as e:
-            self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
-
     def do_DELETE(self) -> None:
         """DELETE /api/user_todos/<id>  DELETE /api/ideas/<id>  DELETE /api/decision/<id>  DELETE /api/cost/<id>  DELETE /api/members/<id>  DELETE /api/teams/<id>  DELETE /api/connections/<id>  DELETE /api/mcp/servers/<name>  (the agents group answers on the route registry, task #31)"""
         from urllib.parse import urlparse
@@ -2436,77 +2095,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(404, b'{"error":"not found"}', "application/json")
         except Exception as e:
             self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
-
-    def _brain_memory_set(self) -> None:
-        length = int(self.headers.get("Content-Length", "0"))
-        body = self.rfile.read(length).decode("utf-8") if length else "{}"
-        try:
-            data = json.loads(body)
-        except Exception:
-            self._send(400, b'{"error":"bad json"}', "application/json")
-            return
-        key = (data.get("key") or "").strip()
-        value = (data.get("value") or "").strip()
-        if not key or not value:
-            self._send(400, b'{"error":"key and value required"}', "application/json")
-            return
-        db.memory_set(key, value)
-        self._send(200, b'{"ok":true}', "application/json")
-
-    def _brain_ask(self) -> None:
-        from . import brain
-        length = int(self.headers.get("Content-Length", "0"))
-        body = self.rfile.read(length).decode("utf-8") if length else "{}"
-        try:
-            data = json.loads(body)
-        except Exception:
-            self._send(400, b'{"error":"bad json"}', "application/json")
-            return
-        q = (data.get("question") or "").strip()
-        if not q:
-            self._send(400, b'{"error":"question required"}', "application/json")
-            return
-        conv_id = data.get("conversation_id")
-        provider = data.get("provider")
-        # Optional: scope the question to one business, so the RAG cannot
-        # answer it with another business's files (2026-10-23).
-        scope = (data.get("project_key") or data.get("project") or "").strip() or None
-        try:
-            ans = brain.ask(q, conversation_id=conv_id, provider_name=provider,
-                            project_key=scope)
-        except _pe.ProviderUnavailableError as e:
-            _pe.send(self, e); return
-        except brain.ProviderError as e:
-            # User-actionable provider failure — friendly message + stable code (Fix #1)
-            self._send(
-                e.status or 502,
-                json.dumps({
-                    "error": e.message,
-                    "code": e.code,
-                    "provider": provider or "auto",
-                    "recoverable": e.code in ("rate_limited", "provider_down", "unreachable", "provider_overloaded"),
-                }, ensure_ascii=False).encode(),
-                "application/json; charset=utf-8",
-            )
-            return
-        except Exception as e:
-            self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
-            return
-        if not conv_id:
-            conv_id = db.save_conversation_turn(
-                title=q[:80], user_content=q, assistant_content=ans.answer,
-                citations=ans.citations, provider=ans.provider, model=ans.model,
-            )
-        self._send(200, _json({
-            "conversation_id": conv_id,
-            "answer": ans.answer,
-            "citations": ans.citations,
-            "provider": ans.provider,
-            "model": ans.model,
-            "project_key": ans.project_key,
-            "duration_ms": ans.duration_ms,
-            "memory_proposals": ans.memory_proposals,
-        }).encode(), "application/json")
 
     def _tags_action(self) -> None:
         """POST /api/tags  body: {doc_id, tag, action: 'add'|'remove'}"""
@@ -2899,30 +2487,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"ok": True, "member_id": ceo_id}).encode(), "application/json")
         except Exception as e:
             self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
-
-    def _provider_set_key(self) -> None:
-        """POST /api/brain/providers/key — BYOK: store a provider API key. LOCAL ONLY.
-        Body: {provider, api_key?, model?, base_url?, make_default?}."""
-        if not self._is_local():
-            self._send(403, b'{"error":"local only"}', "application/json"); return
-        try:
-            data = self._read_json()
-        except Exception:
-            data = {}
-        from . import brain
-        try:
-            status = brain.set_provider_key(
-                data.get("provider", ""),
-                api_key=data.get("api_key"),
-                model=data.get("model"),
-                base_url=data.get("base_url"),
-                make_default=bool(data.get("make_default")),
-            )
-            self._send(200, _json({"ok": True, "providers": status}).encode(), "application/json")
-        except ValueError as e:
-            self._send(400, _json({"error": str(e)}).encode(), "application/json")
-        except Exception as e:
-            self._send(500, _json({"error": str(e)}).encode(), "application/json")
 
     def _set_session_cookie(self, token: str, *, max_age_days: int = 30) -> None:
         """Add Set-Cookie headers to the next response. Call BEFORE self._send.

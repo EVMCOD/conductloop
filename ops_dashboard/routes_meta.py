@@ -14,6 +14,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_agents,  # the agents: memory, triggers, logs and the tools (task #31)
     routes_alerts,  # the alerts: spikes, drops and URLs that stopped (task #28)
     routes_backups,  # Setup → Backups: take one, list, restore
+    routes_brain,  # the brain: the questions, the conversations, the providers (task #33)
     routes_channels,  # Telegram channel: talk to agents from a chat app (2026-11-06)
     routes_chat,  # the /chat page and its API
     routes_credentials,  # what the app holds the keys to, and where (2026-10-24)

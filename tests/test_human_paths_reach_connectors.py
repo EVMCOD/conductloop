@@ -33,7 +33,9 @@ HUMAN_PATHS = {
     "boardroom.chat_with_holding_ceo": "boardroom.py",
     "team_chat._stream_answer": "team_chat.py",
     "orchestrator.run": "orchestrator.py",
-    "server._brain_ask_tools": "server.py",
+    # The route moved to the registry (task #33): the answer a human waits
+    # for now lives in routes_brain.py.
+    "routes_brain.brain_ask_tools": "routes_brain.py",
 }
 
 # The paths that are NOT conversations, declared so their absence is a

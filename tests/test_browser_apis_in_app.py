@@ -94,9 +94,9 @@ def test_conversation_export_is_a_download():
     body = body[: body.index("\n}\n")]
     assert "window.open(" not in body
     assert ".download = " in body
-    server = (ROOT / "ops_dashboard" / "server.py").read_text(encoding="utf-8")
-    export = server[server.index('path == "/api/brain/conversation/export"'):]
-    export = export[: export.index("elif path ==")]
+    server = (ROOT / "ops_dashboard" / "routes_brain.py").read_text(encoding="utf-8")
+    export = server[server.index("def brain_conversation_export"):]
+    export = export[: export.index("\n@router")]
     assert "Content-Disposition" in export and "attachment" in export
 
 
