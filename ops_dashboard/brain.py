@@ -17,10 +17,11 @@ picks the first available). The model via BRAIN_MODEL.
 Citations: we always return the top-K docs that were sent as context, so the
 user can drill into any of them.
 
-The retrieval and the citations live in ``brain_citations``, and the blocks of
-numbers a question asks for live in ``brain_context`` (they were moved there
-to keep this module about the providers); their names are re-exported here, so
-nothing outside has to change.
+The retrieval and the citations live in ``brain_citations``, the blocks of
+numbers a question asks for live in ``brain_context``, and the caches (the
+prompt the provider keeps, the models a server has) live in ``brain_cache``
+(they were moved there to keep this module about the providers); their names
+are re-exported here, so nothing outside has to change.
 """
 from __future__ import annotations
 
@@ -36,7 +37,16 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from . import app_paths as _app_paths
+from . import brain_cache as _brain_cache
 from . import byok_keys, db, projects
+
+# The caches live in their own module (brain_cache): the markers that ask a
+# provider to keep the stable part of a conversation, and the models an
+# OpenAI-compatible server has. Same deal: re-exported under the names they
+# had, so every caller that reached for ``brain._cached_system`` (or for the
+# models cache) keeps working.
+from .brain_cache import _cached_system as _cached_system
+from .brain_cache import _mark_cache as _mark_cache
 
 # Retrieval and citations live in their own module (brain_citations). They are
 # re-exported here, under the names they had, so every caller that reached
@@ -266,8 +276,9 @@ DEFAULT_MODELS = {
 }
 
 # Which models an OpenAI-compatible server has, asked once and remembered.
-_OPENAI_MODELS_CACHE: dict[str, tuple[float, list[str] | None]] = {}
-_OPENAI_MODELS_TTL = 60.0
+# The cache itself lives in brain_cache; these are the names it always had.
+_OPENAI_MODELS_CACHE = _brain_cache.MODELS_CACHE
+_OPENAI_MODELS_TTL = _brain_cache.MODELS_TTL
 
 
 # The order the brain tries providers in when nobody chose one. Local first.
@@ -465,38 +476,8 @@ def _openai_tools(tools: list[dict]) -> list[dict]:
     return out
 
 
-# ── the prompt cache (Anthropic and the endpoints that speak its API) ──────
-
-def _cached_system(system: str) -> list[dict]:
-    """The system prompt, marked for the cache.
-
-    It is the same in every turn of a conversation: the provider keeps it,
-    and the input tokens of the later turns are only the part that is new.
-    """
-    return [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
-
-
-def _mark_cache(messages: list[dict]) -> list[dict]:
-    """The first user message, marked for the cache.
-
-    Only the first one: it is the task, and it does not change. What comes
-    after it does (the ledger of what the agent has already done), and a
-    marker there would be invalidated on every turn.
-    """
-    out: list[dict] = []
-    done = False
-    for m in messages:
-        content = m.get("content")
-        if not done and m.get("role") == "user" and content:
-            blocks = ([{"type": "text", "text": content}] if isinstance(content, str)
-                      else [dict(b) for b in content])
-            if blocks and blocks[-1].get("type") == "text":
-                blocks[-1]["cache_control"] = {"type": "ephemeral"}
-            out.append({"role": m["role"], "content": blocks})
-            done = True
-            continue
-        out.append(m)
-    return out
+# The markers of the prompt cache live in brain_cache, and are re-exported
+# above under the names they always had.
 
 
 def _num(v) -> int | None:
@@ -1040,10 +1021,9 @@ class OpenAIProvider(Provider):
         """
         if not self.base_url:
             return None
-        now = time.time()
-        cached = _OPENAI_MODELS_CACHE.get(self.base_url)
-        if cached and now - cached[0] < _OPENAI_MODELS_TTL:
-            return cached[1]
+        found, cached = _OPENAI_MODELS_CACHE.get(self.base_url)
+        if found:
+            return cached
         models: list[str] | None = None
         try:
             import httpx
@@ -1055,7 +1035,7 @@ class OpenAIProvider(Provider):
                 models = [str(m.get("id")) for m in (data.get("data") or []) if m.get("id")]
         except Exception:
             models = None
-        _OPENAI_MODELS_CACHE[self.base_url] = (now, models)
+        _OPENAI_MODELS_CACHE.set(self.base_url, models)
         return models
 
     def _pick_model(self) -> str | None:
