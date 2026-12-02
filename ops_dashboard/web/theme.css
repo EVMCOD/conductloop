@@ -20,11 +20,72 @@
      · capsule buttons, rounded grouped lists, sentence-case section titles
        (no tracked uppercase labels), no serif headings
      · light or dark follows the system, unless the person picked one
+       (the three doors: light, dark and system)
    ========================================================================== */
 
 /* ── tokens ─────────────────────────────────────────────────────────────── */
 
-:root {
+/* Dark: the same vocabulary on macOS's dark surfaces. This is the block of
+   the system: it applies when macOS is dark and nobody chose light
+   (body.light). The block of the door "dark" further down carries the same
+   list; keep the two in step. Both set the tokens on :root as well as on
+   body: a page that aliases them on :root (--ink: var(--cl-ink)) resolves
+   the alias there, so with the tokens on body alone it kept the light ones.
+
+   The block of the system comes first on purpose: the door the person
+   chose comes after it, and with the same weight the rule that comes later
+   is the one that counts. An explicit light has to beat a dark system. */
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> body.light)), body:not(.light) {
+    color-scheme: dark;
+    --cl-bg: #1e1e1e;
+    --cl-bg-soft: #262628;
+    --cl-bg-2: #323234;
+    --cl-bg-3: #3a3a3c;
+    --cl-bg-hover: #2f2f31;
+    --cl-bg-active: #3b2d5c;
+    --cl-bg-raised: #2c2c2e;
+    --cl-overlay: rgba(30, 30, 30, 0.78);
+    --cl-scrim: rgba(0, 0, 0, 0.5);
+
+    --cl-ink: #f5f5f7;
+    --cl-ink-soft: #d1d1d6;
+    --cl-ink-muted: #98989d;
+    --cl-ink-faint: #636366;
+
+    --cl-border: #38383a;
+    --cl-border-2: #48484a;
+    --cl-border-strong: #636366;
+
+    --cl-accent: #8b5cf6;
+    --cl-accent-hover: #9d74f7;
+    --cl-accent-soft: rgba(139, 92, 246, 0.22);
+    --cl-accent-ink: #b9a0ff;
+    --cl-focus: rgba(157, 116, 247, 0.55);
+
+    --cl-info: #409cff;
+    --cl-info-soft: rgba(10, 132, 255, 0.18);
+    --cl-ok: #30d158;
+    --cl-ok-soft: rgba(48, 209, 88, 0.16);
+    --cl-warn: #ffb340;
+    --cl-warn-soft: rgba(255, 159, 10, 0.16);
+    --cl-danger: #ff6961;
+    --cl-danger-soft: rgba(255, 69, 58, 0.16);
+
+    --cl-hairline: 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+    --cl-shadow-1: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.3);
+    --cl-shadow-2: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 4px 16px rgba(0, 0, 0, 0.35);
+    --cl-shadow-3: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 12px 40px rgba(0, 0, 0, 0.5);
+  }
+}
+
+/* Light: the default, and the door the person chose. The choice is written
+   on <html> as data-theme="light" | "dark" | "system" (web/appearance.js).
+   The :has(> body) in the selector gives this rule the same weight as the
+   block of the system above, so the one that comes later is the one that
+   counts. */
+:root,
+:root[data-theme="light"]:has(> body) {
   color-scheme: light;
 
   /* surfaces */
@@ -136,56 +197,9 @@
   --cl-row-h: 28px;
 }
 
-/* Dark: the same vocabulary on macOS's dark surfaces. It applies when the
-   system is dark and nobody chose light (body.light), or when somebody chose
-   dark (body.dark, set by the app's own toggle). The two blocks are the same
-   list; keep them in step. Both set the tokens on :root as well as on body:
-   a page that aliases them on :root (--ink: var(--cl-ink)) resolves the
-   alias there, so with the tokens on body alone it kept the light ones. */
-@media (prefers-color-scheme: dark) {
-  :root:not(:has(> body.light)), body:not(.light) {
-    color-scheme: dark;
-    --cl-bg: #1e1e1e;
-    --cl-bg-soft: #262628;
-    --cl-bg-2: #323234;
-    --cl-bg-3: #3a3a3c;
-    --cl-bg-hover: #2f2f31;
-    --cl-bg-active: #3b2d5c;
-    --cl-bg-raised: #2c2c2e;
-    --cl-overlay: rgba(30, 30, 30, 0.78);
-    --cl-scrim: rgba(0, 0, 0, 0.5);
-
-    --cl-ink: #f5f5f7;
-    --cl-ink-soft: #d1d1d6;
-    --cl-ink-muted: #98989d;
-    --cl-ink-faint: #636366;
-
-    --cl-border: #38383a;
-    --cl-border-2: #48484a;
-    --cl-border-strong: #636366;
-
-    --cl-accent: #8b5cf6;
-    --cl-accent-hover: #9d74f7;
-    --cl-accent-soft: rgba(139, 92, 246, 0.22);
-    --cl-accent-ink: #b9a0ff;
-    --cl-focus: rgba(157, 116, 247, 0.55);
-
-    --cl-info: #409cff;
-    --cl-info-soft: rgba(10, 132, 255, 0.18);
-    --cl-ok: #30d158;
-    --cl-ok-soft: rgba(48, 209, 88, 0.16);
-    --cl-warn: #ffb340;
-    --cl-warn-soft: rgba(255, 159, 10, 0.16);
-    --cl-danger: #ff6961;
-    --cl-danger-soft: rgba(255, 69, 58, 0.16);
-
-    --cl-hairline: 0 0 0 0.5px rgba(255, 255, 255, 0.12);
-    --cl-shadow-1: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 1px 2px rgba(0, 0, 0, 0.3);
-    --cl-shadow-2: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 4px 16px rgba(0, 0, 0, 0.35);
-    --cl-shadow-3: 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 12px 40px rgba(0, 0, 0, 0.5);
-  }
-}
-:root:has(> body.dark), body.dark {
+/* Dark, chosen: the door the person chose (data-theme="dark" on <html>),
+   and the class the pages have used for years (body.dark). */
+:root[data-theme="dark"]:has(> body), :root:has(> body.dark), body.dark {
   color-scheme: dark;
   --cl-bg: #1e1e1e;
   --cl-bg-soft: #262628;
@@ -650,7 +664,8 @@ body.has-app-nav { padding-left: var(--bar-w); }
   padding: 2px 0 4px;
 }
 .activity-bar-pin,
-.activity-bar-tool {
+.activity-bar-tool,
+.activity-bar-theme {
   width: 28px; height: 28px;
   background: transparent; border: 0;
   color: var(--cl-ink-muted);
@@ -660,9 +675,11 @@ body.has-app-nav { padding-left: var(--bar-w); }
   padding: 0;
 }
 .activity-bar-pin .cl-icon,
-.activity-bar-tool .cl-icon { width: 18px; height: 18px; vertical-align: 0; }
+.activity-bar-tool .cl-icon,
+.activity-bar-theme .cl-icon { width: 18px; height: 18px; vertical-align: 0; }
 .activity-bar-pin:hover,
-.activity-bar-tool:hover { background: var(--cl-bg-3); color: var(--cl-ink); }
+.activity-bar-tool:hover,
+.activity-bar-theme:hover { background: var(--cl-bg-3); color: var(--cl-ink); }
 
 .activity-bar .nav-section {
   position: relative;

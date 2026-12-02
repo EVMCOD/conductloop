@@ -4,6 +4,12 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The appearance of the app: light, dark or system
+
+- **A switch of the theme in the head of the nav and in the command palette (⌘K).** The app had two appearances (light and dark) and a button that flipped between them; now it has three doors — light, dark and system — and the person picks one: the discreet button of the head of the nav walks through them, and the palette carries an entry for each.
+- **The choice is remembered and applied at once, without a reload.** The door that was picked is kept in the browser and written on the page, so the app comes up in that appearance and the change happens under the finger, without losing what was on screen.
+- **"System" follows macOS while the app is open.** The app takes the appearance of the system and follows it when the system changes its mind (the day turns to night), until the person picks one of the other two doors.
+
 ### The keys of the chat, and the sheet that says what they do
 
 - **⌘⇧O (Ctrl+Shift+O) opens a new chat with the cursor in the box.** The chat is used with the hands on the keyboard: a new conversation is one keystroke away, and the cursor is already where the message goes.

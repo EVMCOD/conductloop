@@ -59,6 +59,8 @@
     ['branch', '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M18 9c0 4-3 6-6 6H8"/>'],
     ['alert', '<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/>'],
     ['appearance', '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>'],
+    ['sun', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>'],
+    ['moon', '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>'],
     ['sidebar', '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/>'],
     ['inspector', '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M15 4v16"/>'],
     ['back', '<path d="m15 18-6-6 6-6"/>'],
@@ -307,6 +309,9 @@
     { group: 'actions', icon: 'plus', key: 'command_palette.action_new_chat', label: 'New chat', words: 'new chat', href: '/chat' },
     { group: 'actions', icon: 'sessions', key: 'command_palette.action_close_idle', label: 'Close idle sessions', words: 'close idle sessions', action: 'closeIdle', confirm: true },
     { group: 'actions', icon: 'search', key: 'command_palette.action_search_chats', label: 'Search chats', words: 'search chats conversations', href: '/chat?search=1' },
+    { group: 'actions', icon: 'sun', key: 'command_palette.action_theme_light', label: 'Theme: Light', words: 'theme light appearance claro', action: 'theme:light' },
+    { group: 'actions', icon: 'moon', key: 'command_palette.action_theme_dark', label: 'Theme: Dark', words: 'theme dark appearance oscuro', action: 'theme:dark' },
+    { group: 'actions', icon: 'appearance', key: 'command_palette.action_theme_system', label: 'Theme: System', words: 'theme system auto automatico', action: 'theme:system' },
     { group: 'actions', icon: 'key', key: 'command_palette.action_shortcuts', label: 'Keyboard shortcuts', words: 'keyboard shortcuts keys help', action: 'shortcuts' }
   ];
 
@@ -486,6 +491,12 @@
       }
       CMDK.pending = null;
       cmdkCloseIdle();
+      return;
+    }
+    // The theme: the appearance changes under the finger, without a reload.
+    if (item.action && item.action.indexOf('theme:') === 0) {
+      cmdkClose();
+      setTheme(item.action.slice(6));
       return;
     }
     cmdkClose();
@@ -671,6 +682,97 @@
       '</button>';
   }
 
+  // ── The theme: light, dark or system ───────────────────────────────────
+  // The choice itself lives in appearance.js: it is applied before the
+  // page paints, so the page never flashes the other appearance. Here it
+  // is a discreet button in the head of the nav and three entries in the
+  // ⌘K palette — the appearance changes under the finger, without a
+  // reload and without losing the state of the page.
+  function themeChoice() {
+    if (window.clAppearance && window.clAppearance.get) return window.clAppearance.get();
+    return 'system';
+  }
+
+  function themeName(choice) {
+    if (choice === 'light') return phrase('common.theme_light', 'Light');
+    if (choice === 'dark') return phrase('common.theme_dark', 'Dark');
+    return phrase('common.theme_system', 'System');
+  }
+
+  // "Theme: Dark". The dictionary may not have arrived yet: the English
+  // word that is already written in the code stands until it does.
+  function themeTitle(choice) {
+    var name = themeName(choice);
+    return phrase('common.theme_title', 'Theme: ' + name, { theme: name });
+  }
+
+  // The sun, the moon, or the half circle of "the system decides".
+  function themeIcon(choice) {
+    if (choice === 'light') return icon('sun');
+    if (choice === 'dark') return icon('moon');
+    return icon('appearance');
+  }
+
+  // The button shows the door the app is in.
+  function paintThemeButton() {
+    var btn = document.getElementById('theme-switch');
+    if (!btn) return;
+    var choice = themeChoice();
+    btn.innerHTML = themeIcon(choice);
+    var label = themeTitle(choice);
+    btn.setAttribute('title', label);
+    btn.setAttribute('aria-label', label);
+  }
+
+  // Open one of the three doors.
+  function setTheme(choice) {
+    if (window.clAppearance && window.clAppearance.set) window.clAppearance.set(choice);
+    paintThemeButton();
+    if (window.notify) window.notify(themeTitle(choice));
+  }
+
+  // The next door: light → dark → system → light.
+  function cycleTheme() {
+    if (window.clAppearance && window.clAppearance.cycle) window.clAppearance.cycle();
+    else setTheme(themeChoice() === 'light' ? 'dark' : 'light');
+    paintThemeButton();
+  }
+
+  // The discreet button of the theme, in the head of the nav: it is drawn
+  // without a word of text, the icon says which door the app is in.
+  function themeButtonHtml() {
+    return '<button class="activity-bar-theme" id="theme-switch" type="button"></button>';
+  }
+
+  // The words of the button follow the language of the person. The
+  // dictionary arrives over the network, so it is asked for when it is
+  // there.
+  function paintThemeWords() {
+    if (window._i18n && window._i18n.onLocaleChange) {
+      window._i18n.onLocaleChange(paintThemeButton);
+      if (window._i18n.ready) {
+        try { window._i18n.ready().then(paintThemeButton, function () { /* no dictionary */ }); }
+        catch (e) { /* no dictionary */ }
+      }
+      return;
+    }
+    // The dictionary has not arrived yet: ask again when the page is
+    // ready (i18n.js is loaded with defer).
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', paintThemeWords);
+    }
+  }
+
+  function initTheme() {
+    var btn = document.getElementById('theme-switch');
+    if (btn) btn.addEventListener('click', cycleTheme);
+    paintThemeButton();
+    paintThemeWords();
+    if (window.clAppearance && window.clAppearance.onChange) {
+      window.clAppearance.onChange(paintThemeButton);
+    }
+  }
+
   function item(it, onDashboard) {
     var kind = it[0], target = it[1], key = it[2], label = it[3], ic = it[4], x = it[5] || {};
     var tail = x.badge
@@ -690,6 +792,7 @@
     var html = '<div class="activity-bar-head">' +
       updatePillHtml() +
       cmdkTriggerHtml() +
+      themeButtonHtml() +
       '<button class="activity-bar-pin" id="activity-bar-pin" title="Pin / unpin the activity bar"' +
       ' data-i18n-title="common.pin_activity_bar" aria-label="Pin / unpin the activity bar"' +
       ' data-i18n-label="common.pin_activity_bar">' + icon('sidebar') + '</button></div>';
@@ -749,6 +852,7 @@
     aside.classList.toggle('pinned', pinned());
     initUpdatePill();   // the "Actualizar ahora" pill, on every page
     initCommandPalette();   // the ⌘K palette, on every page
+    initTheme();   // the light / dark / system switch, on every page
     if (onDashboard) return;  // app.js wires the dashboard's own sidebar
 
     document.body.classList.add('has-app-nav');
