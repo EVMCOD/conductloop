@@ -51,6 +51,9 @@
     "cron_hint": "Con una programación + instrucciones, el planificador lo despierta solo. Déjalas vacías para un agente a demanda.",
     "no_agents": "Todavía no hay agentes.",
     "could_not_load": "No se pudo cargar.",
+    "err_network": "No se pudo contactar con el servidor local.",
+    "err_http": "El servidor respondió con un error (HTTP {status}).",
+    "err_request": "No se pudo completar la petición: {msg}",
     "name_required": "El nombre es obligatorio",
     "created": "Agente creado.",
     "error": "Error: {msg}"

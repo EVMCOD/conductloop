@@ -51,6 +51,9 @@
     "cron_hint": "With a cron + prompt, the scheduler wakes it automatically. Leave them blank for an on-demand agent.",
     "no_agents": "No agents yet.",
     "could_not_load": "Could not load.",
+    "err_network": "Could not reach the local server.",
+    "err_http": "The server answered with an error (HTTP {status}).",
+    "err_request": "The request could not be completed: {msg}",
     "name_required": "Name required",
     "created": "Agent created.",
     "error": "Error: {msg}"

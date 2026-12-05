@@ -23,8 +23,15 @@
   async function call(method, body) {
     var opts = { method: method, headers: { "Content-Type": "application/json" } };
     if (body !== undefined) opts.body = JSON.stringify(body);
-    var r = await fetch("/api/boardroom/holding-ceo", opts);
+    var r;
+    // No network: the answer never arrives. The person must be told.
+    try { r = await fetch("/api/boardroom/holding-ceo", opts); }
+    catch (e) {
+      throw new Error(t("boardroom.holding_ceo_unreachable", "The server could not be reached."));
+    }
     var data = {};
+    // The body of an error is not always JSON: the parse is inside a try,
+    // so a page of HTML is an error and not a crash.
     try { data = await r.json(); } catch (e) { data = {}; }
     if (!r.ok || data.ok === false) throw new Error(data.message || data.error || ("HTTP " + r.status));
     return data;
@@ -48,7 +55,11 @@
   }
 
   async function load() {
-    try { render(await call("GET")); } catch (e) { /* not the chairman: keep it hidden */ }
+    try { render(await call("GET")); }
+    catch (e) {
+      // The panel belongs to the chairman: when the server does not answer
+      // it stays hidden (there is nothing to choose and nobody to tell).
+    }
   }
 
   async function choose() {

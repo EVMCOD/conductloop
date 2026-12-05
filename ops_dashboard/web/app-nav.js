@@ -180,16 +180,20 @@
     return document.getElementById('update-pill');
   }
 
-  function say(el, key) {
+  // The words of a button: the dictionary of the app when it has arrived,
+  // the sentence written here when it has not (so a button never keeps a
+  // word that says something else).
+  function say(el, key, fallback) {
     if (!el) return;
     if (window._i18n && window._i18n.t) {
       try {
         var text = window._i18n.t(key);
         // A dictionary that has not arrived yet answers with the key: keep
         // the word that is already on the button instead.
-        if (text && text !== key) el.textContent = text;
+        if (text && text !== key) { el.textContent = text; return; }
       } catch (e) { /* keep the text */ }
     }
+    if (fallback) el.textContent = fallback;
   }
 
   function csrfToken() {
@@ -198,15 +202,29 @@
     try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
   }
 
+  // The body of an answer, read without ever throwing. A body that is not
+  // JSON (the error page of a proxy, for example) is not a crash: it is
+  // simply no data, and the caller decides what to say about it.
+  function readJson(res) {
+    return res.text().then(function (txt) {
+      if (!txt) return null;
+      try { return JSON.parse(txt); } catch (e) { return null; }
+    }, function () { return null; });
+  }
+
   function showUpdatePill(show) {
     var pill = updatePill();
     if (pill) pill.hidden = !show;
   }
 
+  // A poll that runs in the background: it asks every 30 seconds and it
+  // says nothing when it fails (there is nothing to click and the pages
+  // that need the server say so themselves). What it must never do is
+  // throw: the pill keeps what it had and the next poll asks again.
   function checkForUpdate() {
     if (!updatePill()) return;
     fetch('/api/system/update-status', { credentials: 'same-origin' })
-      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (r) { return r.ok ? readJson(r) : null; })
       .then(function (s) {
         if (!s) return;
         showUpdatePill(!!(s.update_available && s.can_reload));
@@ -229,12 +247,14 @@
       body: '{}'
     }).then(function (r) {
       if (!r.ok) throw new Error('the server refused the restart');
-      return r.json();
+      return readJson(r);
     }).then(function () {
       waitForRestart();
     }).catch(function () {
+      // The restart did not happen: the pill says so (it is on screen) and
+      // it is usable again, so the person can try once more.
       pill.disabled = false;
-      say(pill.querySelector('.update-pill-text'), 'common.update_now');
+      say(pill.querySelector('.update-pill-text'), 'common.update_failed', 'The update could not be started');
     });
   }
 
@@ -246,18 +266,18 @@
     var timer = setInterval(function () {
       tries += 1;
       fetch('/api/health', { credentials: 'same-origin' })
-        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (r) { return r.ok ? readJson(r) : null; })
         .then(function (h) {
           if (!h) return;   // still restarting
           return fetch('/api/system/update-status', { credentials: 'same-origin' })
-            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (r) { return r.ok ? readJson(r) : null; })
             .then(function (s) {
               if (s && s.update_available) return;   // the old process is still up
               clearInterval(timer);
               window.location.reload();
             });
         })
-        .catch(function () { /* down: keep waiting */ });
+        .catch(function () { /* down: keep waiting (the page reloads anyway) */ });
       if (tries > UPDATE_TRIES) {
         clearInterval(timer);
         window.location.reload();
@@ -381,9 +401,16 @@
     if (q.length < 2) { CMDK.threads = []; cmdkRender(); return; }
     var seq = ++CMDK.seq;
     fetch('/api/chat/threads?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
-      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (r) { return r.ok ? readJson(r) : null; })
       .then(function (data) {
-        if (seq !== CMDK.seq || !data) return;   // a newer search has the answer
+        if (seq !== CMDK.seq) return;   // a newer search has the answer
+        if (!data) {
+          // The server did not answer: the palette says so instead of
+          // showing "nothing found" as if the chats did not exist.
+          cmdkStatus(phrase('command_palette.search_failed',
+            'The chats could not be searched'), true);
+          return;
+        }
         CMDK.threads = (data.threads || []).slice(0, 8).map(function (th) {
           var title = th.title || th.snippet || '';
           return {
@@ -397,7 +424,10 @@
         });
         cmdkRender();
       })
-      .catch(function () { /* the chats are private to this Mac: no results */ });
+      .catch(function () {
+        cmdkStatus(phrase('command_palette.search_failed',
+          'The chats could not be searched'), true);
+      });
   }
 
   function cmdkRender() {
@@ -524,7 +554,7 @@
       headers: headers,
       body: '{}'
     }).then(function (r) {
-      return r.json().then(function (data) { return { ok: r.ok, data: data }; });
+      return readJson(r).then(function (data) { return { ok: r.ok, data: data }; });
     }).then(function (res) {
       if (!res.ok) throw new Error('the server refused');
       var n = res.data && typeof res.data.closed === 'number' ? res.data.closed : 0;
@@ -829,10 +859,15 @@
     var el = document.getElementById('nav-browser');
     if (!el || !window.__TAURI_INTERNALS__) return;
     el.hidden = false;
-    // Only macOS has the in-app browser: hide the entry when the server says no.
-    fetch('/api/platform', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (p) {
-      if (p && p.browser && p.browser.available === false) el.hidden = true;
-    }).catch(function () {});
+    // Only macOS has the in-app browser: hide the entry when the server says
+    // no. If the server does not answer, the entry stays (the safe way):
+    // a probe in the background never shows an error of its own.
+    fetch('/api/platform', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? readJson(r) : null; })
+      .then(function (p) {
+        if (p && p.browser && p.browser.available === false) el.hidden = true;
+      })
+      .catch(function () { /* the server did not answer: the entry stays */ });
   }
 
   function init() {

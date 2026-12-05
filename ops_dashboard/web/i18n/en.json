@@ -22,6 +22,7 @@
     "pin_activity_bar": "Pin / unpin the activity bar",
     "update_now": "Update now",
     "updating": "Updating…",
+    "update_failed": "The update could not be started",
     "back": "Back (Esc)",
     "loading_tree": "cargando...",
     "loading_orgchart": "cargando organigrama...",
@@ -198,7 +199,8 @@
     "confirm_close_idle": "Close every session that is waiting for a human?",
     "closed_sessions": "{n} idle sessions closed",
     "no_idle_sessions": "There was no idle session to close",
-    "close_idle_failed": "The idle sessions could not be closed"
+    "close_idle_failed": "The idle sessions could not be closed",
+    "search_failed": "The chats could not be searched"
   },
   "tree": {
     "to_do": "To do",

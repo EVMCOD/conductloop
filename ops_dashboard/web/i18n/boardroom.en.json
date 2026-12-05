@@ -23,6 +23,7 @@
     "holding_ceo_set": "{name} is the Holding CEO.",
     "holding_ceo_none": "No Holding CEO: the Boardroom answers.",
     "holding_ceo_error": "Could not change it: {msg}",
+    "holding_ceo_unreachable": "The server could not be reached.",
     "loading": "Loading C-Suite…",
     "you_prefix": "📤 You",
     "ceo_prefix": "🧑 CEO",

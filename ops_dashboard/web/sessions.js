@@ -280,15 +280,26 @@
     return m ? decodeURIComponent(m[1]) : '';
   }
   function ApiFailure(status, data) { this.status = status; this.data = data || {}; }
+  // Any failure becomes an ApiFailure: the page always has a sentence to
+  // show for it (a bug of the page itself is a bad answer, not a crash).
+  function asFailure(e) {
+    if (e instanceof ApiFailure) return e;
+    return new ApiFailure(0, { error: 'bad_response' });
+  }
   async function api(method, path, body) {
     var opt = { method: method, credentials: 'same-origin', headers: {} };
     if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     if (method !== 'GET') { var c = csrfToken(); if (c) opt.headers['X-CSRF-Token'] = c; }
     var r;
+    // No network: the answer never arrives. The page says so.
     try { r = await fetch(path, opt); } catch (e) { throw new ApiFailure(0, { error: 'network' }); }
-    var data;
-    try { data = await r.json(); } catch (e) { throw new ApiFailure(r.status, { error: 'bad_response' }); }
-    if (!r.ok || (data && data.ok === false)) throw new ApiFailure(r.status, data);
+    // The body of an error is not always JSON (a proxy answers with a page
+    // of its own): the parse is inside a try, so it never crashes the page.
+    var data = null;
+    try { data = await r.json(); } catch (e) { data = null; }
+    if (!r.ok) throw new ApiFailure(r.status, data || { error: 'bad_response' });
+    if (!data) throw new ApiFailure(r.status, { error: 'bad_response' });
+    if (data.ok === false) throw new ApiFailure(r.status, data);
     return data;
   }
 
@@ -340,7 +351,8 @@
       if (ev && ev.preventDefault) ev.preventDefault();
       clearError(target);
       try { await fn(ev); } catch (e) {
-        if (e instanceof ApiFailure) showError(target, e, opts); else { console.error(e); showError(target, new ApiFailure(0, { error: 'bad_response' })); }
+        console.error(e);
+        showError(target, asFailure(e), opts);
       }
     };
   }
@@ -565,9 +577,16 @@
     show($('detail'), true);
     clearError($('detail-error'));
     renderSessions();
-    await loadDetail();
-    if (openResume) openResumeForm();
-    $('detail').scrollIntoView({ block: 'start' });
+    try {
+      await loadDetail();
+      if (openResume) openResumeForm();
+      $('detail').scrollIntoView({ block: 'start' });
+    } catch (e) {
+      // The detail did not load: the panel says why instead of staying
+      // empty and looking like a session with nothing in it.
+      console.error(e);
+      showError($('detail-error'), asFailure(e));
+    }
   }
   async function loadDetail() {
     if (S.selected == null) return;
@@ -774,7 +793,10 @@
       if (S.selected != null) await loadDetail();
       clearError($('global-error'));
     } catch (e) {
-      if (e instanceof ApiFailure) showError($('global-error'), e); else console.error(e);
+      // The loop failed: the banner says what happened (and the loop keeps
+      // going, so the page recovers when the server comes back).
+      console.error(e);
+      showError($('global-error'), asFailure(e));
     } finally { busy = false; }
   }
 
@@ -913,11 +935,21 @@
     paintedLocale = locale();
     translatePage();
     wire();
-    try { await loadPlatform(); } catch (e) { /* unknown platform: no banner */ }
-    try { await Promise.all([loadRepos(), loadPrices(), loadDefaults()]); } catch (e) { if (e instanceof ApiFailure) showError($('global-error'), e); }
+    // The platform: if the server does not answer, the page says so (the
+    // form still works, but the person must know that the codes may fail).
+    try { await loadPlatform(); }
+    catch (e) { console.error(e); showError($('platform-note'), asFailure(e)); }
+    // Each panel loads on its own: one that fails does not stop the others,
+    // and each says what went wrong in its own corner of the page.
+    await Promise.all([
+      loadRepos().catch(function (e) { console.error(e); showError($('repo-error'), asFailure(e)); }),
+      loadPrices().catch(function (e) { console.error(e); showError($('price-error'), asFailure(e)); }),
+      loadDefaults().catch(function (e) { console.error(e); showError($('session-error'), asFailure(e)); })
+    ]);
     await refresh(true);
     var m = /[?&]session=(\d+)/.exec(location.search);
-    if (m) await select(parseInt(m[1], 10)).catch(function () {});
+    // select() reports its own errors: nothing is swallowed here.
+    if (m) await select(parseInt(m[1], 10));
     setInterval(refresh, 3000);
     document.body.dataset.ready = '1';
     if (window._i18n && window._i18n.onLocaleChange) {

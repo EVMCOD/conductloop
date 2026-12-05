@@ -126,6 +126,10 @@
       provider: 'Proveedor', model: 'Modelo', no_failures: 'Sin fallos registrados.',
       failures_off: 'El registro de fallos está desactivado.',
       confirm_clear: '¿Borrar todo el registro de fallos?', error: 'Error: {0}',
+      err_network: 'No se pudo contactar con el servidor local.',
+      err_http: 'El servidor respondió con un error (HTTP {0}).',
+      err_request: 'No se pudo completar la petición: {0}',
+      err_unknown: 'Algo ha salido mal.',
       dlg_confirm: 'Confirmar', dlg_cancel: 'Cancelar', dlg_ok: 'Aceptar',
       r_wrong: 'incorrecta', r_missing_citation: 'falta cita', r_bad_citation: 'cita errónea',
       r_outdated: 'desactualizada', r_style: 'estilo', r_unsafe: 'insegura', r_other: 'otro',
@@ -252,6 +256,10 @@
       provider: 'Provider', model: 'Model', no_failures: 'No failures logged.',
       failures_off: 'The failure log is off.',
       confirm_clear: 'Delete the whole failure log?', error: 'Error: {0}',
+      err_network: 'Could not reach the local server.',
+      err_http: 'The server answered with an error (HTTP {0}).',
+      err_request: 'The request could not be completed: {0}',
+      err_unknown: 'Something went wrong.',
       dlg_confirm: 'Confirm', dlg_cancel: 'Cancel', dlg_ok: 'Accept',
       r_wrong: 'wrong', r_missing_citation: 'missing citation', r_bad_citation: 'bad citation',
       r_outdated: 'outdated', r_style: 'style', r_unsafe: 'unsafe', r_other: 'other',
@@ -313,20 +321,32 @@
   function fmtTime(sec) {
     try { return new Date(sec * 1000).toLocaleString(ES ? 'es-ES' : 'en-US'); } catch (e) { return String(sec); }
   }
-  function showError(msg) {
+  function showError(err) {
     var g = $('global-error');
-    g.textContent = t('error', msg);
+    // The message is always a sentence the person can read: the error of
+    // the request (already written in their language) or, if something else
+    // went wrong, a generic one. Never "undefined".
+    var msg = (err && err.message) ? err.message : String(err || '');
+    g.textContent = t('error', msg || t('err_unknown'));
     g.hidden = false;
   }
 
+  // The one door to the server: the status is checked before the body is
+  // used, and the body is parsed inside a try, so an answer that is not
+  // JSON (the error page of a proxy) is an error and not a crash.
   async function api(method, path, body) {
     var opts = { method: method, headers: {} };
     if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
-    var r = await fetch(path, opts);
+    var r;
+    // No network: the answer never arrives. The page says so.
+    try { r = await fetch(path, opts); } catch (e) { throw new Error(t('err_network')); }
     var data = null;
     try { data = await r.json(); } catch (e) { data = null; }
-    if (!r.ok || !data || data.ok === false) {
-      throw new Error((data && (data.message || data.error)) || ('HTTP ' + r.status));
+    if (!r.ok) throw new Error(t('err_http', r.status));
+    if (!data) throw new Error(t('err_http', r.status));
+    if (data.ok === false) {
+      var detail = String(data.message || data.error || '');
+      throw new Error(detail ? t('err_request', detail) : t('err_http', r.status));
     }
     return data;
   }
@@ -485,7 +505,7 @@
       var del = el('button', 'ghost small', t('delete'));
       del.type = 'button';
       del.addEventListener('click', function () {
-        api('POST', '/api/learning/feedback/delete', { id: f.id }).then(refresh).catch(function (e) { showError(e.message); });
+        api('POST', '/api/learning/feedback/delete', { id: f.id }).then(refresh).catch(function (e) { showError(e); });
       });
       meta.appendChild(del);
       li.appendChild(meta);
@@ -503,7 +523,7 @@
     return b;
   }
   function act(path, body) {
-    return api('POST', path, body).then(refresh).catch(function (e) { showError(e.message); });
+    return api('POST', path, body).then(refresh).catch(function (e) { showError(e); });
   }
 
   function proposeRow(f) {
@@ -511,7 +531,7 @@
     function go(mode) {
       api('POST', '/api/learning/lessons/propose', { feedback_id: f.id, mode: mode })
         .then(function () { refresh(); notify(t('proposed_ok')); })
-        .catch(function (e) { showError(e.message); });
+        .catch(function (e) { showError(e); });
     }
     row.appendChild(btn(t('propose_h'), null, function () { go('heuristic'); }));
     row.appendChild(btn(t('propose_llm'), null, function () { go('llm'); }));
@@ -520,7 +540,7 @@
       row.appendChild(btn(t('find_corrections'), null, function () {
         api('POST', '/api/learning/lessons/propose-corrections', { conversation_id: f.conversation_id })
           .then(function (d) { refresh(); notify(d.lessons.length ? t('proposed_ok') : t('no_corrections')); })
-          .catch(function (e) { showError(e.message); });
+          .catch(function (e) { showError(e); });
       }));
     }
     return row;
@@ -537,7 +557,9 @@
     try {
       d = await api('GET', '/api/learning/impact');
     } catch (e) {
-      d = null;   // no impact yet (or an older server): the page goes on
+      // The impact is an extra (an older server does not have it): the
+      // panel says that there is nothing to measure and the page goes on.
+      d = null;
     }
     IMPACT.byKey = {};
     ((d && d.items) || []).forEach(function (it) {
@@ -697,7 +719,7 @@
       var lbl = el('label', 'check inline');
       var cb = el('input'); cb.type = 'checkbox'; cb.checked = sk.enabled && sk.loadable; cb.disabled = !sk.loadable;
       cb.addEventListener('change', function () {
-        api('POST', '/api/learning/skills/enable', { key: sk.key, enabled: cb.checked }).catch(function (e) { showError(e.message); });
+        api('POST', '/api/learning/skills/enable', { key: sk.key, enabled: cb.checked }).catch(function (e) { showError(e); });
       });
       lbl.appendChild(cb);
       lbl.appendChild(el('strong', null, sk.key));
@@ -710,7 +732,7 @@
         ex.addEventListener('click', function () {
           api('POST', '/api/learning/skills/export', { key: sk.key })
             .then(function (r) { skillMsg(t('exported_skill', r.path)); })
-            .catch(function (e) { showError(e.message); });
+            .catch(function (e) { showError(e); });
         });
         meta.appendChild(ex);
       }
@@ -737,7 +759,7 @@
       li.appendChild(el('span', 'mono', r.repo_path));
       var rm = el('button', 'ghost small', t('untrust')); rm.type = 'button';
       rm.addEventListener('click', function () {
-        api('POST', '/api/learning/skills/trust', { repo_path: r.repo_path, trusted: false }).then(loadSkills).catch(function (e) { showError(e.message); });
+        api('POST', '/api/learning/skills/trust', { repo_path: r.repo_path, trusted: false }).then(loadSkills).catch(function (e) { showError(e); });
       });
       li.appendChild(rm);
       tl.appendChild(li);
@@ -798,7 +820,10 @@
     try {
       d = await api('GET', '/api/learning/ranker');
     } catch (e) {
+      // The panel says what happened instead of showing a dash that looks
+      // like a number that does not exist.
       $('rk-state').textContent = '—';
+      $('rk-msg').textContent = t('err_request', (e && e.message) ? e.message : t('err_unknown'));
       return null;
     }
     $('rk-events').textContent = num(d.events);
@@ -913,7 +938,7 @@
     if (mode && mode !== 'heuristic' && !(await spConfirm(mode))) return;
     return api('POST', path, body)
       .then(function (d) { refresh(); notify(d.proposal && d.proposal.duplicate ? t('sp_dup') : t('sp_made', 1)); })
-      .catch(function (e) { showError(e.message); });
+      .catch(function (e) { showError(e); });
   }
 
   function skillProposeRow(f) {
@@ -964,7 +989,7 @@
       row.appendChild(btn(t('approve'), 'small', function () {
         api('POST', '/api/learning/skills/proposals/approve', ta ? { id: p.id, content: ta.value } : { id: p.id })
           .then(function (d) { refresh(); if (d.proposal.review_note) notify(t('sp_written', d.proposal.review_note)); })
-          .catch(function (e) { refresh(); showError(e.message); });
+          .catch(function (e) { refresh(); showError(e); });
       }));
       row.appendChild(btn(t('reject'), 'danger small', async function () {
         var why = await promptAction(t('sp_reject_why'), { defaultValue: '', ok: t('dlg_ok'), cancel: t('dlg_cancel') });
@@ -989,12 +1014,33 @@
   }
 
 
+  // The banner shows the first failure of a round: the panels that come
+  // after it keep their own state and the person reads one clear sentence.
+  function reportOnce(e) {
+    var g = $('global-error');
+    if (g && !g.hidden) return;
+    showError(e);
+  }
+
   function refresh() {
     $('global-error').hidden = true;
-    return loadProposals().then(loadSkills).then(function () {
-      // The impact comes first: the lessons are drawn with their numbers.
-      return Promise.all([loadSummary(), loadFeedback(), loadFailures(), loadEvals(), loadMetrics(), loadRanker(), loadImpact()]);
-    }).then(loadLessons).catch(function (e) { showError(e.message); });
+    // Each panel loads on its own: one that fails does not stop the others,
+    // and the banner says what went wrong.
+    return loadProposals().catch(function (e) { reportOnce(e); })
+      .then(loadSkills).catch(function (e) { reportOnce(e); })
+      .then(function () {
+        // The impact comes first: the lessons are drawn with their numbers.
+        return Promise.all([
+          loadSummary().catch(function (e) { reportOnce(e); }),
+          loadFeedback().catch(function (e) { reportOnce(e); }),
+          loadFailures().catch(function (e) { reportOnce(e); }),
+          loadEvals().catch(function (e) { reportOnce(e); }),
+          loadMetrics().catch(function (e) { reportOnce(e); }),
+          loadRanker().catch(function (e) { reportOnce(e); }),
+          loadImpact().catch(function (e) { reportOnce(e); })
+        ]);
+      })
+      .then(loadLessons).catch(function (e) { reportOnce(e); });
   }
 
   function wire() {
@@ -1022,14 +1068,14 @@
       FILTER.query = '';
       renderFiltered();
     });
-    $('rating-filter').addEventListener('change', function () { loadFeedback().catch(function (e) { showError(e.message); }); });
+    $('rating-filter').addEventListener('change', function () { loadFeedback().catch(function (e) { showError(e); }); });
     $('failure-toggle').addEventListener('change', function (ev) {
       api('POST', '/api/learning/settings', { failure_log_enabled: !!ev.target.checked })
-        .then(refresh).catch(function (e) { showError(e.message); });
+        .then(refresh).catch(function (e) { showError(e); });
     });
     $('clear-failures').addEventListener('click', async function () {
       if (!await confirmAction(t('confirm_clear'), { confirm: t('dlg_confirm'), cancel: t('dlg_cancel') })) return;
-      api('POST', '/api/learning/failures/clear', {}).then(refresh).catch(function (e) { showError(e.message); });
+      api('POST', '/api/learning/failures/clear', {}).then(refresh).catch(function (e) { showError(e); });
     });
     $('lessons-enabled').addEventListener('change', function (ev) {
       act('/api/learning/lessons/settings', { enabled: !!ev.target.checked });
@@ -1049,17 +1095,17 @@
       if (!txt) return;
       api('POST', '/api/learning/lessons/create', { text: txt, scope: $('lesson-new-scope').value.trim() || 'global' })
         .then(function () { $('lesson-new').value = ''; return refresh(); })
-        .catch(function (e) { showError(e.message); });
+        .catch(function (e) { showError(e); });
     });
     $('skills-external').addEventListener('change', function (ev) {
       api('POST', '/api/learning/skills/settings', { external_dirs: !!ev.target.checked })
         .then(function (d) { renderSkills(d); skillMsg(t('reindexed', d.counters.indexed)); })
-        .catch(function (e) { showError(e.message); });
+        .catch(function (e) { showError(e); });
     });
     $('skills-reindex').addEventListener('click', function () {
       api('POST', '/api/learning/skills/reindex', {})
         .then(function (d) { renderSkills(d); skillMsg(t('reindexed', d.counters.indexed)); })
-        .catch(function (e) { showError(e.message); });
+        .catch(function (e) { showError(e); });
     });
     $('skills-import').addEventListener('click', function () {
       var folder = $('skills-import-path').value.trim();
@@ -1070,7 +1116,7 @@
           renderSkills(d);
           skillMsg(t('imported_skill', d.path));
         })
-        .catch(function (e) { showError(e.message); });
+        .catch(function (e) { showError(e); });
     });
     var urlReview = { id: '', hash: '' };
     function hideUrlReview() {
@@ -1104,7 +1150,7 @@
       if (!url) return;
       api('POST', '/api/learning/skills/import-url', { url: url })
         .then(function (d) { showUrlReview(d); })
-        .catch(function (e) { showError(e.message); });
+        .catch(function (e) { showError(e); });
     });
     $('skills-url-approve').addEventListener('click', function () {
       if (!urlReview.id || !urlReview.hash) return;
@@ -1115,43 +1161,45 @@
           renderSkills(d);
           skillMsg(t('url_imported', d.path));
         })
-        .catch(function (e) { showError(e.message); });
+        .catch(function (e) { showError(e); });
     });
     $('skills-url-discard').addEventListener('click', function () {
       if (!urlReview.id) return;
       api('POST', '/api/learning/skills/import-url/discard', { id: urlReview.id })
         .then(function () { hideUrlReview(); skillMsg(t('url_discarded')); })
-        .catch(function (e) { showError(e.message); });
+        .catch(function (e) { showError(e); });
     });
-    $('m-days').addEventListener('change', function () { loadMetrics().catch(function (e) { showError(e.message); }); });
-    $('rk-train').addEventListener('click', function () {
+    $('m-days').addEventListener('change', function () { loadMetrics().catch(function (e) { showError(e); }); });
+    $('rk-train').addEventListener('click', async function () {
       var btn = $('rk-train');
       btn.disabled = true;
       $('rk-msg').textContent = '';
-      api('POST', '/api/learning/ranker/train', {})
-        .then(function (d) {
-          var r = d.report || {};
-          if (!r.trained) $('rk-msg').textContent = t('rk_failed', r.reason || '');
-          else if (r.activated) $('rk-msg').textContent = t('rk_beat', num(r.auc), num(r.baseline_auc));
-          else $('rk-msg').textContent = t('rk_nobeat', num(r.auc), num(r.baseline_auc));
-          return loadRanker();
-        })
-        .catch(function (e) { $('rk-msg').textContent = t('rk_failed', e.message); })
-        .then(function () { btn.disabled = false; });
+      try {
+        var d = await api('POST', '/api/learning/ranker/train', {});
+        var r = d.report || {};
+        if (!r.trained) $('rk-msg').textContent = t('rk_failed', r.reason || '');
+        else if (r.activated) $('rk-msg').textContent = t('rk_beat', num(r.auc), num(r.baseline_auc));
+        else $('rk-msg').textContent = t('rk_nobeat', num(r.auc), num(r.baseline_auc));
+        await loadRanker();
+      } catch (e) {
+        $('rk-msg').textContent = t('rk_failed', (e && e.message) ? e.message : t('err_unknown'));
+      } finally {
+        btn.disabled = false;   // the button never stays stuck
+      }
     });
     $('m-ab-save').addEventListener('click', function () {
       var v = parseInt($('m-ab').value, 10);
       api('POST', '/api/learning/metrics/settings', { ab_holdout_pct: isNaN(v) ? 0 : v })
-        .then(function () { return loadMetrics(); }).catch(function (e) { showError(e.message); });
+        .then(function () { return loadMetrics(); }).catch(function (e) { showError(e); });
     });
     $('m-curator').addEventListener('change', function (ev) {
       api('POST', '/api/learning/metrics/settings', { curator_enabled: !!ev.target.checked })
-        .then(function () { return loadMetrics(); }).catch(function (e) { showError(e.message); });
+        .then(function () { return loadMetrics(); }).catch(function (e) { showError(e); });
     });
     $('sp-curator').addEventListener('click', function () {
       api('POST', '/api/learning/skills/proposals/curator', {})
         .then(function (d) { refresh(); notify(d.proposals.length ? t('sp_made', d.proposals.length) : t('sp_none_made', 60)); })
-        .catch(function (e) { showError(e.message); });
+        .catch(function (e) { showError(e); });
     });
     $('sp-create').addEventListener('click', function () {
       var ref = $('sp-ref').value.trim();
@@ -1165,12 +1213,12 @@
       if (!p) return;
       api('POST', '/api/learning/skills/trust', { repo_path: p, trusted: true })
         .then(function () { $('trust-path').value = ''; return loadSkills(); })
-        .catch(function (e) { showError(e.message); });
+        .catch(function (e) { showError(e); });
     });
     $('export-btn').addEventListener('click', function () {
       api('POST', '/api/learning/export', { include_comments: !!$('export-comments').checked })
         .then(function (d) { var p = $('export-path'); p.textContent = t('exported', d.path); p.hidden = false; })
-        .catch(function (e) { showError(e.message); });
+        .catch(function (e) { showError(e); });
     });
     // The pills of the page start on "all": the state and the page agree.
     renderFilters();

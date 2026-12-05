@@ -22,6 +22,7 @@
     "pin_activity_bar": "Fijar o soltar la barra de actividad",
     "update_now": "Actualizar ahora",
     "updating": "Actualizando…",
+    "update_failed": "No se pudo iniciar la actualización",
     "back": "Atrás (Esc)",
     "loading_tree": "cargando...",
     "loading_orgchart": "cargando organigrama...",
@@ -198,7 +199,8 @@
     "confirm_close_idle": "¿Cerrar todas las sesiones que esperan a una persona?",
     "closed_sessions": "{n} sesiones inactivas cerradas",
     "no_idle_sessions": "No había ninguna sesión inactiva que cerrar",
-    "close_idle_failed": "No se pudieron cerrar las sesiones inactivas"
+    "close_idle_failed": "No se pudieron cerrar las sesiones inactivas",
+    "search_failed": "No se pudieron buscar los chats"
   },
   "tree": {
     "to_do": "Pendientes",

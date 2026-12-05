@@ -32,6 +32,32 @@ const esc = s => String(s == null ? '' : s)
   .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
   .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 
+// ---- The API: one door, and every answer is checked before it is used ----
+// A request can fail in three ways: the server is not there (the network
+// is down), it answers with an error (4xx/5xx), or it answers with
+// something that is not JSON (the error page of a proxy, for example).
+// None of them may fail silently: they all become an error with a message
+// the person can read, in the language they chose.
+async function api(path, options){
+  var res;
+  try{
+    res = await fetch(path, options || {});
+  }catch(e){
+    throw new Error(t('agents.err_network'));
+  }
+  // The body of an error is not always JSON: the parse is inside a try, so
+  // a page of HTML is an error and not a crash.
+  var data = null;
+  try{ data = await res.json(); }catch(e){ data = null; }
+  if(!res.ok) throw new Error(t('agents.err_http', {status: res.status}));
+  if(!data) throw new Error(t('agents.err_http', {status: res.status}));
+  if(data.ok === false){
+    var detail = String(data.error || data.message || '');
+    throw new Error(detail ? t('agents.err_request', {msg: detail}) : t('agents.err_http', {status: res.status}));
+  }
+  return data;
+}
+
 let teams = [];
 let agents = [];
 let listFailed = false;
@@ -182,10 +208,16 @@ function renderShifts(){
 }
 async function loadShifts(){
   try{
-    const d = await (await fetch('/api/agents/duties')).json();
-    shifts = d.agents || [];
+    const d = await api('/api/agents/duties');
+    shifts = (d && d.agents) || [];
     shiftsFailed = false;
-  }catch(e){ shifts = []; shiftsFailed = true; }
+  }catch(e){
+    shifts = [];
+    shiftsFailed = true;
+    // The panel says what happened: an empty list would look like
+    // "nobody is on shift", which is a different thing.
+    notifyError(t('agents.error',{msg:e.message}));
+  }
   renderShifts();
 }
 document.getElementById('shifts').addEventListener('click', async (ev) => {
@@ -196,30 +228,38 @@ document.getElementById('shifts').addEventListener('click', async (ev) => {
   const was = btn.getAttribute('data-on') === '1';
   const who = (shifts.find(s=>String(s.id)===id)||{}).name || '';
   try{
-    const r = await fetch('/api/agents/'+encodeURIComponent(id)+'/shift',{
+    await api('/api/agents/'+encodeURIComponent(id)+'/shift',{
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({enabled: !was})
     });
-    const d = await r.json();
-    if(!d.ok) throw new Error(d.error || 'failed');
     notify(was ? t('agents.shift_off_toast',{name:who}) : t('agents.shift_on_toast',{name:who}));
     await loadShifts();
   }catch(e){ notifyError(t('agents.error',{msg:e.message})); }
-  finally{ btn.disabled = false; }
+  finally{ btn.disabled = false; }   // the button never stays stuck
 });
 async function load(){
   try{
-    teams = await (await fetch('/api/teams')).json();
+    teams = await api('/api/teams');
     const sel = document.getElementById('team');
     const squad = teams.find(team=>team.key==='ai-squad') || teams[0];
     sel.innerHTML = teams.map(team=>'<option value="'+esc(team.id)+'"'+(squad&&team.id===squad.id?' selected':'')+'>'+esc(team.name)+'</option>').join('');
-  }catch(e){}
+  }catch(e){
+    // The teams did not load: the form says so instead of showing an
+    // empty list of teams with no explanation.
+    teams = [];
+    notifyError(t('agents.error',{msg:e.message}));
+  }
   try{
-    const members = await (await fetch('/api/members')).json();
-    agents = members.filter(m=>m.type==='ai_agent');
+    const members = await api('/api/members');
+    agents = (members || []).filter(m=>m.type==='ai_agent');
     listFailed = false;
     renderList();
-  }catch(e){ listFailed = true; renderList(); }
+  }catch(e){
+    agents = [];
+    listFailed = true;
+    renderList();
+    notifyError(t('agents.error',{msg:e.message}));
+  }
   loadShifts();
 }
 
@@ -271,9 +311,7 @@ document.getElementById('create').addEventListener('click', async () => {
       prompt: document.getElementById('prompt').value.trim()||null,
     };
     if(!body.name){ notifyError(t('agents.name_required')); return; }
-    const r=await fetch('/api/agents/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const d=await r.json();
-    if(!d.ok) throw new Error(d.error||'failed');
+    await api('/api/agents/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     document.getElementById('name').value=''; document.getElementById('capabilities').value='';
     document.getElementById('cron').value=''; document.getElementById('prompt').value='';
     await load();
