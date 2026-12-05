@@ -1,0 +1,45 @@
+/* The settings page (/settings): its own styles, on top of the shared design
+   system of /theme.css. The legacy tokens are aliases of that system. */
+:root{--bg: var(--cl-bg);--card: var(--cl-bg-soft);--border: var(--cl-border);--ink: var(--cl-ink);--muted: var(--cl-ink-muted);--green: var(--cl-ok);--red: var(--cl-danger);--blue: var(--cl-info)}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+.wrap{max-width:760px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:26px;margin:0 0 4px;font-weight:700;letter-spacing:-.5px}
+.sub{color:var(--muted);margin:0 0 24px;font-size:14px}
+.sub-gap{margin-top:16px}
+.lib-actions{margin-top:12px}
+.bar{height:10px;background:var(--card);border:1px solid var(--border);border-radius:999px;overflow:hidden;margin:12px 0 6px}
+.bar > i{display:block;height:100%;background:var(--green);width:0;transition:width .4s}
+.count{font-size:13px;color:var(--muted);margin-bottom:22px}
+.step{display:flex;gap:14px;align-items:flex-start;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px 16px;margin-bottom:10px}
+.mark{flex:0 0 26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}
+.ok .mark{background:rgba(34,197,94,.15);color:var(--green)}
+.no .mark{background:rgba(239,68,68,.15);color:var(--red)}
+.opt .mark{background:var(--border);color:var(--muted)}
+.tag{font-size:11px;font-weight:500;color:var(--muted);border:1px solid var(--border);border-radius:9px;padding:0 7px;margin-left:8px}
+.step .body{flex:1}
+.step .label{font-weight:600;font-size:15px}
+.step .detail{color:var(--muted);font-size:13px;margin-top:2px}
+.num{color:var(--muted);font-size:12px;margin-right:6px}
+.section{margin-top:34px}
+.section h2{font-size:15px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:0 0 12px}
+button{background:var(--blue);color:#fff;border:0;border-radius:999px;padding:6px 16px;font-size:14px;font-weight:500;cursor:pointer;margin-right:10px}
+button.ghost{background:transparent;border:1px solid var(--border);color:var(--ink)}
+button:disabled{opacity:.5;cursor:default}
+.note{font-size:13px;color:var(--muted);margin-top:10px;min-height:18px}
+.note.ok{color:var(--green)}
+.note.bad{color:var(--red)}
+.bk-list{margin-top:10px}
+.bk-row{display:flex;align-items:center;gap:10px;font-size:13px;margin:6px 0}
+.bk-row span{flex:1}
+.lib-label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
+.pick{display:flex;align-items:baseline;gap:8px;padding:3px 0}
+.pick__label{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);flex:1}
+.pick__section{font-size:12px;max-width:220px}
+.map-lines{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);white-space:pre-wrap;word-break:break-word;max-height:340px;overflow:auto;margin:6px 0}
+.lib-pick{display:flex;gap:8px;align-items:flex-start}
+.lib-pick > input,.lib-pick > textarea{flex:1;min-width:0}
+.lib-pick > button{flex:none;margin-right:0}
+#lib-folders,#lib-workspace,#lib-writevault,#lib-mapfolder{width:100%;background:var(--card);color:var(--ink);border:1px solid var(--border);border-radius:8px;padding:9px 11px;font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
+code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink)}
+a{color:var(--blue)}

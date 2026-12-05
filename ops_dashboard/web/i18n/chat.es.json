@@ -97,6 +97,7 @@
     "export_md": "Exportar .md",
     "export_done": "Exportado",
     "export_empty": "No hay nada que exportar",
+    "export_partial": "Se exportó lo que había en la pantalla",
     "export_date": "Fecha",
     "export_you": "Tú",
     "export_assistant": "Asistente",
@@ -131,6 +132,11 @@
     "shortcut_templates": "Abrir las plantillas de prompts",
     "shortcut_palette": "Abrir la paleta de comandos",
     "shortcut_escape": "Cerrar lo que esté abierto y volver al cuadro de mensaje",
-    "shortcut_send": "Enviar el mensaje (Mayús+Intro para una línea nueva)"
+    "shortcut_send": "Enviar el mensaje (Mayús+Intro para una línea nueva)",
+    "err_network": "No se pudo contactar con el servidor local.",
+    "err_timeout": "El servidor no respondió a tiempo.",
+    "err_http": "El servidor respondió con un error (HTTP {status}).",
+    "err_bad_response": "Respuesta inesperada del servidor (HTTP {status}).",
+    "err_request": "No se pudo completar la petición: {msg}"
   }
 }

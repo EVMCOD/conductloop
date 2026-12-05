@@ -114,12 +114,53 @@
     var s = $('scroll');
     if (force || s.scrollHeight - s.scrollTop - s.clientHeight < 160) s.scrollTop = s.scrollHeight;
   }
+  // The one door to the server. A request can fail in three ways: the server
+  // is not there (the network is down), it answers with an error (4xx/5xx),
+  // or it answers with something that is not JSON (the error page of a proxy,
+  // for example). None of them may fail in silence: each one comes back as a
+  // sentence in the language of the person.
+  var REQUEST_MS = 20000;   // a request that takes longer is not coming
   async function api(path, opts) {
-    var r = await fetch(path, opts);
+    var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var opt = Object.assign({}, opts || {});
+    var timer = null;
+    if (ctrl) {
+      opt.signal = ctrl.signal;
+      timer = setTimeout(function () { ctrl.abort(); }, REQUEST_MS);
+    }
+    var r;
+    try {
+      r = await fetch(path, opt);
+    } catch (e) {
+      throw new Error(t(ctrl && e && e.name === 'AbortError' ? 'chat.err_timeout' : 'chat.err_network'));
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    // The body of an error is not always JSON: the parse is inside a try, so
+    // a page of HTML is an error and not a crash.
     var data = null;
-    try { data = await r.json(); } catch (e) { /* not JSON */ }
-    if (!r.ok) throw new Error((data && (data.message || data.error)) || ('HTTP ' + r.status));
+    try { data = await r.json(); } catch (e) { data = null; }
+    if (!r.ok) throw new Error(t('chat.err_http', { status: r.status }));
+    if (!data) throw new Error(t('chat.err_bad_response', { status: r.status }));
+    if (data.ok === false) {
+      throw new Error(t('chat.err_request', { msg: String(data.error || data.message || '') }));
+    }
     return data;
+  }
+  // A failure the person can see: the column of the conversation says what
+  // went wrong, in the language they chose.
+  function notice(text) {
+    var box = $('messages');
+    if (!box || !text) return;
+    box.appendChild(el('<div class="error-line">⚠ ' + esc(text) + '</div>'));
+    scrollDown(true);
+  }
+  // The same, in the sidebar: it is the list of the conversations that failed.
+  function railNotice(text) {
+    var box = $('threads-error');
+    if (!box) return;
+    if (text) { box.textContent = text; box.hidden = false; }
+    else { box.textContent = ''; box.hidden = true; }
   }
 
   // ---------- feedback buttons ----------
@@ -364,7 +405,15 @@
     var url = '/api/chat/threads?agent=' + encodeURIComponent(state.current.key);
     if (state.query) url += '&q=' + encodeURIComponent(state.query);
     var data;
-    try { data = await api(url); } catch (e) { return; }
+    try {
+      data = await api(url);
+    } catch (e) {
+      // The list did not load: the sidebar says so instead of showing an
+      // empty list that looks like "there are no conversations".
+      railNotice(e.message);
+      return;
+    }
+    railNotice('');
     var threads = data.threads || [];
     renderThreads(threads, data.groups || [], state.query);
     $('threads-empty').hidden = threads.length > 0;
@@ -460,7 +509,13 @@
         setTimeout(function () { delete del.dataset.armed; del.textContent = '×'; }, 3000);
         return;
       }
-      try { await api('/api/chat/threads/' + thread.id + '/delete', { method: 'POST' }); } catch (e) { return; }
+      try {
+        await api('/api/chat/threads/' + thread.id + '/delete', { method: 'POST' });
+      } catch (e) {
+        // The conversation is still there: the sidebar says what happened.
+        railNotice(e.message);
+        return;
+      }
       if (state.threadId === thread.id) newChat();
       loadThreads();
     });
@@ -473,7 +528,14 @@
                  headers: { 'Content-Type': 'application/json' },
                  body: JSON.stringify({ pinned: !!pinned }) };
     var c = csrfToken(); if (c) opts.headers['X-CSRF-Token'] = c;
-    try { await api('/api/chat/threads/' + id + '/pin', opts); } catch (e) { return; }
+    try {
+      await api('/api/chat/threads/' + id + '/pin', opts);
+    } catch (e) {
+      // The tack did not move: the sidebar says so (the list is not redrawn,
+      // so the person sees the conversation where it really is).
+      railNotice(e.message);
+      return;
+    }
     loadThreads();
   }
   // The search: as the person types, the list is filtered by the server.
@@ -653,6 +715,8 @@
     var m = /(?:^|;\s*)ops_csrf=([^;]+)/.exec(document.cookie || '');
     return m ? decodeURIComponent(m[1]) : '';
   }
+  // The sessions of a code task: the same door, the same checks. The card of
+  // the task shows what went wrong, so a failure here is never silent.
   async function sessionsApi(method, path) {
     var opt = { method: method, credentials: 'same-origin', headers: {} };
     if (method !== 'GET') {
@@ -660,10 +724,25 @@
       opt.body = '{}';
       var c = csrfToken(); if (c) opt.headers['X-CSRF-Token'] = c;
     }
-    var r = await fetch(path, opt);
+    var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var timer = null;
+    if (ctrl) {
+      opt.signal = ctrl.signal;
+      timer = setTimeout(function () { ctrl.abort(); }, REQUEST_MS);
+    }
+    var r;
+    try {
+      r = await fetch(path, opt);
+    } catch (e) {
+      throw new Error(t(ctrl && e && e.name === 'AbortError' ? 'chat.err_timeout' : 'chat.err_network'));
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     var d = null;
-    try { d = await r.json(); } catch (e) { /* not JSON */ }
-    if (!r.ok || (d && d.ok === false)) throw new Error((d && (d.message || d.error)) || ('HTTP ' + r.status));
+    try { d = await r.json(); } catch (e) { d = null; }
+    if (!r.ok) throw new Error(t('chat.err_http', { status: r.status }));
+    if (!d) throw new Error(t('chat.err_bad_response', { status: r.status }));
+    if (d.ok === false) throw new Error(t('chat.err_request', { msg: String(d.message || d.error || '') }));
     return d;
   }
   function codeStep(e) {
@@ -975,7 +1054,14 @@
         body: JSON.stringify({ answer: answer || '', path: (c && c.path) || '',
                                source: (c && c.source) || '', conversation_id: null }),
         keepalive: true
-      }).catch(function () {});
+      }).then(function (r) {
+        // The beacon is a note for the server, not for the person: the link
+        // opens even when the server does not take the note (the status is
+        // read, so an error is not mistaken for a note).
+        if (!r.ok) return;
+      }).catch(function () {
+        // The beacon did not arrive at all: the link opens anyway.
+      });
     } catch (e) { /* an older server without the endpoint must not break the link */ }
   }
 
@@ -1022,6 +1108,11 @@
   }
 
   // ---------- sending ----------
+  // The answer comes as a stream: the page reads it while the model writes.
+  // A stream that stops without a word is a server that stopped: the watch
+  // dog gives up after a while, so the send button never stays disabled and
+  // the person is never left in front of a spinner that never ends.
+  var STREAM_STALL_MS = 60000;
   async function send(text) {
     text = (text || '').trim();
     if (!text || state.busy || !state.current) return;
@@ -1033,13 +1124,23 @@
     var body = { agent: state.current.key, message: text, team: teamMode() };
     if (state.threadId) body.thread_id = state.threadId;
     if ($('provider').value) body.provider = $('provider').value;
+    var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var stall = null;
+    function awake() {
+      if (!ctrl) return;
+      if (stall) clearTimeout(stall);
+      stall = setTimeout(function () { ctrl.abort(); }, STREAM_STALL_MS);
+    }
     try {
-      var r = await fetch('/api/chat/send', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      var opt = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+      if (ctrl) { opt.signal = ctrl.signal; awake(); }
+      var r = await fetch('/api/chat/send', opt);
       var pu = window.ProviderErrors ? await window.ProviderErrors.fromResponse(r) : null;
       if (pu) { handle(block, { type: 'error', message: window.ProviderErrors.friendly(pu) }); return; }
       if (!r.ok || !r.body) {
-        var msg = 'HTTP ' + r.status;
-        try { var d = await r.json(); msg = d.message || d.error || msg; } catch (e) { /* not JSON */ }
+        var msg = t('chat.err_http', { status: r.status });
+        try { var d = await r.json(); if (d && (d.message || d.error)) msg = d.message || d.error; }
+        catch (e) { /* the body was not JSON: the sentence of the status stays */ }
         handle(block, { type: 'error', message: msg });
         return;
       }
@@ -1047,6 +1148,7 @@
       for (;;) {
         var chunk = await reader.read();
         if (chunk.done) break;
+        awake();
         buf += dec.decode(chunk.value, { stream: true });
         var frames = buf.split('\n\n');
         buf = frames.pop() || '';
@@ -1057,8 +1159,12 @@
         });
       }
     } catch (e) {
-      handle(block, { type: 'error', message: e.message });
+      // The network died or the stream stopped: the answer says so, in the
+      // language of the person (never the text of the browser).
+      var msg = (ctrl && e && e.name === 'AbortError') ? t('chat.err_timeout') : t('chat.err_network');
+      handle(block, { type: 'error', message: msg });
     } finally {
+      if (stall) clearTimeout(stall);
       block.answerEl.classList.remove('pending');
       state.busy = false; $('send').disabled = false;
       $('input').focus();
@@ -1075,7 +1181,14 @@
   }
   async function openThread(id) {
     var data;
-    try { data = await api('/api/chat/threads/' + id); } catch (e) { return; }
+    try {
+      data = await api('/api/chat/threads/' + id);
+    } catch (e) {
+      // The conversation did not open: the column says why instead of
+      // staying empty, as if it were an empty conversation.
+      notice(e.message);
+      return;
+    }
     // `thread`, not `t`: `t` is the translation function used below.
     var thread = data.thread;
     if (!state.current || state.current.key !== thread.agent) {
@@ -1122,7 +1235,7 @@
   }
   function syncUrl() {
     var q = '?agent=' + encodeURIComponent(state.current ? state.current.key : '') + (state.threadId ? '&thread=' + state.threadId : '');
-    try { history.replaceState(null, '', '/chat' + q); } catch (e) { /* file:// */ }
+    try { history.replaceState(null, '', '/chat' + q); } catch (e) { /* file:// has no address bar */ }
     try { localStorage.setItem('chat-agent', state.current ? state.current.key : ''); } catch (e) { /* storage off */ }
   }
   function selectAgent(key) {
@@ -1200,7 +1313,7 @@
   async function exportThread() {
     var btn = $('export-md');
     if (!btn) return;
-    var title = '', turns = [];
+    var title = '', turns = [], failed = null;
     if (state.threadId) {
       try {
         var data = await api('/api/chat/threads/' + state.threadId);
@@ -1213,7 +1326,11 @@
             return m && (m.role === 'user' || m.role === 'assistant');
           });
         }
-      } catch (e) { turns = []; }
+      } catch (e) {
+        // The conversation did not come: what is on the screen is exported
+        // instead, and the button says that the file is not the whole story.
+        failed = e.message;
+      }
     }
     if (!turns.length) turns = turnsOnScreen();
     if (!turns.length) {
@@ -1221,6 +1338,7 @@
       return;
     }
     downloadMarkdown(buildThreadMarkdown(title, turns), exportFilename(title));
+    if (failed) { flash(btn, t('chat.export_partial'), 'warn', exportBack); notice(failed); return; }
     flash(btn, t('chat.export_done'), 'done', exportBack);
   }
   var exportBtn = $('export-md');
@@ -1528,8 +1646,12 @@
   setInterval(tickAges, 1000);
   async function boot() {
     var data;
-    try { data = await api('/api/chat/agents'); } catch (e) {
-      $('messages').appendChild(el('<div class="error-line">⚠ ' + esc(e.message) + '</div>'));
+    try {
+      data = await api('/api/chat/agents');
+    } catch (e) {
+      // The roster did not load: the page says what happened instead of
+      // showing an empty chat with nobody to talk to.
+      notice(e.message);
       return;
     }
     state.agents = data.agents || [];

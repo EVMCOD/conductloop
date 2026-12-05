@@ -38,8 +38,6 @@
     "importing": "Importando…",
     "exported": "{n} notas exportadas a {dir}",
     "imported": "{n} notas importadas de {dir}",
-    "error": "Error: {msg}",
-    "failed": "falló",
     "indexing_status": "Indexando…",
     "note_count_one": "{n} nota",
     "note_count_many": "{n} notas",
@@ -84,6 +82,7 @@
     "map_topics": "Temas en las notas sueltas",
     "map_empty": "Todavía no hay notas indexadas. Apunta las carpetas de arriba a tu vault y pulsa «Indexar ahora».",
     "could_not_draw_map": "No se pudo dibujar el mapa: {msg}",
+    "could_not_load_proposal": "No se pudo cargar la propuesta: {msg}",
     "ideas_returning": "Ideas que siguen apareciendo ({n})",
     "idea_notes": "{n} notas",
     "and_more": "… y {n} más",
@@ -99,6 +98,7 @@
     "links_added": "✓ {n} enlace(s) añadidos a {path}",
     "copy_lines": "Copiar las líneas",
     "copied": "✓ Copiado",
+    "copy_failed": "✗ No se pudo copiar.",
     "put_in_index": "Poner las marcadas en el índice",
     "tick_first": "Primero marca las que quieras.",
     "apply_confirm": "Esto añade {n} línea(s) a:\n{path}\n\n{names}\n\nTambién se actualizan los recuentos. ¿Aplicar?",
@@ -107,6 +107,11 @@
     "writing_map": "Escribiendo el mapa…",
     "map_written": "✓ Escrito en {path}",
     "map_unchanged": "✓ No ha cambiado nada: ya estaba al día en {path}",
-    "map_pages": " · {n} páginas ({written} escritas) en {folders}"
+    "map_pages": " · {n} páginas ({written} escritas) en {folders}",
+    "err_network": "No se pudo contactar con el servidor local.",
+    "err_timeout": "El servidor no respondió a tiempo.",
+    "err_http": "El servidor respondió con un error (HTTP {status}).",
+    "err_http_why": "El servidor respondió con un error (HTTP {status}): {msg}",
+    "err_request": "No se pudo completar la petición: {msg}"
   }
 }

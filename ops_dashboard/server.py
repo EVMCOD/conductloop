@@ -58,7 +58,10 @@ _STATIC_PAGES = {
 #
 # 'unsafe-inline' stays in script-src and style-src ONLY because these pages
 # still have inline <script> blocks, onclick= handlers and style= attributes
-# (tests/test_csp_static.py counts them and fails if a page gets more). Nothing
+# (tests/test_csp_static.py counts them and fails if a page gets more). The
+# settings page (/setup) ships no inline code of its own, but it stays here:
+# its folder picker calls the Tauri IPC (window.__TAURI_INTERNALS__.invoke),
+# and the strict policy allows no ipc: in connect-src. Nothing
 # else is open: no external origins, no eval, no frames, no plugins. `ipc:` and
 # `http://ipc.localhost` are the Tauri IPC transports used by the in-app
 # browser tab bar (window.__TAURI_INTERNALS__.invoke).

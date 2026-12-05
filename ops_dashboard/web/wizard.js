@@ -44,20 +44,53 @@
     try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
   }
 
-  // Resolves {status, data}; never throws on an HTTP error, so the caller can
-  // map it. The body of a POST never carries a key in a URL.
-  function api(method, path, body) {
+  // The one door to the server. It resolves {status, ok, data}; the body of a
+  // POST never carries a key in a URL.
+  //
+  // A request that fails (no network, or a server that does not answer) is
+  // rejected with a sentence in the language of the person: the wizard never
+  // waits forever and never fails in silence. An answer that is not a
+  // success is rejected too, and the status travels with the error, so the
+  // caller can say what it means (a passphrase that does not open the file,
+  // a key that was not accepted).
+  var REQUEST_MS = 20000;   // a request that takes longer is not coming
+  async function api(method, path, body) {
     var opt = { method: method, headers: {} };
     if (body !== undefined) {
       opt.headers['Content-Type'] = 'application/json';
       opt.body = JSON.stringify(body);
     }
     if (method !== 'GET') { var c = csrfToken(); if (c) opt.headers['X-CSRF-Token'] = c; }
-    return fetch(path, opt).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (data) {
-        return { status: r.status, data: data || {} };
-      });
-    });
+    var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var timer = null;
+    if (ctrl) {
+      opt.signal = ctrl.signal;
+      timer = setTimeout(function () { ctrl.abort(); }, REQUEST_MS);
+    }
+    var r;
+    try {
+      r = await fetch(path, opt);
+    } catch (e) {
+      throw new Error(ctrl && e && e.name === 'AbortError' ? t('wizard.err_timeout') : t('wizard.err_network'));
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    // The body of an error is not always JSON (the error page of a proxy):
+    // the parse is inside a try, so it never crashes the wizard.
+    var data = null;
+    try { data = await r.json(); } catch (e) { data = null; }
+    // The status is read here, so no caller can forget it.
+    if (!r.ok) {
+      var err = new Error(t('wizard.err_server', { status: r.status }));
+      err.status = r.status;
+      throw err;
+    }
+    if (data && data.ok === false) {
+      var refused = new Error(t('wizard.err_request', { msg: String(data.message || data.error || '') }));
+      refused.status = r.status;
+      throw refused;
+    }
+    return { status: r.status, ok: r.ok, data: data || {} };
   }
 
   function say(id, text, kind) {
@@ -105,11 +138,14 @@
   // sent, so it never has to be pasted twice.
   function loadVaultState() {
     return api('GET', '/api/credentials').then(function (r) {
-      if (r.status !== 200) return;
       var locked = r.data && r.data.keychain === false && r.data.open === false;
       var block = $('passphrase-block');
       if (block) block.hidden = !locked;
-    }, function () {});
+    }, function (e) {
+      // The state of the vault is unknown: the person is told, instead of
+      // being left waiting for a password box that may never come.
+      fail(e.message || t('wizard.err_network'));
+    });
   }
 
   function savePassphrase() {
@@ -119,19 +155,18 @@
     var btn = $('save-passphrase');
     btn.disabled = true;
     say('pass-status', '');
-    api('POST', '/api/credentials/unlock', { passphrase: value }).then(function (r) {
-      field.value = '';
-      if (r.status === 200) {
-        say('pass-status', t('wizard.pass_ok'), 'ok');
-        $('passphrase-block').hidden = true;
-      } else if (r.status === 401) {
-        say('pass-status', t('wizard.pass_bad'), 'bad');
-      } else {
-        say('pass-status', t('wizard.pass_failed'), 'bad');
-      }
-    }).catch(function () {
-      say('pass-status', t('wizard.pass_failed'), 'bad');
-    }).then(function () { btn.disabled = false; });
+    var req = api('POST', '/api/credentials/unlock', { passphrase: value });
+    field.value = '';   // the passphrase is on its way: do not keep it in the page
+    value = '';
+    req.then(function () {
+      say('pass-status', t('wizard.pass_ok'), 'ok');
+      $('passphrase-block').hidden = true;
+    }).catch(function (e) {
+      // The server did not answer, or it refused the passphrase: the person
+      // is told which of the two it was, in their language.
+      say('pass-status', e && e.status === 401 ? t('wizard.pass_bad')
+                                               : ((e && e.message) || t('wizard.pass_failed')), 'bad');
+    }).finally(function () { btn.disabled = false; });
   }
 
   function saveKey() {
@@ -145,22 +180,23 @@
     var req = api('POST', '/api/onboarding/connect', { provider: provider, api_key: value });
     field.value = '';   // the key is in flight; do not keep it in the page
     value = '';
-    req.then(function (r) {
-      if (r.status === 200) {
-        state.connected = true;
-        say('key-status', t('wizard.key_ok'), 'ok');
-        showStep(2);
-      } else if (r.status === 423) {
+    req.then(function () {
+      state.connected = true;
+      say('key-status', t('wizard.key_ok'), 'ok');
+      showStep(2);
+    }).catch(function (e) {
+      // The key was not accepted (or the server did not answer): the person
+      // is told which of the two it was, in their language.
+      var status = e && e.status;
+      if (status === 423) {
         say('key-status', t('wizard.key_locked'), 'bad');
         $('passphrase-block').hidden = false;
-      } else if (r.status === 400) {
+      } else if (status === 400) {
         say('key-status', t('wizard.key_bad'), 'bad');
       } else {
-        say('key-status', t('wizard.key_failed'), 'bad');
+        say('key-status', (e && e.message) || t('wizard.key_failed'), 'bad');
       }
-    }).catch(function () {
-      say('key-status', t('wizard.key_failed'), 'bad');
-    }).then(function () { btn.disabled = false; });
+    }).finally(function () { btn.disabled = false; });
   }
 
   // The free AI that runs on this Mac: the wizard looks for it and takes the
@@ -169,17 +205,15 @@
     var el = $('ollama-state');
     if (el) el.textContent = t('wizard.ollama_looking');
     return api('GET', '/api/onboarding/ollama').then(function (r) {
-      if (r.status !== 200) {
-        if (el) el.textContent = t('wizard.ollama_missing');
-        return null;
-      }
       if (el) {
         el.textContent = r.data.running ? t('wizard.ollama_running') : t('wizard.ollama_missing');
       }
       $('connect-ollama').disabled = !r.data.running;
       return r.data;
-    }, function () {
-      if (el) el.textContent = t('wizard.ollama_missing');
+    }, function (e) {
+      // The server is not there: the line says so, in the language of the
+      // person (and not "Ollama is missing", which would be a wrong guess).
+      if (el) el.textContent = (e && e.message) || t('wizard.err_network');
       return null;
     });
   }
@@ -188,40 +222,28 @@
     var btn = $('connect-ollama');
     btn.disabled = true;
     say('ollama-status', '');
-    api('POST', '/api/onboarding/connect', { provider: 'ollama' }).then(function (r) {
-      if (r.status === 200) {
-        state.connected = true;
-        say('ollama-status', t('wizard.ollama_ok'), 'ok');
-        showStep(2);
-      } else {
-        say('ollama-status', t('wizard.ollama_failed'), 'bad');
-        btn.disabled = false;
-      }
-    }).catch(function () {
-      say('ollama-status', t('wizard.ollama_failed'), 'bad');
-      btn.disabled = false;
-    });
+    api('POST', '/api/onboarding/connect', { provider: 'ollama' }).then(function () {
+      state.connected = true;
+      say('ollama-status', t('wizard.ollama_ok'), 'ok');
+      showStep(2);
+    }).catch(function (e) {
+      say('ollama-status', (e && e.message) || t('wizard.ollama_failed'), 'bad');
+    }).finally(function () { btn.disabled = false; });
   }
 
   // The sample data: the product with fictional notes, no key and no folder.
   function tryDemo() {
     var btn = $('opt-demo');
     btn.disabled = true;
-    api('POST', '/api/onboarding/demo', { lang: chosenLocale() }).then(function (r) {
-      if (r.status !== 200) {
-        fail(t('wizard.demo_failed'));
-        btn.disabled = false;
-        return;
-      }
+    api('POST', '/api/onboarding/demo', { lang: chosenLocale() }).then(function () {
       state.demo = true;
       // The guide has done its job: the sample notes are the workspace now,
       // and the wizard must not grab the user on every launch.
       api('POST', '/api/onboarding/complete', {}).then(function () { showStep(3); },
                                                         function () { showStep(3); });
-    }, function () {
-      fail(t('wizard.demo_failed'));
-      btn.disabled = false;
-    });
+    }).catch(function (e) {
+      fail((e && e.message) || t('wizard.demo_failed'));
+    }).finally(function () { btn.disabled = false; });
   }
 
   // ---------- step 2: the notes ----------
@@ -255,9 +277,12 @@
 
   function loadVaults() {
     return api('GET', '/api/onboarding/vaults').then(function (r) {
-      if (r.status !== 200) return;
       renderVaults(r.data.vaults || []);
-    }, function () {});
+    }, function (e) {
+      // The folders did not come: the person is told (the step can still be
+      // done by typing the path).
+      fail(e.message || t('wizard.err_network'));
+    });
   }
 
   function saveNotes() {
@@ -270,10 +295,7 @@
       var folders = (cur.data.index_folders || []).slice();
       if (folders.indexOf(folder) < 0) folders.push(folder);
       return api('POST', '/api/library', { index_folders: folders });
-    }).then(function (r) {
-      // A folder that is not there comes back as an error: the step stays
-      // open, with this file's own words.
-      if (r.status !== 200) throw new Error('not saved');
+    }).then(function () {
       // The person's own notes replace the sample ones: two sets of notes in
       // one workspace would make every answer half fiction.
       var clear = state.demo ? api('POST', '/api/onboarding/demo/clear', {}) : Promise.resolve();
@@ -281,8 +303,11 @@
     }).then(function () {
       say('notes-status', t('wizard.notes_ok'), 'ok');
       showStep(3);
-    }).catch(function () {
-      say('notes-status', t('wizard.notes_bad'), 'bad');
+    }).catch(function (e) {
+      // The failure is said in the language of the person.
+      say('notes-status', (e && e.message) || t('wizard.notes_bad'), 'bad');
+    }).finally(function () {
+      // The button comes back: a failure never leaves the step stuck.
       btn.disabled = false;
     });
   }

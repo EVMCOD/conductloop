@@ -38,8 +38,6 @@
     "importing": "Importing…",
     "exported": "Exported {n} notes to {dir}",
     "imported": "Imported {n} notes from {dir}",
-    "error": "Error: {msg}",
-    "failed": "failed",
     "indexing_status": "Indexing…",
     "note_count_one": "{n} note",
     "note_count_many": "{n} notes",
@@ -84,6 +82,7 @@
     "map_topics": "Themes in the loose notes",
     "map_empty": "No notes indexed yet. Point the folders above at your vault and press “Index now”.",
     "could_not_draw_map": "Could not draw the map: {msg}",
+    "could_not_load_proposal": "Could not load the proposal: {msg}",
     "ideas_returning": "Ideas that keep coming back ({n})",
     "idea_notes": "{n} notes",
     "and_more": "… and {n} more",
@@ -99,6 +98,7 @@
     "links_added": "✓ {n} link(s) added to {path}",
     "copy_lines": "Copy the lines",
     "copied": "✓ Copied",
+    "copy_failed": "✗ Could not copy.",
     "put_in_index": "Put the ticked ones in the index",
     "tick_first": "Tick the ones you want first.",
     "apply_confirm": "This adds {n} line(s) to:\n{path}\n\n{names}\n\nThe counts are updated too. Apply?",
@@ -107,6 +107,11 @@
     "writing_map": "Writing the map…",
     "map_written": "✓ Written to {path}",
     "map_unchanged": "✓ Nothing changed — already up to date at {path}",
-    "map_pages": " · {n} pages ({written} written) in {folders}"
+    "map_pages": " · {n} pages ({written} written) in {folders}",
+    "err_network": "Could not reach the local server.",
+    "err_timeout": "The server did not answer in time.",
+    "err_http": "The server answered with an error (HTTP {status}).",
+    "err_http_why": "The server answered with an error (HTTP {status}): {msg}",
+    "err_request": "The request could not be completed: {msg}"
   }
 }

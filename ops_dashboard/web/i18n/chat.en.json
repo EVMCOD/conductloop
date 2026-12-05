@@ -97,6 +97,7 @@
     "export_md": "Export .md",
     "export_done": "Exported",
     "export_empty": "Nothing to export",
+    "export_partial": "Exported what is on the screen",
     "export_date": "Date",
     "export_you": "You",
     "export_assistant": "Assistant",
@@ -131,6 +132,11 @@
     "shortcut_templates": "Open the prompt templates",
     "shortcut_palette": "Open the command palette",
     "shortcut_escape": "Close what is open and go back to the message box",
-    "shortcut_send": "Send the message (Shift+Enter for a new line)"
+    "shortcut_send": "Send the message (Shift+Enter for a new line)",
+    "err_network": "Could not reach the local server.",
+    "err_timeout": "The server did not answer in time.",
+    "err_http": "The server answered with an error (HTTP {status}).",
+    "err_bad_response": "Unexpected answer from the server (HTTP {status}).",
+    "err_request": "The request could not be completed: {msg}"
   }
 }

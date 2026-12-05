@@ -75,9 +75,31 @@
 
   function hide() { var el = document.getElementById('byok-banner'); if (el) el.remove(); }
 
-  function post(path, body) {
-    return fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify(body || {})}).then(function (r) { return r.json(); });
+  // The one request that changes something: the answer is checked before it
+  // is used, and a body that is not JSON is not a crash. A server that does
+  // not answer comes back as nothing: the banner says so.
+  async function post(path, body) {
+    var r;
+    try {
+      r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify(body || {}) });
+    } catch (e) {
+      return null;      // the server is not there: the banner says so
+    }
+    if (!r.ok) return null;
+    try { return await r.json(); } catch (e) { return null; }
+  }
+
+  // The state of the keys: the notice is shown only when the server says so.
+  // A server that does not answer shows no notice at all.
+  async function keysStatus() {
+    try {
+      var r = await fetch('/api/brain/keys/status');
+      if (!r.ok) return null;
+      try { return await r.json(); } catch (e) { return null; }
+    } catch (e) {
+      return null;      // the server is not there: no notice, no error
+    }
   }
 
   function render(st) {
@@ -101,8 +123,7 @@
   }
 
   function start() {
-    fetch('/api/brain/keys/status').then(function (r) { return r.ok ? r.json() : null; })
-      .then(render, function () {});
+    keysStatus().then(render);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();

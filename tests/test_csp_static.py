@@ -65,7 +65,6 @@ LEGACY_INLINE = {
     "pair.html": (1, 0, 9, 1),
     "runs.html": (1, 1, 9, 1),
     "servers.html": (1, 0, 3, 1),
-    "setup.html": (1, 0, 2, 1),
     "status.html": (1, 0, 0, 1),
     "tour.html": (0, 0, 0, 1),
 }

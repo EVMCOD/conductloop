@@ -99,6 +99,15 @@ def confirm_css(handler) -> None:
     handler._send(200, body, "text/css; charset=utf-8")
 
 
+@router.get("/setup.css")
+def setup_css(handler) -> None:
+    """The styles of the settings page (web/setup.html). They were inline in
+    the page; now the page ships no inline code at all."""
+    with open(os.path.join(_WEB_DIR, "setup.css"), "rb") as fh:
+        body = fh.read()
+    handler._send(200, body, "text/css; charset=utf-8")
+
+
 # The health check and the stats moved to their own module (task #30): the
 # group is in routes_health.py, imported above with the other route modules.
 

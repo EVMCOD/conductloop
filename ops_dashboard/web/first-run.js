@@ -11,8 +11,21 @@
   'use strict';
   var p = window.location.pathname;
   if (p !== '/' && p !== '/index.html') return;
-  fetch('/api/onboarding/state', { headers: { 'Accept': 'application/json' } })
-    .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (s) { if (s && s.fresh === true) window.location.replace('/wizard'); })
-    .catch(function () {});
+  // The state of the onboarding, asked once. The answer is checked before it
+  // is used, and a body that is not JSON is not a crash: the probe is a
+  // comfort, not a promise to the person.
+  async function onboardingState() {
+    try {
+      var r = await fetch('/api/onboarding/state', { headers: { 'Accept': 'application/json' } });
+      if (!r.ok) return null;
+      try { return await r.json(); } catch (e) { return null; }
+    } catch (e) {
+      // The server is not there: the dashboard stays as it is.
+      return null;
+    }
+  }
+
+  onboardingState().then(function (s) {
+    if (s && s.fresh === true) window.location.replace('/wizard');
+  });
 })();

@@ -59,6 +59,10 @@
     "step3_3": "El chat empieza con tres botones: resume mis notas, organiza mi semana y qué puedo hacer contigo.",
     "to_chat": "Empezar a chatear",
     "open_settings": "Abrir Ajustes",
-    "demo_failed": "No se pudieron cargar los datos de ejemplo."
+    "demo_failed": "No se pudieron cargar los datos de ejemplo.",
+    "err_network": "No se pudo contactar con el servidor local.",
+    "err_timeout": "El servidor no respondió a tiempo.",
+    "err_server": "El servidor respondió con un error (HTTP {status}).",
+    "err_request": "No se pudo completar la petición: {msg}"
   }
 }

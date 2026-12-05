@@ -82,12 +82,33 @@
     (actions || []).forEach(function (a) { el.appendChild(a); });
   }
 
-  function post(path) {
+  // The one request that changes something: the answer is checked before it
+  // is used, and a body that is not JSON is not a crash. A server that does
+  // not answer comes back as nothing: the banner says so.
+  async function post(path) {
     var headers = { 'Content-Type': 'application/json' };
     var c = csrfToken();
     if (c) headers['X-CSRF-Token'] = c;
-    return fetch(path, { method: 'POST', headers: headers, body: '{}' })
-      .then(function (r) { return r.json().catch(function () { return {}; }); });
+    var r;
+    try {
+      r = await fetch(path, { method: 'POST', headers: headers, body: '{}' });
+    } catch (e) {
+      return null;      // the server is not there: the banner says so
+    }
+    if (!r.ok) return null;
+    try { return await r.json(); } catch (e) { return null; }
+  }
+
+  // The state of the onboarding: the sample notice is shown only when the
+  // server says so. A server that does not answer shows no notice at all.
+  async function onboardingState() {
+    try {
+      var r = await fetch('/api/onboarding/state', { headers: { 'Accept': 'application/json' } });
+      if (!r.ok) return null;
+      try { return await r.json(); } catch (e) { return null; }
+    } catch (e) {
+      return null;      // the server is not there: no notice, no error
+    }
   }
 
   function removeSample() {
@@ -116,14 +137,10 @@
   }
 
   function start() {
-    fetch('/api/onboarding/state', { headers: { 'Accept': 'application/json' } })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(render, function () {});
+    onboardingState().then(render);
     // The person can change the language from the app; the notice follows.
     window.addEventListener('localechange', function () {
-      fetch('/api/onboarding/state', { headers: { 'Accept': 'application/json' } })
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(render, function () {});
+      onboardingState().then(render);
     });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

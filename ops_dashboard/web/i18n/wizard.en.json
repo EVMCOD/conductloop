@@ -59,6 +59,10 @@
     "step3_3": "The chat opens with three buttons: summarise your notes, plan your week, and what can I do for you.",
     "to_chat": "Start chatting",
     "open_settings": "Open Settings",
-    "demo_failed": "The sample notes could not be loaded."
+    "demo_failed": "The sample notes could not be loaded.",
+    "err_network": "Could not reach the local server.",
+    "err_timeout": "The server did not answer in time.",
+    "err_server": "The server answered with an error (HTTP {status}).",
+    "err_request": "The request could not be completed: {msg}"
   }
 }
