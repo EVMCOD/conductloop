@@ -1653,6 +1653,16 @@ from .db_revenue import (  # noqa: E402,F401
     update_revenue_source,
 )
 
+# The local Mini-CRM (task #76). Re-exported so `db.<name>` keeps working.
+from .db_leads import (  # noqa: E402,F401
+    create_lead,
+    delete_lead,
+    get_lead,
+    lead_counts,
+    list_leads,
+    update_lead,
+)
+
 # Moved to db_sentry.py (2026-07-20). Re-exported so `db.<name>` keeps working.
 from .db_sentry import (  # noqa: E402,F401
     add_sentry_project,

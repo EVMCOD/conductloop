@@ -1,0 +1,204 @@
+"""The local Mini-CRM (/leads): the prospects and their outreach.
+
+Local only, like the rest of the local data: the list of the prospects is
+the owner's own pipeline, it never has to be reachable from another machine,
+and it says who the owner is looking for. A remote request gets 403
+``{"ok": false, "error": "local_only"}``.
+
+The API:
+
+* ``GET /api/leads`` — the leads, with an optional ``?status=`` and ``?q=``,
+  and the counts the page shows;
+* ``POST /api/leads`` — capture a lead (the name is required);
+* ``PATCH /api/leads/<id>`` — change a lead, or move it along the workflow;
+* ``DELETE /api/leads/<id>`` — remove it.
+
+The page (``/leads``) ships no inline code: the script is ``leads.js`` and
+the styles are ``leads.css``, so it is served with the strict policy of the
+other pages that do the same (script-src 'self', style-src 'self').
+"""
+from __future__ import annotations
+
+import functools
+import os
+from collections.abc import Callable
+
+from . import db_leads
+from .db_leads import STATUSES as LEAD_STATUSES
+from .routes_learning import PAGE_CSP, _body, _err, _qs, _send_json
+from .routing import router
+
+_WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
+
+
+def _local_only(fn: Callable) -> Callable:
+    """The gate of the local pages: only this machine reads the pipeline."""
+
+    @functools.wraps(fn)
+    def wrapper(handler, **kwargs) -> None:
+        if not handler._is_local():
+            _err(handler, 403, "local_only", "the leads are only available on this Mac")
+            return
+        fn(handler, **kwargs)
+
+    return wrapper
+
+
+def _lead_id(handler, raw: str) -> int | None:
+    """The id of a lead, or the answer that says it is not one.
+
+    Returns None when the id is not a number: the answer has already been
+    sent, so the caller only has to stop.
+    """
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        _err(handler, 400, "bad_id", "id must be an integer")
+        return None
+
+
+def _text(value: object) -> str:
+    """A field of a lead as text: never None, never a dict."""
+    if value is None:
+        return ""
+    if isinstance(value, (str, int, float)):
+        return str(value)
+    return ""
+
+
+# ── the API ────────────────────────────────────────────────────────────────
+
+@router.get("/api/leads")
+@_local_only
+def leads_list(handler) -> None:
+    """GET /api/leads — the leads of the pipeline, newest first.
+
+    ``?status=`` narrows the list to one state of the workflow and ``?q=``
+    searches the name, the company, the email, the site, the fit and the
+    notes. The counts are of every lead there is: they are the summary of
+    the page, the list below is what was asked for.
+    """
+    qs = _qs(handler)
+    status = (qs.get("status") or [None])[0]
+    q = (qs.get("q") or [None])[0]
+    if status and status not in LEAD_STATUSES:
+        _err(handler, 400, "bad_status", f"status must be one of {', '.join(LEAD_STATUSES)}")
+        return
+    rows = db_leads.list_leads(status=status or None, q=(q or "").strip() or None)
+    _send_json(handler, 200, {"ok": True, "leads": rows, "counts": db_leads.lead_counts()})
+
+
+@router.post("/api/leads")
+@_local_only
+def leads_create(handler) -> None:
+    """POST /api/leads — capture a lead. Answers 201 with the new row.
+
+    The name is required (400 without it) and the state has to be one of the
+    workflow (400 with a state that is not).
+    """
+    data = _body(handler)
+    if data is None:
+        return
+    name = _text(data.get("name")).strip()
+    if not name:
+        _err(handler, 400, "name_required", "name is required")
+        return
+    status = _text(data.get("status")).strip() or "new"
+    if status not in LEAD_STATUSES:
+        _err(handler, 400, "bad_status", f"status must be one of {', '.join(LEAD_STATUSES)}")
+        return
+    try:
+        lead_id = db_leads.create_lead(
+            name,
+            company=_text(data.get("company")),
+            email=_text(data.get("email")),
+            website=_text(data.get("website")),
+            icp_fit=_text(data.get("icp_fit")),
+            notes=_text(data.get("notes")),
+            draft_subject=_text(data.get("draft_subject")),
+            draft_body=_text(data.get("draft_body")),
+            status=status,
+            source=_text(data.get("source")).strip() or "manual",
+        )
+    except ValueError as exc:
+        _err(handler, 400, "bad_request", str(exc))
+        return
+    _send_json(handler, 201, {"ok": True, "lead": db_leads.get_lead(lead_id)})
+
+
+@router.patch("/api/leads/<lead_id>")
+@_local_only
+def leads_update(handler, lead_id: str) -> None:
+    """PATCH /api/leads/<id> — change a lead, or move it along the workflow.
+
+    Only the known fields are written; a state that is not part of the
+    workflow is refused with a 400, and a lead that does not exist is a 404.
+    """
+    lid = _lead_id(handler, lead_id)
+    if lid is None:
+        return
+    if not db_leads.get_lead(lid):
+        _err(handler, 404, "not_found", "no such lead")
+        return
+    data = _body(handler)
+    if data is None:
+        return
+    fields = {key: value for key, value in data.items() if key in db_leads.FIELDS}
+    if "status" in fields:
+        status = _text(fields["status"]).strip()
+        if status not in LEAD_STATUSES:
+            _err(handler, 400, "bad_status", f"status must be one of {', '.join(LEAD_STATUSES)}")
+            return
+        fields["status"] = status
+    if not fields:
+        _err(handler, 400, "bad_request", "nothing to update")
+        return
+    try:
+        ok = db_leads.update_lead(lid, **fields)
+    except ValueError as exc:
+        _err(handler, 400, "bad_request", str(exc))
+        return
+    if not ok:
+        _err(handler, 404, "not_found", "no such lead")
+        return
+    _send_json(handler, 200, {"ok": True, "lead": db_leads.get_lead(lid)})
+
+
+@router.delete("/api/leads/<lead_id>")
+@_local_only
+def leads_delete(handler, lead_id: str) -> None:
+    """DELETE /api/leads/<id> — remove a lead. 404 when there is none."""
+    lid = _lead_id(handler, lead_id)
+    if lid is None:
+        return
+    if not db_leads.delete_lead(lid):
+        _err(handler, 404, "not_found", "no such lead")
+        return
+    _send_json(handler, 200, {"ok": True})
+
+
+# ── the page (/leads) ──────────────────────────────────────────────────────
+# The page ships no inline code: the script is leads.js and the styles are
+# leads.css. So it is served with the strict policy of the other pages that
+# do the same (script-src 'self', style-src 'self'): no inline script, no
+# inline style, no event handler. The data comes from the API above.
+
+
+def _serve_web(name: str, ctype: str, headers: dict | None = None) -> Callable:
+    def serve(handler) -> None:
+        try:
+            with open(os.path.join(_WEB_DIR, name), "rb") as fh:
+                body = fh.read()
+        except OSError:
+            handler._send(404, b"not found", "text/plain")
+            return
+        handler._send(200, body, ctype, headers or None)
+
+    serve.__name__ = "serve_" + name.replace(".", "_").replace("-", "_")
+    return serve
+
+
+router.add("GET", "/leads", _serve_web("leads.html", "text/html; charset=utf-8",
+                                       {"Content-Security-Policy": PAGE_CSP}))
+router.add("GET", "/leads.css", _serve_web("leads.css", "text/css; charset=utf-8"))
+router.add("GET", "/leads.js", _serve_web("leads.js", "text/javascript; charset=utf-8"))

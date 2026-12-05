@@ -102,7 +102,8 @@
       ['view', 'skills', 'sidebar.skills', 'Skills', 'bolt', { hint: '⌘6' }],
       ['view', 'decisions', 'sidebar.decisions', 'Decisions', 'flag'],
       ['view', 'todos', 'sidebar.code_todos', 'Code TODOs', 'code', { hint: '⌘=' }],
-      ['link', '/learning', 'nav.learning', 'Learning', 'book']
+      ['link', '/learning', 'nav.learning', 'Learning', 'book'],
+      ['link', '/leads', 'nav.leads', 'Leads', 'card']
     ]],
     ['sidebar.section_boardroom', 'Boardroom', 'landmark', [
       ['link', '/boardroom', 'sidebar.boardroom', 'Boardroom', 'landmark', { badge: 'boardroom-badge' }],
@@ -323,6 +324,7 @@
     { group: 'views', icon: 'chat', key: 'command_palette.view_chat', label: 'Chat', words: 'chat conversations', href: '/chat' },
     { group: 'views', icon: 'sessions', key: 'command_palette.view_sessions', label: 'Sessions', words: 'sessions', href: '/sessions' },
     { group: 'views', icon: 'book', key: 'command_palette.view_learning', label: 'Learning', words: 'learning', href: '/learning' },
+    { group: 'views', icon: 'card', key: 'command_palette.view_leads', label: 'Leads', words: 'leads prospects crm pipeline', href: '/leads' },
     { group: 'views', icon: 'folder', key: 'command_palette.view_projects', label: 'Projects', words: 'projects dashboard', href: '/' },
     { group: 'views', icon: 'sparkle', key: 'command_palette.view_wizard', label: 'Setup wizard', words: 'wizard setup start', href: '/wizard' },
     { group: 'views', icon: 'gear', key: 'command_palette.view_settings', label: 'Settings', words: 'settings setup configuration', href: '/setup' },

@@ -1596,3 +1596,42 @@ def _mig_48_chat_threads_pinned(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((48, "chat_threads.pinned: the conversations the owner keeps at hand",
                     _mig_48_chat_threads_pinned))
+
+
+# ── 49: the local Mini-CRM (task #76) ─────────────────────────────────────
+def _mig_49_leads(conn: sqlite3.Connection) -> None:
+    """The table of the prospects: the local Mini-CRM (/leads).
+
+    One row per lead: who it is, where to find it, how well it fits the ICP
+    and where it is in the outreach workflow. The workflow of a lead is
+    ``new -> draft_ready -> approved -> sent -> replied``, plus
+    ``dismissed`` for the ones that are written off.
+
+    The row keeps the draft of the outreach (``draft_subject`` and
+    ``draft_body``) next to the prospect, so the draft can be written, read
+    and approved without leaving the machine.
+
+    Additive and safe: the table is created here and nowhere else, so a
+    machine that never had a prospect simply gets an empty table.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS leads ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  name TEXT NOT NULL,"
+        "  company TEXT DEFAULT '',"
+        "  email TEXT DEFAULT '',"
+        "  website TEXT DEFAULT '',"
+        "  icp_fit TEXT DEFAULT '',"
+        "  notes TEXT DEFAULT '',"
+        "  draft_subject TEXT DEFAULT '',"
+        "  draft_body TEXT DEFAULT '',"
+        "  status TEXT NOT NULL DEFAULT 'new',"
+        "  source TEXT DEFAULT 'manual',"
+        "  created_at INTEGER NOT NULL,"
+        "  updated_at INTEGER NOT NULL)"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status, created_at)")
+
+
+MIGRATIONS.append((49, "leads: the local Mini-CRM (the prospects and their outreach)",
+                    _mig_49_leads))

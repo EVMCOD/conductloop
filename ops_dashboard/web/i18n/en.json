@@ -171,7 +171,8 @@
     "jobs": "Jobs",
     "setup": "Setup",
     "connectors": "Connectors",
-    "channels": "Channels"
+    "channels": "Channels",
+    "leads": "Leads"
   },
   "command_palette": {
     "open": "Command palette",
@@ -200,7 +201,8 @@
     "closed_sessions": "{n} idle sessions closed",
     "no_idle_sessions": "There was no idle session to close",
     "close_idle_failed": "The idle sessions could not be closed",
-    "search_failed": "The chats could not be searched"
+    "search_failed": "The chats could not be searched",
+    "view_leads": "Leads"
   },
   "tree": {
     "to_do": "To do",

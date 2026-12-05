@@ -1,0 +1,193 @@
+"""The leads of the local Mini-CRM (task #76).
+
+A lead is a prospect: who it is, where to find it, how well it fits the ICP
+and where it is in the outreach workflow. The rows live in this machine and
+nowhere else — nothing is sent to anybody until the owner approves it.
+
+The workflow of a lead, from the moment it is captured to the moment it is
+written off::
+
+    new -> draft_ready -> approved -> sent -> replied
+                                  \\-> dismissed
+
+Every statement here is parameterized: the values travel as ``?`` parameters
+and never as text inside the SQL, so nothing a person types can become part
+of a query.
+
+The helpers are the whole life cycle of a row: ``create_lead`` captures it,
+``list_leads`` shows it (filtered by state and searched by text), ``get_lead``
+reads one, ``update_lead`` moves it along the workflow, ``delete_lead``
+removes it and ``lead_counts`` gives the numbers the page shows.
+
+Split out of ``db.py``. ``db.py`` re-exports the names, so a caller that
+reaches for ``db.list_leads`` keeps working.
+"""
+from __future__ import annotations
+
+import sqlite3
+import time
+from contextlib import AbstractContextManager
+
+# The states a lead walks through: the five of the workflow and the way out.
+STATUSES: tuple[str, ...] = ("new", "draft_ready", "approved", "sent", "replied", "dismissed")
+
+# The columns a caller may write. Anything else is ignored, so a key that is
+# not a column of the table never reaches the SQL.
+FIELDS: tuple[str, ...] = (
+    "name", "company", "email", "website", "icp_fit", "notes",
+    "draft_subject", "draft_body", "status", "source",
+)
+
+# The columns the search looks at: the things that tell one prospect from
+# another.
+_SEARCH_COLUMNS = ("name", "company", "email", "website", "icp_fit", "notes")
+
+
+def _conn() -> AbstractContextManager[sqlite3.Connection]:
+    """The connection context manager of ``db.py``.
+
+    Imported lazily, on purpose: ``db.py`` re-exports the helpers of this
+    module, so a module-level import here would be circular — importing this
+    module first would leave ``db.py`` importing names that do not exist yet.
+    """
+    from ops_dashboard import db as _dbmod
+
+    return _dbmod.db()
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+def _like(term: str) -> str:
+    """The pattern of a search: the term between two wildcards.
+
+    The wildcards of the term itself are escaped, so a search for "50%"
+    looks for a percent sign and not for everything.
+    """
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def _check_status(status: str) -> str:
+    """The state of the workflow, or the error that says it is not one."""
+    if status not in STATUSES:
+        raise ValueError(f"status must be one of {', '.join(STATUSES)}")
+    return status
+
+
+def list_leads(*, status: str | None = None, q: str | None = None, limit: int = 200) -> list[dict]:
+    """The leads of the CRM, newest first.
+
+    ``status`` narrows the list to one state of the workflow; ``q`` searches
+    the name, the company, the email, the site, the fit and the notes.
+    """
+    sql = "SELECT * FROM leads"
+    clauses: list[str] = []
+    params: list = []
+    if status:
+        clauses.append("status = ?")
+        params.append(status)
+    if q:
+        pattern = _like(q.strip())
+        clauses.append(
+            "(" + " OR ".join(f"{col} LIKE ? ESCAPE '\\'" for col in _SEARCH_COLUMNS) + ")"
+        )
+        params.extend([pattern] * len(_SEARCH_COLUMNS))
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
+    params.append(int(limit))
+    with _conn() as conn:
+        rows = conn.execute(sql, params).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_lead(lead_id: int) -> dict | None:
+    """One lead, or None when there is no row with that id."""
+    with _conn() as conn:
+        row = conn.execute("SELECT * FROM leads WHERE id = ?", (int(lead_id),)).fetchone()
+    return dict(row) if row else None
+
+
+def create_lead(
+    name: str,
+    *,
+    company: str = "",
+    email: str = "",
+    website: str = "",
+    icp_fit: str = "",
+    notes: str = "",
+    draft_subject: str = "",
+    draft_body: str = "",
+    status: str = "new",
+    source: str = "manual",
+) -> int:
+    """Capture a lead. Returns its new id.
+
+    The name is the one thing a lead cannot do without, and the state has to
+    be one of the workflow: both are refused with a ValueError, so the caller
+    answers 400 instead of writing a row nobody can read.
+    """
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("name is required")
+    status = _check_status(status)
+    now = _now()
+    with _conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO leads (name, company, email, website, icp_fit, notes, draft_subject, "
+            "draft_body, status, source, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (name, company, email, website, icp_fit, notes, draft_subject, draft_body,
+             status, source, now, now),
+        )
+        return int(cur.lastrowid or 0)
+
+
+def update_lead(lead_id: int, **fields) -> bool:
+    """Change a lead. Returns True if a row was updated.
+
+    Only the known columns are written: an unknown key is ignored, so a
+    caller cannot push a column that does not exist into the query. The state
+    is checked before it is written — a state that is not part of the
+    workflow is refused (ValueError) and the row is left as it was.
+    """
+    if not fields:
+        return False
+    sets: list[str] = []
+    params: list = []
+    for key, value in fields.items():
+        if key not in FIELDS:
+            continue
+        if key == "status":
+            value = _check_status(value)
+        sets.append(f"{key} = ?")
+        params.append(value)
+    if not sets:
+        return False
+    sets.append("updated_at = ?")
+    params.append(_now())
+    params.append(int(lead_id))
+    with _conn() as conn:
+        cur = conn.execute(f"UPDATE leads SET {', '.join(sets)} WHERE id = ?", params)
+        return cur.rowcount > 0
+
+
+def delete_lead(lead_id: int) -> bool:
+    """Remove a lead. Returns True if a row was removed."""
+    with _conn() as conn:
+        cur = conn.execute("DELETE FROM leads WHERE id = ?", (int(lead_id),))
+        return cur.rowcount > 0
+
+
+def lead_counts() -> dict:
+    """How many leads there are, by state of the workflow, and in total."""
+    counts: dict[str, int] = {status: 0 for status in STATUSES}
+    with _conn() as conn:
+        rows = conn.execute("SELECT status, COUNT(*) AS c FROM leads GROUP BY status").fetchall()
+        total = int(conn.execute("SELECT COUNT(*) AS c FROM leads").fetchone()["c"])
+    for row in rows:
+        counts[str(row["status"])] = int(row["c"])
+    counts["total"] = total
+    return counts

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="/toast.js"></script>
+  <script src="/csrf.js" defer></script>
+  <script src="/i18n.js" data-i18n-pages="leads" defer></script>
+  <script src="/locale-switch.js" data-locale-switch="#controls" defer></script>
+  <script src="/leads.js" defer></script>
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/leads.css">
+  <meta charset="utf-8" />
+<link rel="icon" href="data:," />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title data-i18n="leads.doc_title">Leads — ConductLoop</title>
+</head>
+<body>
+<script src="/appearance.js"></script>
+<script src="/app-nav.js"></script>
+  <div class="wrap">
+    <h1><span data-i18n="leads.title">Leads</span></h1>
+    <p class="sub"><span data-i18n="leads.sub">Your prospect list. Everything stays on this computer, and nobody is contacted until you approve the outreach.</span></p>
+    <div id="controls" class="controls"><a href="/" data-i18n="leads.nav_home">Dashboard</a><a href="/leads" data-i18n="leads.nav_leads">Leads</a><a href="/agents" data-i18n="leads.nav_agents">Agents</a></div>
+
+    <div class="card">
+      <strong class="card-title" data-i18n="leads.your_leads">Your leads</strong>
+      <!-- A compact bar: how many leads there are and how many of them are
+           at each step of the workflow. -->
+      <div class="summary-bar" id="lead-summary">
+        <div class="stat" data-stat="total">
+          <span class="stat-value" id="stat-total">0</span>
+          <span class="stat-label" data-i18n="leads.stat_total">Total</span>
+        </div>
+        <div class="stat" data-stat="new">
+          <span class="stat-value" id="stat-new">0</span>
+          <span class="stat-label" data-i18n="leads.stat_new">New</span>
+        </div>
+        <div class="stat" data-stat="draft_ready">
+          <span class="stat-value" id="stat-draft_ready">0</span>
+          <span class="stat-label" data-i18n="leads.stat_draft_ready">Draft ready</span>
+        </div>
+        <div class="stat" data-stat="approved">
+          <span class="stat-value" id="stat-approved">0</span>
+          <span class="stat-label" data-i18n="leads.stat_approved">Approved</span>
+        </div>
+        <div class="stat" data-stat="sent">
+          <span class="stat-value" id="stat-sent">0</span>
+          <span class="stat-label" data-i18n="leads.stat_sent">Sent</span>
+        </div>
+        <div class="stat" data-stat="replied">
+          <span class="stat-value" id="stat-replied">0</span>
+          <span class="stat-label" data-i18n="leads.stat_replied">Replied</span>
+        </div>
+      </div>
+      <!-- The quick filter of the page: the pills and the search narrow the
+           list that is already loaded. Nothing is asked to the server. -->
+      <div class="filters" id="lead-filters" role="group" aria-label="Filter leads"
+           data-i18n-label="leads.filter_label">
+        <button type="button" class="filter" data-filter="all" aria-pressed="true" data-i18n="leads.filter_all">All</button>
+        <button type="button" class="filter" data-filter="new" aria-pressed="false" data-i18n="leads.filter_new">New</button>
+        <button type="button" class="filter" data-filter="draft_ready" aria-pressed="false" data-i18n="leads.filter_draft_ready">Draft ready</button>
+        <button type="button" class="filter" data-filter="approved" aria-pressed="false" data-i18n="leads.filter_approved">Approved</button>
+        <button type="button" class="filter" data-filter="sent" aria-pressed="false" data-i18n="leads.filter_sent">Sent</button>
+        <button type="button" class="filter" data-filter="replied" aria-pressed="false" data-i18n="leads.filter_replied">Replied</button>
+        <button type="button" class="filter" data-filter="dismissed" aria-pressed="false" data-i18n="leads.filter_dismissed">Dismissed</button>
+        <input type="search" id="lead-search" class="lead-search" autocomplete="off"
+               aria-label="Search leads" data-i18n-label="leads.search_label"
+               data-i18n-ph="leads.search_ph" placeholder="Search by name, company, email or website" />
+      </div>
+      <div id="list" class="list-box"><span class="hint" data-i18n="leads.loading">Loading…</span></div>
+      <!-- The empty state of the filter: nothing matched, and the way back. -->
+      <div id="no-match" class="empty" hidden>
+        <p class="hint" data-i18n="leads.no_match">No lead matches this filter.</p>
+        <button type="button" class="ghost" id="reset-filters" data-i18n="leads.reset_filters">Reset filters</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong class="card-title" data-i18n="leads.add_lead">Add lead</strong>
+      <label data-i18n="leads.name">Name</label>
+      <input id="name" placeholder="e.g. Alex Turner" data-i18n-ph="leads.name_ph" />
+      <div class="two">
+        <div><label data-i18n="leads.company">Company</label><input id="company" placeholder="e.g. Northwind" data-i18n-ph="leads.company_ph" /></div>
+        <div><label data-i18n="leads.email">Email</label><input id="email" type="email" placeholder="alex@northwind.example" data-i18n-ph="leads.email_ph" /></div>
+      </div>
+      <label data-i18n="leads.website">Website</label>
+      <input id="website" placeholder="https://northwind.example" data-i18n-ph="leads.website_ph" />
+      <label><span data-i18n="leads.icp_fit">ICP fit</span> <span class="soft" data-i18n="leads.icp_fit_hint">(why this prospect)</span></label>
+      <input id="icp_fit" placeholder="e.g. 200 people, runs the same stack" data-i18n-ph="leads.icp_fit_ph" />
+      <label data-i18n="leads.notes">Notes</label>
+      <textarea id="notes" rows="2" placeholder="What you know about this prospect" data-i18n-ph="leads.notes_ph"></textarea>
+      <div class="two">
+        <div><label data-i18n="leads.draft_subject">Draft subject</label><input id="draft_subject" placeholder="e.g. A short question about your stack" data-i18n-ph="leads.draft_subject_ph" /></div>
+        <div><label data-i18n="leads.source">Source</label><input id="source" value="manual" data-i18n-ph="leads.source_ph" /></div>
+      </div>
+      <label data-i18n="leads.draft_body">Draft body</label>
+      <textarea id="draft_body" rows="3" placeholder="The message you would send" data-i18n-ph="leads.draft_body_ph"></textarea>
+      <button id="create" data-i18n="leads.create">Add lead</button>
+      <div class="hint" data-i18n="leads.create_hint">Nothing is sent: the draft waits here until you approve it.</div>
+    </div>
+  </div>
+</body>
+</html>

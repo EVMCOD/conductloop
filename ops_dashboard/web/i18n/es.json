@@ -171,7 +171,8 @@
     "jobs": "Procesos",
     "setup": "Configuración",
     "connectors": "Conectores",
-    "channels": "Canales"
+    "channels": "Canales",
+    "leads": "Leads"
   },
   "command_palette": {
     "open": "Paleta de comandos",
@@ -200,7 +201,8 @@
     "closed_sessions": "{n} sesiones inactivas cerradas",
     "no_idle_sessions": "No había ninguna sesión inactiva que cerrar",
     "close_idle_failed": "No se pudieron cerrar las sesiones inactivas",
-    "search_failed": "No se pudieron buscar los chats"
+    "search_failed": "No se pudieron buscar los chats",
+    "view_leads": "Leads"
   },
   "tree": {
     "to_do": "Pendientes",

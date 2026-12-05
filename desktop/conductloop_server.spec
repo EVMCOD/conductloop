@@ -78,6 +78,8 @@ hidden = (
         "ops_dashboard.brain_registry",
         "ops_dashboard.db_documents",
         "ops_dashboard.db_ideas",
+        "ops_dashboard.db_leads",
+        "ops_dashboard.routes_leads",
         "ops_dashboard.db_search",
         "ops_dashboard.db_tags",
         "ops_dashboard.notes_parser",

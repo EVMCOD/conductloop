@@ -24,6 +24,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_health,  # is the app alive? the health check and the stats (task #30)
     routes_holding_ceo,  # Boardroom: choose the Holding CEO (2026-11-06)
     routes_jobs,  # the jobs the app runs on its own, and the scheduler (task #34)
+    routes_leads,  # the local Mini-CRM: the prospects of /leads (task #76)
     routes_learning,  # the Aprendizaje page (L3)
     routes_library,  # /setup: indexed folders and "index now"
     routes_locale,  # the language the person chose (2026-11-10)

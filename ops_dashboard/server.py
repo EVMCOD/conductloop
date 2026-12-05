@@ -1451,6 +1451,36 @@ class DashboardHandler(BaseHTTPRequestHandler):
             "orphans": {"teams": orphan_teams, "members": []},
         }
 
+    def do_PATCH(self) -> None:
+        """PATCH /api/leads/<id> — change one row and leave the rest alone.
+
+        The Mini-CRM (the prospects of /leads) answers its changes here:
+        a PATCH is a write like a POST, a PUT or a DELETE, so it goes
+        through the same gate (the origin guard, the session and the CSRF
+        token) before the route registry is asked.
+        """
+        from urllib.parse import urlparse
+
+        # Same auth gate as do_PUT — loopback (local owner) bypasses; remote needs bearer.
+        from . import origin_guard as _og  # CORS allowlist + cross-site write guard
+        if not _og.guard(self, "PATCH", urlparse(self.path).path):
+            return
+        if not self._is_local() and not self._current_user():
+            self._send(401, b'{"error":"authentication required"}', "application/json"); return
+        if not self._is_local() and not self._check_csrf():
+            self._send(403, b'{"error":"csrf token missing or invalid"}', "application/json"); return
+        try:
+            path = urlparse(self.path).path
+            # Route registry: the registered PATCH routes run after the auth
+            # gate above, before the legacy chain (the same place the other
+            # methods run).
+            from . import routes_meta  # noqa: F401  (import registers routes)
+            if _router.dispatch(self, "PATCH", path):
+                return
+            self._send(404, b'{"error":"not found"}', "application/json")
+        except Exception as e:
+            self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
+
     def do_DELETE(self) -> None:
         """DELETE /api/user_todos/<id>  DELETE /api/ideas/<id>  DELETE /api/decision/<id>  DELETE /api/cost/<id>  DELETE /api/members/<id>  DELETE /api/teams/<id>  DELETE /api/revenue/sources/<id>  DELETE /api/ga/sites/<id>  (the agents group answers on the route registry, task #31; the MCP servers too, task #37; the settings of the app, task #43; the analytics, task #44)"""
         from urllib.parse import urlparse

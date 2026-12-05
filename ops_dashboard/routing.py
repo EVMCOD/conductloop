@@ -76,6 +76,9 @@ class Router:
     def put(self, path: str) -> Callable:
         return self.route("PUT", path)
 
+    def patch(self, path: str) -> Callable:
+        return self.route("PATCH", path)
+
     def delete(self, path: str) -> Callable:
         return self.route("DELETE", path)
 

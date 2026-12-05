@@ -1,0 +1,74 @@
+/* The styles of the leads page (/leads).
+   The same look as /sessions, /learning and /agents: the summary bar with
+   the counters, the pills of the quick filter, the quiet search next to
+   them, and the rows of the list with their three actions.
+   The page ships with the strict policy of the server (style-src 'self'),
+   so the rules live here, in a file of their own. Colours come from
+   /theme.css. */
+[hidden]{display:none !important}
+*{box-sizing:border-box}
+body{margin:0;background:var(--cl-bg);color:var(--cl-ink);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
+.wrap{max-width:640px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:22px;margin:0 0 4px}
+p.sub{color:var(--cl-ink-muted);margin:0 0 24px;font-size:14px}
+.card{background:var(--cl-bg-soft);border:1px solid var(--cl-border);border-radius:14px;padding:18px;margin-bottom:16px}
+label{display:block;font-size:12px;color:var(--cl-ink-muted);margin:12px 0 4px}
+input,select,textarea{width:100%;background:var(--cl-bg);border:1px solid var(--cl-border);color:var(--cl-ink);border-radius:8px;padding:9px 11px;font-size:14px;font-family:inherit}
+button{background:var(--cl-accent);color:#fff;border:0;border-radius:999px;padding:7px 18px;font-size:14px;font-weight:500;cursor:pointer;margin-top:16px}
+button:disabled{opacity:.5}
+/* The quiet button: the same shape as the others, without the accent fill
+   (the way back out of the empty state, and the dismiss of a lead). */
+button.ghost{background:transparent;border:1px solid var(--cl-border);color:var(--cl-ink)}
+/* The three actions of a lead: approve (the accent), dismiss (quiet) and
+   delete (the danger colour). */
+button.ok{background:var(--cl-ok);color:#10240f}
+button.danger{background:transparent;border:1px solid var(--cl-danger);color:var(--cl-danger)}
+.hint{font-size:12px;color:var(--cl-ink-muted);margin-top:10px}
+a{color:var(--cl-accent-ink)}
+.two{display:flex;gap:10px}.two>div{flex:1}
+.card-title{font-size:14px}
+.soft{opacity:.6}
+.controls{display:flex;gap:14px;margin-bottom:18px;font-size:13px}
+.list-box{margin-top:10px}
+/* The compact bar above the list: how many leads there are and how many of
+   them are at each step of the workflow. Same look as the summary bar of
+   /sessions. */
+.summary-bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.stat{flex:1 1 84px;min-width:76px;display:flex;flex-direction:column;gap:1px;padding:6px 10px;border:1px solid var(--cl-border);border-radius:10px;background:var(--cl-bg)}
+.stat-value{font-size:18px;font-weight:600;line-height:1.15}
+.stat-label{font-size:11px;color:var(--cl-ink-muted)}
+.stat[data-stat="new"] .stat-value{color:var(--cl-accent-ink)}
+.stat[data-stat="draft_ready"] .stat-value{color:var(--cl-info)}
+.stat[data-stat="approved"] .stat-value{color:var(--cl-ok)}
+.stat[data-stat="sent"] .stat-value{color:var(--cl-warn)}
+.stat[data-stat="replied"] .stat-value{color:var(--cl-accent-ink)}
+/* The quick filter of the page: the pills and the search narrow the list
+   that is already loaded (same look as the pills of /sessions). */
+.filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0 0}
+.filter{margin-top:0;background:transparent;border:1px solid var(--cl-border);color:var(--cl-ink-soft);padding:4px 11px;font-size:12px;border-radius:999px;cursor:pointer}
+.filter:hover{background:var(--cl-bg-3)}
+.filter[aria-pressed="true"]{background:var(--cl-accent-soft);border-color:var(--cl-accent);color:var(--cl-accent-ink);font-weight:600}
+.filter:focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}
+/* The search, next to the pills: small and quiet, it only narrows what is
+   already on the page. */
+.lead-search{margin-left:auto;flex:0 1 220px;min-width:130px;width:auto;font-size:12px;padding:4px 10px;border-radius:999px}
+.lead-search:focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}
+/* A lead of the list: who it is on the left, its state and its three
+   actions on the right. */
+.lead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--cl-border)}
+.lead:last-child{border-bottom:0}
+.lead-who{min-width:0}
+.lead-meta{font-size:12px;color:var(--cl-ink-muted);margin-top:2px;word-break:break-word}
+.lead-fit{font-size:12px;color:var(--cl-ink-soft);margin-top:4px}
+.lead-draft{font-size:12px;color:var(--cl-ink-muted);margin-top:4px;font-style:italic}
+.lead-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none;max-width:46%}
+/* The state of the lead, so the pill that filters by it means something to
+   the eye and not only to the filter. */
+.pill{font-size:11px;color:var(--cl-ink-soft);background:var(--cl-bg-3);border:1px solid var(--cl-border);border-radius:999px;padding:2px 8px}
+.pill.state{background:var(--cl-bg-3);color:var(--cl-ink-soft)}
+.lead-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.lead-actions button{margin-top:0;padding:4px 11px;font-size:12px;font-weight:600;border-radius:999px}
+/* The empty state of the filter: nothing matched, and a way back. */
+.empty{margin-top:10px;padding:14px 12px;border:1px dashed var(--cl-border);border-radius:10px;text-align:center}
+.empty p{margin:0 0 8px}
+.empty button{margin-top:0;font-size:13px;padding:6px 14px}
