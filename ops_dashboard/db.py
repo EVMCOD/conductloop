@@ -1596,6 +1596,16 @@ from .db_jobs import (  # noqa: E402,F401
     system_job_failure_count,
 )
 
+# The local Mini-CRM (task #76). Re-exported so `db.<name>` keeps working.
+from .db_leads import (  # noqa: E402,F401
+    create_lead,
+    delete_lead,
+    get_lead,
+    lead_counts,
+    list_leads,
+    update_lead,
+)
+
 # Moved to db_mcp.py (2026-07-20). Re-exported so `db.<name>` keeps working.
 from .db_mcp import (  # noqa: E402,F401
     bind_agent_tool,
@@ -1651,16 +1661,6 @@ from .db_revenue import (  # noqa: E402,F401
     revenue_forecast,
     revenue_summary,
     update_revenue_source,
-)
-
-# The local Mini-CRM (task #76). Re-exported so `db.<name>` keeps working.
-from .db_leads import (  # noqa: E402,F401
-    create_lead,
-    delete_lead,
-    get_lead,
-    lead_counts,
-    list_leads,
-    update_lead,
 )
 
 # Moved to db_sentry.py (2026-07-20). Re-exported so `db.<name>` keeps working.
