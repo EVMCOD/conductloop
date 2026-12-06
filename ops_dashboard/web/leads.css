@@ -68,6 +68,11 @@ a{color:var(--cl-accent-ink)}
 .pill.state{background:var(--cl-bg-3);color:var(--cl-ink-soft)}
 .lead-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .lead-actions button{margin-top:0;padding:4px 11px;font-size:12px;font-weight:600;border-radius:999px}
+/* The export: a quiet button under the filters, with a word that says what
+   the file is. */
+.export-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.export-row button{margin-top:0}
+.export-row .hint{margin-top:0}
 /* The empty state of the filter: nothing matched, and a way back. */
 .empty{margin-top:10px;padding:14px 12px;border:1px dashed var(--cl-border);border-radius:10px;text-align:center}
 .empty p{margin:0 0 8px}

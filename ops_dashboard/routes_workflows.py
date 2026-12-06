@@ -6,7 +6,9 @@
 * ``POST /api/workflows/<id>/render`` — the prompt of a workflow with its
   fields filled in;
 * ``POST /api/workflows/check-url`` — the health and the QA of a public
-  URL, for the two workflows that talk about a website.
+  URL, for the two workflows that talk about a website;
+* ``POST /api/workflows/invoices-csv`` — the rows of the invoices as a
+  file for the spreadsheet, for the workflow of accounting.
 
 The API is local only, like the rest of the app: a prompt carries the words
 of the person who wrote it, and those do not have to be reachable from
@@ -23,7 +25,7 @@ import functools
 import os
 from collections.abc import Callable
 
-from . import url_qa, workflows_catalog
+from . import csv_export, url_qa, workflows_catalog
 from .i18n import current_locale
 from .routes_learning import PAGE_CSP, _body, _err, _qs, _send_json
 from .routing import router
@@ -171,6 +173,41 @@ def workflows_check_url(handler) -> None:
         _err(handler, 400, error, str(report.get("message") or "the url cannot be checked"))
         return
     _send_json(handler, 200, report)
+
+
+@router.post("/api/workflows/invoices-csv")
+@_local_only
+def workflows_invoices_csv(handler) -> None:
+    """POST /api/workflows/invoices-csv — the invoices as a CSV file.
+
+    The body is ``{"invoices": [{"date": ..., "vendor": ..., ...}, ...]}``:
+    the rows the workflow of the invoices produced, ready for the
+    spreadsheet of the accountant. The answer is a CSV (UTF-8 with a BOM) that
+    the browser downloads as ``invoices.csv``.
+
+    * 400 when the list is missing or is not a list, and when a row of it is
+      not an object: the file has to have one line per invoice, and a row
+      that is not an object cannot be one;
+    * 200 with the file otherwise — an invoice with a field that is missing
+      is an empty cell, never an error.
+
+    Every cell goes through ``csv_export.sanitize_csv_cell``: a vendor whose
+    name is a formula is written as the text it is, so opening the file
+    cannot run anything.
+    """
+    data = _body(handler)
+    if data is None:
+        return
+    invoices = data.get("invoices")
+    if not isinstance(invoices, list):
+        _err(handler, 400, "bad_invoices", "invoices must be a list")
+        return
+    for invoice in invoices:
+        if not isinstance(invoice, dict):
+            _err(handler, 400, "bad_invoices", "every invoice must be an object")
+            return
+    handler._send(200, csv_export.invoices_to_csv(invoices), "text/csv; charset=utf-8",
+                  {"Content-Disposition": 'attachment; filename="invoices.csv"'})
 
 
 # ── the page (/workflows) ──────────────────────────────────────────────────

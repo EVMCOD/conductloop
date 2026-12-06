@@ -66,6 +66,13 @@
                aria-label="Search leads" data-i18n-label="leads.search_label"
                data-i18n-ph="leads.search_ph" placeholder="Search by name, company, email or website" />
       </div>
+      <!-- The export: the list the page is showing, as a file for the
+           spreadsheet. The pill and the search travel with the request, so
+           the file and the screen always agree. -->
+      <div class="export-row">
+        <button type="button" class="ghost" id="export-csv" data-i18n="leads.export_csv">Export CSV</button>
+        <span class="hint" data-i18n="leads.export_hint">The list you are seeing, as a file for the spreadsheet.</span>
+      </div>
       <div id="list" class="list-box"><span class="hint" data-i18n="leads.loading">Loading…</span></div>
       <!-- The empty state of the filter: nothing matched, and the way back. -->
       <div id="no-match" class="empty" hidden>

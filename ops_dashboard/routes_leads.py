@@ -9,6 +9,8 @@ The API:
 
 * ``GET /api/leads`` — the leads, with an optional ``?status=`` and ``?q=``,
   and the counts the page shows;
+* ``GET /api/leads/export.csv`` — the same list as a file for the
+  spreadsheet (with the same ``?status=`` and ``?q=``);
 * ``GET /api/leads/<id>`` — one lead (404 when there is none);
 * ``POST /api/leads`` — capture a lead (the name is required);
 * ``PATCH /api/leads/<id>`` — change a lead, or move it along the workflow;
@@ -24,7 +26,7 @@ import functools
 import os
 from collections.abc import Callable
 
-from . import db_leads
+from . import csv_export, db_leads
 from .db_leads import STATUSES as LEAD_STATUSES
 from .routes_learning import PAGE_CSP, _body, _err, _qs, _send_json
 from .routing import router
@@ -87,6 +89,35 @@ def leads_list(handler) -> None:
         return
     rows = db_leads.list_leads(status=status or None, q=(q or "").strip() or None)
     _send_json(handler, 200, {"ok": True, "leads": rows, "counts": db_leads.lead_counts()})
+
+
+@router.get("/api/leads/export.csv")
+@_local_only
+def leads_export_csv(handler) -> None:
+    """GET /api/leads/export.csv — the leads as a file for the spreadsheet.
+
+    The same list the page shows, with the same ``?status=`` and ``?q=``:
+    the file and the screen always agree. The answer is a CSV (UTF-8 with a
+    BOM, so Excel reads the accents) that the browser downloads as
+    ``leads.csv``.
+
+    Every cell goes through ``csv_export.sanitize_csv_cell``: a lead whose
+    name is a formula is written as the text it is, so opening the file
+    cannot run anything.
+
+    This route is declared *before* ``/api/leads/<lead_id>`` on purpose: the
+    registry answers with the first route that matches, and ``export.csv``
+    would fit the pattern of an id.
+    """
+    qs = _qs(handler)
+    status = (qs.get("status") or [None])[0]
+    q = (qs.get("q") or [None])[0]
+    if status and status not in LEAD_STATUSES:
+        _err(handler, 400, "bad_status", f"status must be one of {', '.join(LEAD_STATUSES)}")
+        return
+    rows = db_leads.list_leads(status=status or None, q=(q or "").strip() or None)
+    handler._send(200, csv_export.leads_to_csv(rows), "text/csv; charset=utf-8",
+                  {"Content-Disposition": 'attachment; filename="leads.csv"'})
 
 
 @router.get("/api/leads/<lead_id>")

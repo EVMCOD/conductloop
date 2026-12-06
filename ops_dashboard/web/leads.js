@@ -291,6 +291,51 @@ document.getElementById('reset-filters').addEventListener('click', () => {
   if(field) field.value = '';
   renderList();
 });
+
+// ---- The export of the list ----
+// The file is the list the page is showing: the pill and the search are
+// sent to the server with the request, so the file and the screen never
+// disagree. The server writes every cell through its own guard, so a lead
+// whose name is a formula travels as the text it is.
+function exportUrl(){
+  const params = new URLSearchParams();
+  if(FILTER.pill && FILTER.pill !== 'all') params.set('status', FILTER.pill);
+  const q = (FILTER.query || '').trim();
+  if(q) params.set('q', q);
+  const query = params.toString();
+  return '/api/leads/export.csv' + (query ? '?' + query : '');
+}
+
+// A download, not a new tab: the desktop window cannot open tabs.
+function downloadCsv(blob, filename){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+}
+
+async function exportCsv(){
+  const btn = document.getElementById('export-csv');
+  if(btn) btn.disabled = true;
+  try{
+    const res = await fetch(exportUrl());
+    if(!res.ok) throw new Error(t('leads.err_http', {status: res.status}));
+    downloadCsv(await res.blob(), 'leads.csv');
+    notify(t('leads.exported'));
+  }catch(e){
+    notifyError(t('leads.error', {msg: e.message}));
+  }finally{
+    // The button never stays stuck, whatever happened.
+    if(btn) btn.disabled = false;
+  }
+}
+
+const exportBtn = document.getElementById('export-csv');
+if(exportBtn) exportBtn.addEventListener('click', () => { exportCsv(); });
 // The three actions of every row, one click each.
 document.getElementById('list').addEventListener('click', (ev) => {
   const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-action]') : null;
