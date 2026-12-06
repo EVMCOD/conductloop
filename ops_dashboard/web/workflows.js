@@ -70,8 +70,11 @@ const FILTER = { category: 'all', query: '' };
 let current = null;
 let prompt = '';
 
-// The fields that are long enough to deserve a box instead of a line.
-const LONG_FIELDS = ['context', 'inbox', 'thread', 'clients', 'scope', 'agenda', 'signals'];
+// The fields that are long enough to deserve a box instead of a line: the
+// ones a person pastes into (a transcript, an invoice, a crawl).
+const LONG_FIELDS = ['context', 'inbox', 'thread', 'clients', 'scope', 'agenda', 'signals',
+                      'idea', 'competitors', 'mentions', 'source', 'invoices', 'subscriptions',
+                      'contract', 'notes', 'checks', 'metrics', 'previous', 'pages'];
 
 // The word of the object in the language of the person: the API sends both
 // languages, so the page can repaint itself when the language changes.

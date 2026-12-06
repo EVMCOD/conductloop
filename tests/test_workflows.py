@@ -2,8 +2,8 @@
 
 Four things are checked here, and none of them touches the network:
 
-* the catalog: the seven workflows of Sales & Clients, the filter by family
-  and the search;
+* the catalog: the twenty workflows of the four families (sales, marketing,
+  ops, product), the filter by family and the search;
 * the prompt: the fields are poured into the template, the ones that are
   required are refused when they are missing, and the prompt that comes out
   is clean;
@@ -45,6 +45,36 @@ SALES_WORKFLOWS = (
     "churn_detector",
 )
 
+# The five workflows of Marketing & Content, in the order of the catalog.
+MARKETING_WORKFLOWS = (
+    "content_factory",
+    "competitor_radar",
+    "seo_opportunities",
+    "mentions_monitor",
+    "content_repurposer",
+)
+
+# The four workflows of Admin & Operations, in the order of the catalog.
+OPS_WORKFLOWS = (
+    "invoice_extractor",
+    "subscription_auditor",
+    "contract_reviewer",
+    "notes_to_tasks",
+)
+
+# The four workflows of Product & Business, in the order of the catalog.
+PRODUCT_WORKFLOWS = (
+    "morning_briefing",
+    "uptime_monitor",
+    "weekly_metrics_analyst",
+    "website_qa_audit",
+)
+
+# The twenty workflows of the catalog, in the order they are shown.
+ALL_WORKFLOWS = (
+    SALES_WORKFLOWS + MARKETING_WORKFLOWS + OPS_WORKFLOWS + PRODUCT_WORKFLOWS
+)
+
 # The placeholder of a field that was not filled in.
 NOT_SPECIFIED = "(not specified)"
 
@@ -54,10 +84,18 @@ _LEFT_PLACEHOLDER = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
 
 # ── the catalog ────────────────────────────────────────────────────────────
 
-def test_the_catalog_holds_the_seven_workflows_of_sales_and_clients():
-    ids = [w.id for w in workflows_catalog.list_workflows(category="sales")]
-    assert ids == list(SALES_WORKFLOWS)
-    assert len(workflows_catalog.WORKFLOWS) == 7
+def test_the_catalog_holds_the_twenty_workflows_of_the_four_families():
+    ids = [w.id for w in workflows_catalog.WORKFLOWS]
+    assert ids == list(ALL_WORKFLOWS)
+    assert len(workflows_catalog.WORKFLOWS) == 20
+
+
+def test_every_family_holds_its_own_workflows():
+    """The four families are there, and none of them is empty."""
+    assert [w.id for w in workflows_catalog.list_workflows(category="sales")] == list(SALES_WORKFLOWS)
+    assert [w.id for w in workflows_catalog.list_workflows(category="marketing")] == list(MARKETING_WORKFLOWS)
+    assert [w.id for w in workflows_catalog.list_workflows(category="ops")] == list(OPS_WORKFLOWS)
+    assert [w.id for w in workflows_catalog.list_workflows(category="product")] == list(PRODUCT_WORKFLOWS)
 
 
 def test_every_workflow_has_the_same_shape():
@@ -76,6 +114,30 @@ def test_every_workflow_has_the_same_shape():
             assert isinstance(field.required, bool)
 
 
+def test_every_workflow_is_written_in_both_languages():
+    """A workflow that is only in one language is half a workflow: the
+    person reads it in the language they chose."""
+    for workflow in workflows_catalog.WORKFLOWS:
+        assert workflow.title_en.strip() and workflow.title_es.strip(), workflow.id
+        assert workflow.description_en.strip() and workflow.description_es.strip(), workflow.id
+        assert workflow.title_es != workflow.title_en, workflow.id
+        assert workflow.description_es != workflow.description_en, workflow.id
+        for field in workflow.inputs:
+            assert field.label_en.strip() and field.label_es.strip(), workflow.id
+            assert field.placeholder_en.strip() and field.placeholder_es.strip(), workflow.id
+            assert field.label_es != field.label_en, workflow.id
+            assert field.placeholder_es != field.placeholder_en, workflow.id
+
+
+def test_every_field_of_a_workflow_is_used_by_its_prompt():
+    """A field that the prompt never mentions is a field the person fills
+    in for nothing."""
+    for workflow in workflows_catalog.WORKFLOWS:
+        mentioned = set(re.findall(r"[{]([A-Za-z_][A-Za-z0-9_]*)[}]", workflow.prompt_template))
+        for field in workflow.inputs:
+            assert field.name in mentioned, (workflow.id, field.name)
+
+
 def test_the_ids_of_the_catalog_are_unique():
     ids = [w.id for w in workflows_catalog.WORKFLOWS]
     assert len(ids) == len(set(ids))
@@ -83,9 +145,13 @@ def test_the_ids_of_the_catalog_are_unique():
 
 def test_the_filter_narrows_the_catalog_to_one_family():
     assert len(workflows_catalog.list_workflows(category="sales")) == 7
-    # The families that are not written yet are empty, not missing.
-    for empty in ("marketing", "ops", "product"):
-        assert workflows_catalog.list_workflows(category=empty) == []
+    assert len(workflows_catalog.list_workflows(category="marketing")) == 5
+    assert len(workflows_catalog.list_workflows(category="ops")) == 4
+    assert len(workflows_catalog.list_workflows(category="product")) == 4
+    # The families do not leak into each other.
+    for category in workflows_catalog.CATEGORIES:
+        for workflow in workflows_catalog.list_workflows(category=category):
+            assert workflow.category == category
 
 
 def test_the_search_finds_the_workflows_by_name_and_description():
@@ -96,18 +162,30 @@ def test_the_search_finds_the_workflows_by_name_and_description():
     assert workflows_catalog.list_workflows(q="a workflow that is not there") == []
 
 
+def test_the_search_reaches_every_family():
+    """The search is in both languages, and it finds a workflow in each
+    one of the four families."""
+    assert [w.id for w in workflows_catalog.list_workflows(q="newsletter")] == ["content_factory"]
+    assert [w.id for w in workflows_catalog.list_workflows(q="facturas")] == ["invoice_extractor"]
+    assert [w.id for w in workflows_catalog.list_workflows(q="briefing")] == ["morning_briefing"]
+    assert [w.id for w in workflows_catalog.list_workflows(q="radar")] == ["competitor_radar"]
+    assert [w.id for w in workflows_catalog.list_workflows(q="uptime")] == ["uptime_monitor"]
+
+
 def test_the_search_and_the_filter_can_be_combined():
     found = [w.id for w in workflows_catalog.list_workflows(category="sales", q="drafter")]
     assert found == ["outreach_drafter", "followup_bot"]
+    found = [w.id for w in workflows_catalog.list_workflows(category="product", q="audit")]
+    assert found == ["website_qa_audit"]
 
 
 def test_the_counts_describe_every_family():
     counts = workflows_catalog.workflow_counts()
-    assert counts["all"] == 7
+    assert counts["all"] == 20
     assert counts["sales"] == 7
-    assert counts["marketing"] == 0
-    assert counts["ops"] == 0
-    assert counts["product"] == 0
+    assert counts["marketing"] == 5
+    assert counts["ops"] == 4
+    assert counts["product"] == 4
 
 
 def test_one_workflow_is_found_by_its_id():
@@ -164,7 +242,7 @@ def test_an_unknown_workflow_is_refused():
 
 
 def test_every_workflow_can_be_rendered_with_its_own_fields():
-    """The seven workflows of the catalog write a prompt: none of them is
+    """The twenty workflows of the catalog write a prompt: none of them is
     a template that cannot be filled in."""
     for workflow in workflows_catalog.WORKFLOWS:
         values = {field.name: "value of " + field.name for field in workflow.inputs}
@@ -172,6 +250,14 @@ def test_every_workflow_can_be_rendered_with_its_own_fields():
         assert prompt.strip()
         assert NOT_SPECIFIED not in prompt
         assert not _LEFT_PLACEHOLDER.search(prompt)
+
+
+def test_a_workflow_of_another_family_also_refuses_a_missing_field():
+    """The rule is the same in the four families: a required field that is
+    not filled in is a refusal, not a prompt about nothing."""
+    with pytest.raises(workflows_catalog.MissingInputs) as excinfo:
+        workflows_catalog.render_workflow_prompt("invoice_extractor", {"currency": "EUR"})
+    assert excinfo.value.fields == ["invoices"]
 
 
 # ── the server of the tests ───────────────────────────────────────────────
@@ -257,8 +343,8 @@ def test_the_api_lists_the_catalog(server):
     status, body, _headers = _get(server, "/api/workflows")
     assert status == 200
     assert body["ok"] is True
-    assert [w["id"] for w in body["workflows"]] == list(SALES_WORKFLOWS)
-    assert body["counts"]["all"] == 7
+    assert [w["id"] for w in body["workflows"]] == list(ALL_WORKFLOWS)
+    assert body["counts"]["all"] == 20
 
 
 def test_the_api_sends_the_shape_the_page_needs(server):
@@ -274,18 +360,41 @@ def test_the_api_sends_the_shape_the_page_needs(server):
             }
 
 
-def test_the_api_filters_by_family_and_searches(server):
-    status, body, _headers = _get(server, "/api/workflows?category=sales")
-    assert status == 200
-    assert len(body["workflows"]) == 7
+def test_the_api_sends_both_languages_of_every_workflow(server):
+    """The page repaints itself when the language changes: the API has to
+    carry the two languages of every workflow and every field."""
+    _status, body, _headers = _get(server, "/api/workflows")
+    assert len(body["workflows"]) == 20
+    for workflow in body["workflows"]:
+        assert workflow["title_en"].strip() and workflow["title_es"].strip(), workflow["id"]
+        assert workflow["description_en"].strip() and workflow["description_es"].strip(), workflow["id"]
+        assert workflow["title_es"] != workflow["title_en"], workflow["id"]
+        assert workflow["description_es"] != workflow["description_en"], workflow["id"]
+        for field in workflow["inputs"]:
+            assert field["label_en"].strip() and field["label_es"].strip(), workflow["id"]
+            assert field["placeholder_en"].strip() and field["placeholder_es"].strip(), workflow["id"]
+            assert field["label_es"] != field["label_en"], workflow["id"]
+            assert field["placeholder_es"] != field["placeholder_en"], workflow["id"]
 
-    status, body, _headers = _get(server, "/api/workflows?category=marketing")
-    assert status == 200
-    assert body["workflows"] == []
+
+def test_the_api_filters_by_family_and_searches(server):
+    for category, expected in (
+        ("sales", SALES_WORKFLOWS),
+        ("marketing", MARKETING_WORKFLOWS),
+        ("ops", OPS_WORKFLOWS),
+        ("product", PRODUCT_WORKFLOWS),
+    ):
+        status, body, _headers = _get(server, "/api/workflows?category=" + category)
+        assert status == 200
+        assert [w["id"] for w in body["workflows"]] == list(expected)
 
     status, body, _headers = _get(server, "/api/workflows?q=proposal")
     assert status == 200
     assert [w["id"] for w in body["workflows"]] == ["proposal_generator"]
+
+    status, body, _headers = _get(server, "/api/workflows?category=product&q=audit")
+    assert status == 200
+    assert [w["id"] for w in body["workflows"]] == ["website_qa_audit"]
 
 
 def test_the_api_refuses_a_family_that_does_not_exist(server):
@@ -313,6 +422,24 @@ def test_the_api_refuses_a_field_that_is_missing(server):
     assert body["ok"] is False
     assert body["error"] == "missing_inputs"
     assert body["fields"] == ["prospect"]
+
+
+def test_the_api_renders_every_workflow_of_the_catalog(server):
+    """The twenty workflows write a prompt through the API: none of them
+    is a template that cannot be filled in, and none of them leaves a
+    placeholder behind."""
+    for workflow in workflows_catalog.WORKFLOWS:
+        values = {field.name: "value of " + field.name for field in workflow.inputs}
+        status, body = _post(
+            server, "/api/workflows/" + workflow.id + "/render", {"values": values},
+        )
+        assert status == 200, workflow.id
+        assert body["ok"] is True, workflow.id
+        assert body["workflow_id"] == workflow.id
+        assert body["title"]
+        assert body["prompt"].strip(), workflow.id
+        assert NOT_SPECIFIED not in body["prompt"], workflow.id
+        assert not _LEFT_PLACEHOLDER.search(body["prompt"]), workflow.id
 
 
 def test_the_api_answers_404_for_a_workflow_that_does_not_exist(server):
