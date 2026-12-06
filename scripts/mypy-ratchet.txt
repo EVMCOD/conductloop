@@ -41,6 +41,8 @@ ops_dashboard/learning/observations.py
 ops_dashboard/routes_learning.py
 ops_dashboard/routes_leads.py
 ops_dashboard/db_leads.py
+ops_dashboard/email_connector.py
+ops_dashboard/routes_email.py
 ops_dashboard/routes_skills.py
 ops_dashboard/routes_lessons.py
 ops_dashboard/learning/lessons.py

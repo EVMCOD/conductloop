@@ -1635,3 +1635,44 @@ def _mig_49_leads(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((49, "leads: the local Mini-CRM (the prospects and their outreach)",
                     _mig_49_leads))
+
+
+# ── 50: the email connector (task #77) ───────────────────────────────────
+def _mig_50_email(conn: sqlite3.Connection) -> None:
+    """The account of the owner and the count of what was sent today.
+
+    ``email_settings`` holds one row (id = 1): the SMTP and IMAP hosts, the
+    user, the name to send from and the daily limit. It holds nothing
+    secret — the password lives in the secrets store (the OS keychain).
+
+    ``email_sends`` holds one row per message that really went out, with the
+    day it went out. The daily limit is the number of rows of today, so the
+    limit counts what was sent and not what was tried.
+
+    Additive and safe: the tables are created here and nowhere else, so a
+    machine that never connected an account simply gets two empty tables.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS email_settings ("
+        "  id INTEGER PRIMARY KEY CHECK (id = 1),"
+        "  smtp_host TEXT NOT NULL DEFAULT '',"
+        "  smtp_port INTEGER NOT NULL DEFAULT 587,"
+        "  imap_host TEXT NOT NULL DEFAULT '',"
+        "  imap_port INTEGER NOT NULL DEFAULT 993,"
+        "  username TEXT NOT NULL DEFAULT '',"
+        "  from_name TEXT NOT NULL DEFAULT '',"
+        "  daily_limit INTEGER NOT NULL DEFAULT 20,"
+        "  updated_at INTEGER NOT NULL DEFAULT 0)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS email_sends ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  day TEXT NOT NULL,"
+        "  lead_id INTEGER NOT NULL DEFAULT 0,"
+        "  sent_at INTEGER NOT NULL)"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_email_sends_day ON email_sends(day)")
+
+
+MIGRATIONS.append((50, "email_settings/email_sends: the email account and the daily limit",
+                    _mig_50_email))

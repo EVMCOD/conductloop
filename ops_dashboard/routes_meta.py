@@ -21,6 +21,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_chat,  # the /chat page and its API
     routes_credentials,  # what the app holds the keys to, and where (2026-10-24)
     routes_duty,  # the standing brief of each agent (2026-11-12)
+    routes_email,  # the email connector: the account and the sending of the drafts (task #77)
     routes_health,  # is the app alive? the health check and the stats (task #30)
     routes_holding_ceo,  # Boardroom: choose the Holding CEO (2026-11-06)
     routes_jobs,  # the jobs the app runs on its own, and the scheduler (task #34)

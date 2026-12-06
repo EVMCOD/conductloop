@@ -97,6 +97,49 @@
       <button id="create" data-i18n="leads.create">Add lead</button>
       <div class="hint" data-i18n="leads.create_hint">Nothing is sent: the draft waits here until you approve it.</div>
     </div>
+
+    <!-- The email connection: the account of the owner, folded away so it
+         does not shout on a page that is mostly a list. The password goes
+         to the system keychain and is never shown again, so the field
+         starts empty every time. -->
+    <div class="card">
+      <details id="email-connection" class="email-connection">
+        <summary>
+          <strong class="card-title" data-i18n="leads.email_title">Email connection</strong>
+          <span class="hint" id="email-status">Not connected yet</span>
+        </summary>
+        <p class="hint" data-i18n="leads.email_sub">Connect your own account to send the drafts from here. Use an app password, never the password of the account itself.</p>
+        <div class="two">
+          <div><label data-i18n="leads.email_smtp_host">SMTP host</label>
+            <input id="email_smtp_host" placeholder="smtp.example.com" data-i18n-ph="leads.email_smtp_host_ph" /></div>
+          <div><label data-i18n="leads.email_smtp_port">SMTP port</label>
+            <input id="email_smtp_port" type="number" min="1" max="65535" value="587" /></div>
+        </div>
+        <div class="two">
+          <div><label data-i18n="leads.email_username">User</label>
+            <input id="email_username" placeholder="alex@northwind.example" data-i18n-ph="leads.email_username_ph" /></div>
+          <div><label data-i18n="leads.email_password">App password</label>
+            <input id="email_password" type="password" autocomplete="off" placeholder="app password" data-i18n-ph="leads.email_password_ph" /></div>
+        </div>
+        <div class="two">
+          <div><label data-i18n="leads.email_imap_host">IMAP host (optional)</label>
+            <input id="email_imap_host" placeholder="imap.example.com" data-i18n-ph="leads.email_imap_host_ph" /></div>
+          <div><label data-i18n="leads.email_imap_port">IMAP port</label>
+            <input id="email_imap_port" type="number" min="1" max="65535" value="993" /></div>
+        </div>
+        <div class="two">
+          <div><label data-i18n="leads.email_from_name">Name to send from</label>
+            <input id="email_from_name" placeholder="Northwind" data-i18n-ph="leads.email_from_name_ph" /></div>
+          <div><label data-i18n="leads.email_daily_limit">Messages per day</label>
+            <input id="email_daily_limit" type="number" min="1" max="500" value="20" /></div>
+        </div>
+        <div class="row">
+          <button type="button" id="email_save" data-i18n="leads.email_save">Save</button>
+          <button type="button" class="ghost" id="email_test" data-i18n="leads.email_test">Test connection</button>
+        </div>
+        <div class="hint" data-i18n="leads.email_hint">The password is kept in the system keychain and never shown again. The test saves what is in the form first.</div>
+      </details>
+    </div>
   </div>
 </body>
 </html>

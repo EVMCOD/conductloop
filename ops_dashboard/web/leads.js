@@ -57,6 +57,27 @@ async function api(path, options){
   return data;
 }
 
+// The same door, for the answers that come with a reason of their own:
+// the daily limit of the day, a lead without a draft, a mail server that
+// refused. Those answers carry a message the person has to read, so it is
+// read (and not replaced by "HTTP 429").
+async function apiWithReason(path, options){
+  var res;
+  try{
+    res = await fetch(path, options || {});
+  }catch(e){
+    throw new Error(t('leads.err_network'));
+  }
+  var data = null;
+  try{ data = await res.json(); }catch(e){ data = null; }
+  if(!data) throw new Error(t('leads.err_http', {status: res.status}));
+  if(data.ok === false || !res.ok){
+    var reason = String(data.message || data.error || '');
+    throw new Error(reason || t('leads.err_http', {status: res.status}));
+  }
+  return data;
+}
+
 // The leads of the pipeline, and whether the list could be loaded.
 let leads = [];
 let listFailed = false;
@@ -136,6 +157,14 @@ function statusWord(status) {
   return word === key ? String(status || 'new') : word;
 }
 
+// Can this lead be sent? Only the ones whose outreach is written and waits
+// for the owner (draft_ready) or that the owner approved (approved): a
+// message nobody approved does not go out, whatever the button says.
+function canSend(lead) {
+  const s = String(lead.status || '');
+  return s === 'draft_ready' || s === 'approved';
+}
+
 function renderList(){
   const el = document.getElementById('list');
   const empty = document.getElementById('no-match');
@@ -155,9 +184,13 @@ function renderList(){
     const fit = l.icp_fit ? '<div class="lead-fit">'+esc(l.icp_fit)+'</div>' : '';
     const draft = l.draft_subject ? '<div class="lead-draft">'+esc(l.draft_subject)+'</div>' : '';
     const tag = '<span class="pill state">'+esc(statusWord(l.status))+'</span>';
-    // The three actions of a lead, one click each: approve it, write it
+    // The actions of a lead, one click each: send the draft (only when the
+    // draft is written and the owner approved it), approve it, write it
     // off, or remove it.
-    const actions = '<div class="lead-actions">'+
+    const send = canSend(l)
+      ? '<button type="button" class="send" data-action="send" data-id="'+esc(String(l.id))+'">'+esc(t('leads.send'))+'</button>'
+      : '';
+    const actions = '<div class="lead-actions">'+send+
       '<button type="button" class="ok" data-action="approve" data-id="'+esc(String(l.id))+'">'+esc(t('leads.approve'))+'</button>'+
       '<button type="button" class="ghost" data-action="dismiss" data-id="'+esc(String(l.id))+'">'+esc(t('leads.dismiss'))+'</button>'+
       '<button type="button" class="danger" data-action="delete" data-id="'+esc(String(l.id))+'">'+esc(t('leads.delete'))+'</button>'+
@@ -186,10 +219,11 @@ async function load(){
   renderList();
 }
 
-// ---- The three actions of a lead ----
-// Approve moves it to "approved", dismiss writes it off ("dismissed") and
-// delete removes it. Every one of them is a write to the server: a row
-// that is not there any more is a 404, and the page says so.
+// ---- The actions of a lead ----
+// Send posts the draft of the lead, approve moves it to "approved", dismiss
+// writes it off ("dismissed") and delete removes it. Every one of them is a
+// write to the server: a row that is not there any more is a 404, and the
+// page says so.
 async function act(btn){
   const action = btn.getAttribute('data-action');
   const id = btn.getAttribute('data-id');
@@ -199,6 +233,11 @@ async function act(btn){
     if (action === 'delete') {
       await api('/api/leads/'+encodeURIComponent(id), {method: 'DELETE'});
       notify(t('leads.deleted'));
+    } else if (action === 'send') {
+      // The answer says how many messages went out today, so the page can
+      // show the count of the day without asking for it again.
+      const data = await apiWithReason('/api/leads/'+encodeURIComponent(id)+'/send', {method: 'POST'});
+      notify(t('leads.sent', {sent: String((data && data.sent_today) || 0)}));
     } else {
       const status = action === 'approve' ? 'approved' : 'dismissed';
       await api('/api/leads/'+encodeURIComponent(id), {
@@ -209,6 +248,7 @@ async function act(btn){
       notify(action === 'approve' ? t('leads.approved') : t('leads.dismissed'));
     }
     await load();
+    await loadEmailConfig();
   }catch(e){
     notifyError(t('leads.error', {msg: e.message}));
   }finally{
@@ -294,9 +334,151 @@ document.getElementById('create').addEventListener('click', async () => {
     btn.textContent = label;
   }
 });
+// ---- The email connection ----
+// The settings of the account live on the server; the password lives in the
+// system keychain and the page only learns whether there is one. The field
+// of the password starts empty every time: what is saved is never shown.
+let emailConfig = null;
+// Has the form been filled with the saved settings? It is filled once: after
+// that the form belongs to the person.
+let emailFormFilled = false;
+
+function emailField(id){
+  const el = document.getElementById(id);
+  return el ? el.value : '';
+}
+
+function emailNumber(id, fallback){
+  const value = parseInt(emailField(id), 10);
+  return isNaN(value) ? fallback : value;
+}
+
+// The status line of the section: is there an account, and how much of the
+// day is used.
+function renderEmailStatus(){
+  const el = document.getElementById('email-status');
+  if(!el) return;
+  const cfg = emailConfig || {};
+  if(cfg.smtp_host && cfg.has_password){
+    el.textContent = t('leads.email_status_connected', {
+      host: String(cfg.smtp_host),
+      sent: String(cfg.sent_today || 0),
+      limit: String(cfg.daily_limit || 0)
+    });
+  } else if(cfg.smtp_host){
+    el.textContent = t('leads.email_status_no_password');
+  } else {
+    el.textContent = t('leads.email_status_none');
+  }
+}
+
+// Put the saved settings in the form. The password is left alone: it is not
+// in the answer, and it must not be either.
+//
+// Only the first time: the form belongs to the person afterwards, and a
+// refresh of the counter must not wipe what they are typing.
+function fillEmailForm(cfg){
+  document.getElementById('email_smtp_host').value = String(cfg.smtp_host || '');
+  document.getElementById('email_smtp_port').value = String(cfg.smtp_port || 587);
+  document.getElementById('email_imap_host').value = String(cfg.imap_host || '');
+  document.getElementById('email_imap_port').value = String(cfg.imap_port || 993);
+  document.getElementById('email_username').value = String(cfg.username || '');
+  document.getElementById('email_from_name').value = String(cfg.from_name || '');
+  document.getElementById('email_daily_limit').value = String(cfg.daily_limit || 20);
+}
+
+// Read the settings of the account and show them.
+async function loadEmailConfig(){
+  try{
+    const data = await api('/api/email/config');
+    emailConfig = data || {};
+    // The form is filled once: after that it belongs to the person.
+    if(!emailFormFilled){
+      fillEmailForm(emailConfig);
+      emailFormFilled = true;
+    }
+    renderEmailStatus();
+  }catch(e){
+    // The section keeps working without the settings: the person can still
+    // write them and save them.
+    emailConfig = emailConfig || {};
+    renderEmailStatus();
+  }
+}
+
+// The settings of the form, as the server wants them.
+function emailFormBody(){
+  return {
+    smtp_host: emailField('email_smtp_host').trim(),
+    smtp_port: emailNumber('email_smtp_port', 587),
+    imap_host: emailField('email_imap_host').trim(),
+    imap_port: emailNumber('email_imap_port', 993),
+    username: emailField('email_username').trim(),
+    from_name: emailField('email_from_name').trim(),
+    daily_limit: emailNumber('email_daily_limit', 20),
+    password: emailField('email_password')
+  };
+}
+
+// Save the settings of the form. Throws when the server refuses them, so
+// the caller can say why.
+async function saveEmailConfig(){
+  const data = await apiWithReason('/api/email/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(emailFormBody())
+  });
+  emailConfig = data || {};
+  // The password is saved: it must not stay in the form either.
+  document.getElementById('email_password').value = '';
+  renderEmailStatus();
+  return emailConfig;
+}
+
+// The button of the section: save the settings.
+document.getElementById('email_save').addEventListener('click', async () => {
+  const btn = document.getElementById('email_save');
+  btn.disabled = true;
+  try{
+    await saveEmailConfig();
+    notify(t('leads.email_saved'));
+  }catch(e){
+    notifyError(t('leads.error', {msg: e.message}));
+  }finally{
+    btn.disabled = false;
+  }
+});
+// The button of the section: try the connection. The form is saved first,
+// so the test is about what the person just wrote.
+document.getElementById('email_test').addEventListener('click', async () => {
+  const btn = document.getElementById('email_test');
+  btn.disabled = true;
+  try{
+    // A form that cannot be saved is a different thing than a connection
+    // that fails, and it says so.
+    await saveEmailConfig();
+  }catch(e){
+    notifyError(t('leads.error', {msg: e.message}));
+    btn.disabled = false;
+    return;
+  }
+  try{
+    const data = await apiWithReason('/api/email/test', {method: 'POST'});
+    notify(data.message || t('leads.email_test_ok'));
+  }catch(e){
+    notifyError(t('leads.email_test_failed', {msg: e.message}));
+  }finally{
+    btn.disabled = false;
+  }
+});
+
 whenWords(() => {
   // When the person switches the language, the words around the page
   // change too.
-  if (window._i18n && window._i18n.onLocaleChange) window._i18n.onLocaleChange(() => { renderList(); });
+  if (window._i18n && window._i18n.onLocaleChange) window._i18n.onLocaleChange(() => {
+    renderList();
+    renderEmailStatus();
+  });
   load();
+  loadEmailConfig();
 });
