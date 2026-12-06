@@ -130,3 +130,5 @@ ops_dashboard/routes_channels.py
 ops_dashboard/routes_media.py
 ops_dashboard/routes_settings.py
 ops_dashboard/routes_analytics.py
+ops_dashboard/workflows_catalog.py
+ops_dashboard/routes_workflows.py

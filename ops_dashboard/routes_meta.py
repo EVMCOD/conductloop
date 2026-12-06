@@ -42,6 +42,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_system,  # "Actualizar ahora": new code on disk, and the restart
     routes_urls,  # the health of the URLs the app watches (task #20)
     routes_vault,  # the vault: the search over the notes (task #29)
+    routes_workflows,  # the Business Workflows catalog: /workflows (task #78)
 )
 from .routing import router
 
