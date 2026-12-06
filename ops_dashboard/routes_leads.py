@@ -9,6 +9,7 @@ The API:
 
 * ``GET /api/leads`` — the leads, with an optional ``?status=`` and ``?q=``,
   and the counts the page shows;
+* ``GET /api/leads/<id>`` — one lead (404 when there is none);
 * ``POST /api/leads`` — capture a lead (the name is required);
 * ``PATCH /api/leads/<id>`` — change a lead, or move it along the workflow;
 * ``DELETE /api/leads/<id>`` — remove it.
@@ -86,6 +87,26 @@ def leads_list(handler) -> None:
         return
     rows = db_leads.list_leads(status=status or None, q=(q or "").strip() or None)
     _send_json(handler, 200, {"ok": True, "leads": rows, "counts": db_leads.lead_counts()})
+
+
+@router.get("/api/leads/<lead_id>")
+@_local_only
+def leads_get(handler, lead_id: str) -> None:
+    """GET /api/leads/<id> — one lead, or a 404 that says there is none.
+
+    The route is declared on purpose: without it the request falls through
+    to the legacy chain of the server, which answers "not found" as plain
+    text — the right status, but not the JSON every other answer of this
+    API speaks.
+    """
+    lid = _lead_id(handler, lead_id)
+    if lid is None:
+        return
+    lead = db_leads.get_lead(lid)
+    if not lead:
+        _err(handler, 404, "not_found", "no such lead")
+        return
+    _send_json(handler, 200, {"ok": True, "lead": lead})
 
 
 @router.post("/api/leads")

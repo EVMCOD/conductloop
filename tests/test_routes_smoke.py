@@ -9,6 +9,12 @@ database, then walks the surface of the product the way a browser does:
   there (a renamed file is a 404 in the browser and nothing else);
 * every core read endpoint answers 200 with JSON.
 
+The pages of the newest features are in the sweep too: the Mini-CRM
+(``/leads``) and the Business Workflows (``/workflows``), with the account of
+the email connector (``/api/email/config``) among the reads. They are the
+surfaces that grew last, so they are the ones nobody opens every day — and
+an open error is an error nobody sees until it happens in front of somebody.
+
 The unit tests of the app cannot see this class of bug: a page is a file on
 disk and the API is a chain of ``elif``, so an endpoint that is declared but
 never wired (the ``/api/health`` 404 of the past) or a page that asks for a
@@ -41,15 +47,23 @@ PAGES = (
     "/boardroom",
     "/settings",
     "/wizard",
+    "/leads",
+    "/workflows",
 )
 
 # The core reads of the app: the JSON that every visit of the UI asks for.
+# The Mini-CRM, the email connector and the workflow catalog are in here
+# too: they are pages the person opens, and a page that asks for an answer
+# the server does not give is a broken page.
 API_ENDPOINTS = (
     "/api/health",
     "/api/sessions",
     "/api/agents",
     "/api/projects",
     "/api/learning/lessons",
+    "/api/leads",
+    "/api/email/config",
+    "/api/workflows",
 )
 
 # What a broken answer looks like in the body of a page: the traceback of the
