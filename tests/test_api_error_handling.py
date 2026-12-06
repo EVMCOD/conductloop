@@ -105,12 +105,14 @@ def _assert_clean_client_error(
 
 
 # The writes of the newest surfaces: the Mini-CRM (a lead), the email
-# account (the settings) and the Business Workflows (the prompt of one).
-# They answer JSON on every path, so a 4xx of theirs has to be JSON too.
+# account (the settings) and the Business Workflows (the prompt of one and
+# the check of a URL). They answer JSON on every path, so a 4xx of theirs
+# has to be JSON too.
 NEW_WRITES = (
     "/api/leads",
     "/api/email/config",
     "/api/workflows/lead_prospector/render",
+    "/api/workflows/check-url",
 )
 
 

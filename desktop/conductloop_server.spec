@@ -82,6 +82,7 @@ hidden = (
         "ops_dashboard.routes_leads",
         "ops_dashboard.workflows_catalog",
         "ops_dashboard.routes_workflows",
+        "ops_dashboard.url_qa",
         "ops_dashboard.email_connector",
         "ops_dashboard.routes_email",
         "ops_dashboard.db_search",

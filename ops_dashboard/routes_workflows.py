@@ -4,7 +4,9 @@
 * ``GET /api/workflows`` — the catalog, with an optional ``?category=`` and
   ``?q=``, and the counts of every family;
 * ``POST /api/workflows/<id>/render`` — the prompt of a workflow with its
-  fields filled in.
+  fields filled in;
+* ``POST /api/workflows/check-url`` — the health and the QA of a public
+  URL, for the two workflows that talk about a website.
 
 The API is local only, like the rest of the app: a prompt carries the words
 of the person who wrote it, and those do not have to be reachable from
@@ -21,7 +23,7 @@ import functools
 import os
 from collections.abc import Callable
 
-from . import workflows_catalog
+from . import url_qa, workflows_catalog
 from .i18n import current_locale
 from .routes_learning import PAGE_CSP, _body, _err, _qs, _send_json
 from .routing import router
@@ -136,6 +138,39 @@ def workflows_render(handler, workflow_id: str) -> None:
         "prompt": prompt,
         "title": workflow.title(current_locale()) if workflow else workflow_id,
     })
+
+
+@router.post("/api/workflows/check-url")
+@_local_only
+def workflows_check_url(handler) -> None:
+    """POST /api/workflows/check-url — the health and the QA of a public URL.
+
+    The body is ``{"url": "https://..."}``. The answer is the report of the
+    check: the status, the latency, the title, the description, the numbers
+    of the page and the warnings. It is what the two workflows that talk
+    about a website need, so the prompt is written about a real page.
+
+    * 400 when the URL is missing, malformed, points inside (the loopback,
+      a private range, the metadata of the clouds) or names a host that
+      does not exist — the check is never started;
+    * 200 with the report when the page answered, even with an error: a
+      404 is a page too, and the report says so;
+    * 200 with ``ok: false`` and the reason when the site did not answer
+      at all: a site that is down is an answer, not a broken endpoint.
+    """
+    data = _body(handler)
+    if data is None:
+        return
+    url = data.get("url")
+    if not isinstance(url, str) or not url.strip():
+        _err(handler, 400, "missing_url", "url is required")
+        return
+    report = url_qa.analyze(url)
+    error = str(report.get("error") or "")
+    if not report.get("ok") and error in url_qa.REFUSAL_CODES:
+        _err(handler, 400, error, str(report.get("message") or "the url cannot be checked"))
+        return
+    _send_json(handler, 200, report)
 
 
 # ── the page (/workflows) ──────────────────────────────────────────────────
