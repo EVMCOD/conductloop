@@ -437,6 +437,73 @@ body { display: flex; flex-direction: column; }
 
 .quick:hover { color: var(--ink); border-color: var(--blue); }
 
+/* The door to the shortcuts of the person: it sits with the ones that
+   come with the page, but it is a door and not a shortcut (it opens the
+   form, it does not open a page). */
+.quick-add {
+  color: var(--blue);
+  border-style: dashed;
+  border-color: var(--blue);
+}
+
+.quick-add:hover { color: var(--ink); background: var(--card-2); }
+
+/* The shortcuts of the person: the ones they wrote, with a discreet
+   cross at their side to take one away. */
+.start-custom {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.start-custom[hidden] { display: none; }
+
+.custom-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+
+.custom-item {
+  display: flex;
+  align-items: stretch;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.custom-open {
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  padding: 8px 6px 8px 14px;
+  font-size: 13px;
+  cursor: pointer;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.custom-open:hover { color: var(--ink); }
+
+/* The cross that takes a shortcut away: discreet, but there. */
+.custom-remove {
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  border-left: 1px solid var(--border);
+  padding: 0 10px;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.custom-remove:hover { color: var(--amber); }
+
 /* What the page says when it cannot do what it was made for. */
 .start-note {
   color: var(--muted);
@@ -524,6 +591,118 @@ body { display: flex; flex-direction: column; }
   .start-form { flex-direction: column; }
   .start-go { padding: 10px 20px; }
   .start-input { padding: 10px 16px; }
+}
+
+/* ── The form of a shortcut ───────────────────────────────────────────── */
+/* A small sheet over the start page: a name, an address and two
+   buttons. It is a dialog for the screen reader and for the keyboard
+   (Escape closes it), so it is a real one and not a corner of the
+   page. */
+
+.bm-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(2, 6, 23, 0.62);
+}
+
+.bm-modal[hidden] { display: none; }
+
+.bm-box {
+  width: min(420px, 100%);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+
+.bm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bm-title { margin: 0; font-size: 15px; font-weight: 600; }
+
+.bm-close {
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bm-close:hover { color: var(--ink); }
+
+.bm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.bm-label { font-size: 11px; color: var(--muted); }
+
+.bm-input {
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+
+.bm-input:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
+
+.bm-error {
+  color: var(--amber);
+  font-size: 12px;
+  margin: 0 0 4px;
+}
+
+.bm-error[hidden] { display: none; }
+
+.bm-hint {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.bm-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.bm-actions button {
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.bm-save {
+  background: var(--blue);
+  color: #fff;
+  border: 1px solid var(--blue);
+}
+
+.bm-cancel {
+  background: var(--card-2);
+  color: var(--ink);
+  border: 1px solid var(--border);
 }
 
 /* The last of the styles. */

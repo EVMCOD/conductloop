@@ -71,7 +71,18 @@
             <button type="button" class="quick" data-url="https://www.youtube.com" data-i18n="browser.quick_youtube">YouTube</button>
             <button type="button" class="quick" data-url="https://stackoverflow.com" data-i18n="browser.quick_stackoverflow">Stack Overflow</button>
             <button type="button" class="quick" data-url="https://news.ycombinator.com" data-i18n="browser.quick_hackernews">Hacker News</button>
+            <!-- The door to the shortcuts of the person: the ones they add
+                 live under the ones that come with the page. -->
+            <button type="button" class="quick quick-add" id="addshortcut"
+                    data-i18n="browser.bookmark_add">+ Add shortcut</button>
           </div>
+          <!-- The shortcuts of the person: the ones they added, kept in
+               the browser of the person and never on the server. Each one
+               has a discreet button to take it away. -->
+          <section class="start-custom" id="custom" hidden
+                   aria-label="Your shortcuts" data-i18n-label="browser.bookmark_section">
+            <div class="custom-list" id="customlist"></div>
+          </section>
           <p class="start-note" id="startnote" hidden data-i18n="browser.fallback_note">The integrated tabs need the ConductLoop desktop app: a search opens in a new tab of this browser.</p>
           <!-- What the person looked for lately: kept in the browser of the
                person and never on the server. One click and the page is
@@ -115,6 +126,37 @@
       <label class="note"><input id="ag-act" type="checkbox"> <span data-i18n="browser.agent_allow">Allow click and type (asks before anything with effects)</span></label>
       <button id="ag-start" data-i18n="browser.start_agent">Start agent</button>
     </aside>
+  </div>
+  <!-- The form of a shortcut of the person: a name and an address, and
+       nothing else. It is a dialog for the screen reader (role,
+       aria-modal and the name of its title), the keyboard closes it
+       (Escape) and it starts closed, so nothing is announced before it
+       opens. -->
+  <div class="bm-modal" id="bm-modal" role="dialog" aria-modal="true"
+       aria-labelledby="bm-modal-title" aria-describedby="bm-modal-hint"
+       tabindex="-1" hidden>
+    <div class="bm-box">
+      <div class="bm-head">
+        <h2 class="bm-title" id="bm-modal-title" data-i18n="browser.bookmark_modal_title">Add a shortcut</h2>
+        <button type="button" class="bm-close" id="bm-modal-close"
+                data-i18n-title="browser.bookmark_close"
+                data-i18n-label="browser.bookmark_close">×</button>
+      </div>
+      <form class="bm-form" id="bm-form" autocomplete="off">
+        <label class="bm-label" for="bm-title-input" data-i18n="browser.bookmark_title_label">Title</label>
+        <input class="bm-input" id="bm-title-input" type="text" maxlength="60"
+               data-i18n-ph="browser.bookmark_title_ph" placeholder="Name">
+        <label class="bm-label" for="bm-url-input" data-i18n="browser.bookmark_url_label">URL</label>
+        <input class="bm-input" id="bm-url-input" type="text" inputmode="url" spellcheck="false"
+               data-i18n-ph="browser.bookmark_url_ph" placeholder="example.com">
+        <p class="bm-error" id="bm-error" role="alert" hidden></p>
+        <p class="bm-hint" id="bm-modal-hint" data-i18n="browser.bookmark_modal_hint">Only http and https addresses. They stay in this browser, never on the server.</p>
+        <div class="bm-actions">
+          <button type="submit" class="bm-save" id="bm-save" data-i18n="browser.bookmark_save">Save</button>
+          <button type="button" class="bm-cancel" id="bm-cancel" data-i18n="browser.bookmark_cancel">Cancel</button>
+        </div>
+      </form>
+    </div>
   </div>
 </body>
 </html>

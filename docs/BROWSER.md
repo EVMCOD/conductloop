@@ -53,7 +53,7 @@ the browser that is reading it.
 
 ### The keys of the browser
 
-The three keys everybody already has in the fingers (⌘ on the Mac, Ctrl
+The keys everybody already has in the fingers (⌘ on the Mac, Ctrl
 everywhere else):
 
 | Key | What it does |
@@ -61,6 +61,7 @@ everywhere else):
 | `⌘L` / `Ctrl+L` | the address bar takes the keyboard and its text is selected |
 | `⌘T` / `Ctrl+T` | a new tab opens, with the cursor in the search of the start page |
 | `⌘R` / `Ctrl+R` | the tab that is open loads again (the page itself when there is no tab) |
+| `⌘W` / `Ctrl+W` | the tab that is open goes away (with no tab the key is left to the browser) |
 
 The start page writes them in a discreet line under the search, in the way the
 platform of the person writes them.
@@ -73,6 +74,20 @@ on the server. The start page shows them as chips: one click opens the page
 again, and the discreet "Clear history" button takes the whole list away. A
 storage that is off (a private window, a locked profile) is an empty list,
 never a broken page.
+
+### The shortcuts of the person
+
+The start page has a "+ Add shortcut" door next to the shortcuts that come
+with it. It opens a small form (a name and an address) that is a real dialog
+for the screen reader (`role="dialog"`, `aria-modal="true"`) and for the
+keyboard: Escape closes it and the focus comes back to the door.
+
+Only `http` and `https` addresses are kept, and a domain without a scheme
+gets `https://` in front (`example.com` → `https://example.com`). The list
+lives in the browser of the person (`localStorage`, key
+`cl.browser.bookmarks`, sixteen at the most) and never on the server: each
+shortcut has a discreet cross that takes it away, and a storage that is off is
+an empty list, never a broken page.
 
 ## Related
 

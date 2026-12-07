@@ -150,6 +150,88 @@
     removeStorage(HISTORY_KEY);
   }
 
+  // ── The shortcuts of the person ────────────────────────────────────────
+  // The quick doors of the start page that the person writes for
+  // themselves: a name and an address. They live in the browser of the
+  // person and never on the server, like the recent searches.
+  var BOOKMARKS_KEY = "cl.browser.bookmarks";   // the shortcuts the person wrote
+  var BOOKMARKS_MAX = 16;                       // how many of them are kept
+
+  // The address of a shortcut: only http(s), and a domain without a
+  // scheme gets "https://" in front, like the omnibox does. Anything else
+  // (a "mailto:", a "javascript:", a sentence) is refused: a shortcut
+  // opens a page, it does not run anything.
+  function normalizeBookmarkUrl(raw) {
+    var text = String(raw == null ? "" : raw).trim();
+    if (!text) return { ok: false, url: "", error: "empty" };
+    var url = text;
+    if (!/^https?:\/\//i.test(url)) {
+      if (hasScheme(url)) return { ok: false, url: "", error: "scheme" };
+      if (!looksLikeDomain(url)) return { ok: false, url: "", error: "invalid" };
+      url = "https://" + url;
+    }
+    var parsed = null;
+    try { parsed = new URL(url); } catch (e) { return { ok: false, url: "", error: "invalid" }; }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return { ok: false, url: "", error: "scheme" };
+    }
+    if (!/^[a-z0-9.-]+$/i.test(parsed.hostname)) {
+      return { ok: false, url: "", error: "invalid" };
+    }
+    return { ok: true, url: url, error: "" };
+  }
+  // The shortcuts of the person, read from the browser of the person.
+  // A storage that is off is an empty list, never a broken page.
+  function readBookmarks() {
+    var raw = readStorage(BOOKMARKS_KEY);
+    if (!raw) return [];
+    var list = null;
+    try { list = JSON.parse(raw); } catch (e) { return []; }
+    if (!list || typeof list.length !== "number") return [];
+    var out = [];
+    for (var i = 0; i < list.length && out.length < BOOKMARKS_MAX; i++) {
+      var item = list[i];
+      if (!item || typeof item !== "object") continue;
+      var title = String(item.title || "").trim();
+      var url = String(item.url || "").trim();
+      if (!title || !url) continue;
+      if (!/^https?:\/\//i.test(url)) continue;
+      out.push({ title: title.slice(0, 60), url: url });
+    }
+    return out;
+  }
+  function writeBookmarks(list) {
+    try {
+      localStorage.setItem(BOOKMARKS_KEY, JSON.stringify((list || []).slice(0, BOOKMARKS_MAX)));
+      return true;
+    } catch (e) {
+      return false;   // the storage is off (a private window, a locked profile)
+    }
+  }
+  // A shortcut of the person: a name and an address that opens a page.
+  // The list is short on purpose (sixteen at the most) and a storage that
+  // is off is an empty list, never a broken page.
+  function addBookmark(title, url) {
+    var name = String(title == null ? "" : title).trim().slice(0, 60);
+    if (!name) return { ok: false, title: "", url: "", error: "title" };
+    var clean = normalizeBookmarkUrl(url);
+    if (!clean.ok) return { ok: false, title: "", url: "", error: clean.error };
+    var list = readBookmarks();
+    if (list.length >= BOOKMARKS_MAX) return { ok: false, title: "", url: "", error: "full" };
+    list.push({ title: name, url: clean.url });
+    if (!writeBookmarks(list)) return { ok: false, title: "", url: "", error: "storage" };
+    return { ok: true, title: name, url: clean.url, error: "" };
+  }
+  // One shortcut goes away: the person takes it away with one click.
+  function removeBookmark(url) {
+    var target = String(url == null ? "" : url).trim();
+    if (!target) return false;
+    var list = readBookmarks();
+    var kept = list.filter(function (item) { return item.url !== target; });
+    if (kept.length === list.length) return false;
+    return writeBookmarks(kept);
+  }
+
   // The pure parts of the omnibox are on the window: the tests drive them
   // without a browser, and any other script of the page can ask them.
   window.clBrowser = {
@@ -161,7 +243,17 @@
     historyLimit: HISTORY_MAX,
     readHistory: readHistory,
     rememberVisit: rememberVisit,
-    clearHistory: clearHistory
+    clearHistory: clearHistory,
+    bookmarksKey: BOOKMARKS_KEY,
+    bookmarksLimit: BOOKMARKS_MAX,
+    readBookmarks: readBookmarks,
+    addBookmark: addBookmark,
+    removeBookmark: removeBookmark,
+    normalizeBookmarkUrl: normalizeBookmarkUrl,
+    onKeyDown: onKeyDown,
+    closeActiveTab: closeActiveTab,
+    openBookmarkDialog: openBookmarkDialog,
+    closeBookmarkDialog: closeBookmarkDialog
   };
 
 
@@ -351,6 +443,7 @@
     startShown = visible;
     paintEngines();
     paintHistory();
+    paintBookmarks();
     paintShortcuts();
   }
   // The recent searches of the person, as a list of chips: one click and
@@ -377,6 +470,41 @@
       box.appendChild(chip);
     });
   }
+  // The shortcuts of the person: the ones they wrote, next to the ones
+  // that come with the page. Each one opens the page with one click, and
+  // each one has a discreet button to take it away.
+  var bookmarksSig = "";
+  function paintBookmarks() {
+    var box = $("customlist");
+    if (!box) return;
+    var list = readBookmarks();
+    var wrap = $("custom");
+    if (wrap) wrap.hidden = list.length === 0;
+    var sig = list.map(function (item) { return item.title + "\x1f" + item.url; }).join("\x1e");
+    if (sig === bookmarksSig) return;
+    bookmarksSig = sig;
+    box.textContent = "";
+    list.forEach(function (item) {
+      var chip = document.createElement("div");
+      chip.className = "custom-item";
+      var open = document.createElement("button");
+      open.type = "button";
+      open.className = "custom-open";
+      open.textContent = item.title;
+      open.title = item.url;
+      open.setAttribute("data-url", item.url);
+      var drop = document.createElement("button");
+      drop.type = "button";
+      drop.className = "custom-remove";
+      drop.textContent = "×";
+      drop.title = t("browser.bookmark_remove");
+      drop.setAttribute("aria-label", t("browser.bookmark_remove"));
+      drop.setAttribute("data-remove", item.url);
+      chip.appendChild(open);
+      chip.appendChild(drop);
+      box.appendChild(chip);
+    });
+  }
   // The keys of the browser, written the way the platform of the person
   // writes them: ⌘ on the Mac, Ctrl everywhere else. They are shown when
   // the words are there: a line of keys is worse than no line at all.
@@ -389,7 +517,8 @@
     box.textContent = [
       mod + "L " + t("browser.shortcuts_address"),
       mod + "T " + t("browser.shortcuts_new_tab"),
-      mod + "R " + t("browser.shortcuts_reload")
+      mod + "R " + t("browser.shortcuts_reload"),
+      mod + "W " + t("browser.shortcuts_close_tab")
     ].join("  ·  ");
   }
   function paintEngines() {
@@ -553,6 +682,16 @@
     if (state.active) { inv("browser_reload", { id: state.active }).catch(err); return; }
     try { location.reload(); } catch (e) { }
   }
+  // The tab that is open goes away with the key everybody knows (⌘W).
+  // The page takes the key before the browser that is reading it does,
+  // but only when there is a tab to close: with no tabs at all (a plain
+  // browser) the key belongs to the browser that is reading the page.
+  function closeActiveTab() {
+    var tab = activeTab();
+    if (!tab) return false;
+    inv("browser_close", { id: tab.id }).then(refresh).catch(err);
+    return true;
+  }
   function onKeyDown(ev) {
     if (!ev) return;
     // The keys of the browser: the letter with the command key of the
@@ -578,9 +717,80 @@
       // The tab that is open loads again.
       ev.preventDefault();
       reloadActive();
+      return;
+    }
+    if (key === "w") {
+      // The tab that is open goes away. With no tab at all the key is
+      // left to the browser that is reading the page, and the form of a
+      // shortcut (a dialog over the page) keeps the key: nothing happens
+      // behind it.
+      if (bookmarkDialogOpen) return;
+      if (!closeActiveTab()) return;
+      ev.preventDefault();
     }
   }
   document.addEventListener("keydown", onKeyDown);
+
+
+  // ── The form of a shortcut ──────────────────────────────────────────────
+  // A small dialog over the start page: a name and an address, and
+  // nothing else. It is a real dialog for the screen reader (the markup
+  // says role="dialog" and aria-modal="true"), Escape closes it and the
+  // focus comes back to the button that opened it.
+  var bookmarkReturnFocus = null;
+  var bookmarkDialogOpen = false;
+  function bookmarkErrorText(kind) {
+    if (kind === "title") return t("browser.bookmark_error_title");
+    if (kind === "full") return t("browser.bookmark_error_full");
+    if (kind === "storage") return t("browser.bookmark_error_storage");
+    return t("browser.bookmark_error_url");
+  }
+  function showBookmarkError(kind) {
+    var box = $("bm-error");
+    if (!box) return;
+    box.textContent = bookmarkErrorText(kind);
+    box.hidden = false;
+  }
+  function hideBookmarkError() {
+    var box = $("bm-error");
+    if (!box) return;
+    box.textContent = "";
+    box.hidden = true;
+  }
+  function openBookmarkDialog() {
+    var modal = $("bm-modal");
+    if (!modal) return;
+    bookmarkReturnFocus = document.activeElement;
+    $("bm-title-input").value = "";
+    $("bm-url-input").value = "";
+    hideBookmarkError();
+    modal.hidden = false;
+    bookmarkDialogOpen = true;
+    try { $("bm-title-input").focus(); } catch (e) { }
+  }
+  function closeBookmarkDialog() {
+    var modal = $("bm-modal");
+    if (!modal) return;
+    modal.hidden = true;
+    bookmarkDialogOpen = false;
+    hideBookmarkError();
+    var back = bookmarkReturnFocus;
+    bookmarkReturnFocus = null;
+    if (back && typeof back.focus === "function") {
+      try { back.focus(); } catch (e) { }
+    }
+  }
+  // The form of a shortcut: a name and an address that opens a page.
+  function saveBookmark() {
+    var title = String($("bm-title-input").value || "").trim();
+    var url = String($("bm-url-input").value || "").trim();
+    var saved = addBookmark(title, url);
+    if (!saved.ok) { showBookmarkError(saved.error); return false; }
+    closeBookmarkDialog();
+    paintBookmarks();
+    say(t("browser.bookmark_saved"));
+    return true;
+  }
 
 
   // ── The events of the page ──────────────────────────────────────────────
@@ -665,6 +875,43 @@
     clearHistory();
     paintHistory();
     say(t("browser.history_cleared"));
+  });
+  // The shortcuts of the person: one click and the page is open again,
+  // and the discreet cross takes the shortcut away.
+  $("customlist").addEventListener("click", function (ev) {
+    var drop = ev.target.closest("[data-remove]");
+    if (drop && $("customlist").contains(drop)) {
+      if (!removeBookmark(drop.getAttribute("data-remove"))) return;
+      paintBookmarks();
+      say(t("browser.bookmark_removed"));
+      return;
+    }
+    var item = ev.target.closest("[data-url]");
+    if (!item || !$("customlist").contains(item)) return;
+    openAddress(item.getAttribute("data-url"));
+  });
+  // The form of a shortcut: the button that opens it, the one that
+  // closes it and the form itself.
+  $("addshortcut").addEventListener("click", function () { openBookmarkDialog(); });
+  $("bm-modal-close").addEventListener("click", function () { closeBookmarkDialog(); });
+  $("bm-cancel").addEventListener("click", function () { closeBookmarkDialog(); });
+  $("bm-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    saveBookmark();
+  });
+  // A click on the dark space around the form closes it, like the sheets
+  // of the other pages of the app.
+  $("bm-modal").addEventListener("click", function (ev) {
+    if (ev.target === $("bm-modal")) closeBookmarkDialog();
+  });
+  // Escape closes the form of a shortcut: the way out for the people who
+  // type. The key of the browser (⌘W and the others) needs the command
+  // key, so the two never fight.
+  document.addEventListener("keydown", function (ev) {
+    if (!ev || ev.key !== "Escape") return;
+    if (!bookmarkDialogOpen) return;
+    ev.preventDefault();
+    closeBookmarkDialog();
   });
   $("newtab").addEventListener("click", function () { openNewTab(); });
   // PR 6: Save page. Extraction runs in the tab (Readability, hidden
@@ -833,6 +1080,7 @@
     if (window._i18n && window._i18n.onLocaleChange) {
       window._i18n.onLocaleChange(function () {
         tabsSig = "";   // the tab strip is rebuilt, so it says it in the new language
+        bookmarksSig = "";   // and so are the shortcuts of the person
         render();
       });
     }

@@ -23,6 +23,12 @@ What is checked here:
   most), offered again on the start page as chips that open the page at
   once, and taken away with one click — and a storage that is off is an
   empty list, never a broken page;
+* the shortcuts of the person (their own quick doors on the start page)
+  can be added and taken away, only http(s) addresses are kept, the list
+  stops at sixteen, and the form that adds one is a real dialog for the
+  screen reader and for the keyboard (Escape closes it);
+* the window takes ⌘W too: the tab that is open goes away, and with no
+  tab at all the key is left to the browser that is reading the page;
 * the page opened in a plain browser (no desktop app, no native tabs)
   says what is missing and still searches, instead of throwing on every
   click;
@@ -222,6 +228,7 @@ global.window = global;
 global.addEventListener = function () {};
 global.document = {
   readyState: "complete",
+  activeElement: null,
   getElementById: function (id) {
     if (!elements[id]) elements[id] = fakeElement(id);
     return elements[id];
@@ -306,6 +313,68 @@ steps.forEach(function (step) {
 process.stdout.write(JSON.stringify(out));
 """
 
+# The same page, asked about the shortcuts of the person: the steps are
+# read one after the other and every answer is written down.
+BOOKMARKS_HARNESS = DOM + """
+require(__SCRIPT__);
+var api = global.clBrowser;
+if (!api) {
+  process.stderr.write("the script of /browser did not leave its API on the window\\n");
+  process.exit(4);
+}
+var steps = __STEPS__;
+var out = [];
+steps.forEach(function (step) {
+  var action = step[0];
+  if (action === "add") out.push(api.addBookmark(step[1], step[2]));
+  else if (action === "read") out.push(api.readBookmarks());
+  else if (action === "remove") out.push(api.removeBookmark(step[1]));
+  else if (action === "normalize") out.push(api.normalizeBookmarkUrl(step[1]));
+  else if (action === "dump") out.push(global.localStorage.dump());
+  else if (action === "break") global.localStorage.breakIt();
+  else if (action === "limit") out.push(api.bookmarksLimit);
+  else if (action === "key") out.push(api.bookmarksKey);
+});
+process.stdout.write(JSON.stringify(out));
+"""
+
+# The same page, asked about the keys: the desktop app is faked (the tabs
+# are native webviews of the app) and the key is pressed. The calls the
+# page makes to the app are written down.
+KEYS_HARNESS = DOM + """
+global.calls = [];
+global.__TAURI_INTERNALS__ = {
+  invoke: function (cmd, args) {
+    global.calls.push({ cmd: cmd, args: args || {} });
+    if (cmd === "browser_list") {
+      return Promise.resolve({ tabs: __TABS__, active: __ACTIVE__ });
+    }
+    return Promise.resolve({});
+  }
+};
+// The tabs of the app are experimental: the person turns them on once.
+global.localStorage.setItem("cl.browser.experimental", "1");
+require(__SCRIPT__);
+var api = global.clBrowser;
+if (!api) {
+  process.stderr.write("the script of /browser did not leave its API on the window\\n");
+  process.exit(4);
+}
+setTimeout(function () {
+  var prevented = 0;
+  if (__DIALOG__) api.openBookmarkDialog();
+  api.onKeyDown({
+    key: "w", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false,
+    preventDefault: function () { prevented++; }
+  });
+  setTimeout(function () {
+    var closed = global.calls.filter(function (c) { return c.cmd === "browser_close"; });
+    process.stdout.write(JSON.stringify({ closed: closed, prevented: prevented }));
+    process.exit(0);
+  }, 40);
+}, 120);
+"""
+
 
 @pytest.fixture(scope="module")
 def omnibox(tmp_path_factory):
@@ -347,6 +416,62 @@ def history(tmp_path_factory):
         path.write_text(
             HISTORY_HARNESS.replace("__SCRIPT__", json.dumps(str(WEB / "browser.js")))
             .replace("__STEPS__", json.dumps(steps)),
+            encoding="utf-8",
+        )
+        done = subprocess.run([NODE, str(path)], capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, "the script of /browser did not run:\n" + done.stderr
+        return json.loads(done.stdout)
+
+    return ask
+
+
+@pytest.fixture(scope="module")
+def bookmarks(tmp_path_factory):
+    """The shortcuts of the person, after a list of steps.
+
+    The steps are what the page does: "add" a shortcut, "read" what is
+    kept, "remove" one, "normalize" an address, "dump" the storage of
+    the browser and "break" the storage (a private window, a locked
+    profile).
+    """
+    if not NODE:
+        if os.environ.get("CI"):
+            pytest.fail("node is required in CI to run the script of the page")
+        pytest.skip("node is not installed")
+
+    def ask(steps: list[list[str]]) -> list:
+        path = tmp_path_factory.mktemp("bookmarks") / "harness.js"
+        path.write_text(
+            BOOKMARKS_HARNESS.replace("__SCRIPT__", json.dumps(str(WEB / "browser.js")))
+            .replace("__STEPS__", json.dumps(steps)),
+            encoding="utf-8",
+        )
+        done = subprocess.run([NODE, str(path)], capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, "the script of /browser did not run:\n" + done.stderr
+        return json.loads(done.stdout)
+
+    return ask
+
+
+@pytest.fixture(scope="module")
+def keys(tmp_path_factory):
+    """What the page does when the key that closes the tab is pressed.
+
+    The desktop app is faked: it answers with the tabs it was given and
+    writes down the calls the page makes to it.
+    """
+    if not NODE:
+        if os.environ.get("CI"):
+            pytest.fail("node is required in CI to run the script of the page")
+        pytest.skip("node is not installed")
+
+    def ask(tabs: list[dict], active, dialog: bool = False) -> dict:
+        path = tmp_path_factory.mktemp("keys") / "harness.js"
+        path.write_text(
+            KEYS_HARNESS.replace("__SCRIPT__", json.dumps(str(WEB / "browser.js")))
+            .replace("__TABS__", json.dumps(tabs))
+            .replace("__ACTIVE__", json.dumps(active))
+            .replace("__DIALOG__", "true" if dialog else "false"),
             encoding="utf-8",
         )
         done = subprocess.run([NODE, str(path)], capture_output=True, text=True, timeout=60)
@@ -794,5 +919,286 @@ def test_the_history_and_the_keys_ship_no_inline_code():
     assert PAGE.style_attrs == 0
     assert PAGE.handlers == []
     assert not re.search(r"""\bon[a-z]{3,}\s*=\s*(?:\\?["']|\\?&quot;)""", SCRIPT, re.I)
+    assert not re.search(r"""setAttribute\(\s*['"](?:style|on[a-z]+)['"]""", SCRIPT, re.I)
+    assert not re.search(r"""(?:url\(\s*['"]?|@import\s+['"]?)\s*(?:https?:|wss?:)?//""", STYLE, re.I)
+
+
+# ── 9. the shortcuts of the person ─────────────────────────────────────────
+
+# The words of the shortcuts of the person and of their form, in both
+# languages.
+BOOKMARK_WORDS = (
+    "bookmark_add",
+    "bookmark_section",
+    "bookmark_modal_title",
+    "bookmark_close",
+    "bookmark_title_label",
+    "bookmark_title_ph",
+    "bookmark_url_label",
+    "bookmark_url_ph",
+    "bookmark_modal_hint",
+    "bookmark_save",
+    "bookmark_cancel",
+    "bookmark_remove",
+    "bookmark_saved",
+    "bookmark_removed",
+    "bookmark_error_title",
+    "bookmark_error_url",
+    "bookmark_error_full",
+    "bookmark_error_storage",
+    "shortcuts_close_tab",
+)
+
+
+def test_the_start_page_has_a_door_to_the_shortcuts_of_the_person():
+    """A clean button next to the shortcuts that come with the page: it
+    opens the form of a shortcut."""
+    assert PAGE.has("button", id="addshortcut")
+    assert 'data-i18n="browser.bookmark_add"' in HTML
+    # It sits with the shortcuts of the page, not somewhere else.
+    quick = HTML.split('id="quick"', 1)[1].split("</div>", 1)[0]
+    assert 'id="addshortcut"' in quick
+    assert '$("addshortcut").addEventListener("click"' in SCRIPT
+    assert "openBookmarkDialog()" in SCRIPT
+
+
+def test_the_form_of_a_shortcut_is_a_dialog_for_the_screen_reader():
+    """A sheet a screen reader does not know is a sheet read as a part of
+    the page behind it: it says what it is and it starts closed."""
+    assert PAGE.has("div", id="bm-modal", role="dialog", **{"aria-modal": "true"})
+    assert PAGE.has("h2", id="bm-modal-title")
+    assert PAGE.has("input", id="bm-title-input")
+    assert PAGE.has("input", id="bm-url-input")
+    assert PAGE.has("button", id="bm-save")
+    assert PAGE.has("button", id="bm-cancel")
+    # The name of the dialog points at something that is really there.
+    assert 'aria-labelledby="bm-modal-title"' in HTML
+    # It starts closed: nothing is announced before it opens.
+    assert re.search(r'id="bm-modal"[^>]*\bhidden\b', HTML, re.S)
+    # The words of the form are in the dictionary, not in the markup.
+    assert 'data-i18n="browser.bookmark_modal_title"' in HTML
+    assert 'data-i18n="browser.bookmark_title_label"' in HTML
+    assert 'data-i18n="browser.bookmark_url_label"' in HTML
+
+
+def test_the_form_of_a_shortcut_is_opened_and_closed_with_the_keyboard():
+    """Escape closes the form and the focus comes back to the button
+    that opened it: the way out for the people who type."""
+    assert "function openBookmarkDialog()" in SCRIPT
+    assert "function closeBookmarkDialog()" in SCRIPT
+    assert '$("bm-modal-close").addEventListener("click"' in SCRIPT
+    assert '$("bm-cancel").addEventListener("click"' in SCRIPT
+    assert '$("bm-form").addEventListener("submit"' in SCRIPT
+    # Escape: the key of the browser needs the command key, so the two
+    # never fight.
+    assert 'ev.key !== "Escape"' in SCRIPT
+    assert "closeBookmarkDialog();" in SCRIPT
+    assert "bookmarkReturnFocus" in SCRIPT
+
+
+def test_the_shortcuts_of_the_person_are_kept_in_the_browser():
+    """The shortcuts of the person live in the browser of the person and
+    never on the server, and the list is short on purpose."""
+    assert 'var BOOKMARKS_KEY = "cl.browser.bookmarks";' in SCRIPT
+    assert "var BOOKMARKS_MAX = 16;" in SCRIPT
+    assert "function readBookmarks()" in SCRIPT
+    assert "function addBookmark(title, url)" in SCRIPT
+    assert "function removeBookmark(url)" in SCRIPT
+    # A storage that is off is an empty list, never a broken page.
+    assert re.search(r"try \{ list = JSON\.parse\(raw\); \} catch", SCRIPT)
+    assert re.search(r"try \{\s*localStorage\.setItem\(BOOKMARKS_KEY", SCRIPT)
+
+
+def test_the_shortcuts_of_the_person_are_shown_on_the_start_page():
+    """The start page shows them, and each one has a discreet button to
+    take it away."""
+    assert PAGE.has("section", id="custom")
+    assert PAGE.has("div", id="customlist")
+    assert 'data-i18n-label="browser.bookmark_section"' in HTML
+    assert "function paintBookmarks()" in SCRIPT
+    assert '$("customlist").addEventListener("click"' in SCRIPT
+    assert 'setAttribute("data-remove", item.url)' in SCRIPT
+    assert 'removeBookmark(drop.getAttribute("data-remove"))' in SCRIPT
+    # The look of the chips and of the cross is in the stylesheet.
+    assert ".custom-item" in STYLE
+    assert ".custom-remove" in STYLE
+    assert ".bm-modal" in STYLE
+
+
+def test_a_shortcut_is_added_and_read_back(bookmarks):
+    """What the person wrote is kept and given back: a name and an
+    address that opens a page."""
+    answers = bookmarks([
+        ["add", "Northwind", "https://northwind.example"],
+        ["read"],
+    ])
+    assert answers[0]["ok"] is True
+    assert answers[0]["url"] == "https://northwind.example"
+    items = answers[1]
+    assert items == [{"title": "Northwind", "url": "https://northwind.example"}]
+
+
+def test_a_domain_without_a_scheme_gets_https_in_front(bookmarks):
+    """The person types "example.com": the address is an address, like in
+    the omnibox."""
+    answers = bookmarks([
+        ["normalize", "example.com"],
+        ["normalize", "docs.example.com/3"],
+        ["normalize", "https://example.com"],
+        ["normalize", "http://example.com/page"],
+    ])
+    assert [a["url"] for a in answers] == [
+        "https://example.com",
+        "https://docs.example.com/3",
+        "https://example.com",
+        "http://example.com/page",
+    ]
+    assert all(a["ok"] for a in answers)
+
+
+def test_an_address_that_is_not_http_is_refused(bookmarks):
+    """A shortcut opens a page, it does not run anything: only http and
+    https are kept."""
+    answers = bookmarks([
+        ["normalize", "ftp://example.com"],
+        ["normalize", "javascript:alert(1)"],
+        ["normalize", "mailto:someone@example.com"],
+        ["normalize", "about:blank"],
+        ["normalize", "not a url"],
+        ["normalize", ""],
+    ])
+    assert all(a["ok"] is False for a in answers), answers
+    assert all(a["url"] == "" for a in answers)
+    # And nothing of that reaches the storage of the browser.
+    answers = bookmarks([
+        ["add", "Bad", "javascript:alert(1)"],
+        ["read"],
+    ])
+    assert answers[0]["ok"] is False
+    assert answers[1] == []
+
+
+def test_a_shortcut_without_a_name_is_refused(bookmarks):
+    """A door with no name on it is a door nobody finds."""
+    answers = bookmarks([
+        ["add", "   ", "https://example.com"],
+        ["add", "", "https://example.com"],
+        ["read"],
+    ])
+    assert answers[0]["ok"] is False
+    assert answers[0]["error"] == "title"
+    assert answers[1]["ok"] is False
+    assert answers[2] == []
+
+
+def test_only_sixteen_shortcuts_are_kept(bookmarks):
+    """The list is short on purpose: sixteen at the most."""
+    answers = bookmarks([["limit"]])
+    assert answers[0] == 16
+    steps = [["add", f"Shortcut {i}", f"https://example.com/{i}"] for i in range(17)]
+    steps.append(["read"])
+    answers = bookmarks(steps)
+    assert answers[16]["ok"] is False
+    assert answers[16]["error"] == "full"
+    assert len(answers[17]) == 16
+
+
+def test_a_shortcut_is_taken_away_with_one_click(bookmarks):
+    """One click and the shortcut of the person is gone: the storage of
+    the browser too."""
+    answers = bookmarks([
+        ["add", "Northwind", "https://northwind.example"],
+        ["add", "Southwind", "https://southwind.example"],
+        ["remove", "https://northwind.example"],
+        ["read"],
+        ["dump"],
+    ])
+    assert answers[2] is True
+    assert answers[3] == [{"title": "Southwind", "url": "https://southwind.example"}]
+    assert "northwind.example" not in answers[4]["cl.browser.bookmarks"]
+    # A shortcut that is not there is not removed twice.
+    answers = bookmarks([["remove", "https://example.com"]])
+    assert answers[0] is False
+
+
+def test_a_storage_that_is_off_never_breaks_the_shortcuts(bookmarks):
+    """A private window, a locked profile: the page says nothing and
+    breaks nothing."""
+    answers = bookmarks([
+        ["break"],
+        ["read"],
+        ["add", "Northwind", "https://northwind.example"],
+    ])
+    assert answers[0] == []
+    # The shortcut is not kept, and the page says so instead of losing it
+    # in silence.
+    assert answers[1]["ok"] is False
+    assert answers[1]["error"] == "storage"
+
+
+def test_the_words_of_the_shortcuts_are_written_in_both_languages():
+    """The shortcuts of the person and their form say something in the
+    language of the person, and the two dictionaries keep the same keys."""
+    en = _words("en")
+    es = _words("es")
+    for key in BOOKMARK_WORDS:
+        assert key in en, key + " is missing in English"
+        assert key in es, key + " is missing in Spanish"
+        assert en[key].strip() and es[key].strip(), key
+    assert set(BOOKMARK_WORDS) <= set(en)
+    assert set(BOOKMARK_WORDS) <= set(es)
+
+
+# ── 10. the key that closes the tab ────────────────────────────────────────
+
+def test_the_key_that_closes_the_tab_is_in_the_page():
+    """⌘W / Ctrl+W closes the tab that is open: the page takes the key
+    before the browser that is reading it does."""
+    assert re.search(r'key === "w"[\s\S]{0,400}closeActiveTab\(\)', SCRIPT)
+    assert "function closeActiveTab()" in SCRIPT
+    assert 'inv("browser_close", { id: tab.id })' in SCRIPT
+    # The key needs the command key of the platform, like the others.
+    assert "ev.metaKey || ev.ctrlKey" in SCRIPT
+    assert "ev.preventDefault();" in SCRIPT
+    # The line of keys of the start page says it.
+    assert 'mod + "W " + t("browser.shortcuts_close_tab")' in SCRIPT
+
+
+def test_the_key_that_closes_the_tab_closes_the_tab_that_is_open(keys):
+    """The tab that is open goes away, and the page takes the key before
+    the browser that is reading it does."""
+    answer = keys([{"id": 7, "url": "https://example.com", "title": "Example"}], 7)
+    assert answer["closed"], "the tab was not closed"
+    assert answer["closed"][0]["args"] == {"id": 7}
+    assert answer["prevented"] == 1
+
+
+def test_the_key_that_closes_the_tab_leaves_the_browser_alone_without_tabs(keys):
+    """With no tab at all (a plain browser) the key belongs to the
+    browser that is reading the page: the page does not take it."""
+    answer = keys([], None)
+    assert answer["closed"] == []
+    assert answer["prevented"] == 0
+
+
+def test_the_key_that_closes_the_tab_does_nothing_behind_the_form(keys):
+    """The form of a shortcut is a dialog over the page: nothing happens
+    behind it while it is open."""
+    answer = keys([{"id": 7, "url": "https://example.com", "title": "Example"}], 7, dialog=True)
+    assert answer["closed"] == []
+    assert answer["prevented"] == 0
+
+
+# ── 11. the strict policy, once more ───────────────────────────────────────
+
+def test_the_shortcuts_and_their_form_ship_no_inline_code():
+    """The shortcuts of the person and their form are written by the
+    script of the page: no handler, no style inside the markup."""
+    assert PAGE.inline_scripts == 0
+    assert PAGE.style_blocks == 0
+    assert PAGE.style_attrs == 0
+    assert PAGE.handlers == []
+    assert not re.search(r"""\bon[a-z]{3,}\s*=\s*(?:\\?["']|\\?&quot;)""", SCRIPT, re.I)
+    assert not re.search(r"""\sstyle\s*=\s*\\?["']""", SCRIPT)
     assert not re.search(r"""setAttribute\(\s*['"](?:style|on[a-z]+)['"]""", SCRIPT, re.I)
     assert not re.search(r"""(?:url\(\s*['"]?|@import\s+['"]?)\s*(?:https?:|wss?:)?//""", STYLE, re.I)
