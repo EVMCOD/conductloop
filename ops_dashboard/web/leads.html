@@ -76,7 +76,7 @@
         <button type="button" class="ghost" id="export-csv" data-i18n="leads.export_csv">Export CSV</button>
         <span class="hint" data-i18n="leads.export_hint">The list you are seeing, as a file for the spreadsheet.</span>
       </div>
-      <div id="list" class="list-box"><span class="hint" data-i18n="leads.loading">Loading…</span></div>
+      <div id="list" class="list-box" tabindex="-1"><span class="hint" data-i18n="leads.loading">Loading…</span></div>
       <!-- The empty state of the filter: nothing matched, and the way back. -->
       <div id="no-match" class="empty" hidden>
         <p class="hint" data-i18n="leads.no_match">No lead matches this filter.</p>
@@ -154,9 +154,14 @@
 
   <!-- The editor of a draft: the subject and the body of the message of
        one lead, before it is approved and sent. It is a sheet over the
-       page, and nothing goes out while it is open. -->
+       page, and nothing goes out while it is open.
+
+       The sheet is a dialog for the screen reader (role, aria-modal and
+       the name of its title): it says what it is, and the keyboard can
+       close it (Escape) and cannot leave it (Tab walks inside it). -->
   <div class="draft-modal" id="draft-modal" role="dialog" aria-modal="true"
-       aria-labelledby="draft-modal-title" hidden>
+       aria-labelledby="draft-modal-title" aria-describedby="draft-modal-hint"
+       tabindex="-1" hidden>
     <div class="draft-box">
       <div class="draft-head">
         <h2 class="draft-title" id="draft-modal-title" data-i18n="leads.draft_editor_title">Edit draft</h2>
@@ -169,7 +174,7 @@
       <input id="draft-modal-subject" autocomplete="off" data-i18n-ph="leads.draft_subject_ph" />
       <label data-i18n="leads.draft_body">Draft body</label>
       <textarea id="draft-modal-body" rows="7" data-i18n-ph="leads.draft_body_ph"></textarea>
-      <p class="hint" data-i18n="leads.draft_editor_hint">Nothing is sent: the draft waits here until you approve it.</p>
+      <p class="hint" id="draft-modal-hint" data-i18n="leads.draft_editor_hint">Nothing is sent: the draft waits here until you approve it.</p>
       <div class="draft-actions">
         <button type="button" id="draft-modal-save" data-i18n="leads.draft_save">Save draft</button>
         <button type="button" class="ghost" id="draft-modal-cancel" data-i18n="leads.draft_cancel">Cancel</button>

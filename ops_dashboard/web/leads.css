@@ -102,3 +102,7 @@ button.send{background:var(--cl-accent);color:#fff}
 .draft-who{margin:0}
 .draft-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px}
 .draft-actions button{margin-top:0}
+/* The keyboard inside the sheet: the ring says where the focus is, so the
+   person who types sees the control they are on. */
+.draft-box :focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}
+.draft-box .draft-close:focus-visible{outline-offset:1px}

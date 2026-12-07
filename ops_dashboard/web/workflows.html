@@ -103,10 +103,15 @@
   <!-- The drawer of a workflow: the form of its fields, the prompt it
        writes, and the two ways out of it (copy it, or take it to the chat).
        It is built by workflows.js: the fields are different in every
-       workflow, so they cannot be written in the page. -->
+       workflow, so they cannot be written in the page.
+
+       The panel is a dialog for the screen reader (role, aria-modal, the
+       name of its title and its description): the keyboard can close it
+       (Escape) and cannot leave it (Tab walks inside it). -->
   <div id="wf-drawer" class="wf-drawer" hidden>
     <div class="wf-backdrop" id="wf-backdrop"></div>
-    <section class="wf-panel" role="dialog" aria-modal="true" aria-labelledby="wf-drawer-title">
+    <section class="wf-panel" role="dialog" aria-modal="true" aria-labelledby="wf-drawer-title"
+             aria-describedby="wf-drawer-desc" tabindex="-1">
       <header class="wf-head">
         <div class="wf-head-main">
           <span class="pill wf-cat" id="wf-drawer-cat"></span>

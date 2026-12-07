@@ -69,6 +69,10 @@ const FILTER = { category: 'all', query: '' };
 // The workflow of the drawer, and the prompt it wrote the last time.
 let current = null;
 let prompt = '';
+// The button that opened the drawer: the keyboard goes back to it when
+// the drawer closes, so the person does not lose their place in the
+// catalog.
+let drawerReturnFocus = null;
 
 // The fields that are long enough to deserve a box instead of a line: the
 // ones a person pastes into (a transcript, an invoice, a crawl).
@@ -196,9 +200,12 @@ function buildForm(workflow) {
 }
 
 // Open the drawer of a workflow: its name, what it does, and its form.
-function openDrawer(workflow) {
+function openDrawer(workflow, trigger) {
   current = workflow;
   prompt = '';
+  // The button that opened the drawer is remembered: the keyboard goes
+  // back to it when the drawer closes.
+  drawerReturnFocus = trigger || null;
   document.getElementById('wf-drawer-title').textContent = localized(workflow, 'title');
   document.getElementById('wf-drawer-cat').textContent = categoryWord(workflow.category);
   document.getElementById('wf-drawer-desc').textContent = localized(workflow, 'description');
@@ -223,8 +230,14 @@ function openDrawer(workflow) {
     target.hidden = true;
   }
   document.getElementById('wf-drawer').hidden = false;
+  // The focus starts inside the drawer: the first field of the workflow
+  // (or the drawer itself, when the workflow has no fields).
   const first = document.querySelector('#wf-form .wf-control');
   if (first) first.focus();
+  else {
+    const panel = document.querySelector('#wf-drawer .wf-panel');
+    if (panel) panel.focus();
+  }
 }
 
 function closeDrawer() {
@@ -235,6 +248,25 @@ function closeDrawer() {
   liveState = null;
   const panel = document.getElementById('wf-live');
   if (panel) panel.hidden = true;
+  // The keyboard goes back to the button that opened the drawer.
+  const back = drawerReturnFocus;
+  drawerReturnFocus = null;
+  if (back && typeof back.focus === 'function' && back.isConnected !== false) back.focus();
+}
+
+// The controls of the drawer that can take the focus: the keyboard walks
+// through them and never leaves the drawer while it is open.
+function drawerFocusables() {
+  const panel = document.querySelector('#wf-drawer .wf-panel');
+  if (!panel) return [];
+  const nodes = panel.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
+  const out = [];
+  for (let i = 0; i < nodes.length; i++) {
+    if (nodes[i].disabled) continue;
+    if (nodes[i].closest('[hidden]')) continue;
+    out.push(nodes[i]);
+  }
+  return out;
 }
 
 // The words of the drawer in the new language: the fields keep what the
@@ -691,9 +723,13 @@ document.getElementById('wf-search').addEventListener('input', (ev) => {
   renderList();
 });
 // Escape empties the field, for the people who type instead of clicking
-// the little cross the browser draws on it.
+// the little cross the browser draws on it. When the drawer is open, the
+// key belongs to the drawer: it closes it (and the search keeps what was
+// typed).
 document.getElementById('wf-search').addEventListener('keydown', (ev) => {
   if (ev.key !== 'Escape') return;
+  const drawer = document.getElementById('wf-drawer');
+  if (drawer && !drawer.hidden) return;
   ev.target.value = '';
   FILTER.query = '';
   renderList();
@@ -716,7 +752,7 @@ document.getElementById('wf-list').addEventListener('click', (ev) => {
   if (!btn) return;
   const id = btn.getAttribute('data-id');
   const workflow = workflows.filter(w => w.id === id)[0];
-  if (workflow) openDrawer(workflow);
+  if (workflow) openDrawer(workflow, btn);
 });
 // The drawer: the button that writes the prompt, the one that copies it,
 // and the two ways out of it.
@@ -745,7 +781,32 @@ document.getElementById('wf-backdrop').addEventListener('click', () => {
 document.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Escape') return;
   const drawer = document.getElementById('wf-drawer');
-  if (drawer && !drawer.hidden) closeDrawer();
+  if (!drawer || drawer.hidden) return;
+  ev.preventDefault();
+  closeDrawer();
+});
+// Tab walks inside the drawer and never leaves it while it is open: the
+// keyboard stays on the fields of the workflow.
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Tab') return;
+  const drawer = document.getElementById('wf-drawer');
+  if (!drawer || drawer.hidden) return;
+  const items = drawerFocusables();
+  if (!items.length) return;
+  const active = document.activeElement;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (ev.shiftKey) {
+    if (active === first || !drawer.contains(active)) {
+      ev.preventDefault();
+      last.focus();
+    }
+    return;
+  }
+  if (active === last || !drawer.contains(active)) {
+    ev.preventDefault();
+    first.focus();
+  }
 });
 
 whenWords(() => {

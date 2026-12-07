@@ -294,7 +294,7 @@ async function act(btn){
   // The editor of the draft is a sheet over the page: it opens and waits,
   // it writes nothing by itself.
   if (action === 'edit') {
-    openDraftEditor(id);
+    openDraftEditor(id, btn);
     return;
   }
   btn.disabled = true;
@@ -321,6 +321,9 @@ async function act(btn){
     }
     await load();
     await loadEmailConfig();
+    // The list is painted again: the keyboard goes back to the row that
+    // was worked on (and to the list itself when the row is gone).
+    focusLeadAction(id, action);
   }catch(e){
     notifyError(t('leads.error', {msg: e.message}));
   }finally{
@@ -335,18 +338,39 @@ async function act(btn){
 // a PATCH. Nothing goes out while it is open — the draft still waits for
 // the approval of the owner.
 let draftLeadId = null;
+// The button that opened the sheet: the keyboard goes back to it when the
+// sheet closes, so the person does not lose their place in the list.
+let draftReturnFocus = null;
 
 // The sheet of the editor (it is in the page, hidden until it opens).
 function draftModal(){
   return document.getElementById('draft-modal');
 }
 
+// The controls of the sheet that can take the focus: the keyboard walks
+// through them and never leaves the sheet while it is open.
+function draftFocusables(){
+  const modal = draftModal();
+  if(!modal) return [];
+  const nodes = modal.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
+  const out = [];
+  for(let i = 0; i < nodes.length; i++){
+    if(nodes[i].disabled) continue;
+    if(nodes[i].closest('[hidden]')) continue;
+    out.push(nodes[i]);
+  }
+  return out;
+}
+
 // Open the editor of the draft of one lead: the subject and the body of
 // the message are put in the fields, so the person edits what is there.
-function openDraftEditor(id){
+function openDraftEditor(id, trigger){
   const lead = leads.find(l => String(l.id) === String(id));
   if(!lead) return;
   draftLeadId = String(id);
+  // The button that opened the sheet is remembered: the focus goes back
+  // to it when the sheet closes.
+  draftReturnFocus = trigger || null;
   const subject = document.getElementById('draft-modal-subject');
   const body = document.getElementById('draft-modal-body');
   const who = document.getElementById('draft-modal-who');
@@ -355,14 +379,40 @@ function openDraftEditor(id){
   if(who) who.textContent = String(lead.name || '');
   const modal = draftModal();
   if(modal) modal.hidden = false;
+  // The focus starts inside the sheet: the first field of the message.
   if(subject) subject.focus();
+  else if(modal) modal.focus();
 }
 
 // Close the editor without saving: the draft stays as it was.
-function closeDraftEditor(){
+function closeDraftEditor(restoreFocus){
   draftLeadId = null;
   const modal = draftModal();
   if(modal) modal.hidden = true;
+  // The keyboard goes back to the button that opened the sheet.
+  const back = draftReturnFocus;
+  draftReturnFocus = null;
+  if(restoreFocus === false) return;
+  if(back && typeof back.focus === 'function' && back.isConnected !== false) back.focus();
+}
+
+// The focus on a row of the list: the button of that row and that action.
+// The list is painted again after every change, so the keyboard is put
+// back on the row the person was working on.
+function focusLeadAction(id, action){
+  const buttons = document.querySelectorAll('#list button[data-action]');
+  for(let i = 0; i < buttons.length; i++){
+    const btn = buttons[i];
+    if(String(btn.getAttribute('data-id')) !== String(id)) continue;
+    if(btn.getAttribute('data-action') !== action) continue;
+    btn.focus();
+    return true;
+  }
+  // The row is not there any more (a lead that was deleted): the focus
+  // goes to the list, so the keyboard is not left nowhere.
+  const list = document.getElementById('list');
+  if(list && typeof list.focus === 'function') list.focus();
+  return false;
 }
 
 // Save the draft: the subject and the body go to the server, and the list
@@ -383,8 +433,13 @@ async function saveDraft(){
         draft_body: body ? body.value : ''
       })
     });
-    closeDraftEditor();
+    // The sheet closes without giving the focus back: the list is painted
+    // again right after, and the button that opened the sheet is gone.
+    closeDraftEditor(false);
     await load();
+    // The keyboard stays on the row that was written: the same button of
+    // the new list.
+    focusLeadAction(id, 'edit');
     notify(t('leads.draft_saved'));
   }catch(e){
     notifyError(t('leads.error', {msg: e.message}));
@@ -409,11 +464,38 @@ const draftSheet = draftModal();
 if(draftSheet) draftSheet.addEventListener('click', (ev) => {
   if(ev.target === draftSheet) closeDraftEditor();
 });
-// Escape closes the sheet: the way out for the people who type.
+// Escape closes the sheet: the way out for the people who type. The key
+// is handled here, once: the search field leaves it to this listener
+// when the sheet is open (see below).
 document.addEventListener('keydown', (ev) => {
   if(ev.key !== 'Escape') return;
   const modal = draftModal();
-  if(modal && !modal.hidden) closeDraftEditor();
+  if(!modal || modal.hidden) return;
+  ev.preventDefault();
+  closeDraftEditor();
+});
+// Tab walks inside the sheet and never leaves it while it is open: the
+// keyboard stays on the message that is being written.
+document.addEventListener('keydown', (ev) => {
+  if(ev.key !== 'Tab') return;
+  const modal = draftModal();
+  if(!modal || modal.hidden) return;
+  const items = draftFocusables();
+  if(!items.length) return;
+  const active = document.activeElement;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if(ev.shiftKey){
+    if(active === first || !modal.contains(active)){
+      ev.preventDefault();
+      last.focus();
+    }
+    return;
+  }
+  if(active === last || !modal.contains(active)){
+    ev.preventDefault();
+    first.focus();
+  }
 });
 
 // The pills of the page: they narrow the list that is already loaded. No
@@ -434,9 +516,13 @@ document.getElementById('lead-search').addEventListener('input', (ev) => {
   renderList();
 });
 // Escape empties the field, for the people who type instead of clicking
-// the little cross the browser draws on it.
+// the little cross the browser draws on it. When the sheet of the editor
+// is open, the key belongs to the sheet: it closes it (and the search
+// keeps what was typed).
 document.getElementById('lead-search').addEventListener('keydown', (ev) => {
   if(ev.key !== 'Escape') return;
+  const modal = draftModal();
+  if(modal && !modal.hidden) return;
   ev.target.value = '';
   FILTER.query = '';
   renderList();
