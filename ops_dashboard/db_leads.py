@@ -15,10 +15,12 @@ and never as text inside the SQL, so nothing a person types can become part
 of a query.
 
 The helpers are the whole life cycle of a row: ``create_lead`` captures it,
+``create_leads`` captures a whole list at once (the import of a CSV),
 ``list_leads`` shows it (filtered by state, searched by text and narrowed to
 the ones that need a follow-up), ``get_lead`` reads one, ``update_lead`` moves
-it along the workflow, ``delete_lead`` removes it and ``lead_counts`` gives the
-numbers the page shows.
+it along the workflow, ``delete_lead`` removes it, ``lead_counts`` gives the
+numbers the page shows and ``existing_emails`` says which prospects are
+already in the pipeline.
 
 Split out of ``db.py``. ``db.py`` re-exports the names, so a caller that
 reaches for ``db.list_leads`` keeps working.
@@ -27,6 +29,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from collections.abc import Iterable, Mapping
 from contextlib import AbstractContextManager
 
 # The states a lead walks through: the five of the workflow and the way out.
@@ -177,6 +180,67 @@ def create_lead(
              _text_value(draft_body), status, _text_value(source), now, now),
         )
         return int(cur.lastrowid or 0)
+
+
+def create_leads(rows: Iterable[Mapping[str, object]]) -> int:
+    """Capture several leads at once, in one transaction.
+
+    The same rules as ``create_lead`` (the name is required, the state has
+    to be one of the workflow), but written in one go: a list of five
+    hundred prospects does not open five hundred connections, and a row
+    that cannot be written leaves the others unwritten too.
+
+    Returns how many rows were written.
+    """
+    now = _now()
+    prepared: list[tuple] = []
+    for row in rows:
+        name = _text_value(row.get("name")).strip()
+        if not name:
+            raise ValueError("name is required")
+        status = _check_status(_text_value(row.get("status", "new")))
+        prepared.append((
+            name,
+            _text_value(row.get("company")),
+            _text_value(row.get("email")),
+            _text_value(row.get("website")),
+            _text_value(row.get("icp_fit")),
+            _text_value(row.get("notes")),
+            _text_value(row.get("draft_subject")),
+            _text_value(row.get("draft_body")),
+            status,
+            _text_value(row.get("source", "manual")),
+            now,
+            now,
+        ))
+    if not prepared:
+        return 0
+    with _conn() as conn:
+        conn.executemany(
+            "INSERT INTO leads (name, company, email, website, icp_fit, notes, draft_subject, "
+            "draft_body, status, source, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            prepared,
+        )
+    return len(prepared)
+
+
+def existing_emails() -> set[str]:
+    """The addresses of every lead there is, in lower case.
+
+    The import of a list of prospects compares the rows of the file with
+    this set: a prospect whose address is already in the pipeline is not
+    written twice. The comparison is in lower case, so
+    "Alex@Example.com" and "alex@example.com" are the same prospect.
+    """
+    with _conn() as conn:
+        rows = conn.execute("SELECT email FROM leads").fetchall()
+    out: set[str] = set()
+    for row in rows:
+        address = str(row["email"] or "").strip().lower()
+        if address:
+            out.add(address)
+    return out
 
 
 def update_lead(lead_id: int, **fields) -> bool:

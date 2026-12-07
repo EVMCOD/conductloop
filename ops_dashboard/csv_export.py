@@ -27,6 +27,15 @@ A number is written as it is — but a negative amount starts with a minus,
 so it is quoted like any other sign: the accountant reads ``-120.00`` and
 the spreadsheet treats it as text, not as a formula. That is the price of
 the rule, and it is the safe one.
+
+And the way back: ``parse_leads_csv`` reads a list of prospects that comes
+from somewhere else (a file the owner picks, a list exported by another
+tool). The other end of the file is not this app, so the header of the
+file is not this app either: it says whatever the tool that wrote it
+wanted to say ("Full Name", "Organization", "URL"...). The parser reads
+the usual names whatever their case and their spaces, and it stops at
+500 rows: a file that is not a list is not a reason to write a thousand
+leads.
 """
 from __future__ import annotations
 
@@ -52,6 +61,144 @@ LEAD_COLUMNS: tuple[str, ...] = (
 INVOICE_COLUMNS: tuple[str, ...] = (
     "date", "vendor", "invoice_no", "net", "vat", "total", "currency", "notes",
 )
+
+# ── the import of a list of prospects ──────────────────────────────────────
+
+# The fields of a lead that a list of prospects can fill.
+LEAD_IMPORT_FIELDS: tuple[str, ...] = (
+    "name", "company", "email", "website", "icp_fit", "notes",
+)
+
+# The names a column of a list may carry, per field of the lead. The name
+# of the column is normalized before it is looked up here (lower case,
+# spaces and dashes become underscores), so "Full Name", "full name" and
+# "full-name" are the same name and "E-mail" is the address.
+#
+# The free text of the list — the column a list calls "notes", "ICP fit",
+# "fit" or "comment" — fills two fields of the lead: the fit (why the
+# prospect is on the list, the column the page of the CRM shows) and the
+# notes (where the words of the list are kept).
+LEAD_IMPORT_ALIASES: dict[str, tuple[str, ...]] = {
+    "name": ("name", "full_name", "fullname"),
+    "company": ("company", "organization", "organisation", "company_name"),
+    "email": ("email", "e_mail", "mail", "email_address"),
+    "website": ("website", "url", "web", "site", "website_url"),
+    "icp_fit": ("icp_fit", "icp", "fit", "notes", "note", "comment", "comments"),
+    "notes": ("notes", "note", "comment", "comments", "icp_fit", "fit"),
+}
+
+# How many rows of a list are read: a list of prospects is a list, not a
+# database dump. The rows above the cap are not read at all.
+MAX_IMPORT_ROWS = 500
+
+
+def _import_fields_by_header() -> dict[str, tuple[str, ...]]:
+    """The name of a column -> the fields of the lead that it fills."""
+    out: dict[str, tuple[str, ...]] = {}
+    for field, names in LEAD_IMPORT_ALIASES.items():
+        for name in names:
+            fields = out.setdefault(name, ())
+            if field not in fields:
+                out[name] = fields + (field,)
+    return out
+
+
+# The lookup of the names of the columns (built once, at import time).
+IMPORT_FIELDS_BY_HEADER: dict[str, tuple[str, ...]] = _import_fields_by_header()
+
+
+def _header_key(header: str) -> str:
+    """The name of a column as a key: "Full Name" and "full-name" are one.
+
+    The name is written in lower case, the spaces and the dashes become
+    underscores and the spaces of any kind are one space: "  ICP Fit  "
+    and "icp-fit" are the same column.
+    """
+    text = (header or "").replace(chr(0xFEFF), "").strip().lower().strip(":")
+    text = text.replace("-", " ").replace("_", " ")
+    return "_".join(text.split())
+
+
+def parse_leads_csv(csv_text: str, max_rows: int = MAX_IMPORT_ROWS) -> list[dict]:
+    """The rows of a list of prospects, as the fields of a lead.
+
+    The list comes from somewhere else, so its header is not the header
+    of this app: the columns are looked up in ``LEAD_IMPORT_ALIASES`` by
+    their normalized name, and the usual names are understood whatever
+    their case and their spaces ("Full Name", "full-name", "FULL NAME").
+
+    The words of a cell are trimmed, the empty rows are skipped and the
+    list stops at ``max_rows`` rows (500 by default): a file that is not
+    a list of prospects is not a reason to write a thousand leads.
+
+    One dictionary per row, with the keys of the fields of a lead
+    (``name``, ``company``, ``email``, ``website``, ``icp_fit`` and
+    ``notes``). A row without a name is returned with an empty name: it
+    is not a lead, and the caller decides what to do with it.
+
+    Nothing is read when the file has no header this module understands,
+    or when it has no column of names: not a single lead can come out of
+    it, and the caller has to say so.
+    """
+    if isinstance(csv_text, bytes):
+        csv_text = csv_text.decode("utf-8", "replace")
+    if not isinstance(csv_text, str):
+        return []
+    limit = max(0, int(max_rows))
+    if not limit:
+        return []
+    reader = csv.reader(io.StringIO(csv_text, newline=""))
+    try:
+        header = next(reader)
+    except StopIteration:
+        return []
+    except csv.Error:
+        return []
+    columns = [_header_key(cell) for cell in header]
+    # The fields the header can fill: a column called "Full Name" fills
+    # the name of the lead, like a column called "name".
+    known: set[str] = set()
+    for column in columns:
+        known.update(IMPORT_FIELDS_BY_HEADER.get(column, ()))
+    if "name" not in known:
+        return []
+    rows: list[dict] = []
+    try:
+        for cells in reader:
+            if len(rows) >= limit:
+                break
+            # A row of empty cells is a line of the file, not a prospect.
+            if not any((cell or "").strip() for cell in cells):
+                continue
+            row = {field: "" for field in LEAD_IMPORT_FIELDS}
+            # Two passes: a column called exactly like the field it fills
+            # wins ("notes" fills the notes, "icp_fit" fills the fit), and
+            # the names that are only aliases fill what is still empty (a
+            # column called "notes" also keeps the free text of the list
+            # as the fit of the prospect).
+            for exact in (True, False):
+                for index, cell in enumerate(cells):
+                    if index >= len(columns):
+                        break
+                    column = columns[index]
+                    text = (cell or "").strip()
+                    if not text:
+                        continue
+                    if exact:
+                        if column not in LEAD_IMPORT_FIELDS:
+                            continue
+                        targets = (column,)
+                    else:
+                        targets = IMPORT_FIELDS_BY_HEADER.get(column, ())
+                    for field in targets:
+                        if not row[field]:
+                            row[field] = text
+            rows.append(row)
+    except csv.Error:
+        # A file the reader cannot finish: the rows that were read are
+        # the rows that are there.
+        pass
+    return rows
 
 
 def _cell_text(value: object) -> str:

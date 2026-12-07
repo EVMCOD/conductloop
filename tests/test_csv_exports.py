@@ -15,10 +15,17 @@ vendor called ``@SUM`` would run in the spreadsheet of the accountant. So
 the guard is checked here, cell by cell, and the endpoints are checked end
 to end against the real handler.
 
-The page is checked too: the button of the export lives in ``/leads``, and
-that page is served with the strict policy of the server (no inline
-script, no inline style, no event handler) — a button that breaks the
-policy of its page is a button nobody can press.
+And the way back (task #98): ``POST /api/leads/import`` reads a list of
+prospects that comes from somewhere else — the header of that file is not
+the header of the app, the rows are trimmed, the empty ones are skipped,
+the list stops at 500 rows and the prospects whose address is already in
+the pipeline are not written twice. The button of the import lives in
+``/leads`` too, in a sheet that a keyboard can close.
+
+The page is checked too: the buttons of the export and of the import live
+in ``/leads``, and that page is served with the strict policy of the
+server (no inline script, no inline style, no event handler) — a button
+that breaks the policy of its page is a button nobody can press.
 
 No network, no provider, no keys: the server only reads the throwaway
 database of the fixture.
@@ -29,7 +36,9 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import socket
+import subprocess
 import threading
 import urllib.error
 import urllib.request
@@ -44,6 +53,9 @@ from ops_dashboard import csv_export
 WEB = Path(__file__).resolve().parent.parent / "ops_dashboard" / "web"
 LEADS_HTML = (WEB / "leads.html").read_text(encoding="utf-8")
 LEADS_JS = (WEB / "leads.js").read_text(encoding="utf-8")
+
+# Node runs the keyboard of the page: it is not installed everywhere.
+NODE = shutil.which("node")
 
 # The formulas a spreadsheet would run instead of showing. The names are the
 # examples of the house: a prospect of Northwind, not a person.
@@ -358,3 +370,367 @@ def test_the_words_of_the_export_are_in_both_languages():
         words = json.loads((WEB / "i18n" / f"leads.{lang}.json").read_text(encoding="utf-8"))["leads"]
         for key in ("export_csv", "export_hint", "exported"):
             assert words.get(key), f"leads.{lang}.json has no {key}"
+
+
+# ── the import of a list of prospects ──────────────────────────────────────
+
+# The list of the tests: prospects of Northwind, like the rest of the
+# house. The header is the one a spreadsheet writes.
+LIST_CSV = (
+    "name,company,email,website,notes\n"
+    "Sam Carter,Northwind,sam@northwind.example,https://northwind.example,200 people\n"
+    "Iris Vogel,Northwind,iris@northwind.example,,\n"
+)
+
+# The same list with the header another tool wrote: the words of the
+# header are not the words of the app.
+LIST_CSV_OTHER_HEADERS = (
+    "Full Name,Organization,E-mail,URL,ICP Fit\n"
+    "Casey Nolan,Northwind,casey@northwind.example,https://northwind.example,200 people\n"
+)
+
+
+def _import(server, csv_text):
+    """POST the text of a list to the import and answer the JSON of it."""
+    status, _headers, body = _post(server, "/api/leads/import", {"csv": csv_text})
+    return status, json.loads(body.decode("utf-8"))
+
+
+def _leads(server):
+    """The leads of the pipeline, as the API answers them."""
+    _status, _headers, body = _get(server, "/api/leads")
+    return json.loads(body.decode("utf-8"))["leads"]
+
+
+def test_a_list_of_prospects_is_read_into_the_fields_of_a_lead():
+    """The rows of the file are the fields of a lead."""
+    rows = csv_export.parse_leads_csv(LIST_CSV)
+    assert len(rows) == 2
+    first = rows[0]
+    assert first["name"] == "Sam Carter"
+    assert first["company"] == "Northwind"
+    assert first["email"] == "sam@northwind.example"
+    assert first["website"] == "https://northwind.example"
+    # The free text of the list is kept twice: as the fit of the prospect
+    # (the column the page of the CRM shows) and as its notes.
+    assert first["icp_fit"] == "200 people"
+    assert first["notes"] == "200 people"
+
+
+def test_the_columns_of_a_list_may_be_called_in_another_way():
+    """The header of the file is not the header of the app."""
+    rows = csv_export.parse_leads_csv(LIST_CSV_OTHER_HEADERS)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["name"] == "Casey Nolan"
+    assert row["company"] == "Northwind"
+    assert row["email"] == "casey@northwind.example"
+    assert row["website"] == "https://northwind.example"
+    assert row["icp_fit"] == "200 people"
+
+
+def test_the_words_of_a_cell_are_trimmed_and_the_empty_rows_are_skipped():
+    """A list of a spreadsheet has empty lines in it."""
+    rows = csv_export.parse_leads_csv(
+        "name,email\n  Sam Carter  ,  sam@northwind.example  \n"
+        "\n"
+        ",,\n"
+        "Iris Vogel,iris@northwind.example\n"
+    )
+    assert [row["name"] for row in rows] == ["Sam Carter", "Iris Vogel"]
+    assert rows[0]["email"] == "sam@northwind.example"
+
+
+def test_the_list_stops_at_five_hundred_rows():
+    """A file that is not a list is not a reason to write a thousand leads."""
+    text = "name,email\n" + "".join(f"Prospect {i},prospect{i}@example.com\n" for i in range(600))
+    rows = csv_export.parse_leads_csv(text)
+    assert len(rows) == 500
+    assert rows[0]["name"] == "Prospect 0"
+    assert rows[-1]["name"] == "Prospect 499"
+    # The cap is the caller's: a smaller one stops earlier.
+    assert len(csv_export.parse_leads_csv(text, max_rows=10)) == 10
+
+
+def test_a_file_without_a_header_this_module_understands_reads_nothing():
+    """A file that is not a list of prospects is not a list of leads."""
+    assert csv_export.parse_leads_csv("foo,bar\n1,2\n") == []
+    assert csv_export.parse_leads_csv("") == []
+    assert csv_export.parse_leads_csv("name\n") == []
+
+
+def test_a_list_without_a_column_of_names_reads_nothing():
+    """A lead cannot do without a name: a list that has none is not a list."""
+    assert csv_export.parse_leads_csv("company,email\nNorthwind,sam@northwind.example\n") == []
+
+
+def test_a_row_without_a_name_is_returned_with_an_empty_name():
+    """The caller decides: a row without a name is not a lead."""
+    rows = csv_export.parse_leads_csv("name,email\n,sam@northwind.example\n")
+    assert len(rows) == 1
+    assert rows[0]["name"] == ""
+    assert rows[0]["email"] == "sam@northwind.example"
+
+
+def test_the_import_writes_the_prospects_of_the_list(server):
+    """200, the numbers of the import and the leads in the pipeline."""
+    status, body = _import(server, LIST_CSV)
+    assert status == 200
+    assert body["ok"] is True
+    assert body["imported"] == 2
+    assert body["skipped"] == 0
+    assert body["total"] == 2
+    imported = [row for row in _leads(server) if row["source"] == "csv_import"]
+    assert sorted(row["name"] for row in imported) == ["Iris Vogel", "Sam Carter"]
+    lead = next(row for row in imported if row["name"] == "Sam Carter")
+    assert lead["company"] == "Northwind"
+    assert lead["email"] == "sam@northwind.example"
+    assert lead["website"] == "https://northwind.example"
+    assert lead["icp_fit"] == "200 people"
+    # An imported prospect is a new lead of the pipeline: nothing is sent.
+    assert lead["status"] == "new"
+    assert lead["draft_subject"] == ""
+    assert lead["draft_body"] == ""
+
+
+def test_the_import_reads_the_columns_of_the_list_in_another_way(server):
+    """The header of the file is not the header of the app."""
+    status, body = _import(server, LIST_CSV_OTHER_HEADERS)
+    assert status == 200
+    assert body["imported"] == 1
+    assert body["skipped"] == 0
+    lead = next(row for row in _leads(server) if row["email"] == "casey@northwind.example")
+    assert lead["name"] == "Casey Nolan"
+    assert lead["company"] == "Northwind"
+    assert lead["website"] == "https://northwind.example"
+    assert lead["icp_fit"] == "200 people"
+
+
+def test_the_import_skips_the_prospects_that_are_already_in_the_pipeline(server):
+    """A prospect is not written twice: neither one of the pipeline nor one
+    that the file repeats."""
+    status, body = _import(server, (
+        "name,email\n"
+        "Alex Marlow,alex@northwind.example\n"      # already in the pipeline
+        "Dana Ruiz,dana@northwind.example\n"
+        "Dana Ruiz,dana@northwind.example\n"        # twice in the same file
+    ))
+    assert status == 200
+    assert body["imported"] == 1
+    assert body["skipped"] == 2
+    assert body["total"] == 3
+    assert len([row for row in _leads(server) if row["email"] == "dana@northwind.example"]) == 1
+
+
+def test_the_import_skips_a_row_without_a_name(server):
+    """A lead cannot do without a name: the row is skipped, not written."""
+    status, body = _import(server, "name,email\n,ghost@northwind.example\n")
+    assert status == 200
+    assert body["imported"] == 0
+    assert body["skipped"] == 1
+    assert body["total"] == 1
+    assert not [row for row in _leads(server) if row["email"] == "ghost@northwind.example"]
+
+
+def test_the_import_stops_at_five_hundred_rows(server):
+    """The cap is the cap of the server too, not only of the reader."""
+    text = "name,email\n" + "".join(f"Prospect {i},prospect{i}@example.com\n" for i in range(501))
+    status, body = _import(server, text)
+    assert status == 200
+    assert body["imported"] == 500
+    assert body["total"] == 500
+
+
+@pytest.mark.parametrize("payload", [
+    {},                                  # there is no csv at all
+    {"csv": ""},                         # an empty file
+    {"csv": "   \n  "},                  # a file of spaces
+    {"csv": 42},                         # the text of a file is text
+    {"csv": ["name"]},                   # a list is not a file
+    {"csv": "foo,bar\n1,2\n"},           # a file this app does not understand
+    {"csv": "company,email\nNorthwind,sam@northwind.example\n"},   # no column of names
+])
+def test_the_import_refuses_what_is_not_a_list(server, payload):
+    """A clean 400: the answer says what is wrong and nothing is written."""
+    status, body = _import(server, payload)
+    assert status == 400, body
+    assert body["ok"] is False
+    assert body["error"]
+    assert body["message"]
+
+
+def test_the_import_of_a_list_that_is_not_json_is_refused(server):
+    """The body of the import is a JSON object: anything else is a 400."""
+    request = urllib.request.Request(server + "/api/leads/import", data=b"csv=name",
+                                     method="POST", headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            status = response.status
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+    assert status == 400
+
+
+# ── the page of the import ─────────────────────────────────────────────────
+
+def test_the_page_has_the_button_of_the_import():
+    """A real button, next to the export, with words to translate."""
+    assert 'id="import-csv"' in LEADS_HTML
+    assert 'data-i18n="leads.import_csv"' in LEADS_HTML
+    assert "<script" in LEADS_HTML and "onclick" not in LEADS_HTML
+
+
+def test_the_sheet_of_the_import_is_a_dialog():
+    """It says what it is (a dialog with a name) and it starts closed."""
+    assert 'id="import-modal"' in LEADS_HTML
+    assert 'role="dialog"' in LEADS_HTML
+    assert 'aria-modal="true"' in LEADS_HTML
+    assert 'aria-labelledby="import-modal-title"' in LEADS_HTML
+    assert re.search(r'id="import-modal"[^>]*hidden', LEADS_HTML)
+    for element_id in ("import-modal-title", "import-modal-hint", "import-file",
+                       "import-text", "import-modal-send", "import-modal-cancel",
+                       "import-modal-close"):
+        assert f'id="{element_id}"' in LEADS_HTML, element_id
+
+
+def test_the_script_imports_the_list():
+    """The sheet sends the text of the list to the server."""
+    assert "/api/leads/import" in LEADS_JS
+    assert "openImportModal" in LEADS_JS
+    assert "closeImportModal" in LEADS_JS
+    assert "importLeads" in LEADS_JS
+    # The text of the file is what travels to the server.
+    assert "JSON.stringify({csv: csv})" in LEADS_JS
+    # The file the person picked is read in the page, never sent as a
+    # binary: the server only understands text.
+    assert "readAsText" in LEADS_JS
+    # Escape closes the sheet: the way out for the people who type.
+    assert "ev.key !== 'Escape'" in LEADS_JS
+
+
+def test_the_words_of_the_import_are_in_both_languages():
+    """Every word of the import is in the two dictionaries."""
+    for lang in ("en", "es"):
+        words = json.loads((WEB / "i18n" / f"leads.{lang}.json").read_text(encoding="utf-8"))["leads"]
+        for key in ("import_csv", "import_title", "import_close", "import_hint",
+                    "import_file", "import_paste", "import_paste_ph", "import_action",
+                    "import_cancel", "import_empty", "import_no_file", "import_failed",
+                    "imported"):
+            assert words.get(key), f"leads.{lang}.json has no {key}"
+
+
+def test_the_two_languages_say_the_same_thing_about_the_import():
+    """A word in one language and not in the other is a key on the screen."""
+    english = json.loads((WEB / "i18n" / "leads.en.json").read_text(encoding="utf-8"))["leads"]
+    spanish = json.loads((WEB / "i18n" / "leads.es.json").read_text(encoding="utf-8"))["leads"]
+    assert set(english) == set(spanish)
+    # The numbers of the import are filled in both languages.
+    for words in (english, spanish):
+        assert "{imported}" in words["imported"]
+        assert "{skipped}" in words["imported"]
+
+
+# ── the keyboard of the sheet of the import ─────────────────────────────────
+# The checks above read the source. This one runs the Escape key of the
+# sheet in node, against a page that is only a dictionary of elements:
+# the sheet has to close, and a key that is not Escape has to leave it
+# alone.
+
+def _balanced(src: str, start: int) -> int | None:
+    """The index after the brace that closes the one at ``start``.
+
+    The strings are skipped: a brace inside a sentence is not a brace.
+    """
+    depth = 0
+    quote = ""
+    i = start
+    while i < len(src):
+        char = src[i]
+        if quote:
+            if char == "\\":
+                i += 2
+                continue
+            if char == quote:
+                quote = ""
+            i += 1
+            continue
+        if char in "\"'`":
+            quote = char
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return None
+
+
+def _function(src: str, name: str) -> str:
+    """The source of one function of the script, braces balanced."""
+    match = re.search(r"(?:async\s+)?function\s+" + re.escape(name) + r"\s*\(", src)
+    assert match, name + ": the function is not there"
+    start = src.index("{", match.end())
+    end = _balanced(src, start)
+    assert end, name + ": the braces are not balanced"
+    return src[match.start():end]
+
+
+def _escape_handler_of_the_import() -> str:
+    """The body of the listener of the Escape key of the sheet."""
+    for match in re.finditer(r"document\.addEventListener\('keydown', \(ev\) => \{", LEADS_JS):
+        start = match.end() - 1
+        end = _balanced(LEADS_JS, start)
+        assert end, "the braces of the listener are not balanced"
+        block = LEADS_JS[start:end]
+        if "importModal" in block and "Escape" in block:
+            return block
+    raise AssertionError("the sheet of the import has no listener for the Escape key")
+
+
+IMPORT_HARNESS = """
+const els = {'import-modal': {hidden: false}};
+global.document = {
+  getElementById: function (id) { return els[id] || null; },
+  activeElement: null
+};
+let importReturnFocus = null;
+%(functions)s
+const handler = function (ev) %(block)s;
+let prevented = 0;
+const key = function (name) {
+  handler({key: name, preventDefault: function () { prevented += 1; }});
+};
+const out = {};
+// The sheet is open: the key closes it.
+key('Escape');
+out.open = {hidden: els['import-modal'].hidden, prevented: prevented};
+// The sheet is closed: the key does nothing.
+els['import-modal'].hidden = true;
+prevented = 0;
+key('Escape');
+out.closed = {hidden: els['import-modal'].hidden, prevented: prevented};
+// A key that is not Escape leaves the sheet alone.
+els['import-modal'].hidden = false;
+prevented = 0;
+key('Enter');
+out.other = {hidden: els['import-modal'].hidden, prevented: prevented};
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_escape_key_closes_the_sheet_of_the_import_in_the_browser():
+    """The key closes the sheet that is open, does nothing when there is
+    none, and leaves the sheet alone for any other key."""
+    code = IMPORT_HARNESS % {
+        "functions": "\n".join(_function(LEADS_JS, name)
+                              for name in ("importModal", "closeImportModal")),
+        "block": _escape_handler_of_the_import(),
+    }
+    done = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    out = json.loads(done.stdout)
+    assert out["open"] == {"hidden": True, "prevented": 1}, out["open"]
+    assert out["closed"] == {"hidden": True, "prevented": 0}, out["closed"]
+    assert out["other"] == {"hidden": False, "prevented": 0}, out["other"]

@@ -69,11 +69,13 @@
                aria-label="Search leads" data-i18n-label="leads.search_label"
                data-i18n-ph="leads.search_ph" placeholder="Search by name, company, email or website" />
       </div>
-      <!-- The export: the list the page is showing, as a file for the
-           spreadsheet. The pill and the search travel with the request, so
-           the file and the screen always agree. -->
+      <!-- The export and the import: the list the page is showing goes out
+           as a file for the spreadsheet (the pill and the search travel
+           with the request, so the file and the screen always agree),
+           and a list of prospects comes in from a CSV file. -->
       <div class="export-row">
         <button type="button" class="ghost" id="export-csv" data-i18n="leads.export_csv">Export CSV</button>
+        <button type="button" class="ghost" id="import-csv" data-i18n="leads.import_csv">Import CSV</button>
         <span class="hint" data-i18n="leads.export_hint">The list you are seeing, as a file for the spreadsheet.</span>
       </div>
       <div id="list" class="list-box" tabindex="-1"><span class="hint" data-i18n="leads.loading">Loading…</span></div>
@@ -178,6 +180,40 @@
       <div class="draft-actions">
         <button type="button" id="draft-modal-save" data-i18n="leads.draft_save">Save draft</button>
         <button type="button" class="ghost" id="draft-modal-cancel" data-i18n="leads.draft_cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- The import of a list: a sheet over the page where the person picks
+       a CSV file (or pastes the text of one) and sends it to the server.
+       Nothing is written until the button is pressed, and the answer
+       says how many prospects were imported and how many rows were
+       skipped.
+
+       Like the sheet of the draft, it is a dialog for the screen reader
+       (role, aria-modal and the name of its title): it says what it is,
+       and the keyboard can close it (Escape) and cannot leave it (Tab
+       walks inside it). -->
+  <div class="import-modal" id="import-modal" role="dialog" aria-modal="true"
+       aria-labelledby="import-modal-title" aria-describedby="import-modal-hint"
+       tabindex="-1" hidden>
+    <div class="import-box">
+      <div class="import-head">
+        <h2 class="import-title" id="import-modal-title" data-i18n="leads.import_title">Import CSV</h2>
+        <button type="button" class="import-close" id="import-modal-close"
+                data-i18n-title="leads.import_close"
+                data-i18n-label="leads.import_close">×</button>
+      </div>
+      <p class="hint" id="import-modal-hint" data-i18n="leads.import_hint">A list of prospects as a CSV file: name, company, email, website and notes. The columns may be called in another way, the rows whose email is already in the pipeline are skipped, and the list stops at 500 rows.</p>
+      <label for="import-file" data-i18n="leads.import_file">CSV file</label>
+      <input type="file" id="import-file" accept=".csv,text/csv" />
+      <label for="import-text" data-i18n="leads.import_paste">Or paste the CSV</label>
+      <textarea id="import-text" rows="6" autocomplete="off"
+                data-i18n-ph="leads.import_paste_ph"
+                placeholder="name,company,email,website,notes"></textarea>
+      <div class="import-actions">
+        <button type="button" id="import-modal-send" data-i18n="leads.import_action">Import</button>
+        <button type="button" class="ghost" id="import-modal-cancel" data-i18n="leads.import_cancel">Cancel</button>
       </div>
     </div>
   </div>

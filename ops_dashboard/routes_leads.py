@@ -11,6 +11,9 @@ The API:
   and the counts the page shows;
 * ``GET /api/leads/export.csv`` — the same list as a file for the
   spreadsheet (with the same ``?status=`` and ``?q=``);
+* ``POST /api/leads/import`` — import a list of prospects from a CSV (the
+  text of the file in ``{"csv": "..."}``): the rows whose address is
+  already in the pipeline are skipped;
 * ``GET /api/leads/<id>`` — one lead (404 when there is none);
 * ``POST /api/leads`` — capture a lead (the name is required);
 * ``PATCH /api/leads/<id>`` — change a lead: the draft (its subject and its
@@ -167,6 +170,78 @@ def leads_export_csv(handler) -> None:
         return
     handler._send(200, csv_export.leads_to_csv(rows), "text/csv; charset=utf-8",
                   {"Content-Disposition": 'attachment; filename="leads.csv"'})
+
+
+@router.post("/api/leads/import")
+@_local_only
+def leads_import(handler) -> None:
+    """POST /api/leads/import — import a list of prospects from a CSV.
+
+    The body is ``{"csv": "name,company,email,...\\n..."}``: the text of
+    the file, not the file itself. The header of the file is not the
+    header of this app (it says whatever the tool that wrote it wanted to
+    say), so ``csv_export.parse_leads_csv`` reads it: "Full Name",
+    "Organization" and "URL" are understood, whatever their case.
+
+    A row becomes a lead when it has a name. The rows whose address is
+    already in the pipeline are skipped — a prospect is not written twice
+    — and so are the rows without a name. The answer says how many leads
+    were written and how many rows were skipped::
+
+        {"ok": true, "imported": 12, "skipped": 3, "total": 15}
+
+    The list is read up to 500 rows: a file that is not a list of
+    prospects is not a reason to write a thousand leads.
+    """
+    data = _body(handler)
+    if data is None:
+        return
+    text = data.get("csv")
+    if not isinstance(text, str):
+        _err(handler, 400, "bad_request", "csv must be the text of a csv file")
+        return
+    if not text.strip():
+        _err(handler, 400, "bad_request", "csv is empty")
+        return
+    rows = csv_export.parse_leads_csv(text)
+    if not rows:
+        _err(handler, 400, "bad_request",
+             "the csv has no leads in it: it needs a header with a column of names")
+        return
+    # The addresses that are already in the pipeline: a prospect is not
+    # written twice. The set grows with every row that is written, so a
+    # file that repeats an address writes it once.
+    known = db_leads.existing_emails()
+    fresh: list[dict] = []
+    skipped = 0
+    for row in rows:
+        name = str(row.get("name") or "").strip()
+        email = str(row.get("email") or "").strip()
+        address = email.lower()
+        if not name or (address and address in known):
+            skipped += 1
+            continue
+        if address:
+            known.add(address)
+        fresh.append({
+            "name": name,
+            "company": str(row.get("company") or ""),
+            "email": email,
+            "website": str(row.get("website") or ""),
+            "icp_fit": str(row.get("icp_fit") or ""),
+            "notes": str(row.get("notes") or ""),
+            "status": "new",
+            "source": "csv_import",
+        })
+    try:
+        imported = db_leads.create_leads(fresh)
+    except ValueError as exc:
+        # A row that cannot become a lead: a 400 that says why, never a
+        # 500 of the server.
+        _err(handler, 400, "bad_request", str(exc))
+        return
+    _send_json(handler, 200, {"ok": True, "imported": imported,
+                               "skipped": skipped, "total": imported + skipped})
 
 
 @router.get("/api/leads/<lead_id>")

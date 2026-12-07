@@ -107,6 +107,21 @@ button.send{background:var(--cl-accent);color:#fff}
 .draft-box :focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}
 .draft-box .draft-close:focus-visible{outline-offset:1px}
 
+/* The import of a list: a sheet over the page, like the editor of a
+   draft. The file and the pasted text are in it, and the buttons of the
+   sheet are at the bottom. */
+.import-modal{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:16px;background:var(--cl-scrim)}
+.import-box{width:min(560px,100%);max-height:min(86vh,720px);overflow-y:auto;background:var(--cl-bg-soft);border:1px solid var(--cl-border);border-radius:14px;padding:18px;box-shadow:var(--cl-shadow-3)}
+.import-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.import-title{font-size:15px;margin:0}
+.import-close{margin-top:0;background:transparent;border:0;color:var(--cl-ink-muted);font-size:18px;line-height:1;padding:4px 8px;border-radius:8px;cursor:pointer}
+.import-close:hover{background:var(--cl-bg-3);color:var(--cl-ink)}
+.import-box #import-file{margin-top:4px}
+.import-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.import-actions button{margin-top:0}
+.import-box :focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}
+.import-box .import-close:focus-visible{outline-offset:1px}
+
 /* ── the narrow screens (a phone, the narrow pane of a split window) ──────
    Below 768px the page has one column: the counters of the summary bar
    wrap two by two, the pills of the quick filter wrap on their own lines,
@@ -166,4 +181,11 @@ button.send{background:var(--cl-accent);color:#fff}
   .draft-head{flex-wrap:wrap;gap:8px}
   .draft-actions{gap:8px}
   .draft-actions button{flex:1 1 auto}
+
+  /* The sheet of the import: the same, inside the screen. */
+  .import-modal{padding:12px}
+  .import-box{width:100%;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:14px}
+  .import-head{flex-wrap:wrap;gap:8px}
+  .import-actions{gap:8px}
+  .import-actions button{flex:1 1 auto}
 }

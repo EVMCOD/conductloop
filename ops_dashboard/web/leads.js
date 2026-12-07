@@ -516,13 +516,16 @@ document.getElementById('lead-search').addEventListener('input', (ev) => {
   renderList();
 });
 // Escape empties the field, for the people who type instead of clicking
-// the little cross the browser draws on it. When the sheet of the editor
-// is open, the key belongs to the sheet: it closes it (and the search
-// keeps what was typed).
+// the little cross the browser draws on it. When a sheet is open (the
+// editor of a draft, the import of a list), the key belongs to the
+// sheet: it closes it (and the search keeps what was typed).
 document.getElementById('lead-search').addEventListener('keydown', (ev) => {
   if(ev.key !== 'Escape') return;
   const modal = draftModal();
   if(modal && !modal.hidden) return;
+  // The sheet of the import is open too: the key belongs to it.
+  const sheet = importModal();
+  if(sheet && !sheet.hidden) return;
   ev.target.value = '';
   FILTER.query = '';
   renderList();
@@ -582,6 +585,169 @@ async function exportCsv(){
 
 const exportBtn = document.getElementById('export-csv');
 if(exportBtn) exportBtn.addEventListener('click', () => { exportCsv(); });
+
+// ---- The import of a list ----
+// A list of prospects comes from somewhere else: a file the person picks,
+// or the text of one pasted into the sheet. The server reads it (it
+// knows the usual names of the columns), writes the prospects that are
+// not in the pipeline yet, and answers how many were written and how
+// many rows were skipped.
+let importReturnFocus = null;
+
+// The sheet of the import (it is in the page, hidden until it opens).
+function importModal(){
+  return document.getElementById('import-modal');
+}
+
+// The controls of the sheet that can take the focus: the keyboard walks
+// through them and never leaves the sheet while it is open.
+function importFocusables(){
+  const modal = importModal();
+  if(!modal) return [];
+  const nodes = modal.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
+  const out = [];
+  for(let i = 0; i < nodes.length; i++){
+    if(nodes[i].disabled) continue;
+    if(nodes[i].closest('[hidden]')) continue;
+    out.push(nodes[i]);
+  }
+  return out;
+}
+
+// Open the sheet of the import: the file and the text start empty, so
+// what is imported is what the person chose.
+function openImportModal(trigger){
+  // The button that opened the sheet is remembered: the focus goes back
+  // to it when the sheet closes.
+  importReturnFocus = trigger || null;
+  const file = document.getElementById('import-file');
+  if(file) file.value = '';
+  const text = document.getElementById('import-text');
+  if(text) text.value = '';
+  const modal = importModal();
+  if(modal) modal.hidden = false;
+  // The focus starts inside the sheet: the field of the file.
+  if(file) file.focus();
+  else if(text) text.focus();
+  else if(modal) modal.focus();
+}
+
+// Close the sheet without importing anything.
+function closeImportModal(restoreFocus){
+  const modal = importModal();
+  if(modal) modal.hidden = true;
+  // The keyboard goes back to the button that opened the sheet.
+  const back = importReturnFocus;
+  importReturnFocus = null;
+  if(restoreFocus === false) return;
+  if(back && typeof back.focus === 'function' && back.isConnected !== false) back.focus();
+}
+
+// The file the person picked: its text goes into the field, so the
+// person sees what is going to be imported before pressing the button.
+function readImportFile(){
+  const file = document.getElementById('import-file');
+  const text = document.getElementById('import-text');
+  if(!file || !file.files || !file.files.length) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    if(text) text.value = String(reader.result || '');
+  };
+  reader.onerror = () => {
+    notifyError(t('leads.import_no_file'));
+  };
+  reader.readAsText(file.files[0]);
+}
+
+// The import itself: the text of the list goes to the server, which
+// writes the prospects that are not in the pipeline yet.
+async function importLeads(){
+  const btn = document.getElementById('import-modal-send');
+  const field = document.getElementById('import-text');
+  const csv = field ? field.value : '';
+  if(!csv.trim()){
+    notifyError(t('leads.import_empty'));
+    return;
+  }
+  if(btn) btn.disabled = true;
+  try{
+    const data = await apiWithReason('/api/leads/import', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({csv: csv})
+    });
+    // The sheet closes and the list is read again: the imported
+    // prospects are in it. The focus goes back to the button that opened
+    // the sheet: the list behind it is painted again, but the button is
+    // still there.
+    closeImportModal();
+    await load();
+    notify(t('leads.imported', {
+      imported: String((data && data.imported) || 0),
+      skipped: String((data && data.skipped) || 0)
+    }));
+  }catch(e){
+    notifyError(t('leads.import_failed', {msg: e.message}));
+  }finally{
+    // The button never stays stuck, whatever happened.
+    if(btn) btn.disabled = false;
+  }
+}
+
+const importBtn = document.getElementById('import-csv');
+if(importBtn) importBtn.addEventListener('click', () => {
+  openImportModal(importBtn);
+});
+document.getElementById('import-modal-close').addEventListener('click', () => {
+  closeImportModal();
+});
+document.getElementById('import-modal-cancel').addEventListener('click', () => {
+  closeImportModal();
+});
+document.getElementById('import-modal-send').addEventListener('click', () => {
+  importLeads();
+});
+document.getElementById('import-file').addEventListener('change', () => {
+  readImportFile();
+});
+// The dark space around the sheet: a click there closes it too.
+const importSheet = importModal();
+if(importSheet) importSheet.addEventListener('click', (ev) => {
+  if(ev.target === importSheet) closeImportModal();
+});
+// Escape closes the sheet of the import: the way out for the people who
+// type. The key is handled here, once: the sheet of the editor of a
+// draft is closed by the listener above.
+document.addEventListener('keydown', (ev) => {
+  if(ev.key !== 'Escape') return;
+  const modal = importModal();
+  if(!modal || modal.hidden) return;
+  ev.preventDefault();
+  closeImportModal();
+});
+// Tab walks inside the sheet and never leaves it while it is open: the
+// keyboard stays on the list that is being imported.
+document.addEventListener('keydown', (ev) => {
+  if(ev.key !== 'Tab') return;
+  const modal = importModal();
+  if(!modal || modal.hidden) return;
+  const items = importFocusables();
+  if(!items.length) return;
+  const active = document.activeElement;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if(ev.shiftKey){
+    if(active === first || !modal.contains(active)){
+      ev.preventDefault();
+      last.focus();
+    }
+    return;
+  }
+  if(active === last || !modal.contains(active)){
+    ev.preventDefault();
+    first.focus();
+  }
+});
 // The three actions of every row, one click each.
 document.getElementById('list').addEventListener('click', (ev) => {
   const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-action]') : null;
