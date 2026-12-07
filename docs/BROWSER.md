@@ -26,8 +26,34 @@ a session. Caps default to about 50 ¢ and 5 steps; `OPS_BROWSE_TIMEOUT`
 (seconds, max 300) is the wall-clock limit for one delegated run. The session
 stays in Browser if it times out, so you can take over.
 
+## The `/browser` page
+
+The window of the browser (the bar, the tab strip and the start page) is plain
+HTML, CSS and JavaScript with no inline code: `ops_dashboard/web/browser.html`,
+`browser.css` and `browser.js`.
+
+The bar understands two things at once:
+
+| What is typed | What happens |
+|---|---|
+| `https://example.com` | the address is opened as it is |
+| `example.com`, `docs.python.org/3` | `https://` is put in front and it is opened |
+| `how to bake bread`, `conductloop` | a search on the engine the person chose |
+
+The engine (Google, DuckDuckGo or Brave) is picked in the start page or in the
+bar and is kept in the browser of the person (`localStorage`), so the next
+visit starts with the same one. A storage that is off is not an error: the
+default (Google) is used instead.
+
+When there is nothing open (no tab, or a new blank tab) the window shows the
+start page: the search in the middle, the three engines and a few shortcuts
+that open at once. Opened in a plain browser — without the desktop app there
+are no native tabs — the page says so and the searches open in a new tab of
+the browser that is reading it.
+
 ## Related
 
 - `ops_dashboard/browse_tools.py` — the tool
 - `ops_dashboard/sessions/browser.py` / `browser_runner.py` — the session
+- `ops_dashboard/web/browser.html` / `browser.js` / `browser.css` — the page
 - `docs/PORTABILITY.md` §3 — platform status of the in-app browser

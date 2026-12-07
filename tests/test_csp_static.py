@@ -43,6 +43,8 @@ STRICT_PAGES = {"sessions.html", "connectors.html", "learning.html", "chat.html"
 # raise it, and a file that is not listed here must have none. Counted by
 # inline_markers() below (HTML via a parser; JS by looking for handler/style
 # attributes inside string literals).
+# browser.html is not here any more: its script and its styles are files of
+# their own (browser.js, browser.css), so the page carries no inline code.
 LEGACY_INLINE = {
     # file: (inline <script> blocks, on*= handlers, style= attributes, <style> blocks)
     "ai.html": (1, 0, 11, 1),
@@ -56,7 +58,6 @@ LEGACY_INLINE = {
     "boardroom-vault.html": (1, 0, 0, 1),
     "boardroom.html": (1, 0, 0, 1),
     "brain.html": (1, 0, 2, 1),
-    "browser.html": (1, 0, 1, 1),
     "credentials.html": (1, 0, 1, 1),
     "dialog.js": (0, 0, 13, 0),
     "index.html": (0, 9, 6, 0),

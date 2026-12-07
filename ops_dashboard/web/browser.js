@@ -1,0 +1,677 @@
+// The page of the in-app browser (/browser): the tab strip, the smart
+// omnibox, the start page and the panels of the agent.
+//
+// The page ships no inline code (the strict policy of the server:
+// script-src 'self', style-src 'self'): everything it does lives here and
+// every style lives in browser.css.
+
+(function () {
+  "use strict";
+
+  // ── The words of the page ───────────────────────────────────────────────
+  // The language is the person's choice: every word the page writes comes
+  // from the dictionary, and the page repaints itself when it changes.
+  // A function declaration, not a const: i18n.js declares a global t() as
+  // well, and two function declarations may share a name (a const t here
+  // would be a SyntaxError).
+  function t(key, vars) {
+    if (window._i18n && window._i18n.t) return window._i18n.t(key, vars);
+    return key;
+  }
+  // The words arrive over the network: wait for them, or the page would
+  // paint keys instead of sentences. i18n.js is deferred, so it runs right
+  // before DOMContentLoaded — that is when the dictionary can be asked for.
+  function whenWords(fn) {
+    function go() {
+      if (window._i18n && window._i18n.ready) window._i18n.ready().then(fn, fn);
+      else fn();
+    }
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go);
+    else go();
+  }
+
+  // ── The search engines ──────────────────────────────────────────────────
+  // The three doors of the omnibox. The person picks one and it is kept in
+  // this browser, so the next visit starts with the same engine.
+  var ENGINES = {
+    google: { label: "Google", base: "https://www.google.com/search?q=" },
+    duckduckgo: { label: "DuckDuckGo", base: "https://duckduckgo.com/?q=" },
+    brave: { label: "Brave", base: "https://search.brave.com/search?q=" }
+  };
+  var DEFAULT_ENGINE = "google";
+  var ENGINE_KEY = "cl.browser.engine";        // the engine the person chose
+  var EXPERIMENTAL_KEY = "cl.browser.experimental";
+
+  // A domain: two labels or more, the last one of letters ("example.com",
+  // "docs.python.org/3"), with an optional port and path. A single word
+  // ("conductloop") is not a domain: it is a search.
+  var DOMAIN_RE = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?$/i;
+
+  // "example.com:8080/x" is a host with a port, not a scheme; "mailto:x@y"
+  // and "about:blank" are schemes.
+  function hasScheme(text) {
+    var m = /^([a-z][a-z0-9+.-]*):(.*)$/i.exec(text);
+    if (!m) return false;
+    if (m[1].indexOf(".") >= 0) return false;
+    return !/^[0-9]/.test(m[2]);
+  }
+
+  function looksLikeDomain(text) {
+    return DOMAIN_RE.test(String(text == null ? "" : text).trim());
+  }
+
+  // The address of a search on the chosen engine.
+  function searchUrl(query, engine) {
+    var chosen = ENGINES[engine] || ENGINES[DEFAULT_ENGINE];
+    return chosen.base + encodeURIComponent(String(query == null ? "" : query).trim());
+  }
+
+  // What the person typed, ready to be opened:
+  //   "https://example.com"  -> the address itself
+  //   "example.com"           -> "https://example.com"
+  //   "docs.python.org/3"     -> "https://docs.python.org/3"
+  //   "how to bake bread"     -> a search on the chosen engine
+  //   "conductloop"           -> a search too (one word is not a domain)
+  // A scheme that is not http(s) ("about:blank", "mailto:…") is passed
+  // through untouched: the desktop app judges it and says why it refuses.
+  function normalizeInputToUrl(input, engine) {
+    var raw = String(input == null ? "" : input).trim();
+    if (!raw) return "";
+    if (/^https?:\/\//i.test(raw)) return raw;
+    if (looksLikeDomain(raw)) return "https://" + raw;
+    if (hasScheme(raw)) return raw;
+    return searchUrl(raw, engine);
+  }
+
+  // ── The storage of the browser ──────────────────────────────────────────
+  // It can be off (a private window, a locked profile): every read is
+  // inside a try, and a value that is not there is the default.
+  function readStorage(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+  function writeStorage(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { /* storage off */ }
+  }
+  function storedEngine() {
+    var value = readStorage(ENGINE_KEY);
+    return (value && ENGINES[value]) ? value : DEFAULT_ENGINE;
+  }
+  function rememberEngine(id) {
+    if (!ENGINES[id]) return;
+    writeStorage(ENGINE_KEY, id);
+  }
+  function experimentalOn() {
+    return readStorage(EXPERIMENTAL_KEY) === "1";
+  }
+
+  // The pure parts of the omnibox are on the window: the tests drive them
+  // without a browser, and any other script of the page can ask them.
+  window.clBrowser = {
+    normalizeInputToUrl: normalizeInputToUrl,
+    searchUrl: searchUrl,
+    looksLikeDomain: looksLikeDomain,
+    engines: ENGINES
+  };
+
+
+  // ── The page ────────────────────────────────────────────────────────────
+  var $ = function (id) { return document.getElementById(id); };
+  var T = window.__TAURI_INTERNALS__;
+  // The tabs are native webviews of the desktop app. Without it there are
+  // none, and the page says so instead of failing on every click.
+  var hasTauri = !!(T && typeof T.invoke === "function");
+  var state = { tabs: [], active: null, engine: storedEngine() };
+  // "tauri": the tabs of the desktop app. "web": a plain browser, no tabs.
+  // "gate": the tabs are experimental and the person has not turned them on.
+  var mode = hasTauri ? "tauri" : "web";
+  var editing = false;      // the person is writing in the omnibox
+  var lastBlocked = "";
+  var pending = null;       // {host, at}: an address the filter may refuse
+  var tabsSig = "";
+  var loadingSince = {};    // tab id -> when it started loading
+  var startShown = false;   // the start page was on screen: it takes the focus
+  var sayTimer = null;
+
+  // The headers of a request that sends JSON.
+  var JSON_HEADERS = { "Content-Type": "application/json" };
+
+  // The reasons the browser sends back: each one has a word in the
+  // dictionary, in the language the person chose.
+  var REASON_KEYS = {
+    "blocked:loopback": "browser.reason_blocked_loopback",
+    "blocked:local_name": "browser.reason_blocked_local_name",
+    "blocked:private": "browser.reason_blocked_private",
+    "blocked:reserved": "browser.reason_blocked_reserved",
+    "blocked:scheme": "browser.reason_blocked_scheme",
+    "blocked:userinfo": "browser.reason_blocked_userinfo",
+    "invalid_url": "browser.reason_invalid_url",
+    "too_many_tabs": "browser.reason_too_many_tabs",
+    "macos_14_required": "browser.reason_macos_14_required",
+    "platform_unsupported": "browser.reason_platform_unsupported",
+    "proxy_unavailable": "browser.reason_proxy_unavailable",
+    "extract_timeout": "browser.reason_extract_timeout",
+    "extract_too_large": "browser.reason_extract_too_large",
+    "extract_bad_result": "browser.reason_extract_bad_result",
+    "empty": "browser.reason_empty",
+    "bad_url": "browser.reason_bad_url",
+    "question_required": "browser.reason_question_required",
+    "provider: required": "browser.reason_provider_required"
+  };
+
+  // Messages clear themselves after a while; they used to stay until the next
+  // one ("Too many tabs" after closing tabs, an old error on a new page…).
+  function say(text) {
+    var box = $("msg");
+    if (!box) return;
+    box.textContent = text || "";
+    clearTimeout(sayTimer);
+    if (text) sayTimer = setTimeout(function () { box.textContent = ""; }, 8000);
+  }
+  function err(e) {
+    var key = REASON_KEYS[String(e)];
+    say(key ? t(key) : t("browser.error", { msg: String(e) }));
+  }
+
+  // Every call to the desktop app goes through here: it never throws (a
+  // missing command is a failure, not a crash) and it always answers with a
+  // promise, so a dead call never leaves a button stuck.
+  function inv(cmd, args) {
+    if (!hasTauri) return Promise.reject("no_desktop");
+    try {
+      return Promise.resolve(T.invoke(cmd, args || {}));
+    } catch (e) {
+      return Promise.reject(e);
+    }
+  }
+  // A call whose answer nobody waits for: it is caught here, so the page
+  // never leaves an unhandled rejection behind.
+  function quietly(promise) {
+    return Promise.resolve(promise).catch(function () { });
+  }
+
+  // The host of an address, for the addresses the network filter refuses.
+  function hostOf(value) {
+    try {
+      return new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : "https://" + value).hostname;
+    } catch (e) { return ""; }
+  }
+  function activeTab() {
+    for (var i = 0; i < state.tabs.length; i++) {
+      if (state.tabs[i].id === state.active) return state.tabs[i];
+    }
+    return null;
+  }
+  function isBlank(tab) {
+    return !tab || !tab.url || tab.url === "about:blank";
+  }
+  // A page that was refused never finishes loading: the spinner would stay
+  // there forever. A page that loads for more than half a minute is stuck
+  // too, and the tab shows its name instead of a promise that never ends.
+  function busy(tab) {
+    if (!tab.loading || tab.blocked) return false;
+    var since = loadingSince[tab.id];
+    if (since === undefined) { loadingSince[tab.id] = Date.now(); return true; }
+    return Date.now() - since < 30000;
+  }
+
+
+  // Rebuild the tab strip only when something visible changed. A rebuild that
+  // lands between mousedown and click removes the target and macOS/WebKit
+  // drops the click — that was the "first click on the tab bar does nothing".
+  function render() {
+    var box = $("tabs");
+    var sig = state.tabs.map(function (tab) {
+      return [tab.id, tab.id === state.active ? "1" : "0", tab.agent || "", busy(tab) ? "1" : "0",
+        tab.title || "", tab.url || "", tab.control || ""].join("\x1f");
+    }).join("\x1e");
+    if (sig !== tabsSig) {
+      tabsSig = sig;
+      box.textContent = "";
+      state.tabs.forEach(function (tab) {
+        var el = document.createElement("div");
+        el.className = "tab" + (tab.id === state.active ? " active" : "") + (tab.agent ? " agent" : "");
+        el.setAttribute("data-id", tab.id);
+        var s = document.createElement("span"); s.className = "t";
+        var blank = isBlank(tab);
+        s.textContent = (tab.agent ? t("browser.agent_prefix") + tab.agent + " · " : "") +
+          (busy(tab) && !blank ? "… " : "") +
+          (tab.title || (blank ? t("browser.new_tab") : tab.url));
+        s.title = tab.url;
+        var x = document.createElement("button"); x.textContent = "×"; x.title = t("browser.close_tab");
+        x.setAttribute("data-close", "1");
+        el.appendChild(s); el.appendChild(x); box.appendChild(el);
+      });
+    }
+    state.tabs.forEach(function (tab) { if (!tab.loading) delete loadingSince[tab.id]; });
+    var cur = activeTab();
+    if (!editing) {
+      $("url").value = cur ? (cur.url === "about:blank" ? "" : cur.url) : "";
+    }
+    var blocked = (cur && cur.blocked) || "";
+    if (blocked && blocked !== lastBlocked) {
+      say(t("browser.nav_blocked", {
+        reason: blocked.split(" ")[0],
+        detail: blocked.split(" ").slice(1).join(" ")
+      }));
+    }
+    lastBlocked = blocked;
+    var visible = startVisible();
+    $("empty").textContent = (visible || state.tabs.length) ? "" : t("browser.no_tabs");
+    // PR 8: agent tab controls (pause / take control / give back).
+    var ab = $("agentbar");
+    ab.hidden = !(cur && cur.agent);
+    if (cur && cur.agent) {
+      var who = {
+        agent: t("browser.control_agent"),
+        paused: t("browser.control_paused"),
+        human: t("browser.control_human")
+      }[cur.control] || cur.control;
+      $("agentlabel").textContent = t("browser.agent_session", { id: cur.agent, who: who });
+      $("ag-pause").disabled = cur.control !== "agent";
+      $("ag-take").disabled = cur.control === "human";
+      $("ag-give").disabled = cur.control === "agent";
+    }
+    paintStart();
+    pollApprovals(cur && cur.agent);
+  }
+
+  // ── The start page ──────────────────────────────────────────────────────
+  // The start page is the page of the window when there is nothing open:
+  // no tab at all, or a new blank tab. Outside the desktop app it is the
+  // whole page: there are no tabs there to show.
+  function startVisible() {
+    if (mode === "web") return true;
+    if (mode !== "tauri") return false;
+    var cur = activeTab();
+    return !cur || (isBlank(cur) && !cur.agent);
+  }
+  // The page the person lands on: the search in the middle of the window,
+  // the engine to search with, and the shortcuts that open at once.
+  function paintStart() {
+    var start = $("start");
+    if (!start) return;
+    var visible = startVisible();
+    start.hidden = !visible;
+    if (visible && !startShown) {
+      // The search takes the keyboard when the page appears: the person
+      // writes straight away.
+      try { $("startq").focus(); } catch (e) { }
+    }
+    startShown = visible;
+    paintEngines();
+  }
+  function paintEngines() {
+    var pills = $("engines").querySelectorAll("[data-engine]");
+    for (var i = 0; i < pills.length; i++) {
+      var on = pills[i].getAttribute("data-engine") === state.engine;
+      pills[i].classList.toggle("on", on);
+      pills[i].setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    var picker = $("engine");
+    if (picker) picker.value = state.engine;
+  }
+  function pickEngine(id) {
+    if (!ENGINES[id]) return;
+    state.engine = id;
+    rememberEngine(id);
+    paintEngines();
+  }
+  // Open an address: in the tab that is active, or in a new tab when there is
+  // none. Outside the desktop app there is no tab at all, and the address
+  // opens in a new tab of the browser that is reading the page.
+  function openAddress(url) {
+    if (!url) return;
+    if (!hasTauri) { openOutside(url); return; }
+    pending = { host: hostOf(url), at: Date.now() };
+    if (state.active) {
+      inv("browser_navigate", { id: state.active, url: url }).then(refresh).catch(err);
+    } else {
+      inv("browser_open", { url: url }).then(refresh).catch(err);
+    }
+  }
+  // Outside the desktop app the page cannot drive a native tab: the address
+  // opens in a new tab of the browser that is reading it, and the person is
+  // told where it went (a browser that blocks the pop-up says so too).
+  function openOutside(url) {
+    var win = null;
+    try { win = window.open(url, "_blank", "noopener"); } catch (e) { win = null; }
+    say(win ? t("browser.fallback_opened") : t("browser.fallback_blocked"));
+  }
+
+
+  // PR 9: the agent's click/type that need your OK. Bound to the page as the
+  // agent read it: if the page changes, the approval is discarded.
+  var apState = { sid: null, at: 0, key: "" };
+  function pollApprovals(sid) {
+    var box = $("approvals");
+    if (!sid) { if (!box.hidden) { box.hidden = true; box.textContent = ""; apState.key = ""; sendBounds(); } return; }
+    var now = Date.now();
+    if (apState.sid === sid && now - apState.at < 1500) return;
+    apState.sid = sid; apState.at = now;
+    fetch("/api/sessions/" + sid + "/browser-approvals", { credentials: "same-origin" })
+      .then(function (r) { return r.json(); }).then(function (j) {
+        var rows = (j && j.approvals) || [];
+        var key = rows.map(function (a) { return a.id; }).join(",");
+        if (key === apState.key) return;
+        apState.key = key; box.textContent = "";
+        rows.forEach(function (a) {
+          var p = a.payload || {}, row = document.createElement("div"); row.className = "ap";
+          var label = document.createElement("span");
+          label.textContent = (a.summary || t("browser.browser_action")) + " — " + (p.url || "");
+          label.title = JSON.stringify(p.element || {}) + (p.text !== undefined ? "\ntext: " + p.text : "");
+          var ok = document.createElement("button"); ok.textContent = t("browser.approve");
+          var no = document.createElement("button"); no.textContent = t("browser.reject");
+          function decide(d) {
+            ok.disabled = no.disabled = true;
+            api("/api/sessions/" + sid + "/browser-approvals", { id: a.id, decision: d })
+              .catch(err).then(function () { apState.at = 0; apState.key = ""; });
+          }
+          ok.onclick = function () { decide("approve"); };
+          no.onclick = function () { decide("reject"); };
+          row.appendChild(label); row.appendChild(ok); row.appendChild(no); box.appendChild(row);
+        });
+        var was = box.hidden; box.hidden = rows.length === 0;
+        if (was !== box.hidden) sendBounds();
+      }).catch(function () { });
+  }
+  function refresh() {
+    if (!hasTauri) return Promise.resolve();
+    return inv("browser_list").then(function (l) {
+      state.tabs = l.tabs || []; state.active = l.active;
+      (l.new_window_requests || []).forEach(function (u) {
+        inv("browser_open", { url: u }).catch(err);
+      });
+      if (pending && Date.now() - pending.at > 15000) pending = null;
+      if (pending && (l.recent_blocks || []).indexOf(pending.host) >= 0) {
+        say(t("browser.blocked_local", { host: pending.host }));
+        pending = null;
+      }
+      render();
+    }).catch(err);
+  }
+  function api(path, body) {
+    return fetch(path, { method: "POST", credentials: "same-origin",
+      headers: JSON_HEADERS, body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok || !j.ok) throw (j.message || j.error || r.status); return j; }); });
+  }
+
+  // The omnibox: what the person typed becomes an address, or a search on
+  // the engine they chose.
+  function go() {
+    var raw = $("url").value.trim();
+    editing = false;
+    say("");
+    if (!raw) { render(); return; }   // an empty bar goes nowhere
+    openAddress(normalizeInputToUrl(raw, state.engine));
+  }
+
+  function sendBounds() {
+    var view = $("viewport");
+    if (!view) return;
+    var r = view.getBoundingClientRect();
+    if (r.width < 50 || r.height < 50) return;
+    quietly(inv("browser_set_bounds", { x: r.left, y: r.top, width: r.width, height: r.height }));
+  }
+  function focusUrlBar() {
+    try { $("url").focus(); $("url").select(); } catch (e) { }
+  }
+
+
+  // ── The events of the page ──────────────────────────────────────────────
+  // Act on pointerdown so a refresh cannot eat the gesture (see tabsSig).
+  $("tabs").addEventListener("pointerdown", function (ev) {
+    var tab = ev.target.closest(".tab");
+    if (!tab || !$("tabs").contains(tab)) return;
+    var id = tab.getAttribute("data-id");
+    if (!id) return;
+    if (ev.target.closest("[data-close]")) {
+      inv("browser_close", { id: id }).then(refresh).catch(err);
+      return;
+    }
+    editing = false;
+    inv("browser_activate", { id: id }).then(refresh).then(function () {
+      var cur = activeTab();
+      if (cur && isBlank(cur) && !cur.agent) {
+        try { $("url").focus(); } catch (e) { }
+      }
+    }).catch(err);
+  });
+  // When the pointer enters the chrome, take the keyboard back from the page
+  // webview so the next click is not spent only on focus.
+  ["tabs", "bar", "msg", "agentbar", "approvals"].forEach(function (id) {
+    var el = $(id);
+    if (!el) return;
+    el.addEventListener("pointerenter", function () {
+      quietly(inv("browser_focus_ui"));
+    });
+  });
+  $("url").addEventListener("input", function () { editing = true; });
+  $("url").addEventListener("blur", function () { editing = false; });
+  $("url").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") {
+      // The bar is not a form, but the page may be inside one: the key
+      // belongs to the search, not to a submit that goes nowhere.
+      e.preventDefault();
+      go();
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      editing = false;
+      $("url").blur();
+      render();
+    }
+  });
+  $("startform").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var raw = $("startq").value.trim();
+    if (!raw) return;
+    $("startq").value = "";
+    openAddress(normalizeInputToUrl(raw, state.engine));
+  });
+  $("startq").addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { e.preventDefault(); $("startq").blur(); }
+  });
+  $("engines").addEventListener("click", function (ev) {
+    var pill = ev.target.closest("[data-engine]");
+    if (!pill || !$("engines").contains(pill)) return;
+    pickEngine(pill.getAttribute("data-engine"));
+  });
+  $("engine").addEventListener("change", function () { pickEngine($("engine").value); });
+  $("quick").addEventListener("click", function (ev) {
+    var item = ev.target.closest("[data-url]");
+    if (!item || !$("quick").contains(item)) return;
+    openAddress(item.getAttribute("data-url"));
+  });
+  $("newtab").addEventListener("click", function () {
+    say(""); editing = false;
+    if (!hasTauri) { say(t("browser.fallback_note_short")); return; }
+    inv("browser_open", { url: "" }).then(refresh).then(function () {
+      focusUrlBar();
+      quietly(inv("browser_focus_ui")).then(focusUrlBar, focusUrlBar);
+      // A few retries: the new child webview can grab focus after create.
+      setTimeout(focusUrlBar, 50);
+      setTimeout(focusUrlBar, 200);
+      setTimeout(focusUrlBar, 400);
+    }).catch(err);
+  });
+  // PR 6: Save page. Extraction runs in the tab (Readability, hidden
+  // nodes dropped); the backend re-validates and stores it as source="web".
+  $("clip").addEventListener("click", function () {
+    if (!state.active) { say(t("browser.open_page_first")); return; }
+    var btn = $("clip"); btn.disabled = true; say(t("browser.saving"));
+    inv("browser_extract", { id: state.active }).then(function (page) {
+      return fetch("/api/web/clip", {
+        method: "POST", credentials: "same-origin",
+        headers: JSON_HEADERS, body: JSON.stringify(page)
+      }).then(function (r) { return r.json().then(function (j) { if (!r.ok || !j.ok) throw (j.error || r.status); return j; }); });
+    }).then(function (j) {
+      say(t("browser.saved", { title: j.title }) + (j.truncated ? t("browser.truncated") : ""));
+    }).catch(err).then(function () { btn.disabled = false; });
+  });
+
+
+  // PR 7: ask the Brain about the open page. The answer is plain text
+  // (textContent): no Markdown/HTML rendering of model output here.
+  $("asktoggle").addEventListener("click", function () {
+    var a = $("ask"); a.hidden = !a.hidden; sendBounds();
+    if (!a.hidden) $("question").focus();
+  });
+  $("askgo").addEventListener("click", function () {
+    if (!state.active) { say(t("browser.open_page_first")); return; }
+    var q = $("question").value.trim();
+    if (!q) { err("question_required"); return; }
+    var btn = $("askgo"); btn.disabled = true; $("answer").textContent = t("browser.thinking"); say("");
+    inv("browser_extract", { id: state.active }).then(function (page) {
+      return fetch("/api/brain/ask-page", {
+        method: "POST", credentials: "same-origin",
+        headers: JSON_HEADERS, body: JSON.stringify({ question: q, page: page })
+      }).then(function (r) { return r.json().then(function (j) { if (!r.ok || !j.ok) throw (j.message || j.error || r.status); return j; }); });
+    }).then(function (j) {
+      $("answer").textContent = j.answer;
+      var notes = [];
+      if (j.redactions) notes.push(t("browser.redacted", { n: j.redactions }));
+      if (j.truncated) notes.push(t("browser.page_truncated"));
+      if (notes.length) say(notes.join(" · "));
+    }).catch(function (e) { $("answer").textContent = ""; err(e); })
+      .then(function () { btn.disabled = false; });
+  });
+  function control(c) {
+    if (!state.active) return;
+    inv("browser_agent_control", { id: state.active, control: c }).then(refresh).catch(err);
+  }
+  $("ag-pause").addEventListener("click", function () { control("paused"); });
+  $("ag-take").addEventListener("click", function () { control("human"); });
+  $("ag-give").addEventListener("click", function () { control("agent"); });
+  // The agent needs a provider, a model and a key: start from the first
+  // provider that is set up instead of three empty boxes.
+  var agentFilled = false;
+  function fillAgentDefaults() {
+    if (agentFilled) return;
+    agentFilled = true;
+    if (!$("ag-budget").value) $("ag-budget").value = "0.50";
+    fetch("/api/brain/providers", { credentials: "same-origin" })
+      .then(function (r) { return r.json(); }).then(function (rows) {
+        var p = (rows || []).filter(function (x) { return x.available && x.name !== "mock"; })[0];
+        if (!p) { say(t("browser.no_provider")); return; }
+        if (!$("ag-provider").value) $("ag-provider").value = p.name;
+        if (!$("ag-model").value && p.model) $("ag-model").value = p.model;
+        if (!$("ag-key").value && (p.key_storage === "keychain" || p.key_storage === "vault")) {
+          $("ag-key").value = "byok." + p.name + ".default";
+        }
+      }).catch(function () { });
+  }
+  $("agenttoggle").addEventListener("click", function () {
+    var a = $("agent"); a.hidden = !a.hidden; sendBounds();
+    if (!a.hidden) fillAgentDefaults();
+  });
+  $("ag-start").addEventListener("click", function () {
+    var eur = parseFloat($("ag-budget").value);
+    var body = { provider: $("ag-provider").value.trim(), model: $("ag-model").value.trim(),
+      key_ref: $("ag-key").value.trim() || undefined, budget_cost_cents: Math.round(eur * 100),
+      prompt: $("ag-prompt").value.trim(), browser_mode: $("ag-act").checked ? "act" : "read" };
+    if (!body.prompt) { say(t("browser.describe_task")); return; }
+    if (!(eur > 0)) { say(t("browser.set_budget")); return; }
+    var btn = $("ag-start"); btn.disabled = true; say(t("browser.starting"));
+    api("/api/sessions/browser", body).then(function (j) {
+      if (!j.bridge_available) say(t("browser.no_bridge"));
+      return api("/api/sessions/" + j.session.id + "/start").then(function () {
+        say(t("browser.agent_started", { id: j.session.id }));
+      });
+    }).catch(err).then(function () { btn.disabled = false; });
+  });
+  $("back").addEventListener("click", function () { if (state.active) inv("browser_back", { id: state.active }).catch(err); });
+  $("fwd").addEventListener("click", function () { if (state.active) inv("browser_forward", { id: state.active }).catch(err); });
+  $("reload").addEventListener("click", function () { if (state.active) inv("browser_reload", { id: state.active }).catch(err); });
+
+  // Native webviews sit above this page. The app hides them as soon as the
+  // window starts loading another page and shows them when this one loads
+  // (lib.rs). Asking from here on pagehide/visibilitychange went wrong: the
+  // call made while leaving was frozen with the page in the history cache and
+  // delivered on the way back, hiding the tabs again.
+  // Back from the history cache (Go › Back, ⌘[) the script does not run again.
+  window.addEventListener("pageshow", function (e) {
+    if (!e.persisted) return;
+    say(""); editing = false; sendBounds();
+    inv("browser_set_visible", { visible: true }).then(refresh).catch(err);
+  });
+  // The last net: a promise nobody caught says so in the bar instead of
+  // dying quietly in the console.
+  window.addEventListener("unhandledrejection", function (e) {
+    if (e && e.preventDefault) e.preventDefault();
+    err(e && e.reason ? e.reason : "unknown");
+  });
+
+
+  // ── The beginning ───────────────────────────────────────────────────────
+  // Platform gate: the browser only exists on macOS. Elsewhere the server
+  // says so (GET /api/platform) and the page shows why instead of offering
+  // to enable it.
+  function checkPlatform() {
+    return fetch("/api/platform", { credentials: "same-origin" })
+      .then(function (r) { return r.json(); })
+      .then(function (p) {
+        if (!p || !p.browser || p.browser.available !== false) return false;
+        var u = $("unsupported");
+        whenWords(function () {
+          u.textContent = p.browser.message || t("browser.not_available");
+          u.hidden = false;
+        });
+        ["tabs", "bar", "msg", "agentbar", "approvals", "main"].forEach(function (id) {
+          var el = $(id); if (el) el.classList.add("gone");
+        });
+        return true;
+      })
+      .catch(function () { return false; });   // unknown: leave the page as it was
+  }
+
+  // The tabs of the desktop app are experimental: the person turns them on
+  // once and the choice is kept in this browser.
+  function showGate() {
+    mode = "gate";
+    $("start").hidden = true;
+    $("gate").hidden = false;
+    $("tabs").classList.add("gone");
+    $("bar").classList.add("gone");
+    $("msg").classList.add("gone");
+  }
+  $("enable").addEventListener("click", function () {
+    writeStorage(EXPERIMENTAL_KEY, "1");
+    location.reload();
+  });
+
+  // Outside the desktop app there are no tabs: the page keeps the search,
+  // the engine and the shortcuts, and says what is missing.
+  function showFallback() {
+    $("tabs").classList.add("gone");
+    $("startnote").hidden = false;
+    ["back", "fwd", "reload", "newtab", "agenttoggle", "asktoggle", "clip"].forEach(function (id) {
+      var el = $(id);
+      if (el) el.disabled = true;
+    });
+  }
+
+  if (typeof ResizeObserver === "function") new ResizeObserver(sendBounds).observe($("viewport"));
+  window.addEventListener("resize", sendBounds);
+  sendBounds();
+
+  // The words arrive over the network: the page waits for them before it
+  // paints, and it paints again in the new language when they change.
+  whenWords(function () {
+    if (window._i18n && window._i18n.onLocaleChange) {
+      window._i18n.onLocaleChange(function () {
+        tabsSig = "";   // the tab strip is rebuilt, so it says it in the new language
+        render();
+      });
+    }
+    paintEngines();
+  });
+
+  checkPlatform().then(function (unsupported) {
+    if (unsupported) return;
+    if (!hasTauri) { showFallback(); render(); return; }
+    if (!experimentalOn()) { showGate(); return; }
+    inv("browser_set_visible", { visible: true }).then(refresh).catch(err);
+    setInterval(refresh, 800);
+  });
+})();

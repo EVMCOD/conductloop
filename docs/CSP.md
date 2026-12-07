@@ -32,7 +32,7 @@ Python-built pages:
 | BYOK providers | **Not called by the frontend.** Keys are sent to the local server, which calls the provider (Python). No provider origin is needed in `connect-src`. | none |
 | Frames | None (`X-Frame-Options: DENY`, no `<iframe>`). In-app browser tabs are separate native WebViews, not frames. | `frame-src 'none'` |
 | Service worker | Retired (`sw.js` only unregisters itself). | none |
-| Tauri IPC | `browser.html` and `app.js` use `window.__TAURI_INTERNALS__.invoke`, which uses `ipc:` (macOS/Linux) or `http://ipc.localhost` (Windows). | `connect-src ... ipc: http://ipc.localhost` |
+| Tauri IPC | `browser.js` and `app.js` use `window.__TAURI_INTERNALS__.invoke`, which uses `ipc:` (macOS/Linux) or `http://ipc.localhost` (Windows). | `connect-src ... ipc: http://ipc.localhost` |
 | Updater | Runs in Rust (`tauri-plugin-updater`); no WebView request. | none |
 | External links | `<a href="https://...">` and `window.open` (docs, provider consoles, note links). Navigation is not governed by CSP. | none |
 
