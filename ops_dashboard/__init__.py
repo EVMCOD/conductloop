@@ -1,3 +1,3 @@
 """ConductLoop — your AI-native second brain + ops cockpit."""
 
-__version__ = "1.2.35"
+__version__ = "1.2.36"

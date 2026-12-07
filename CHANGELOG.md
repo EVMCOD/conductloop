@@ -2,6 +2,42 @@
 
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
+## 1.2.36 — 2026-12-07 — Local Mini-CRM (/leads), 20 Business Workflows, secure Email Connector & stability hardening
+
+### A local Mini-CRM for the prospects
+
+- **A pipeline of leads that never leaves the computer (`/leads`).** Capture a prospect, keep the company, the address, the site and the notes, and walk it through the states of the workflow: new, draft ready, approved, sent, replied, dismissed. The list is local only — a request from another machine is refused — and it lives in the local database, next to the rest of the app.
+- **A Draft Editor modal for the outreach.** Write the subject and the body of the message next to the lead it is about, save it, and come back to it later. The draft belongs to the lead, so the next message starts from the last one instead of from nothing.
+- **A "Needs follow-up" filter for the leads that went quiet.** One question, one answer: the leads that were sent three days ago (or more) and have had no reply yet. The screen and the exported file ask the same question of the same rows, so what you see is what you get.
+- **A "Mark replied" action that closes the loop.** When a prospect answers, one click moves the lead to the replied state and it stops asking for a follow-up.
+- **A CSV export that a spreadsheet cannot run.** The pipeline goes out as a file (UTF-8 with a BOM, so the accents survive), and every cell that starts with `=`, `+`, `-` or `@` is written as text: a lead called `=cmd|…` is shown, never executed.
+
+### A secure local email connector
+
+- **Your own account, connected from the machine.** The settings of the account (SMTP to send, IMAP to read) live in the local database; the password goes to the system keychain — or to a 0600 file where there is no keychain — and never comes back: the API only ever answers `has_password: true`.
+- **A "test connection" button that says what happened.** Open the connection, say hello, log in and hang up: the page answers with what worked or with the reason it did not, without leaking the password.
+- **One click to send the draft of a lead.** The draft that was written in the Mini-CRM goes out through the owner's own account. Nothing goes out without a draft: a lead with no address, subject or body is refused, not sent empty.
+- **A daily limit on what leaves the machine.** The owner sets how many messages may go out per day (20 by default); what was sent today is counted in the database and the counter starts again the next day. The check and the sending happen under the same lock, so two clicks at once cannot both slip past the limit.
+- **A read-only Inbox Triage preview.** The newest messages of the inbox are read (an `EXAMINE` and a `BODY.PEEK`: nothing is ever marked as seen, deleted or expunged) and sorted into four buckets — urgent, client, invoice, noise — by a deterministic rule, never by a model and never by a guess. The same message is in the same bucket tomorrow.
+
+### 20 business workflows, in Spanish and English (`/workflows`)
+
+- **A catalog of twenty ready-made agents, in four families.** Seven of Sales (lead prospecting, outreach drafts, follow-ups, inbox triage, meeting prep, proposals, churn watch), five of Marketing (content factory, competitor radar, SEO opportunities, mentions monitor, content repurposer), four of Ops (invoice extraction, subscription audit, contract review, notes to tasks) and four of Product (morning briefing, uptime monitor, weekly metrics analyst, website QA audit). Each one is a form in front of a prompt: fill the fields, and the server writes the prompt ready to carry to the chat or to copy.
+- **A live Website Health & QA checker.** Point it at a public page and it returns the status, the latency, the title, the description, the number of `h1`s, the images without a text and the links that go nowhere — so the prompts of the two website workflows talk about a real page instead of a guess. Only public http(s) URLs are fetched: the loopback, the private ranges, the link-local addresses and the metadata of the clouds are refused before a byte is sent, the name is resolved first and judged against the same list, and every hop of a redirect is judged before it is followed (SSRF protection). A site that is down is an answer, not a crash.
+- **An Invoice CSV exporter.** The rows the invoice workflow produced go straight to the accountant's spreadsheet (UTF-8 with a BOM), with the same formula-safe cells as the export of the leads: the file opens without running anything.
+- **An instant Daily Business Briefing.** The numbers of the day — the sessions, the pipeline of the leads, the lessons — are read from the local database and shown on the page at once, without a model and without waiting. An empty database is a table of zeros, never an error.
+
+### Stability, security and polish
+
+- **End-to-end route smoke tests.** Every page and every API of the app is walked by an automated test that asks for it the way a browser does: a broken asset or a route that answers with an error is caught before a release, not after.
+- **Zero 500s on the negative paths.** A bad id, a missing field, a wrong type, a broken payload: the API answers with a clear error and a status that says what happened, never with an internal server error.
+- **A frontend that does not fail silently.** The scripts of the app (the sessions, the agents, the learning, the chat, the wizard, the settings and the navigation of every page) were hardened: every request is wrapped against a failure, every answer is checked before it is used, every body is parsed inside a `try` and every failure ends in a message to the person instead of an empty screen.
+- **SQLite hardened for real use.** The migrations are idempotent (initializing the database twice changes nothing) and the database survives concurrent reads and writes: every connection is checked for the WAL mode, the busy timeout and the foreign keys, and eight threads writing and reading the same database at the same time are pressed by a resilience test.
+- **100% EN/ES parity, verified.** An automated test compares the English and the Spanish dictionaries key by key (the same keys, the same placeholders, no empty word, no word written in the wrong language) and checks every `data-i18n` key of the HTML against them: a missing translation fails the build instead of showing the raw key on the screen.
+- **Strict CSP and security headers.** The new pages (`/leads`, `/workflows`) ship no inline code at all — the script and the styles are files of their own — so they are served under the strict policy of the app (`default-src 'self'`, `script-src 'self'`, `style-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`), next to the security headers every answer carries (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
+- **Modals that a keyboard can close.** The Draft Editor of `/leads` and the workflow drawer of `/workflows` are real dialogs for a screen reader (`role="dialog"`, `aria-modal="true"` and a name): the focus goes inside when they open, the keyboard cannot leave them while they are open, Escape closes them and the focus comes back to where it was.
+- **A page that fits a narrow screen.** `/leads` and `/workflows` were polished for small viewports: the rows of the list stack, the counters wrap into two columns, the search takes a line of its own, the two columns of the forms become one and the long texts break instead of running off the screen.
+
 ## 1.2.35 — 2026-12-02 — Command palette, theme switcher, filters & modular core
 
 ### Search, filters & export across the app
