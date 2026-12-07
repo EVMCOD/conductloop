@@ -51,6 +51,11 @@ that open at once. Opened in a plain browser — without the desktop app there
 are no native tabs — the page says so and the searches open in a new tab of
 the browser that is reading it.
 
+The colours of the page come from the design system of the app
+(`/theme.css`), like the rest of it: the window of the browser follows the
+three doors (light, dark and system) of the app, so it reads like the page
+it was opened from.
+
 ### One keystroke away
 
 The browser is one of the doors of the app: the sidebar of every page of the

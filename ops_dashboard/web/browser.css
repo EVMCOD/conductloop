@@ -1,50 +1,20 @@
 /* The look of the in-app browser (/browser): the chrome of the window, the
    tab strip, the panels of the agent and the start page.
-   The page ships no inline style: everything it needs is here. */
+   The page ships no inline style: everything it needs is here.
 
-:root {
-  --bg: #0f172a;
-  --card: #1a2332;
-  --card-2: #22304a;
-  --border: #334155;
-  --ink: #f1f5f9;
-  --muted: #94a3b8;
-  --blue: #3b82f6;
-  --amber: #f59e0b;
-  --shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-}
-
-/* The app has three appearances and the browser follows the one that is on:
-   the same tokens, the same door (appearance.js writes data-theme on <html>). */
-html[data-theme="light"] {
-  --bg: #f8fafc;
-  --card: #ffffff;
-  --card-2: #eef2f7;
-  --border: #cbd5e1;
-  --ink: #0f172a;
-  --muted: #475569;
-  --shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
-}
-
-@media (prefers-color-scheme: light) {
-  html[data-theme="system"] {
-    --bg: #f8fafc;
-    --card: #ffffff;
-    --card-2: #eef2f7;
-    --border: #cbd5e1;
-    --ink: #0f172a;
-    --muted: #475569;
-    --shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
-  }
-}
+   The colours come from the design system (/theme.css), like the rest of
+   the app: the browser follows the three doors (light, dark and system)
+   that appearance.js writes on <html>, so a window of the browser reads
+   like the page it was opened from. No palette of its own: a hardcoded
+   colour here would be a colour of one appearance only. */
 
 * { box-sizing: border-box; }
 
 html, body {
   margin: 0;
   height: 100%;
-  background: var(--bg);
-  color: var(--ink);
+  background: var(--cl-bg);
+  color: var(--cl-ink);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
@@ -69,23 +39,23 @@ body { display: flex; flex-direction: column; }
   align-items: center;
   gap: 6px;
   max-width: 220px;
-  background: var(--card);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-raised);
+  border: 1px solid var(--cl-border);
   border-bottom: 0;
   border-radius: 8px 8px 0 0;
   padding: 5px 8px;
   font-size: 12px;
   cursor: pointer;
-  color: var(--muted);
+  color: var(--cl-ink-muted);
 }
 
-.tab.active { color: var(--ink); background: var(--card-2); }
+.tab.active { color: var(--cl-ink); background: var(--cl-bg-soft); }
 .tab .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tab button {
   background: transparent;
   border: 0;
-  color: var(--muted);
+  color: var(--cl-ink-muted);
   cursor: pointer;
   padding: 0 2px;
 }
@@ -96,14 +66,14 @@ body { display: flex; flex-direction: column; }
   display: flex;
   gap: 6px;
   padding: 6px 8px;
-  border-bottom: 1px solid var(--border);
-  background: var(--card-2);
+  border-bottom: 1px solid var(--cl-border);
+  background: var(--cl-bg-soft);
 }
 
 #bar button {
-  background: var(--card);
-  color: var(--ink);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-raised);
+  color: var(--cl-ink);
+  border: 1px solid var(--cl-border);
   border-radius: 6px;
   padding: 4px 10px;
   cursor: pointer;
@@ -114,21 +84,21 @@ body { display: flex; flex-direction: column; }
 /* The door to the Mini-CRM: discreet, like the rest of the bar, and it
    says what it does when the mouse is over it. It is grey when there is
    no page to save. */
-#bar button.lead { color: var(--muted); }
+#bar button.lead { color: var(--cl-ink-muted); }
 
-#bar button.lead:hover:not(:disabled) { color: var(--ink); border-color: var(--blue); }
+#bar button.lead:hover:not(:disabled) { color: var(--cl-ink); border-color: var(--cl-accent); }
 
 /* The door of the QA check: as discreet as the one of the Mini-CRM, and
    grey when there is no page of the web to look at. */
-#bar button.qa { color: var(--muted); }
+#bar button.qa { color: var(--cl-ink-muted); }
 
-#bar button.qa:hover:not(:disabled) { color: var(--ink); border-color: var(--blue); }
+#bar button.qa:hover:not(:disabled) { color: var(--cl-ink); border-color: var(--cl-accent); }
 
 /* The door of the clipboard: as discreet as the others, and grey when
    there is no page of the web to copy. */
-#bar button.copy { color: var(--muted); }
+#bar button.copy { color: var(--cl-ink-muted); }
 
-#bar button.copy:hover:not(:disabled) { color: var(--ink); border-color: var(--blue); }
+#bar button.copy:hover:not(:disabled) { color: var(--cl-ink); border-color: var(--cl-accent); }
 
 /* The box of the old way of copying: it is there for a moment, out of
    sight, and nobody ever sees it. */
@@ -143,7 +113,7 @@ body { display: flex; flex-direction: column; }
 }
 
 #bar a.back {
-  color: var(--muted);
+  color: var(--cl-ink-muted);
   text-decoration: none;
   padding: 4px 6px;
   align-self: center;
@@ -152,21 +122,21 @@ body { display: flex; flex-direction: column; }
 #url {
   flex: 1;
   min-width: 80px;
-  background: var(--card);
-  color: var(--ink);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-raised);
+  color: var(--cl-ink);
+  border: 1px solid var(--cl-border);
   border-radius: 6px;
   padding: 5px 10px;
   font-size: 13px;
 }
 
-#url:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
+#url:focus { outline: 2px solid var(--cl-accent); outline-offset: -1px; }
 
 /* The engine of the omnibox: the same three doors of the start page. */
 #engine {
-  background: var(--card);
-  color: var(--ink);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-raised);
+  color: var(--cl-ink);
+  border: 1px solid var(--cl-border);
   border-radius: 6px;
   padding: 4px 6px;
   font-size: 12px;
@@ -177,7 +147,7 @@ body { display: flex; flex-direction: column; }
 #msg {
   padding: 4px 10px;
   font-size: 12px;
-  color: var(--amber);
+  color: var(--cl-warn);
   min-height: 0;
 }
 
@@ -190,7 +160,7 @@ body { display: flex; flex-direction: column; }
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--muted);
+  color: var(--cl-ink-muted);
   font-size: 14px;
   text-align: center;
   padding: 24px;
@@ -200,8 +170,8 @@ body { display: flex; flex-direction: column; }
 
 #ask {
   width: 340px;
-  border-left: 1px solid var(--border);
-  background: var(--card);
+  border-left: 1px solid var(--cl-border);
+  background: var(--cl-bg-soft);
   display: flex;
   flex-direction: column;
   padding: 8px;
@@ -211,9 +181,9 @@ body { display: flex; flex-direction: column; }
 #ask[hidden] { display: none; }
 
 #ask textarea {
-  background: var(--bg);
-  color: var(--ink);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-2);
+  color: var(--cl-ink);
+  border: 1px solid var(--cl-border-2);
   border-radius: 6px;
   padding: 6px;
   font: inherit;
@@ -223,8 +193,8 @@ body { display: flex; flex-direction: column; }
 }
 
 #ask button {
-  background: var(--blue);
-  color: #fff;
+  background: var(--cl-accent);
+  color: var(--cl-on-accent);
   border: 0;
   border-radius: 6px;
   padding: 6px;
@@ -233,29 +203,33 @@ body { display: flex; flex-direction: column; }
 
 #answer { flex: 1; overflow: auto; white-space: pre-wrap; font-size: 13px; line-height: 1.45; }
 
-#ask .note, #agent .note { font-size: 11px; color: var(--muted); }
+#ask .note, #agent .note { font-size: 11px; color: var(--cl-ink-muted); }
 
-.tab.agent { border-color: var(--amber); box-shadow: inset 0 2px 0 var(--amber); }
+.tab.agent { border-color: var(--cl-warn); box-shadow: inset 0 2px 0 var(--cl-warn); }
 
+/* The bar of the agent: the amber of the warning, on the soft amber of
+   the design system (the tint that works in both appearances). */
 #agentbar {
   display: flex;
   gap: 6px;
   align-items: center;
   padding: 4px 8px;
-  background: #3b2a0a;
-  color: var(--amber);
+  background: var(--cl-warn-soft);
+  color: var(--cl-warn);
   font-size: 12px;
 }
 
 #agentbar[hidden] { display: none; }
 
+/* The approvals of the agent: the red of the danger, on the soft red of
+   the design system (the tint that works in both appearances). */
 #approvals {
   display: flex;
   flex-direction: column;
   gap: 4px;
   padding: 4px 8px;
-  background: #3b0a0a;
-  color: #ffd7d7;
+  background: var(--cl-danger-soft);
+  color: var(--cl-danger);
   font-size: 12px;
 }
 
@@ -265,18 +239,18 @@ body { display: flex; flex-direction: column; }
 #approvals .ap span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 #approvals button {
-  background: var(--card);
-  color: var(--ink);
-  border: 1px solid #ff8a8a;
+  background: var(--cl-bg-raised);
+  color: var(--cl-ink);
+  border: 1px solid var(--cl-danger);
   border-radius: 6px;
   padding: 2px 8px;
   cursor: pointer;
 }
 
 #agentbar button {
-  background: var(--card);
-  color: var(--ink);
-  border: 1px solid var(--amber);
+  background: var(--cl-bg-raised);
+  color: var(--cl-ink);
+  border: 1px solid var(--cl-warn);
   border-radius: 6px;
   padding: 2px 8px;
   cursor: pointer;
@@ -284,8 +258,8 @@ body { display: flex; flex-direction: column; }
 
 #agent {
   width: 340px;
-  border-left: 1px solid var(--border);
-  background: var(--card);
+  border-left: 1px solid var(--cl-border);
+  background: var(--cl-bg-soft);
   display: flex;
   flex-direction: column;
   padding: 8px;
@@ -295,9 +269,9 @@ body { display: flex; flex-direction: column; }
 #agent[hidden] { display: none; }
 
 #agent input, #agent textarea {
-  background: var(--bg);
-  color: var(--ink);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-2);
+  color: var(--cl-ink);
+  border: 1px solid var(--cl-border-2);
   border-radius: 6px;
   padding: 5px;
   font: inherit;
@@ -305,8 +279,8 @@ body { display: flex; flex-direction: column; }
 }
 
 #agent button {
-  background: var(--amber);
-  color: #111;
+  background: var(--cl-warn);
+  color: var(--cl-on-warn);
   border: 0;
   border-radius: 6px;
   padding: 6px;
@@ -318,9 +292,9 @@ body { display: flex; flex-direction: column; }
 #unsupported {
   margin: 24px;
   padding: 16px;
-  border: 1px solid var(--amber);
+  border: 1px solid var(--cl-warn);
   border-radius: 8px;
-  color: var(--amber);
+  color: var(--cl-warn);
   font-size: 14px;
   line-height: 1.5;
 }
@@ -329,8 +303,8 @@ body { display: flex; flex-direction: column; }
 
 .badge {
   font-size: 10px;
-  border: 1px solid var(--amber);
-  color: var(--amber);
+  border: 1px solid var(--cl-warn);
+  color: var(--cl-warn);
   border-radius: 4px;
   padding: 0 4px;
   margin-left: 6px;
@@ -351,11 +325,11 @@ body { display: flex; flex-direction: column; }
 
 #gate[hidden] { display: none; }
 #gate h2 { margin: 0; font-size: 20px; }
-#gate p { max-width: 520px; color: var(--muted); font-size: 13px; line-height: 1.5; margin: 0; }
+#gate p { max-width: 520px; color: var(--cl-ink-muted); font-size: 13px; line-height: 1.5; margin: 0; }
 
 #gate button {
-  background: var(--blue);
-  color: #fff;
+  background: var(--cl-accent);
+  color: var(--cl-on-accent);
   border: 0;
   border-radius: 6px;
   padding: 8px 14px;
@@ -398,14 +372,14 @@ body { display: flex; flex-direction: column; }
   width: 52px;
   height: 52px;
   border-radius: 15px;
-  background: linear-gradient(135deg, var(--blue), #8b5cf6);
-  color: #fff;
+  background: linear-gradient(135deg, var(--cl-accent), var(--cl-accent-hover));
+  color: var(--cl-on-accent);
   font-size: 24px;
   font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--shadow);
+  box-shadow: var(--cl-shadow-2);
 }
 
 .start-title { margin: 0; font-size: 21px; font-weight: 600; }
@@ -415,20 +389,20 @@ body { display: flex; flex-direction: column; }
 .start-input {
   flex: 1;
   min-width: 0;
-  background: var(--card);
-  color: var(--ink);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-raised);
+  color: var(--cl-ink);
+  border: 1px solid var(--cl-border);
   border-radius: 999px;
   padding: 12px 18px;
   font-size: 15px;
-  box-shadow: var(--shadow);
+  box-shadow: var(--cl-shadow-2);
 }
 
-.start-input:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
+.start-input:focus { outline: 2px solid var(--cl-accent); outline-offset: -1px; }
 
 .start-go {
-  background: var(--blue);
-  color: #fff;
+  background: var(--cl-accent);
+  color: var(--cl-on-accent);
   border: 0;
   border-radius: 999px;
   padding: 0 20px;
@@ -441,43 +415,43 @@ body { display: flex; flex-direction: column; }
 .start-engines { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 
 .pill {
-  background: var(--card);
-  color: var(--muted);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-raised);
+  color: var(--cl-ink-muted);
+  border: 1px solid var(--cl-border);
   border-radius: 999px;
   padding: 5px 14px;
   font-size: 12px;
   cursor: pointer;
 }
 
-.pill:hover { color: var(--ink); }
-.pill.on { color: var(--ink); border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.pill:hover { color: var(--cl-ink); }
+.pill.on { color: var(--cl-ink); border-color: var(--cl-accent); box-shadow: inset 0 0 0 1px var(--cl-accent); }
 
 /* The shortcuts: one click and the page is open in the tab. */
 .start-quick { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 
 .quick {
-  background: var(--card);
-  color: var(--muted);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-raised);
+  color: var(--cl-ink-muted);
+  border: 1px solid var(--cl-border);
   border-radius: 10px;
   padding: 8px 14px;
   font-size: 13px;
   cursor: pointer;
 }
 
-.quick:hover { color: var(--ink); border-color: var(--blue); }
+.quick:hover { color: var(--cl-ink); border-color: var(--cl-accent); }
 
 /* The door to the shortcuts of the person: it sits with the ones that
    come with the page, but it is a door and not a shortcut (it opens the
    form, it does not open a page). */
 .quick-add {
-  color: var(--blue);
+  color: var(--cl-accent);
   border-style: dashed;
-  border-color: var(--blue);
+  border-color: var(--cl-accent);
 }
 
-.quick-add:hover { color: var(--ink); background: var(--card-2); }
+.quick-add:hover { color: var(--cl-ink); background: var(--cl-bg-soft); }
 
 /* The shortcuts of the person: the ones they wrote, with a discreet
    cross at their side to take one away. */
@@ -500,15 +474,15 @@ body { display: flex; flex-direction: column; }
 .custom-item {
   display: flex;
   align-items: stretch;
-  background: var(--card);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-raised);
+  border: 1px solid var(--cl-border);
   border-radius: 10px;
   overflow: hidden;
 }
 
 .custom-open {
   background: transparent;
-  color: var(--muted);
+  color: var(--cl-ink-muted);
   border: 0;
   padding: 8px 6px 8px 14px;
   font-size: 13px;
@@ -519,25 +493,25 @@ body { display: flex; flex-direction: column; }
   white-space: nowrap;
 }
 
-.custom-open:hover { color: var(--ink); }
+.custom-open:hover { color: var(--cl-ink); }
 
 /* The cross that takes a shortcut away: discreet, but there. */
 .custom-remove {
   background: transparent;
-  color: var(--muted);
+  color: var(--cl-ink-muted);
   border: 0;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--cl-border);
   padding: 0 10px;
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
 }
 
-.custom-remove:hover { color: var(--amber); }
+.custom-remove:hover { color: var(--cl-warn); }
 
 /* What the page says when it cannot do what it was made for. */
 .start-note {
-  color: var(--muted);
+  color: var(--cl-ink-muted);
   font-size: 12px;
   line-height: 1.5;
   max-width: 520px;
@@ -569,12 +543,12 @@ body { display: flex; flex-direction: column; }
   font-size: 11px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--cl-ink-muted);
 }
 
 .history-clear {
   background: transparent;
-  color: var(--muted);
+  color: var(--cl-ink-muted);
   border: 0;
   border-radius: 6px;
   padding: 2px 8px;
@@ -582,7 +556,7 @@ body { display: flex; flex-direction: column; }
   cursor: pointer;
 }
 
-.history-clear:hover { color: var(--ink); }
+.history-clear:hover { color: var(--cl-ink); }
 
 .history-list {
   display: flex;
@@ -592,9 +566,9 @@ body { display: flex; flex-direction: column; }
 }
 
 .history-item {
-  background: var(--card);
-  color: var(--muted);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-raised);
+  color: var(--cl-ink-muted);
+  border: 1px solid var(--cl-border);
   border-radius: 999px;
   padding: 4px 12px;
   font-size: 12px;
@@ -605,11 +579,11 @@ body { display: flex; flex-direction: column; }
   white-space: nowrap;
 }
 
-.history-item:hover { color: var(--ink); border-color: var(--blue); }
+.history-item:hover { color: var(--cl-ink); border-color: var(--cl-accent); }
 
 /* The keys of the browser: a discreet line under the search. */
 .start-keys {
-  color: var(--muted);
+  color: var(--cl-ink-muted);
   font-size: 11px;
   margin: 0;
   opacity: 0.85;
@@ -638,18 +612,18 @@ body { display: flex; flex-direction: column; }
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(2, 6, 23, 0.62);
+  background: var(--cl-scrim);
 }
 
 .bm-modal[hidden] { display: none; }
 
 .bm-box {
   width: min(420px, 100%);
-  background: var(--card);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-raised);
+  border: 1px solid var(--cl-border);
   border-radius: 12px;
   padding: 16px;
-  box-shadow: var(--shadow);
+  box-shadow: var(--cl-shadow-2);
 }
 
 .bm-head {
@@ -663,7 +637,7 @@ body { display: flex; flex-direction: column; }
 
 .bm-close {
   background: transparent;
-  color: var(--muted);
+  color: var(--cl-ink-muted);
   border: 0;
   border-radius: 6px;
   padding: 2px 8px;
@@ -672,7 +646,7 @@ body { display: flex; flex-direction: column; }
   cursor: pointer;
 }
 
-.bm-close:hover { color: var(--ink); }
+.bm-close:hover { color: var(--cl-ink); }
 
 .bm-form {
   display: flex;
@@ -681,12 +655,12 @@ body { display: flex; flex-direction: column; }
   margin-top: 10px;
 }
 
-.bm-label { font-size: 11px; color: var(--muted); }
+.bm-label { font-size: 11px; color: var(--cl-ink-muted); }
 
 .bm-input {
-  background: var(--bg);
-  color: var(--ink);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-2);
+  color: var(--cl-ink);
+  border: 1px solid var(--cl-border-2);
   border-radius: 8px;
   padding: 7px 10px;
   font: inherit;
@@ -694,10 +668,10 @@ body { display: flex; flex-direction: column; }
   margin-bottom: 6px;
 }
 
-.bm-input:focus { outline: 2px solid var(--blue); outline-offset: -1px; }
+.bm-input:focus { outline: 2px solid var(--cl-accent); outline-offset: -1px; }
 
 .bm-error {
-  color: var(--amber);
+  color: var(--cl-warn);
   font-size: 12px;
   margin: 0 0 4px;
 }
@@ -705,7 +679,7 @@ body { display: flex; flex-direction: column; }
 .bm-error[hidden] { display: none; }
 
 .bm-hint {
-  color: var(--muted);
+  color: var(--cl-ink-muted);
   font-size: 11px;
   line-height: 1.45;
   margin: 0;
@@ -725,15 +699,15 @@ body { display: flex; flex-direction: column; }
 }
 
 .bm-save {
-  background: var(--blue);
-  color: #fff;
-  border: 1px solid var(--blue);
+  background: var(--cl-accent);
+  color: var(--cl-on-accent);
+  border: 1px solid var(--cl-accent);
 }
 
 .bm-cancel {
-  background: var(--card-2);
-  color: var(--ink);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-soft);
+  color: var(--cl-ink);
+  border: 1px solid var(--cl-border);
 }
 
 /* ── The report of the QA check ────────────────────────────────────────── */
@@ -750,18 +724,18 @@ body { display: flex; flex-direction: column; }
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(2, 6, 23, 0.62);
+  background: var(--cl-scrim);
 }
 
 .qa-modal[hidden] { display: none; }
 
 .qa-box {
   width: min(460px, 100%);
-  background: var(--card);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-raised);
+  border: 1px solid var(--cl-border);
   border-radius: 12px;
   padding: 16px;
-  box-shadow: var(--shadow);
+  box-shadow: var(--cl-shadow-2);
 }
 
 .qa-head {
@@ -775,7 +749,7 @@ body { display: flex; flex-direction: column; }
 
 .qa-close {
   background: transparent;
-  color: var(--muted);
+  color: var(--cl-ink-muted);
   border: 0;
   border-radius: 6px;
   padding: 2px 8px;
@@ -784,7 +758,7 @@ body { display: flex; flex-direction: column; }
   cursor: pointer;
 }
 
-.qa-close:hover { color: var(--ink); }
+.qa-close:hover { color: var(--cl-ink); }
 
 /* The two numbers of the report: the status of the answer and the time
    it took. */
@@ -796,24 +770,24 @@ body { display: flex; flex-direction: column; }
 
 .qa-stat {
   flex: 1;
-  background: var(--card-2);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-soft);
+  border: 1px solid var(--cl-border);
   border-radius: 8px;
   padding: 8px 10px;
 }
 
 .qa-stat b { display: block; font-size: 15px; }
 
-.qa-stat span { font-size: 11px; color: var(--muted); }
+.qa-stat span { font-size: 11px; color: var(--cl-ink-muted); }
 
 /* The title of the page that was looked at. */
 .qa-page-title {
   margin: 10px 0 0;
   font-size: 13px;
-  color: var(--ink);
+  color: var(--cl-ink);
 }
 
-.qa-page-title span { color: var(--muted); font-size: 11px; margin-right: 6px; }
+.qa-page-title span { color: var(--cl-ink-muted); font-size: 11px; margin-right: 6px; }
 
 .qa-page-title[hidden] { display: none; }
 
@@ -825,30 +799,30 @@ body { display: flex; flex-direction: column; }
   font-size: 11px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--cl-ink-muted);
 }
 
 .qa-warnings { margin: 0; padding-left: 18px; }
 
-.qa-warnings li { color: var(--amber); }
+.qa-warnings li { color: var(--cl-warn); }
 
-.qa-ok { margin: 0; color: var(--muted); }
+.qa-ok { margin: 0; color: var(--cl-ink-muted); }
 
-.qa-failed { margin: 0; color: var(--amber); }
+.qa-failed { margin: 0; color: var(--cl-warn); }
 
 .qa-actions { display: flex; gap: 8px; margin-top: 12px; }
 
 .qa-actions button {
-  background: var(--card-2);
-  color: var(--ink);
-  border: 1px solid var(--border);
+  background: var(--cl-bg-soft);
+  color: var(--cl-ink);
+  border: 1px solid var(--cl-border);
   border-radius: 8px;
   padding: 6px 14px;
   font-size: 13px;
   cursor: pointer;
 }
 
-.qa-done { background: var(--blue); color: #fff; border: 1px solid var(--blue); }
+.qa-done { background: var(--cl-accent); color: var(--cl-on-accent); border: 1px solid var(--cl-accent); }
 
 /* ── A narrow window ─────────────────────────────────────────────────── */
 /* The window of the browser is used in panes that are not wide (half of
@@ -886,7 +860,7 @@ body { display: flex; flex-direction: column; }
     max-height: 45%;
     overflow: auto;
     border-left: 0;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--cl-border);
   }
 
   /* The start page: the search goes over the door that goes with it,
