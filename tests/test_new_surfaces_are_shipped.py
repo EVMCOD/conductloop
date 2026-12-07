@@ -52,6 +52,8 @@ NEW_MODULES = (
     "briefing",
     # the cron arithmetic of the scheduler
     "scheduler_cron",
+    # the execution of a built-in job
+    "scheduler_execution",
 )
 
 
