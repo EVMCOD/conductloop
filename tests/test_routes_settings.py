@@ -1,33 +1,41 @@
-"""The settings of the app, out of the monolith (task #43).
+"""The settings of the app, over HTTP (task #123).
 
-One group lives in ``ops_dashboard/routes_settings.py``, on the shared route
-registry: the connections the app holds (its own configuration of an outside
-service), the catalog of the providers they come from, and the credentials
-that go with them.
+``/api/connections`` and the routes around it live in
+``ops_dashboard/routes_settings.py``: the connections the app holds (its own
+configuration of an outside service), the catalog of the providers they come
+from and the credentials that go with them.
 
-This file pins what the extraction must not change:
+This file drives the real ``DashboardHandler`` over a real socket (the
+ephemeral in-process server of the fixture) and pins what the group must
+never do:
 
-* the same routes, with the same methods;
-* the same answers: the same status codes and the same bodies;
-* the same rules: a connection needs a provider and a name, the credentials
-  must be an object, an id that is not a number is refused, an unknown
-  subpath is refused, and the check of a connection is a POST;
-* the same secrets: a value never comes back in the list, and the
-  credentials stay encrypted at rest;
-* the same security: the group is not public — it keeps the gate of the
-  server (a session from outside the machine, the origin guard for
-  everybody).
+* it never answers with a 500: every route, with every method and with the
+  bodies a request can carry (the good ones, the empty ones, the broken
+  ones, the ones that are not an object at all and the ones of a connection
+  that does not exist) answers with a status and never with the traceback of
+  the server;
+* it never answers with a secret in the clear: the values of the credentials
+  stay in the vault of the machine, and every answer of the group says at
+  most which keys a connection holds;
+* it keeps its gate: the group is not public — from another machine a read
+  and a write both need a session.
 
 The people in the fixtures are fictional on purpose (``alex``, ``northwind``):
 no name of the team is used here.
 """
 from __future__ import annotations
 
-import io
 import json
+import socket
+import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+
+pytest.importorskip("cryptography")
 
 # The routes of the module, as they are registered on the shared registry.
 SETTINGS_ROUTES = (
@@ -36,6 +44,7 @@ SETTINGS_ROUTES = (
     # the connections
     ("GET", "/api/connections"),
     ("POST", "/api/connections"),
+    ("PUT", "/api/connections"),
     ("GET", "/api/connections/<conn_id>"),
     ("PUT", "/api/connections/<conn_id>"),
     ("DELETE", "/api/connections/<conn_id>"),
@@ -43,88 +52,50 @@ SETTINGS_ROUTES = (
     ("GET", "/api/connections/<conn_id>/test"),
     ("POST", "/api/connections/<conn_id>/test"),
     ("GET", "/api/connections/<conn_id>/tools"),
+    # the tails: a tail the group does not know is refused, never a crash
+    ("GET", "/api/connections/<rest...>"),
+    ("POST", "/api/connections/<rest...>"),
+    ("PUT", "/api/connections/<rest...>"),
+    ("DELETE", "/api/connections/<rest...>"),
 )
 
-# The secrets of the fixtures. They are fake on purpose.
+# What a broken answer looks like in the body of the server.
+_ERROR_MARKERS = (
+    "Traceback (most recent call last)",
+    "internal server error",
+    "TemplateNotFound",
+    "jinja2.exceptions",
+)
+
+# The secret of the fixtures. It is fake on purpose, and it must never come
+# back in the clear.
 NORTHWIND_TOKEN = "northwind-token-never-real"
 
 
-class FakeHandler:
-    """The part of ``DashboardHandler`` that the settings routes use.
-
-    The routes are called through the shared registry, so the paths and their
-    patterns are tested too; this object only stands in for the request.
-    """
-
-    def __init__(self, method: str = "GET", path: str = "/api/connections", *,
-                 body: bytes = b"", headers: dict | None = None, local: bool = True):
-        self.command = method
-        self.path = path
-        self.headers = {"Host": "127.0.0.1:7777", "Content-Type": "application/json"}
-        self.headers.update(headers or {})
-        if body:
-            self.headers["Content-Length"] = str(len(body))
-        self.rfile = io.BytesIO(body)
-        self._local = local
-        self.sent: tuple | None = None
-
-    def _is_local(self) -> bool:
-        return self._local
-
-    def _send(self, status: int, body: bytes, content_type: str = "text/html",
-              headers: dict | None = None) -> None:
-        self.sent = (status, body, content_type, headers)
-
-    def _read_json(self) -> dict:
-        length = int(self.headers.get("Content-Length", "0") or 0)
-        raw = self.rfile.read(length) if length else b"{}"
-        try:
-            return json.loads(raw or b"{}")
-        except Exception:
-            return {}
-
-
-def _call(method: str, path: str, *, body: bytes = b"", headers: dict | None = None,
-          local: bool = True) -> tuple:
-    """Send a request to the registry and return what was answered."""
-    from ops_dashboard.routing import router
-
-    handler = FakeHandler(method, path, body=body, headers=headers, local=local)
-    # The server dispatches on the path without the query; the route reads the
-    # query out of ``handler.path``.
-    assert router.dispatch(handler, method, path.split("?", 1)[0]), (method, path)
-    assert handler.sent is not None, (method, path)
-    return handler.sent
-
-
-def _get(path: str, **kw) -> tuple:
-    return _call("GET", path, **kw)
-
-
-def _post(path: str, body: dict | None = None, **kw) -> tuple:
-    raw = b"" if body is None else json.dumps(body).encode()
-    return _call("POST", path, body=raw, **kw)
-
-
-def _put(path: str, body: dict | None = None, **kw) -> tuple:
-    raw = b"" if body is None else json.dumps(body).encode()
-    return _call("PUT", path, body=raw, **kw)
-
-
-def _delete(path: str, **kw) -> tuple:
-    return _call("DELETE", path, **kw)
-
-
-def _json(sent: tuple) -> dict:
-    return json.loads(sent[1] or b"{}")
+def _free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
 
 
 @pytest.fixture()
 def db(tmp_path, monkeypatch):
-    """A throwaway database with the connections table."""
+    """A throwaway database with the connections table.
+
+    The Fernet key that protects the credentials stays in the throwaway
+    directory too: a test never touches the real keychain or the real home.
+    """
+    import ops_dashboard.db_connections as _conn
     from ops_dashboard import db as _db
 
     monkeypatch.setattr(_db, "DB_PATH", tmp_path / "settings.db")
+    monkeypatch.setenv("OPS_DISABLE_KEYCHAIN", "1")
+    monkeypatch.setenv("OPS_SECRETS_DIR", str(tmp_path / "secrets"))
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(_conn.Path, "home", staticmethod(lambda: home))
     _db.init_db()
     return _db
 
@@ -132,9 +103,71 @@ def db(tmp_path, monkeypatch):
 @pytest.fixture()
 def connection(db):
     """A connection of Alex: the GitHub account of the northwind team."""
-    cid = db.add_connection("github", "northwind", {"token": NORTHWIND_TOKEN},
-                            config={"org": "northwind"})
-    return cid
+    return db.add_connection("github", "northwind", {"token": NORTHWIND_TOKEN},
+                             config={"org": "northwind"})
+
+
+@pytest.fixture()
+def server(db, tmp_path, monkeypatch):
+    """The real handler on a real port; ``peer`` fakes where the request came
+    from (another machine on the LAN)."""
+    from ops_dashboard.server import DashboardHandler
+
+    monkeypatch.setenv("OPS_DATA_DIR", str(tmp_path))
+    servers: list[ThreadingHTTPServer] = []
+
+    def start(peer: str | None = None) -> str:
+        class Handler(DashboardHandler):
+            def setup(self):
+                super().setup()
+                if peer:
+                    self.client_address = (peer, 51000)
+
+            def log_message(self, *args):
+                pass
+
+        port = _free_port()
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        servers.append(httpd)
+        # A short poll interval: the server of a test is stopped at the end
+        # of it, and the wait of the stop is the wait of the poll.
+        threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.02},
+                         daemon=True).start()
+        return f"http://127.0.0.1:{port}"
+
+    yield start
+    for httpd in servers:
+        httpd.shutdown()
+
+
+def _req(base: str, path: str, method: str = "GET", body: dict | None = None, *,
+         raw: bytes | None = None):
+    """(status, the body, the content type) of a request.
+
+    A 400 or a 500 is a status and not an exception: the tests are about
+    them. ``raw`` is the body of the request as it goes on the wire, for the
+    bodies that are not JSON at all.
+    """
+    data = raw
+    if data is None and body is not None:
+        data = json.dumps(body).encode()
+    req = urllib.request.Request(f"{base}{path}", data=data, method=method)
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, r.read(), r.headers.get("Content-Type")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), e.headers.get("Content-Type")
+
+
+def _json(body: bytes):
+    return json.loads(body or b"{}")
+
+
+def _looks_like_a_server_error(text: str) -> bool:
+    """True when the body of the answer carries the traceback of the server."""
+    return any(marker in text for marker in _ERROR_MARKERS)
 
 
 # ── the group is registered, not in the if/elif anymore ───────────────────
@@ -163,100 +196,131 @@ def test_the_monolith_does_not_grow_the_settings_group_back():
         assert gone not in src, gone
 
 
-def test_the_group_is_not_public():
-    """The group is not in the public paths: it keeps the gate of the server.
+# ── the same security: the group is not public ────────────────────────────
 
-    The whole group left server.py, so it cannot be in the list of the paths
-    anybody may read without a session.
+def test_the_group_is_not_public(server, db):
+    """The group keeps the gate of the server.
+
+    A read from another machine needs a session, and a write needs one too
+    (with the CSRF token on top of it). The connections hold the credentials
+    of the app: they are nobody else's business.
     """
-    from ops_dashboard.server import DashboardHandler
+    base = server(peer="192.168.50.7")
+    for path in ("/api/connections", "/api/connections/catalog",
+                 "/api/connections/1", "/api/connections/1/tools"):
+        st, body, ctype = _req(base, path)
+        assert st == 401, (path, st)
+        assert ctype == "application/json", (path, ctype)
+    for method, path in (("POST", "/api/connections"), ("PUT", "/api/connections/1"),
+                         ("PATCH", "/api/connections/1"), ("DELETE", "/api/connections/1")):
+        st, body, ctype = _req(base, path, method=method, body={})
+        assert st == 401, (method, path, st)
+        assert ctype == "application/json", (method, path, ctype)
 
-    assert "/api/connections" not in DashboardHandler._PUBLIC_GET_PATHS
+
+def test_the_group_answers_the_machine_itself(server, db, connection):
+    """From the machine itself there is nothing to ask for."""
+    base = server()
+    for path in ("/api/connections", "/api/connections/catalog",
+                 f"/api/connections/{connection}", f"/api/connections/{connection}/tools"):
+        st, _, _ = _req(base, path)
+        assert st == 200, (path, st)
 
 
 # ── the catalog of the providers ─────────────────────────────────────────
 
-def test_the_catalog_answers_with_the_providers(db):
-    sent = _get("/api/connections/catalog")
-    assert sent[0] == 200
-    body = json.loads(sent[1])
-    ids = [p["id"] for p in body]
+def test_the_catalog_answers_with_the_providers(server, db):
+    st, body, ctype = _req(server(), "/api/connections/catalog")
+    assert st == 200
+    assert ctype == "application/json"
+    providers = _json(body)
+    ids = [p["id"] for p in providers]
     assert "github" in ids
-    for provider in body:
+    for provider in providers:
         assert provider["name"]
         assert isinstance(provider["fields"], list)
 
 
-def test_the_catalog_is_the_same_every_time(db):
+def test_the_catalog_is_the_same_every_time(server, db):
     """The catalog is static: it does not change with what is stored."""
-    first = _get("/api/connections/catalog")[1]
-    second = _get("/api/connections/catalog")[1]
+    base = server()
+    first = _req(base, "/api/connections/catalog")[1]
+    second = _req(base, "/api/connections/catalog")[1]
     assert first == second
 
 
 # ── the list of the connections ──────────────────────────────────────────
 
-def test_the_list_is_empty_when_there_is_nothing(db):
-    body = _json(_get("/api/connections"))
-    assert body == {"rows": []}
+def test_the_list_is_empty_when_there_is_nothing(server, db):
+    st, body, ctype = _req(server(), "/api/connections")
+    assert st == 200
+    assert ctype == "application/json"
+    assert _json(body) == {"rows": []}
 
 
-def test_the_list_shows_the_connection_without_its_value(db, connection):
+def test_the_list_shows_the_connection_without_its_value(server, db, connection):
     """The list says which keys a connection holds, never what they are."""
-    body = _json(_get("/api/connections"))
-    assert len(body["rows"]) == 1
-    row = body["rows"][0]
+    st, body, _ = _req(server(), "/api/connections")
+    assert st == 200
+    rows = _json(body)["rows"]
+    assert len(rows) == 1
+    row = rows[0]
     assert row["id"] == connection
     assert row["provider"] == "github"
     assert row["name"] == "northwind"
     assert row["enabled"] is True
     assert row["encrypted"] is True
-    assert NORTHWIND_TOKEN not in json.dumps(body)
+    assert NORTHWIND_TOKEN not in body.decode()
 
 
-def test_the_list_can_be_filtered_by_provider(db, connection):
+def test_the_list_can_be_filtered_by_provider(server, db, connection):
     db.add_connection("notion", "northwind-notes", {"token": NORTHWIND_TOKEN})
-    body = _json(_get("/api/connections?provider=github"))
-    assert [r["provider"] for r in body["rows"]] == ["github"]
-    body = _json(_get("/api/connections?provider=notion"))
-    assert [r["provider"] for r in body["rows"]] == ["notion"]
-    body = _json(_get("/api/connections"))
-    assert len(body["rows"]) == 2
+    base = server()
+    st, body, _ = _req(base, "/api/connections?provider=github")
+    assert [r["provider"] for r in _json(body)["rows"]] == ["github"]
+    st, body, _ = _req(base, "/api/connections?provider=notion")
+    assert [r["provider"] for r in _json(body)["rows"]] == ["notion"]
+    st, body, _ = _req(base, "/api/connections")
+    assert len(_json(body)["rows"]) == 2
 
 
 # ── adding a connection ──────────────────────────────────────────────────
 
-def test_a_connection_without_a_provider_or_a_name_is_refused(db):
-    sent = _post("/api/connections", {"name": "northwind"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "provider and name required"
-    sent = _post("/api/connections", {"provider": "github"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "provider and name required"
+def test_a_connection_without_a_provider_or_a_name_is_refused(server, db):
+    base = server()
+    st, body, _ = _req(base, "/api/connections", method="POST", body={"name": "northwind"})
+    assert st == 400
+    assert _json(body)["error"] == "provider and name required"
+    st, body, _ = _req(base, "/api/connections", method="POST", body={"provider": "github"})
+    assert st == 400
+    assert _json(body)["error"] == "provider and name required"
 
 
-def test_the_credentials_must_be_an_object(db):
-    sent = _post("/api/connections", {"provider": "github", "name": "northwind",
-                                      "credentials": "not-an-object"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "credentials must be object"
+def test_the_credentials_must_be_an_object(server, db):
+    st, body, _ = _req(server(), "/api/connections", method="POST",
+                       body={"provider": "github", "name": "northwind",
+                             "credentials": "not-an-object"})
+    assert st == 400
+    assert _json(body)["error"] == "credentials must be object"
 
 
-def test_a_connection_is_added(db):
-    sent = _post("/api/connections", {"provider": "github", "name": "northwind",
-                                      "credentials": {"token": NORTHWIND_TOKEN},
-                                      "config": {"org": "northwind"}})
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["ok"] is True
-    row = db.get_connection_by_id(body["id"])
+def test_a_connection_is_added(server, db):
+    st, body, ctype = _req(server(), "/api/connections", method="POST",
+                           body={"provider": "github", "name": "northwind",
+                                 "credentials": {"token": NORTHWIND_TOKEN},
+                                 "config": {"org": "northwind"}})
+    assert st == 200
+    assert ctype == "application/json"
+    answer = _json(body)
+    assert answer["ok"] is True
+    row = db.get_connection_by_id(answer["id"])
     assert row["provider"] == "github"
     assert row["name"] == "northwind"
     assert row["credentials"] == {"token": NORTHWIND_TOKEN}
     assert row["config"] == {"org": "northwind"}
 
 
-def test_the_credentials_are_encrypted_at_rest(db, connection):
+def test_the_credentials_are_encrypted_at_rest(server, db, connection):
     """The secret is never written in the clear next to the database."""
     with db.get_connection() as conn:
         raw = conn.execute("SELECT credentials FROM connections WHERE id = ?",
@@ -267,54 +331,78 @@ def test_the_credentials_are_encrypted_at_rest(db, connection):
 
 # ── one connection ───────────────────────────────────────────────────────
 
-def test_one_connection_answers_with_its_credentials(db, connection):
-    """The UI needs the credentials to edit the connection."""
-    sent = _get(f"/api/connections/{connection}")
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["name"] == "northwind"
-    assert body["credentials"] == {"token": NORTHWIND_TOKEN}
+def test_one_connection_answers_with_its_keys_and_never_with_its_values(server, db, connection):
+    """The answer says which keys the connection holds, never what they are.
+
+    A secret that comes back in the clear is a secret in every log of every
+    proxy between the machine and the browser.
+    """
+    st, body, ctype = _req(server(), f"/api/connections/{connection}")
+    assert st == 200
+    assert ctype == "application/json"
+    answer = _json(body)
+    assert answer["name"] == "northwind"
+    assert answer["provider"] == "github"
+    assert answer["credential_keys"] == ["token"]
+    assert "credentials" not in answer
+    assert NORTHWIND_TOKEN not in body.decode()
 
 
-def test_a_connection_that_does_not_exist_is_not_found(db):
-    sent = _get("/api/connections/4242")
-    assert sent[0] == 404
-    assert _json(sent)["error"] == "not found"
+def test_a_connection_that_does_not_exist_is_not_found(server, db):
+    st, body, _ = _req(server(), "/api/connections/4242")
+    assert st == 404
+    assert _json(body)["error"] == "not found"
 
 
-def test_an_id_that_is_not_a_number_is_refused(db):
-    sent = _get("/api/connections/northwind")
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad id"
+def test_an_id_that_is_not_a_number_is_refused(server, db):
+    st, body, _ = _req(server(), "/api/connections/northwind")
+    assert st == 400
+    assert _json(body)["error"] == "bad id"
+
+
+def test_an_id_that_is_too_big_for_the_database_is_refused(server, db):
+    """A number too big for an id is a bad id, not a crash of the server."""
+    base = server()
+    for method in ("GET", "PUT", "DELETE", "POST"):
+        st, body, ctype = _req(base, "/api/connections/99999999999999999999",
+                               method=method, body={})
+        assert st == 400, (method, st, body[:200])
+        assert ctype == "application/json", (method, ctype)
+        assert _json(body)["error"] == "bad id"
 
 
 # ── changing a connection ────────────────────────────────────────────────
 
-def test_a_connection_is_changed(db, connection):
-    sent = _put(f"/api/connections/{connection}", {"name": "northwind-renamed"})
-    assert sent[0] == 200
-    assert _json(sent) == {"ok": True}
+def test_a_connection_is_changed(server, db, connection):
+    st, body, _ = _req(server(), f"/api/connections/{connection}", method="PUT",
+                       body={"name": "northwind-renamed"})
+    assert st == 200
+    assert _json(body) == {"ok": True}
     assert db.get_connection_by_id(connection)["name"] == "northwind-renamed"
 
 
-def test_a_change_with_nothing_to_change_is_refused(db, connection):
-    sent = _put(f"/api/connections/{connection}", {"nothing": "northwind"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad update"
+def test_a_change_with_nothing_to_change_is_refused(server, db, connection):
+    st, body, _ = _req(server(), f"/api/connections/{connection}", method="PUT",
+                       body={"nothing": "northwind"})
+    assert st == 400
+    assert _json(body)["error"] == "bad update"
 
 
-def test_a_change_cannot_write_another_column(db, connection):
+def test_a_change_cannot_write_another_column(server, db, connection):
     """Only the known columns are written: a field key is never spliced in."""
-    sent = _put(f"/api/connections/{connection}",
-                {"name": "northwind", "id = 1; DROP TABLE connections; --": "boom"})
-    assert sent[0] == 200
+    st, body, _ = _req(server(), f"/api/connections/{connection}", method="PUT",
+                       body={"name": "northwind",
+                             "id = 1; DROP TABLE connections; --": "boom"})
+    assert st == 200
     # The table is still there, and the row still is.
     assert db.get_connection_by_id(connection)["name"] == "northwind"
     assert len(db.list_connections()) == 1
 
 
-def test_the_credentials_are_encrypted_again_after_a_change(db, connection):
-    _put(f"/api/connections/{connection}", {"credentials": {"token": "northwind-new"}})
+def test_the_credentials_are_encrypted_again_after_a_change(server, db, connection):
+    st, _, _ = _req(server(), f"/api/connections/{connection}", method="PUT",
+                    body={"credentials": {"token": "northwind-new"}})
+    assert st == 200
     with db.get_connection() as conn:
         raw = conn.execute("SELECT credentials FROM connections WHERE id = ?",
                            (connection,)).fetchone()[0]
@@ -322,112 +410,351 @@ def test_the_credentials_are_encrypted_again_after_a_change(db, connection):
     assert "northwind-new" not in raw
 
 
-def test_a_change_of_a_connection_that_does_not_exist_is_refused(db):
-    sent = _put("/api/connections/4242", {"name": "northwind"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad update"
+def test_credentials_that_are_not_an_object_are_refused(server, db, connection):
+    """A value that is not an object would be written in the clear: refused."""
+    st, body, _ = _req(server(), f"/api/connections/{connection}", method="PUT",
+                       body={"credentials": NORTHWIND_TOKEN})
+    assert st == 400
+    assert _json(body)["error"] == "credentials must be object"
+    with db.get_connection() as conn:
+        raw = conn.execute("SELECT credentials FROM connections WHERE id = ?",
+                           (connection,)).fetchone()[0]
+    assert raw.startswith("enc:")
+    assert NORTHWIND_TOKEN not in raw
+
+
+def test_a_change_of_a_connection_that_does_not_exist_is_refused(server, db):
+    st, body, _ = _req(server(), "/api/connections/4242", method="PUT",
+                       body={"name": "northwind"})
+    assert st == 400
+    assert _json(body)["error"] == "bad update"
 
 
 # ── taking a connection out ──────────────────────────────────────────────
 
-def test_a_connection_is_taken_out(db, connection):
-    sent = _delete(f"/api/connections/{connection}")
-    assert sent[0] == 200
-    assert _json(sent) == {"ok": True}
+def test_a_connection_is_taken_out(server, db, connection):
+    st, body, _ = _req(server(), f"/api/connections/{connection}", method="DELETE")
+    assert st == 200
+    assert _json(body) == {"ok": True}
     assert db.get_connection_by_id(connection) is None
 
 
-def test_taking_out_a_connection_that_is_not_there_is_not_found(db):
-    sent = _delete("/api/connections/4242")
-    assert sent[0] == 404
-    assert _json(sent)["error"] == "not found"
+def test_taking_out_a_connection_that_is_not_there_is_not_found(server, db):
+    st, body, _ = _req(server(), "/api/connections/4242", method="DELETE")
+    assert st == 404
+    assert _json(body)["error"] == "not found"
 
 
 # ── the check of a connection ────────────────────────────────────────────
 
-def test_the_check_of_a_connection_is_not_a_get(db, connection):
+def test_the_check_of_a_connection_is_not_a_get(server, db, connection):
     """The check is a POST: a GET is refused, as it always was."""
-    sent = _get(f"/api/connections/{connection}/test")
-    assert sent[0] == 405
-    assert _json(sent)["error"] == "method not allowed"
+    st, body, _ = _req(server(), f"/api/connections/{connection}/test")
+    assert st == 405
+    assert _json(body)["error"] == "method not allowed"
 
 
-def test_the_check_reaches_the_provider(db, connection, monkeypatch):
+def test_the_check_reaches_the_provider(server, db, connection, monkeypatch):
     from ops_dashboard import connectors
 
     monkeypatch.setitem(connectors.TESTERS, "github",
                         lambda creds: (True, None, {"user": "alex"}))
-    sent = _post(f"/api/connections/{connection}/test")
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["ok"] is True
-    assert body["info"] == {"user": "alex"}
+    st, body, ctype = _req(server(), f"/api/connections/{connection}/test", method="POST")
+    assert st == 200
+    assert ctype == "application/json"
+    answer = _json(body)
+    assert answer["ok"] is True
+    assert answer["info"] == {"user": "alex"}
     # The check is remembered: the connection is marked as working.
     assert db.get_connection_by_id(connection)["status"] == "ok"
 
 
-def test_a_check_that_fails_is_answered_too(db, connection, monkeypatch):
+def test_a_check_that_fails_is_answered_too(server, db, connection, monkeypatch):
     from ops_dashboard import connectors
 
     monkeypatch.setitem(connectors.TESTERS, "github",
                         lambda creds: (False, "northwind says no", {}))
-    sent = _post(f"/api/connections/{connection}/test")
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["ok"] is False
-    assert body["error"] == "northwind says no"
+    st, body, _ = _req(server(), f"/api/connections/{connection}/test", method="POST")
+    assert st == 200
+    answer = _json(body)
+    assert answer["ok"] is False
+    assert answer["error"] == "northwind says no"
     assert db.get_connection_by_id(connection)["status"] == "fail"
 
 
-def test_the_check_of_a_connection_that_is_not_there_is_not_found(db):
-    sent = _post("/api/connections/4242/test")
-    assert sent[0] == 404
-    assert _json(sent)["error"] == "not found"
+def test_a_provider_that_cannot_be_reached_is_answered_too(server, db, connection):
+    """A provider the app does not know is a failed check, not a crash."""
+    st, body, _ = _req(server(), f"/api/connections/{connection}/test", method="POST")
+    assert st == 200
+    answer = _json(body)
+    assert answer["ok"] is False
+    assert answer["error"]
+
+
+def test_the_check_of_a_connection_that_is_not_there_is_not_found(server, db):
+    st, body, _ = _req(server(), "/api/connections/4242/test", method="POST")
+    assert st == 404
+    assert _json(body)["error"] == "not found"
 
 
 # ── the tools of a connection ────────────────────────────────────────────
 
-def test_the_tools_of_a_connection_are_answered(db, connection):
-    sent = _get(f"/api/connections/{connection}/tools")
-    assert sent[0] == 200
-    body = _json(sent)
-    assert isinstance(body["tools"], list)
+def test_the_tools_of_a_connection_are_answered(server, db, connection):
+    st, body, ctype = _req(server(), f"/api/connections/{connection}/tools")
+    assert st == 200
+    assert ctype == "application/json"
+    tools = _json(body)["tools"]
+    assert isinstance(tools, list)
     # The catalog says how many tools the provider has; the route agrees.
     from ops_dashboard import connectors
 
     catalog = {p["id"]: p for p in connectors.list_provider_catalog()}
-    assert len(body["tools"]) == catalog["github"]["tools_count"]
+    assert len(tools) == catalog["github"]["tools_count"]
 
 
-def test_the_tools_of_a_provider_without_any_are_empty(db):
+def test_the_tools_of_a_provider_without_any_are_empty(server, db):
     cid = db.add_connection("northwind", "northwind-home", {"token": NORTHWIND_TOKEN})
-    sent = _get(f"/api/connections/{cid}/tools")
-    assert sent[0] == 200
-    assert _json(sent) == {"tools": []}
+    st, body, _ = _req(server(), f"/api/connections/{cid}/tools")
+    assert st == 200
+    assert _json(body) == {"tools": []}
 
 
-def test_the_tools_of_a_connection_that_is_not_there_is_not_found(db):
-    sent = _get("/api/connections/4242/tools")
-    assert sent[0] == 404
-    assert _json(sent)["error"] == "not found"
+def test_the_tools_of_a_connection_that_is_not_there_is_not_found(server, db):
+    st, body, _ = _req(server(), "/api/connections/4242/tools")
+    assert st == 404
+    assert _json(body)["error"] == "not found"
 
 
 # ── the tails the legacy chain answered ──────────────────────────────────
 
-def test_a_tail_with_a_bad_id_is_refused(db):
-    sent = _get("/api/connections/northwind/tools")
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad id"
+def test_a_tail_with_a_bad_id_is_refused(server, db):
+    st, body, _ = _req(server(), "/api/connections/northwind/tools")
+    assert st == 400
+    assert _json(body)["error"] == "bad id"
 
 
-def test_an_unknown_subpath_is_refused(db, connection):
-    sent = _get(f"/api/connections/{connection}/northwind")
-    assert sent[0] == 404
-    assert _json(sent)["error"] == "unknown subpath"
+def test_an_unknown_subpath_is_refused(server, db, connection):
+    st, body, _ = _req(server(), f"/api/connections/{connection}/northwind")
+    assert st == 404
+    assert _json(body)["error"] == "unknown subpath"
 
 
-def test_a_post_on_a_connection_itself_is_refused(db, connection):
+def test_a_post_on_a_connection_itself_is_refused(server, db, connection):
     """Only a POST on the collection adds a connection."""
-    sent = _post(f"/api/connections/{connection}")
-    assert sent[0] == 404
-    assert _json(sent)["error"] == "unknown subpath"
+    st, body, _ = _req(server(), f"/api/connections/{connection}", method="POST")
+    assert st == 404
+    assert _json(body)["error"] == "unknown subpath"
+
+
+def test_a_put_on_the_collection_is_refused(server, db, connection):
+    """The collection is read and added to: a PUT on it is refused.
+
+    The answer is JSON (the legacy chain answered 405 here too): a client of
+    the API can read it.
+    """
+    st, body, ctype = _req(server(), "/api/connections", method="PUT", body={})
+    assert st == 405
+    assert ctype == "application/json"
+    assert _json(body) == {"error": "method not allowed"}
+
+
+def test_the_group_has_no_patch(server, db, connection):
+    """The group writes with a POST, a PUT and a DELETE: a PATCH is a 404.
+
+    The answer is JSON: a client of the API can read it.
+    """
+    base = server()
+    for path in ("/api/connections", f"/api/connections/{connection}",
+                 f"/api/connections/{connection}/tools"):
+        st, body, ctype = _req(base, path, method="PATCH", body={"name": "northwind"})
+        assert st == 404, (path, st)
+        assert ctype == "application/json", (path, ctype)
+        assert _json(body) == {"error": "not found"}
+
+
+# ── the secrets of the group ─────────────────────────────────────────────
+
+def test_no_read_of_the_group_answers_with_a_secret_in_the_clear(server, db, connection):
+    """No read of the group answers with the value of a credential.
+
+    The values live in the vault of the machine; the answers say which keys
+    a connection holds, never what they are.
+    """
+    base = server()
+    for path in ("/api/connections", "/api/connections/catalog",
+                 f"/api/connections/{connection}", f"/api/connections/{connection}/tools"):
+        st, body, _ = _req(base, path)
+        assert st == 200, (path, st)
+        assert NORTHWIND_TOKEN not in body.decode(), path
+
+
+def test_no_answer_of_the_group_leaks_a_secret(server, db, connection):
+    """Not even an error, not even a refused write: the value never comes back."""
+    base = server()
+    answers = [
+        _req(base, "/api/connections/northwind")[1],
+        _req(base, "/api/connections/4242")[1],
+        _req(base, "/api/connections/4242/tools")[1],
+        _req(base, "/api/connections", method="POST", raw=b"{not json")[1],
+        _req(base, "/api/connections", method="POST",
+             body={"provider": "github", "name": "northwind",
+                   "credentials": "not-an-object"})[1],
+        _req(base, f"/api/connections/{connection}", method="PUT",
+             body={"credentials": NORTHWIND_TOKEN})[1],
+        _req(base, f"/api/connections/{connection}/test", method="POST")[1],
+    ]
+    for body in answers:
+        assert NORTHWIND_TOKEN not in body.decode(), body[:200]
+
+
+def test_a_connection_that_is_added_is_not_echoed_with_its_secret(server, db):
+    """The answer of a creation says the id of the new connection, nothing else."""
+    st, body, _ = _req(server(), "/api/connections", method="POST",
+                       body={"provider": "github", "name": "northwind",
+                             "credentials": {"token": NORTHWIND_TOKEN}})
+    assert st == 200
+    answer = _json(body)
+    assert set(answer) == {"ok", "id"}
+    assert NORTHWIND_TOKEN not in body.decode()
+
+
+# ── the bodies a request can carry ───────────────────────────────────────
+
+@pytest.mark.parametrize("raw", [b"{}", b'{"provider": "github"}', b"{not json",
+                                 b"[1, 2]", b"null", b'"northwind"', b"", b"\xff\xfe",
+                                 b'{"provider": 7, "name": "northwind"}',
+                                 b'{"provider": "github", "name": "northwind",'
+                                 b' "credentials": [1]}'])
+def test_a_body_the_group_cannot_read_is_refused_the_same_way(server, db, raw):
+    """A body that is not an object of the right shape is a clean 400.
+
+    The group never answers with the traceback of the server: a body is
+    data, and data that is not what the route expects is refused.
+    """
+    st, body, ctype = _req(server(), "/api/connections", method="POST", raw=raw)
+    assert st == 400, (raw, st, body[:200])
+    assert ctype == "application/json", (raw, ctype)
+    assert _json(body)["error"]
+    assert not _looks_like_a_server_error(body.decode("utf-8", "replace"))
+
+
+@pytest.mark.parametrize("raw", [b"{}", b"{not json", b"[1, 2]", b"null", b'"northwind"', b""])
+def test_a_body_a_change_cannot_read_is_refused_the_same_way(server, db, connection, raw):
+    """A change whose body is not an object is a clean 400, never a 500."""
+    st, body, ctype = _req(server(), f"/api/connections/{connection}", method="PUT", raw=raw)
+    assert st == 400, (raw, st, body[:200])
+    assert ctype == "application/json", (raw, ctype)
+    assert _json(body)["error"]
+    assert not _looks_like_a_server_error(body.decode("utf-8", "replace"))
+
+
+# ── the answers of the group are always JSON ─────────────────────────────
+
+def test_every_answer_of_the_group_is_json(server, db, connection):
+    """Whatever the request carries, the answer of the group is JSON.
+
+    A caller of an API parses the body of every answer: a plain text on
+    one path is a parse error in the client, and the client does not know
+    what happened.
+    """
+    base = server()
+    paths = ("/api/connections", "/api/connections/", "/api/connections/catalog",
+             f"/api/connections/{connection}", f"/api/connections/{connection}/tools",
+             f"/api/connections/{connection}/test", "/api/connections/4242",
+             "/api/connections/northwind", "/api/connections/1/unknown")
+    for method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        for path in paths:
+            st, body, ctype = _req(base, path, method=method, body={"name": "northwind"})
+            assert ctype == "application/json", (method, path, ctype)
+            assert _json(body) is not None, (method, path, body[:200])
+            assert st < 500, (method, path, st, body[:200])
+
+
+# ── the sweep: no route of the group answers with a server error ──────────
+
+# Every route of the group, with every method and with the bodies a request
+# can carry: the good ones, the empty ones, the broken ones and the ones of
+# a connection that does not exist. The answer of each of them is a status
+# and never a traceback.
+SWEEP = (
+    ("the catalog", "GET", "/api/connections/catalog", None),
+    ("the catalog with a post", "POST", "/api/connections/catalog", b"{}"),
+    ("the catalog with a put", "PUT", "/api/connections/catalog", b"{}"),
+    ("the catalog with a patch", "PATCH", "/api/connections/catalog", b"{}"),
+    ("the catalog with a delete", "DELETE", "/api/connections/catalog", None),
+    ("the list", "GET", "/api/connections", None),
+    ("the list with a filter", "GET", "/api/connections?provider=github", None),
+    ("the list with an empty filter", "GET", "/api/connections?provider=", None),
+    ("the list with a put", "PUT", "/api/connections", b"{}"),
+    ("the list with a patch", "PATCH", "/api/connections", b"{}"),
+    ("the list with a delete", "DELETE", "/api/connections", None),
+    ("a new connection", "POST", "/api/connections",
+     b'{"provider": "github", "name": "northwind", "credentials": {"token": "northwind"}}'),
+    ("a new connection empty", "POST", "/api/connections", b"{}"),
+    ("a new connection broken", "POST", "/api/connections", b"{not json"),
+    ("a new connection list", "POST", "/api/connections", b"[1, 2]"),
+    ("a new connection null", "POST", "/api/connections", b"null"),
+    ("a new connection text", "POST", "/api/connections", b'"northwind"'),
+    ("a new connection no body", "POST", "/api/connections", b""),
+    ("a new connection binary", "POST", "/api/connections", b"\xff\xfe"),
+    ("a new connection with a number", "POST", "/api/connections",
+     b'{"provider": 7, "name": "northwind"}'),
+    ("a new connection with a list of credentials", "POST", "/api/connections",
+     b'{"provider": "github", "name": "northwind", "credentials": [1]}'),
+    ("a new connection with unknown keys", "POST", "/api/connections",
+     b'{"provider": "github", "name": "northwind", "northwind": true}'),
+    ("one connection", "GET", "/api/connections/1", None),
+    ("one connection with a patch", "PATCH", "/api/connections/1", b'{"name": "northwind"}'),
+    ("one connection put", "PUT", "/api/connections/1", b'{"name": "northwind-renamed"}'),
+    ("one connection put empty", "PUT", "/api/connections/1", b"{}"),
+    ("one connection put broken", "PUT", "/api/connections/1", b"{not json"),
+    ("one connection put list", "PUT", "/api/connections/1", b"[1, 2]"),
+    ("one connection put null", "PUT", "/api/connections/1", b"null"),
+    ("one connection put unknown keys", "PUT", "/api/connections/1", b'{"nothing": "northwind"}'),
+    ("one connection put the id of the body", "PUT", "/api/connections/1",
+     b'{"conn_id": 4242, "name": "northwind"}'),
+    ("one connection delete", "DELETE", "/api/connections/1", None),
+    ("a connection that is not there", "GET", "/api/connections/4242", None),
+    ("a connection that is not there put", "PUT", "/api/connections/4242", b"{}"),
+    ("a connection that is not there patch", "PATCH", "/api/connections/4242", b"{}"),
+    ("a connection that is not there delete", "DELETE", "/api/connections/4242", None),
+    ("a bad id", "GET", "/api/connections/northwind", None),
+    ("a bad id put", "PUT", "/api/connections/northwind", b"{}"),
+    ("a bad id patch", "PATCH", "/api/connections/northwind", b"{}"),
+    ("a bad id delete", "DELETE", "/api/connections/northwind", None),
+    ("an id too big for the database", "GET", "/api/connections/99999999999999999999", None),
+    ("an id too big for the database put", "PUT", "/api/connections/99999999999999999999", b"{}"),
+    ("an id too big for the database delete", "DELETE",
+     "/api/connections/99999999999999999999", None),
+    ("the check of a connection", "POST", "/api/connections/1/test", b"{}"),
+    ("the check of a connection with a get", "GET", "/api/connections/1/test", None),
+    ("the check of a connection with a bad id", "POST", "/api/connections/northwind/test", b"{}"),
+    ("the check of a connection that is not there", "POST", "/api/connections/4242/test", b"{}"),
+    ("the tools of a connection", "GET", "/api/connections/1/tools", None),
+    ("the tools of a connection that is not there", "GET", "/api/connections/4242/tools", None),
+    ("the tools of a connection with a bad id", "GET", "/api/connections/northwind/tools", None),
+    ("an unknown subpath", "GET", "/api/connections/1/northwind", None),
+    ("an unknown subpath post", "POST", "/api/connections/1/northwind", b"{}"),
+    ("a post on a connection", "POST", "/api/connections/1", b"{}"),
+    ("the group with a slash", "GET", "/api/connections/", None),
+    ("the group with a slash post", "POST", "/api/connections/", b"{}"),
+    ("a tail with a bad id", "GET", "/api/connections/northwind/northwind", None),
+)
+
+
+@pytest.mark.parametrize("label,method,path,raw", SWEEP, ids=[s[0] for s in SWEEP])
+def test_no_route_of_the_group_answers_with_a_server_error(server, db, connection,
+                                                           label, method, path, raw):
+    """Every route of the group answers with a status and never with the
+    traceback of the server.
+
+    A 500 in the group is invisible: the dashboard asks for the connections
+    on every visit of the settings page, and a panel that cannot be read is
+    a panel nobody can act on.
+    """
+    st, body, ctype = _req(server(), path, method=method, raw=raw)
+    text = body.decode("utf-8", "replace")
+    assert st < 500, f"{method} {path} ({label}) answered {st}: {text[:300]}"
+    assert not _looks_like_a_server_error(text), f"{method} {path} ({label}) leaked a traceback"
+    assert ctype == "application/json", f"{method} {path} ({label}) answered {ctype}"
+    assert json.loads(text) is not None, f"{method} {path} ({label}) answered {text[:300]}"

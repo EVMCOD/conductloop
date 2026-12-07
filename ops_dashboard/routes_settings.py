@@ -5,7 +5,8 @@ The group left server.py's if/elif chain in task #43:
 * ``GET    /api/connections``            the connections — never a credential
 * ``GET    /api/connections/catalog``    the providers the app can talk to
 * ``POST   /api/connections``            add one (its config and its credentials)
-* ``GET    /api/connections/<id>``       one connection, with its credentials
+* ``PUT    /api/connections``            refused: the collection is not written
+* ``GET    /api/connections/<id>``       one connection — never a credential
 * ``PUT    /api/connections/<id>``       change it
 * ``DELETE /api/connections/<id>``       remove it
 * ``POST   /api/connections/<id>/test``  check the credentials against the provider
@@ -15,6 +16,12 @@ A connection is the app's own configuration of an outside service: the
 provider, the name, a ``config`` and the ``credentials``. The credentials are
 encrypted at rest (see ``db_connections``) and the answers never show a
 value: the list says which keys a connection holds, never what they are.
+The same holds for one connection read on its own: the answer says which
+keys it holds, never what they are.
+
+Every answer of the group is a status and never a traceback: a body that is
+not an object, a provider that is not a name and an id that is not a number
+are refused with a 400, not with a 500.
 
 The specific routes are registered before the generic ones: the router takes
 the first match, so ``/api/connections/catalog`` is not read as a connection
@@ -41,9 +48,20 @@ def _pretty(obj: Any) -> bytes:
 
 
 def _read_json(handler: Any) -> Any:
-    """The body of the request: what JSON says, or {} when it says nothing."""
-    length = int(handler.headers.get("Content-Length", "0"))
-    body = handler.rfile.read(length).decode("utf-8") if length else "{}"
+    """The body of the request: what JSON says, or {} when it says nothing.
+
+    A body that is not JSON at all, a header that is not a length and a
+    body that is not text are all read as "no body": the caller decides
+    what an empty body means, and the server does not crash on it.
+    """
+    try:
+        length = int(handler.headers.get("Content-Length", "0") or 0)
+    except Exception:
+        length = 0
+    try:
+        body = handler.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+    except Exception:
+        return {}
     try:
         return json.loads(body)
     except Exception:
@@ -51,11 +69,19 @@ def _read_json(handler: Any) -> Any:
 
 
 def _conn_id(raw: str) -> int | None:
-    """The id in front of the tail, or None when it is not a number."""
+    """The id in front of the tail, or None when it is not a number.
+
+    A number too big for the database is not a number either: the ids of
+    the table are 64-bit integers, and a bigger one is a bad id (and not
+    a crash of the server).
+    """
     try:
-        return int(raw)
+        cid = int(raw)
     except (ValueError, IndexError):
         return None
+    if not -(2 ** 63) <= cid <= 2 ** 63 - 1:
+        return None
+    return cid
 
 
 def _credential_keys(stored: str) -> list[str]:
@@ -90,6 +116,16 @@ def connections_catalog(handler: Any) -> None:
 
 # ── the connections ───────────────────────────────────────────────────────
 
+@router.put("/api/connections")
+def connections_collection_refuses_a_put(handler: Any) -> None:
+    """A PUT on the collection is refused: it is read and added to.
+
+    The legacy chain answered 405 here, in JSON: the answer of the group is
+    always JSON, and a client of the API can read it.
+    """
+    _send(handler, 405, b'{"error":"method not allowed"}')
+
+
 @router.get("/api/connections")
 def connections_list(handler: Any) -> None:
     """The connections of the app, and where their credentials live.
@@ -117,12 +153,21 @@ def connections_list(handler: Any) -> None:
 @router.post("/api/connections")
 def connections_create(handler: Any) -> None:
     """Add a connection: its provider, its name and its credentials."""
-    try:
-        data = _read_json(handler)
-    except Exception:
-        data = {}
-    provider = (data.get("provider") or "").strip()
-    name = (data.get("name") or "").strip()
+    data = _read_json(handler)
+    if not isinstance(data, dict):
+        _send(handler, 400, b'{"error":"body must be an object"}')
+        return
+    provider = data.get("provider")
+    name = data.get("name")
+    if provider is None:
+        provider = ""
+    if name is None:
+        name = ""
+    if not isinstance(provider, str) or not isinstance(name, str):
+        _send(handler, 400, b'{"error":"provider and name must be strings"}')
+        return
+    provider = provider.strip()
+    name = name.strip()
     credentials = data.get("credentials") or {}
     if not provider or not name:
         _send(handler, 400, b'{"error":"provider and name required"}')
@@ -140,7 +185,12 @@ def connections_create(handler: Any) -> None:
 
 @router.get("/api/connections/<conn_id>")
 def connections_one(handler: Any, conn_id: str) -> None:
-    """One connection, with its credentials — the UI needs them to edit it."""
+    """One connection — with the names of its credentials, never their values.
+
+    A secret never comes back in the clear: the answer says which keys the
+    connection holds (the catalog says which keys the provider asks for),
+    and the values stay in the vault of the machine.
+    """
     cid = _conn_id(conn_id)
     if cid is None:
         _send(handler, 400, b'{"error":"bad id"}')
@@ -149,7 +199,10 @@ def connections_one(handler: Any, conn_id: str) -> None:
     if not c:
         _send(handler, 404, b'{"error":"not found"}')
         return
-    _send(handler, 200, _pretty(c))
+    creds = c.get("credentials")
+    row = {k: v for k, v in c.items() if k != "credentials"}
+    row["credential_keys"] = sorted(creds) if isinstance(creds, dict) else []
+    _send(handler, 200, _pretty(row))
 
 
 @router.put("/api/connections/<conn_id>")
@@ -275,11 +328,25 @@ def connections_delete_tail(handler: Any, rest: str) -> None:
 
 def _update(handler: Any, cid: int) -> None:
     """Write the body over the connection: only the known columns are kept."""
+    payload = _read_json(handler)
+    if not isinstance(payload, dict):
+        _send(handler, 400, b'{"error":"body must be an object"}')
+        return
+    if "credentials" in payload:
+        # The credentials are encrypted on the way in: a value that is not
+        # an object would be written in the clear next to the database.
+        creds = payload["credentials"] or {}
+        if not isinstance(creds, dict):
+            _send(handler, 400, b'{"error":"credentials must be object"}')
+            return
+        payload["credentials"] = creds
+    # The id is the one of the path, never one of the body.
+    payload.pop("conn_id", None)
     try:
-        payload = _read_json(handler)
-    except Exception:
-        payload = {}
-    ok = db.update_connection(cid, **payload)
+        ok = db.update_connection(cid, **payload)
+    except Exception as e:
+        _send(handler, 400, json.dumps({"error": str(e)}).encode())
+        return
     if not ok:
         _send(handler, 400, b'{"error":"bad update"}')
         return
