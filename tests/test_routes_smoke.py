@@ -16,6 +16,11 @@ the email connector (``/api/email/config``) and the briefing of the day
 last, so they are the ones nobody opens every day — and an open error is an
 error nobody sees until it happens in front of somebody.
 
+The in-app browser (``/browser``) is in the sweep as well: its page asks
+for a script and a stylesheet of its own, and a stylesheet is served by a
+route of its own — a page whose CSS the server does not know opens without
+a style, and nothing else says so.
+
 The unit tests of the app cannot see this class of bug: a page is a file on
 disk and the API is a chain of ``elif``, so an endpoint that is declared but
 never wired (the ``/api/health`` 404 of the past) or a page that asks for a
@@ -50,6 +55,7 @@ PAGES = (
     "/wizard",
     "/leads",
     "/workflows",
+    "/browser",
 )
 
 # The core reads of the app: the JSON that every visit of the UI asks for.
@@ -225,6 +231,25 @@ def test_every_local_asset_of_the_pages_is_served(base_url):
     assert checked >= len(PAGES), f"the pages ask for {checked} assets: too few to be a sweep"
     assert not missing, "assets that are not served:\n" + "\n".join(missing)
     assert not empty, "assets that are served empty:\n" + "\n".join(empty)
+
+
+def test_the_browser_page_is_served_with_its_script_and_its_style(base_url):
+    """The in-app browser opens with its script and its stylesheet.
+
+    A stylesheet is served by a route of its own (the server serves the
+    scripts of the web directory by themselves, not the styles), so a
+    missing one is a window without a style — and nothing else says so.
+    """
+    status, body, content_type = _get(base_url, "/browser")
+    assert status == 200, f"/browser answered {status}"
+    assert "html" in content_type.lower(), f"/browser answered {content_type}"
+    html = body.decode("utf-8", "replace")
+    assert "/browser.js" in html and "/browser.css" in html
+    for asset, kind in (("/browser.js", "javascript"), ("/browser.css", "css")):
+        astatus, abody, atype = _get(base_url, asset)
+        assert astatus == 200, f"{asset} answered {astatus}"
+        assert kind in atype.lower(), f"{asset} answered {atype}"
+        assert abody.strip(), f"{asset} is served empty"
 
 
 # ── the core API ──────────────────────────────────────────────────────────

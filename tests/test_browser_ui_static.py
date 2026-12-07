@@ -16,6 +16,13 @@ What is checked here:
 * the start page is there when there is nothing to show: a search in the
   middle, the three engines to search with, and the shortcuts that open
   at once;
+* the window takes the keys everybody already knows: ⌘L takes the
+  address bar, ⌘T opens a tab with the cursor in the search of the start
+  page and ⌘R reloads the tab that is open;
+* the recent searches of the person are kept in the browser (twelve at
+  most), offered again on the start page as chips that open the page at
+  once, and taken away with one click — and a storage that is off is an
+  empty list, never a broken page;
 * the page opened in a plain browser (no desktop app, no native tabs)
   says what is missing and still searches, instead of throwing on every
   click;
@@ -25,9 +32,9 @@ What is checked here:
 * the words of the page are in the dictionary, in English and in Spanish,
   with the same keys on both sides.
 
-The logic of the omnibox is not read but run: the script of the page is
-loaded in node with a page that has no browser around it, and the answers
-are the ones a person would get.
+The logic of the omnibox and of the recent searches is not read but run:
+the script of the page is loaded in node with a page that has no browser
+around it, and the answers are the ones a person would get.
 
     pytest tests/test_browser_ui_static.py -v
 """
@@ -92,6 +99,18 @@ SHORTCUTS = (
     ("quick_hackernews", "https://news.ycombinator.com"),
 )
 
+# The words of the recent searches and of the line of keys, in both
+# languages.
+HISTORY_WORDS = (
+    "history_title",
+    "history_clear",
+    "history_cleared",
+    "shortcuts_label",
+    "shortcuts_address",
+    "shortcuts_new_tab",
+    "shortcuts_reload",
+)
+
 
 # ── the page, read ─────────────────────────────────────────────────────────
 
@@ -150,17 +169,19 @@ def _marked_keys() -> list[str]:
 # A page without a browser: enough of a DOM for the script of /browser to
 # run, and the pure parts of the omnibox to be asked. The script is loaded
 # as it is served: if it needs a browser to survive, the run says so.
-HARNESS = """
+DOM = """
 var elements = {};
 function fakeElement(id) {
-  return {
+  var attrs = {};
+  var el = {
     id: id,
     value: "",
-    textContent: "",
     hidden: false,
     disabled: false,
     title: "",
     className: "",
+    tagName: "",
+    children: [],
     classList: {
       add: function () {},
       remove: function () {},
@@ -169,10 +190,17 @@ function fakeElement(id) {
     },
     addEventListener: function () {},
     removeEventListener: function () {},
-    setAttribute: function () {},
-    getAttribute: function () { return null; },
+    setAttribute: function (k, v) { attrs[k] = String(v); },
+    getAttribute: function (k) {
+      return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+    },
     querySelectorAll: function () { return []; },
-    appendChild: function () {},
+    appendChild: function (child) { el.children.push(child); return child; },
+    removeChild: function (child) {
+      var i = el.children.indexOf(child);
+      if (i >= 0) el.children.splice(i, 1);
+      return child;
+    },
     contains: function () { return true; },
     closest: function () { return null; },
     focus: function () {},
@@ -180,6 +208,15 @@ function fakeElement(id) {
     select: function () {},
     getBoundingClientRect: function () { return { left: 0, top: 0, width: 900, height: 600 }; }
   };
+  var text = "";
+  Object.defineProperty(el, "textContent", {
+    get: function () { return text; },
+    set: function (v) {
+      text = v == null ? "" : String(v);
+      if (text === "") el.children.length = 0;
+    }
+  });
+  return el;
 }
 global.window = global;
 global.addEventListener = function () {};
@@ -189,10 +226,37 @@ global.document = {
     if (!elements[id]) elements[id] = fakeElement(id);
     return elements[id];
   },
+  createElement: function (tag) {
+    var el = fakeElement("");
+    el.tagName = tag;
+    return el;
+  },
   querySelector: function () { return null; },
   addEventListener: function () {}
 };
-global.localStorage = { getItem: function () { return null; }, setItem: function () {} };
+// A storage of the browser that works: the recent searches of the person
+// are kept in it. It can be broken on purpose (a private window, a locked
+// profile) to see that the page survives it.
+global.localStorage = (function () {
+  var store = {};
+  var broken = false;
+  return {
+    getItem: function (k) {
+      if (broken) throw new Error("storage off");
+      return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null;
+    },
+    setItem: function (k, v) {
+      if (broken) throw new Error("storage off");
+      store[k] = String(v);
+    },
+    removeItem: function (k) {
+      if (broken) throw new Error("storage off");
+      delete store[k];
+    },
+    breakIt: function () { broken = true; },
+    dump: function () { return store; }
+  };
+})();
 global.location = { reload: function () {} };
 global.fetch = function () {
   return Promise.resolve({ ok: true, json: function () { return Promise.resolve({}); } });
@@ -201,6 +265,9 @@ process.on("unhandledRejection", function (e) {
   process.stderr.write("unhandled rejection: " + ((e && e.stack) || String(e)) + "\\n");
   process.exit(3);
 });
+"""
+
+HARNESS = DOM + """
 require(__SCRIPT__);
 var api = global.clBrowser;
 if (!api) {
@@ -211,6 +278,30 @@ var cases = __CASES__;
 var out = [];
 cases.forEach(function (c) {
   out.push({ input: c[0], engine: c[1], url: api.normalizeInputToUrl(c[0], c[1]) });
+});
+process.stdout.write(JSON.stringify(out));
+"""
+
+# The same page, asked about the recent searches: the steps are read one
+# after the other and every answer is written down.
+HISTORY_HARNESS = DOM + """
+require(__SCRIPT__);
+var api = global.clBrowser;
+if (!api) {
+  process.stderr.write("the script of /browser did not leave its API on the window\\n");
+  process.exit(4);
+}
+var steps = __STEPS__;
+var out = [];
+steps.forEach(function (step) {
+  var action = step[0];
+  if (action === "remember") api.rememberVisit(step[1], step[2]);
+  else if (action === "clear") api.clearHistory();
+  else if (action === "read") out.push(api.readHistory());
+  else if (action === "dump") out.push(global.localStorage.dump());
+  else if (action === "break") global.localStorage.breakIt();
+  else if (action === "limit") out.push(api.historyLimit);
+  else if (action === "key") out.push(api.historyKey);
 });
 process.stdout.write(JSON.stringify(out));
 """
@@ -229,6 +320,33 @@ def omnibox(tmp_path_factory):
         path.write_text(
             HARNESS.replace("__SCRIPT__", json.dumps(str(WEB / "browser.js")))
             .replace("__CASES__", json.dumps(cases)),
+            encoding="utf-8",
+        )
+        done = subprocess.run([NODE, str(path)], capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, "the script of /browser did not run:\n" + done.stderr
+        return json.loads(done.stdout)
+
+    return ask
+
+
+@pytest.fixture(scope="module")
+def history(tmp_path_factory):
+    """The recent searches of the person, after a list of steps.
+
+    The steps are what the page does: "remember" a search, "clear" the
+    list, "read" what is kept, "dump" the storage of the browser and
+    "break" the storage (a private window, a locked profile).
+    """
+    if not NODE:
+        if os.environ.get("CI"):
+            pytest.fail("node is required in CI to run the script of the page")
+        pytest.skip("node is not installed")
+
+    def ask(steps: list[list[str]]) -> list:
+        path = tmp_path_factory.mktemp("history") / "harness.js"
+        path.write_text(
+            HISTORY_HARNESS.replace("__SCRIPT__", json.dumps(str(WEB / "browser.js")))
+            .replace("__STEPS__", json.dumps(steps)),
             encoding="utf-8",
         )
         done = subprocess.run([NODE, str(path)], capture_output=True, text=True, timeout=60)
@@ -449,6 +567,21 @@ def test_the_new_words_of_the_start_page_are_written_in_both_languages():
         assert en[key].strip() and es[key].strip(), key
 
 
+def test_the_words_of_the_history_and_the_keys_are_written_in_both_languages():
+    """The recent searches and the line of keys say something in the
+    language of the person, and the two dictionaries keep the same keys."""
+    en = _words("en")
+    es = _words("es")
+    for key in HISTORY_WORDS:
+        assert key in en, key + " is missing in English"
+        assert key in es, key + " is missing in Spanish"
+        assert en[key].strip() and es[key].strip(), key
+    # The same keys on both sides: the page asks for one of them and the
+    # other language has to answer.
+    assert set(HISTORY_WORDS) <= set(en)
+    assert set(HISTORY_WORDS) <= set(es)
+
+
 def test_every_word_the_page_asks_for_is_written():
     """Every key the page marks with data-i18n is in the dictionary of
     both languages: a key on the screen is a page that is not translated."""
@@ -489,3 +622,177 @@ def test_the_page_asks_for_files_that_are_there():
             assert (WEB / value["href"].lstrip("/")).is_file(), value["href"]
     assert (WEB / "browser.js").is_file()
     assert (WEB / "browser.css").is_file()
+
+
+# ── 6. the keys of the browser ─────────────────────────────────────────────
+
+def test_the_browser_takes_the_keys_everybody_already_knows():
+    """⌘L takes the address bar, ⌘T opens a tab and ⌘R reloads it: the
+    window behaves like the one the person knows."""
+    assert 'document.addEventListener("keydown", onKeyDown)' in SCRIPT
+    # The key of the platform: the command on the Mac, the control
+    # everywhere else.
+    assert "ev.metaKey || ev.ctrlKey" in SCRIPT
+    assert re.search(r'key === "l"[\s\S]{0,200}focusUrlBar\(\)', SCRIPT)
+    assert re.search(r'key === "t"[\s\S]{0,200}openNewTab\(', SCRIPT)
+    assert re.search(r'key === "r"[\s\S]{0,200}reloadActive\(\)', SCRIPT)
+    # The page takes the key before the browser that is reading it does.
+    assert "ev.preventDefault();" in SCRIPT
+
+
+def test_the_key_of_the_address_bar_selects_what_was_there():
+    """The address bar takes the keyboard and its text is selected: the
+    person writes over what was there."""
+    assert "function focusUrlBar()" in SCRIPT
+    assert '$("url").focus(); $("url").select();' in SCRIPT
+
+
+def test_the_key_of_the_new_tab_leaves_the_cursor_in_the_search():
+    """A new tab opens with the cursor in the search of the start page."""
+    assert "function focusStartSearch()" in SCRIPT
+    assert '$("startq").focus()' in SCRIPT
+    assert "openNewTab(focusStartSearch)" in SCRIPT
+
+
+def test_the_key_of_the_reload_reloads_the_tab_that_is_open():
+    """⌘R reloads the tab that is active, and the page itself when there
+    is no tab at all (a plain browser)."""
+    assert "function reloadActive()" in SCRIPT
+    assert 'inv("browser_reload", { id: state.active })' in SCRIPT
+    assert "location.reload()" in SCRIPT
+
+
+def test_the_keys_are_written_the_way_the_platform_writes_them():
+    """⌘ on the Mac, Ctrl everywhere else: the line of keys is written by
+    the script of the page, never inside the page."""
+    assert "function isApple()" in SCRIPT
+    assert "function shortcutMod()" in SCRIPT
+    assert 'id="startkeys"' in HTML
+    assert "paintShortcuts" in SCRIPT
+
+
+# ── 7. the recent searches ─────────────────────────────────────────────────
+
+def test_the_recent_searches_are_kept_in_the_browser():
+    """The last searches live in the browser of the person and never on
+    the server, and the storage is read and written defensively."""
+    assert 'var HISTORY_KEY = "cl.browser.history";' in SCRIPT
+    assert "var HISTORY_MAX = 12;" in SCRIPT
+    assert "function readHistory()" in SCRIPT
+    assert "function rememberVisit(text, url)" in SCRIPT
+    # A storage that is off is an empty history, never a broken page.
+    assert re.search(r"try \{ list = JSON\.parse\(raw\); \} catch", SCRIPT)
+    assert "try { localStorage.removeItem(key); } catch" in SCRIPT
+
+
+def test_the_recent_searches_are_shown_on_the_start_page():
+    """The start page shows them as chips, and one click opens the page
+    again."""
+    assert PAGE.has("section", id="history")
+    assert PAGE.has("div", id="historylist")
+    assert PAGE.has("button", id="historyclear")
+    assert 'data-i18n="browser.history_title"' in HTML
+    assert 'data-i18n="browser.history_clear"' in HTML
+    assert "function paintHistory()" in SCRIPT
+    assert '$("historylist").addEventListener("click"' in SCRIPT
+    assert "openAddress(url)" in SCRIPT
+    # The look of the chips is in the stylesheet of the page.
+    assert ".history-item" in STYLE
+
+
+def test_the_recent_searches_can_be_cleared_with_one_click():
+    """One click and the list of the person is gone."""
+    assert '$("historyclear").addEventListener("click"' in SCRIPT
+    assert "clearHistory();" in SCRIPT
+    assert "removeStorage(HISTORY_KEY)" in SCRIPT
+
+
+def test_a_search_is_remembered_and_read_back(history):
+    """What the person looked for is kept and given back: the newest
+    first, and the words of the person with it."""
+    answers = history([
+        ["remember", "how to bake bread", "https://www.google.com/search?q=how+to+bake+bread"],
+        ["read"],
+    ])
+    items = answers[0]
+    assert len(items) == 1
+    assert items[0]["text"] == "how to bake bread"
+    assert items[0]["url"] == "https://www.google.com/search?q=how+to+bake+bread"
+
+
+def test_the_recent_searches_are_kept_in_the_storage_of_the_browser(history):
+    """The list lives in the browser of the person, under a key of its
+    own, and nowhere else."""
+    answers = history([
+        ["key"],
+        ["remember", "a search", "https://example.com/a"],
+        ["dump"],
+    ])
+    assert answers[0] == "cl.browser.history"
+    store = answers[1]
+    assert "cl.browser.history" in store
+    assert "a search" in store["cl.browser.history"]
+
+
+def test_only_twelve_recent_searches_are_kept(history):
+    """The list is short on purpose: the newest twelve, and no more."""
+    answers = history([["limit"]])
+    assert answers[0] == 12
+    steps = [["remember", f"search {i}", f"https://example.com/{i}"] for i in range(15)]
+    steps.append(["read"])
+    answers = history(steps)
+    items = answers[0]
+    assert len(items) == 12
+    assert items[0]["url"] == "https://example.com/14"     # the newest first
+    assert items[-1]["url"] == "https://example.com/3"
+
+
+def test_the_same_search_is_not_written_twice(history):
+    """A search that is repeated goes to the top of the list instead of
+    filling it with the same line."""
+    answers = history([
+        ["remember", "first", "https://example.com/a"],
+        ["remember", "second", "https://example.com/b"],
+        ["remember", "first again", "https://example.com/a"],
+        ["read"],
+    ])
+    items = answers[0]
+    assert [item["url"] for item in items] == ["https://example.com/a", "https://example.com/b"]
+    assert items[0]["text"] == "first again"
+
+
+def test_the_recent_searches_are_cleared_with_one_click(history):
+    """One click and the list is gone: the storage of the browser too."""
+    answers = history([
+        ["remember", "a search", "https://example.com/a"],
+        ["clear"],
+        ["read"],
+        ["dump"],
+    ])
+    assert answers[0] == []
+    assert "cl.browser.history" not in answers[1]
+
+
+def test_a_storage_that_is_off_never_breaks_the_page(history):
+    """A private window, a locked profile: the page says nothing and
+    breaks nothing."""
+    answers = history([
+        ["break"],
+        ["remember", "a search", "https://example.com/a"],
+        ["read"],
+    ])
+    assert answers[0] == []
+
+
+# ── 8. the strict policy, again ────────────────────────────────────────────
+
+def test_the_history_and_the_keys_ship_no_inline_code():
+    """The list of the person and the line of keys are written by the
+    script of the page: no handler, no style inside the markup."""
+    assert PAGE.inline_scripts == 0
+    assert PAGE.style_blocks == 0
+    assert PAGE.style_attrs == 0
+    assert PAGE.handlers == []
+    assert not re.search(r"""\bon[a-z]{3,}\s*=\s*(?:\\?["']|\\?&quot;)""", SCRIPT, re.I)
+    assert not re.search(r"""setAttribute\(\s*['"](?:style|on[a-z]+)['"]""", SCRIPT, re.I)
+    assert not re.search(r"""(?:url\(\s*['"]?|@import\s+['"]?)\s*(?:https?:|wss?:)?//""", STYLE, re.I)

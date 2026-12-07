@@ -340,7 +340,7 @@ body { display: flex; flex-direction: column; }
   position: absolute;
   inset: 0;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: 24px;
   overflow: auto;
@@ -351,6 +351,11 @@ body { display: flex; flex-direction: column; }
 .start-inner {
   width: 100%;
   max-width: 640px;
+  /* The page is centred while there is room for it (the margins take the
+     free space) and it starts at the top when there is not: the list of
+     the recent searches is taller than the window of a small screen, and
+     the top of the page has to stay reachable. */
+  margin: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -442,6 +447,77 @@ body { display: flex; flex-direction: column; }
 }
 
 .start-note[hidden] { display: none; }
+
+/* The recent searches: the last queries and addresses of the person, one
+   click away. The list is discreet on purpose: it is a memory of the
+   window, not a panel of the app. */
+.start-history {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.start-history[hidden] { display: none; }
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.history-title {
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.history-clear {
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.history-clear:hover { color: var(--ink); }
+
+.history-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+
+.history-item {
+  background: var(--card);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-item:hover { color: var(--ink); border-color: var(--blue); }
+
+/* The keys of the browser: a discreet line under the search. */
+.start-keys {
+  color: var(--muted);
+  font-size: 11px;
+  margin: 0;
+  opacity: 0.85;
+}
+
+.start-keys[hidden] { display: none; }
 
 /* A narrow window: the shortcuts wrap and the search keeps its place. */
 @media (max-width: 560px) {

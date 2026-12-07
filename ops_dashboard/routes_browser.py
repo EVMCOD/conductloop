@@ -19,6 +19,18 @@ def browser_page(handler: Any) -> None:
     handler._send(200, (_WEB / "browser.html").read_bytes(), "text/html; charset=utf-8")
 
 
+@router.get("/browser.css")
+def browser_css(handler: Any) -> None:
+    """The stylesheet of the page.
+
+    The server serves the scripts of the web directory by themselves, but
+    a stylesheet is served by a route of its own (like the ones of the
+    other pages). Without this route the page of the browser asks for a
+    file that the server does not know: the window opens without a style.
+    """
+    handler._send(200, (_WEB / "browser.css").read_bytes(), "text/css; charset=utf-8")
+
+
 MAX_CLIP_BODY = 4 * 1024 * 1024
 
 

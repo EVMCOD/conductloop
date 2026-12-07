@@ -51,6 +51,29 @@ that open at once. Opened in a plain browser — without the desktop app there
 are no native tabs — the page says so and the searches open in a new tab of
 the browser that is reading it.
 
+### The keys of the browser
+
+The three keys everybody already has in the fingers (⌘ on the Mac, Ctrl
+everywhere else):
+
+| Key | What it does |
+|---|---|
+| `⌘L` / `Ctrl+L` | the address bar takes the keyboard and its text is selected |
+| `⌘T` / `Ctrl+T` | a new tab opens, with the cursor in the search of the start page |
+| `⌘R` / `Ctrl+R` | the tab that is open loads again (the page itself when there is no tab) |
+
+The start page writes them in a discreet line under the search, in the way the
+platform of the person writes them.
+
+### The recent searches
+
+The last queries and addresses of the person are kept in the browser
+(`localStorage`, key `cl.browser.history`, twelve of them at most) and never
+on the server. The start page shows them as chips: one click opens the page
+again, and the discreet "Clear history" button takes the whole list away. A
+storage that is off (a private window, a locked profile) is an empty list,
+never a broken page.
+
 ## Related
 
 - `ops_dashboard/browse_tools.py` — the tool

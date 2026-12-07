@@ -21,10 +21,12 @@
   // The words arrive over the network: wait for them, or the page would
   // paint keys instead of sentences. i18n.js is deferred, so it runs right
   // before DOMContentLoaded — that is when the dictionary can be asked for.
+  var wordsReady = false;
   function whenWords(fn) {
     function go() {
-      if (window._i18n && window._i18n.ready) window._i18n.ready().then(fn, fn);
-      else fn();
+      function done() { wordsReady = true; fn(); }
+      if (window._i18n && window._i18n.ready) window._i18n.ready().then(done, done);
+      else done();
     }
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go);
     else go();
@@ -41,6 +43,8 @@
   var DEFAULT_ENGINE = "google";
   var ENGINE_KEY = "cl.browser.engine";        // the engine the person chose
   var EXPERIMENTAL_KEY = "cl.browser.experimental";
+  var HISTORY_KEY = "cl.browser.history";      // the recent searches of the person
+  var HISTORY_MAX = 12;                       // how many of them are kept
 
   // A domain: two labels or more, the last one of letters ("example.com",
   // "docs.python.org/3"), with an optional port and path. A single word
@@ -92,6 +96,9 @@
   function writeStorage(key, value) {
     try { localStorage.setItem(key, value); } catch (e) { /* storage off */ }
   }
+  function removeStorage(key) {
+    try { localStorage.removeItem(key); } catch (e) { /* storage off */ }
+  }
   function storedEngine() {
     var value = readStorage(ENGINE_KEY);
     return (value && ENGINES[value]) ? value : DEFAULT_ENGINE;
@@ -104,13 +111,57 @@
     return readStorage(EXPERIMENTAL_KEY) === "1";
   }
 
+  // ── The recent searches ────────────────────────────────────────────────
+  // What the person looked for lately: the last queries and addresses, in
+  // the browser of the person and never on the server. The start page
+  // offers them again, one click away, and one click takes them away.
+  // Every read and every write is inside a try: a storage that is off (a
+  // private window, a locked profile) is an empty history, never a broken
+  // page.
+  function readHistory() {
+    var raw = readStorage(HISTORY_KEY);
+    if (!raw) return [];
+    var list = null;
+    try { list = JSON.parse(raw); } catch (e) { return []; }
+    if (!list || typeof list.length !== "number") return [];
+    var out = [];
+    for (var i = 0; i < list.length && out.length < HISTORY_MAX; i++) {
+      var item = list[i];
+      if (!item || typeof item !== "object") continue;
+      var url = String(item.url || "").trim();
+      if (!url) continue;
+      out.push({ text: String(item.text || url), url: url, at: Number(item.at) || 0 });
+    }
+    return out;
+  }
+  function writeHistory(list) {
+    writeStorage(HISTORY_KEY, JSON.stringify(list || []));
+  }
+  // One search is one line of the history: the same one goes to the top
+  // instead of being written twice.
+  function rememberVisit(text, url) {
+    var target = String(url || "").trim();
+    if (!target) return;
+    var list = readHistory().filter(function (item) { return item.url !== target; });
+    list.unshift({ text: String(text || target), url: target, at: Date.now() });
+    writeHistory(list.slice(0, HISTORY_MAX));
+  }
+  function clearHistory() {
+    removeStorage(HISTORY_KEY);
+  }
+
   // The pure parts of the omnibox are on the window: the tests drive them
   // without a browser, and any other script of the page can ask them.
   window.clBrowser = {
     normalizeInputToUrl: normalizeInputToUrl,
     searchUrl: searchUrl,
     looksLikeDomain: looksLikeDomain,
-    engines: ENGINES
+    engines: ENGINES,
+    historyKey: HISTORY_KEY,
+    historyLimit: HISTORY_MAX,
+    readHistory: readHistory,
+    rememberVisit: rememberVisit,
+    clearHistory: clearHistory
   };
 
 
@@ -299,6 +350,47 @@
     }
     startShown = visible;
     paintEngines();
+    paintHistory();
+    paintShortcuts();
+  }
+  // The recent searches of the person, as a list of chips: one click and
+  // the page is open again. The list is rebuilt only when it changes, so
+  // the start page is not repainted every time the tabs are refreshed.
+  var historySig = "";
+  function paintHistory() {
+    var box = $("historylist");
+    if (!box) return;
+    var list = readHistory();
+    var wrap = $("history");
+    if (wrap) wrap.hidden = list.length === 0;
+    var sig = list.map(function (item) { return item.url; }).join("\x1f");
+    if (sig === historySig) return;
+    historySig = sig;
+    box.textContent = "";
+    list.forEach(function (item) {
+      var chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "history-item";
+      chip.textContent = item.text;
+      chip.title = item.url;
+      chip.setAttribute("data-url", item.url);
+      box.appendChild(chip);
+    });
+  }
+  // The keys of the browser, written the way the platform of the person
+  // writes them: ⌘ on the Mac, Ctrl everywhere else. They are shown when
+  // the words are there: a line of keys is worse than no line at all.
+  function paintShortcuts() {
+    var box = $("startkeys");
+    if (!box) return;
+    if (!wordsReady) { box.hidden = true; return; }
+    box.hidden = false;
+    var mod = shortcutMod();
+    box.textContent = [
+      mod + "L " + t("browser.shortcuts_address"),
+      mod + "T " + t("browser.shortcuts_new_tab"),
+      mod + "R " + t("browser.shortcuts_reload")
+    ].join("  ·  ");
   }
   function paintEngines() {
     var pills = $("engines").querySelectorAll("[data-engine]");
@@ -402,7 +494,9 @@
     editing = false;
     say("");
     if (!raw) { render(); return; }   // an empty bar goes nowhere
-    openAddress(normalizeInputToUrl(raw, state.engine));
+    var url = normalizeInputToUrl(raw, state.engine);
+    rememberVisit(raw, url);
+    openAddress(url);
   }
 
   function sendBounds() {
@@ -415,6 +509,78 @@
   function focusUrlBar() {
     try { $("url").focus(); $("url").select(); } catch (e) { }
   }
+  // The search of the start page: the keyboard goes there when a tab opens.
+  function focusStartSearch() {
+    try { $("startq").focus(); } catch (e) { }
+  }
+
+  // ── The keys of the browser ────────────────────────────────────────────
+  // The three keys everybody already has in the fingers: the address bar,
+  // a new tab and a reload. The page takes them before the browser that
+  // is reading it does, so the window behaves like the one they know.
+  function isApple() {
+    try {
+      var nav = window.navigator || {};
+      var info = String(nav.platform || nav.userAgent || "");
+      return /Mac|iPhone|iPad|iPod/.test(info);
+    } catch (e) { return false; }
+  }
+  // The keys are written the way the platform of the person writes them.
+  function shortcutMod() {
+    return isApple() ? "⌘" : "Ctrl+";
+  }
+  // A new tab: the desktop app opens a blank one and the page waits for
+  // it; outside the desktop app there are no tabs and the page says so.
+  // The focus goes where the caller asks for: the bar of the window for
+  // the button, the search of the start page for the key.
+  function openNewTab(focus) {
+    var to = focus || focusUrlBar;
+    say(""); editing = false;
+    if (!hasTauri) { say(t("browser.fallback_note_short")); to(); return; }
+    return inv("browser_open", { url: "" }).then(refresh).then(function () {
+      to();
+      quietly(inv("browser_focus_ui")).then(to, to);
+      // A few retries: the new child webview can grab focus after create.
+      setTimeout(to, 50);
+      setTimeout(to, 200);
+      setTimeout(to, 400);
+    }).catch(err);
+  }
+  // The reload of the tab that is open. With no tab at all (a plain
+  // browser) the page itself is what is on screen: it is the one that
+  // reloads.
+  function reloadActive() {
+    if (state.active) { inv("browser_reload", { id: state.active }).catch(err); return; }
+    try { location.reload(); } catch (e) { }
+  }
+  function onKeyDown(ev) {
+    if (!ev) return;
+    // The keys of the browser: the letter with the command key of the
+    // platform, and nothing else (a shift or an alt is another shortcut).
+    if (!(ev.metaKey || ev.ctrlKey)) return;
+    if (ev.altKey || ev.shiftKey) return;
+    var key = String(ev.key || "").toLowerCase();
+    if (key === "l") {
+      // The address bar takes the keyboard and its text is selected: the
+      // person writes over what was there.
+      ev.preventDefault();
+      focusUrlBar();
+      return;
+    }
+    if (key === "t") {
+      // A new tab, with the cursor in the search of the start page.
+      ev.preventDefault();
+      if (!hasTauri) { focusStartSearch(); return; }
+      openNewTab(focusStartSearch);
+      return;
+    }
+    if (key === "r") {
+      // The tab that is open loads again.
+      ev.preventDefault();
+      reloadActive();
+    }
+  }
+  document.addEventListener("keydown", onKeyDown);
 
 
   // ── The events of the page ──────────────────────────────────────────────
@@ -467,7 +633,9 @@
     var raw = $("startq").value.trim();
     if (!raw) return;
     $("startq").value = "";
-    openAddress(normalizeInputToUrl(raw, state.engine));
+    var url = normalizeInputToUrl(raw, state.engine);
+    rememberVisit(raw, url);
+    openAddress(url);
   });
   $("startq").addEventListener("keydown", function (e) {
     if (e.key === "Escape") { e.preventDefault(); $("startq").blur(); }
@@ -483,18 +651,22 @@
     if (!item || !$("quick").contains(item)) return;
     openAddress(item.getAttribute("data-url"));
   });
-  $("newtab").addEventListener("click", function () {
-    say(""); editing = false;
-    if (!hasTauri) { say(t("browser.fallback_note_short")); return; }
-    inv("browser_open", { url: "" }).then(refresh).then(function () {
-      focusUrlBar();
-      quietly(inv("browser_focus_ui")).then(focusUrlBar, focusUrlBar);
-      // A few retries: the new child webview can grab focus after create.
-      setTimeout(focusUrlBar, 50);
-      setTimeout(focusUrlBar, 200);
-      setTimeout(focusUrlBar, 400);
-    }).catch(err);
+  // The recent searches: one click and the page is open again.
+  $("historylist").addEventListener("click", function (ev) {
+    var item = ev.target.closest("[data-url]");
+    if (!item || !$("historylist").contains(item)) return;
+    var url = item.getAttribute("data-url");
+    if (!url) return;
+    rememberVisit(item.textContent, url);
+    openAddress(url);
   });
+  // One click and the history is gone: the list of the person is theirs.
+  $("historyclear").addEventListener("click", function () {
+    clearHistory();
+    paintHistory();
+    say(t("browser.history_cleared"));
+  });
+  $("newtab").addEventListener("click", function () { openNewTab(); });
   // PR 6: Save page. Extraction runs in the tab (Readability, hidden
   // nodes dropped); the backend re-validates and stores it as source="web".
   $("clip").addEventListener("click", function () {
@@ -665,6 +837,7 @@
       });
     }
     paintEngines();
+    paintShortcuts();
   });
 
   checkPlatform().then(function (unsupported) {
