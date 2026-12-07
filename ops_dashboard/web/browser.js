@@ -162,6 +162,11 @@
   var LEAD_SOURCE = "browser";
   var LEAD_NAME_MAX = 120;                      // how long the name of a lead is
 
+  // The door of the local server that looks at a page of the web and says
+  // how it answers and what is wrong with it (the health and the SEO of
+  // the page). The same door the workflows of /workflows use.
+  var QA_ENDPOINT = "/api/workflows/check-url";
+
   // The address of a shortcut: only http(s), and a domain without a
   // scheme gets "https://" in front, like the omnibox does. Anything else
   // (a "mailto:", a "javascript:", a sentence) is refused: a shortcut
@@ -305,6 +310,11 @@
     leadFor: leadFor,
     isLocalAddress: isLocalAddress,
     saveActivePageAsLead: saveActivePageAsLead,
+    qaEndpoint: QA_ENDPOINT,
+    qaUrl: qaUrl,
+    runQaCheck: runQaCheck,
+    openQaDialog: openQaDialog,
+    closeQaDialog: closeQaDialog,
     onKeyDown: onKeyDown,
     closeActiveTab: closeActiveTab,
     openBookmarkDialog: openBookmarkDialog,
@@ -471,6 +481,7 @@
     }
     paintStart();
     paintLeadButton();
+    paintQaButton();
     pollApprovals(cur && cur.agent);
   }
 
@@ -777,10 +788,10 @@
     }
     if (key === "w") {
       // The tab that is open goes away. With no tab at all the key is
-      // left to the browser that is reading the page, and the form of a
-      // shortcut (a dialog over the page) keeps the key: nothing happens
-      // behind it.
-      if (bookmarkDialogOpen) return;
+      // left to the browser that is reading the page, and the sheets of
+      // the page (the form of a shortcut, the report of the QA check)
+      // keep the key: nothing happens behind them.
+      if (bookmarkDialogOpen || qaDialogOpen) return;
       if (!closeActiveTab()) return;
       ev.preventDefault();
     }
@@ -893,6 +904,179 @@
   }
 
 
+  // ── The QA check of the page that is open ───────────────────────────────
+  // One click and the local server looks at the page that is open: how it
+  // answers, how long it took, what its title is and what is wrong with
+  // it (no title, no description, a slow answer, an error). The report
+  // comes back in a small sheet over the page, which the person takes
+  // away with one click (or with the Escape key).
+  //
+  // Only a page of the web can be looked at: a blank tab, a local file, an
+  // address that is not http(s) and the local network of the person (the
+  // server of the app itself included) are not pages the server can look
+  // at, so the door stays grey.
+
+  // The address of the page that is open: the tab that is active, or the
+  // address the person wrote in the bar (outside the desktop app there are
+  // no tabs at all, and the bar is the only page there is).
+  function openPageUrl() {
+    var tab = activeTab();
+    if (tab && !isBlank(tab)) return String(tab.url || "").trim();
+    var bar = $("url");
+    return String(bar ? bar.value : "").trim();
+  }
+  // The address the QA check can look at, or an empty string when the page
+  // that is open is not a page of the web.
+  function qaUrl() {
+    var address = openPageUrl();
+    if (!address) return "";
+    var parsed = null;
+    try { parsed = new URL(address); } catch (e) { return ""; }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    if (isLocalAddress(parsed.hostname)) return "";
+    return address;
+  }
+  // The door of the QA check is grey when there is no page to look at, and
+  // it lights up when there is one.
+  function paintQaButton() {
+    var btn = $("qa");
+    if (!btn) return;
+    btn.disabled = !qaUrl();
+  }
+
+  // The sheet of the report: a dialog over the page (the markup says
+  // role="dialog" and aria-modal="true"), Escape closes it and the focus
+  // comes back to the button that opened it.
+  var qaReturnFocus = null;
+  var qaDialogOpen = false;
+  function openQaDialog() {
+    var modal = $("qa-modal");
+    if (!modal) return;
+    qaReturnFocus = document.activeElement;
+    modal.hidden = false;
+    qaDialogOpen = true;
+    try { $("qa-close").focus(); } catch (e) { }
+  }
+  function closeQaDialog() {
+    var modal = $("qa-modal");
+    if (!modal) return;
+    modal.hidden = true;
+    qaDialogOpen = false;
+    var back = qaReturnFocus;
+    qaReturnFocus = null;
+    if (back && typeof back.focus === "function") {
+      try { back.focus(); } catch (e) { }
+    }
+  }
+  // A line of the report: a paragraph with a look of its own.
+  function qaLine(cls, text) {
+    var el = document.createElement("p");
+    el.className = cls;
+    el.textContent = String(text == null ? "" : text);
+    return el;
+  }
+  // The word of a warning: the one of the dictionary when the code is
+  // known, the words of the server otherwise.
+  function qaWarningText(warning, report) {
+    var code = String((warning && warning.code) || "");
+    var vars = {
+      ms: String((report && report.latency_ms) || ""),
+      status: String((report && report.status_code) || "")
+    };
+    var key = "browser.qa_warn_" + code;
+    var word = t(key, vars);
+    if (word && word !== key) return word;
+    return String((warning && warning.message) || code);
+  }
+  // The reason why a check did not finish: the word of the dictionary when
+  // the code is known, the words of the server otherwise.
+  function qaFailureText(report) {
+    var code = String((report && report.error) || "");
+    var key = "browser.qa_err_" + code;
+    var word = t(key);
+    if (word && word !== key) return word;
+    return String((report && report.message) || code);
+  }
+  // The report of the check, in the sheet: the status of the answer, the
+  // time it took, the title of the page and what is wrong with it.
+  function paintQaReport(report, failure) {
+    var status = $("qa-status");
+    var latency = $("qa-latency");
+    var title = $("qa-title");
+    var titleLine = $("qa-title-line");
+    var box = $("qa-result");
+    if (status) status.textContent = "—";
+    if (latency) latency.textContent = "—";
+    if (title) title.textContent = "";
+    if (titleLine) titleLine.hidden = true;
+    if (!box) return;
+    box.textContent = "";
+    if (!report) {
+      box.appendChild(qaLine("qa-failed", t("browser.qa_failed", { msg: failure })));
+      return;
+    }
+    if (report.ok !== true) {
+      box.appendChild(qaLine("qa-failed", t("browser.qa_failed", { msg: qaFailureText(report) })));
+      return;
+    }
+    if (status) status.textContent = String(report.status_code == null ? "—" : report.status_code);
+    if (latency) latency.textContent = String(report.latency_ms == null ? "—" : report.latency_ms) + " ms";
+    var name = String(report.title || "").trim();
+    if (name && title) {
+      title.textContent = name;
+      if (titleLine) titleLine.hidden = false;
+    }
+    var warnings = Array.isArray(report.warnings) ? report.warnings : [];
+    if (!warnings.length) {
+      box.appendChild(qaLine("qa-ok", t("browser.qa_no_warnings")));
+      return;
+    }
+    box.appendChild(qaLine("qa-sub", t("browser.qa_warnings")));
+    var list = document.createElement("ul");
+    list.className = "qa-warnings";
+    for (var i = 0; i < warnings.length; i++) {
+      var item = document.createElement("li");
+      item.textContent = qaWarningText(warnings[i], report);
+      list.appendChild(item);
+    }
+    box.appendChild(list);
+  }
+  // Run the QA check of the page that is open. The request is safe:
+  // whatever the server says, the person is told what happened and the
+  // button comes back, so the click can be tried again.
+  async function runQaCheck() {
+    var url = qaUrl();
+    if (!url) { say(t("browser.qa_no_page")); return false; }
+    var btn = $("qa");
+    if (btn) btn.disabled = true;
+    say(t("browser.qa_checking"));
+    var report = null;
+    var failure = "";
+    try {
+      var answer = await fetch(QA_ENDPOINT, {
+        method: "POST", credentials: "same-origin",
+        headers: JSON_HEADERS, body: JSON.stringify({ url: url })
+      });
+      var json = (await answer.json()) || {};
+      report = json;
+      if (!answer.ok && report.ok !== false) {
+        // The server refused the check: the body of the answer says why.
+        report = { ok: false, error: json.error || "", message: json.message || String(answer.status) };
+      }
+    } catch (e) {
+      failure = String(e && e.message ? e.message : e);
+    } finally {
+      paintQaButton();
+    }
+    paintQaReport(report, failure);
+    openQaDialog();
+    if (!report) say(t("browser.qa_failed", { msg: failure }));
+    else if (report.ok !== true) say(t("browser.qa_failed", { msg: qaFailureText(report) }));
+    else say(t("browser.qa_done"));
+    return !!(report && report.ok === true);
+  }
+
+
   // ── The events of the page ──────────────────────────────────────────────
   // Act on pointerdown so a refresh cannot eat the gesture (see tabsSig).
   $("tabs").addEventListener("pointerdown", function (ev) {
@@ -921,7 +1105,7 @@
       quietly(inv("browser_focus_ui"));
     });
   });
-  $("url").addEventListener("input", function () { editing = true; paintLeadButton(); });
+  $("url").addEventListener("input", function () { editing = true; paintLeadButton(); paintQaButton(); });
   $("url").addEventListener("blur", function () { editing = false; });
   $("url").addEventListener("keydown", function (e) {
     if (e.key === "Enter") {
@@ -1004,11 +1188,16 @@
   $("bm-modal").addEventListener("click", function (ev) {
     if (ev.target === $("bm-modal")) closeBookmarkDialog();
   });
-  // Escape closes the form of a shortcut: the way out for the people who
-  // type. The key of the browser (⌘W and the others) needs the command
-  // key, so the two never fight.
+  // Escape closes the form of a shortcut and the sheet of the QA check:
+  // the way out for the people who type. The key of the browser (⌘W and
+  // the others) needs the command key, so the two never fight.
   document.addEventListener("keydown", function (ev) {
     if (!ev || ev.key !== "Escape") return;
+    if (qaDialogOpen) {
+      ev.preventDefault();
+      closeQaDialog();
+      return;
+    }
     if (!bookmarkDialogOpen) return;
     ev.preventDefault();
     closeBookmarkDialog();
@@ -1032,6 +1221,18 @@
   // click, and the prospect is in the pipeline.
   $("savelead").addEventListener("click", function () {
     quietly(saveActivePageAsLead());
+  });
+  // The health and the SEO of the page that is open: one click and the
+  // local server looks at it and says what it finds.
+  $("qa").addEventListener("click", function () {
+    quietly(runQaCheck());
+  });
+  // The sheet of the report: the button that closes it and the dark space
+  // around it.
+  $("qa-close").addEventListener("click", function () { closeQaDialog(); });
+  $("qa-done").addEventListener("click", function () { closeQaDialog(); });
+  $("qa-modal").addEventListener("click", function (ev) {
+    if (ev.target === $("qa-modal")) closeQaDialog();
   });
 
 
@@ -1169,7 +1370,7 @@
   function showFallback() {
     $("tabs").classList.add("gone");
     $("startnote").hidden = false;
-    ["back", "fwd", "reload", "newtab", "agenttoggle", "asktoggle", "clip", "savelead"].forEach(function (id) {
+    ["back", "fwd", "reload", "newtab", "agenttoggle", "asktoggle", "clip", "savelead", "qa"].forEach(function (id) {
       var el = $(id);
       if (el) el.disabled = true;
     });

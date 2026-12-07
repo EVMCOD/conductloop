@@ -169,6 +169,12 @@ def _words(locale: str) -> dict:
     return _dictionary(locale)
 
 
+def _full_dictionary(locale: str) -> dict:
+    """The whole dictionary of the page, with the name of the page in it
+    (the translator looks the words up by their full name)."""
+    return json.loads((I18N / f"browser.{locale}.json").read_text(encoding="utf-8"))
+
+
 def _marked_keys() -> list[str]:
     """The words the page asks the translator for."""
     return sorted({key for key in re.findall(r"""data-i18n(?!-pages\b)(?:-[a-z]+)?\s*=\s*["']([^"']*)["']""", HTML) if key})
@@ -497,6 +503,196 @@ setTimeout(function () {
 """
 
 
+# The same page, asked about the QA check of the page that is open: the
+# request it sends and the report it paints. The page of make-up keeps the
+# listeners of every element, so the click on the door of the QA check can
+# be delivered as the browser delivers it.
+QA_DOM = """
+var elements = {};
+function fakeElement(id) {
+  var attrs = {};
+  var el = {
+    id: id,
+    value: "",
+    hidden: false,
+    disabled: false,
+    title: "",
+    className: "",
+    tagName: "",
+    children: [],
+    listeners: {},
+    classList: {
+      add: function () {},
+      remove: function () {},
+      toggle: function () {},
+      contains: function () { return false; }
+    },
+    addEventListener: function (type, fn) {
+      el.listeners[type] = el.listeners[type] || [];
+      el.listeners[type].push(fn);
+    },
+    removeEventListener: function () {},
+    setAttribute: function (k, v) { attrs[k] = String(v); },
+    getAttribute: function (k) {
+      return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null;
+    },
+    querySelectorAll: function () { return []; },
+    appendChild: function (child) { el.children.push(child); return child; },
+    removeChild: function (child) {
+      var i = el.children.indexOf(child);
+      if (i >= 0) el.children.splice(i, 1);
+      return child;
+    },
+    contains: function () { return true; },
+    closest: function () { return null; },
+    focus: function () { global.focused = id; },
+    blur: function () {},
+    select: function () {},
+    getBoundingClientRect: function () { return { left: 0, top: 0, width: 900, height: 600 }; }
+  };
+  var text = "";
+  Object.defineProperty(el, "textContent", {
+    get: function () {
+      if (text) return text;
+      return el.children.map(function (child) { return child.textContent; }).join(" ");
+    },
+    set: function (v) {
+      text = v == null ? "" : String(v);
+      if (text === "") el.children.length = 0;
+    }
+  });
+  return el;
+}
+global.window = global;
+global.addEventListener = function () {};
+global.documentListeners = {};
+global.document = {
+  readyState: "complete",
+  activeElement: null,
+  getElementById: function (id) {
+    if (!elements[id]) elements[id] = fakeElement(id);
+    return elements[id];
+  },
+  createElement: function (tag) {
+    var el = fakeElement("");
+    el.tagName = tag;
+    return el;
+  },
+  querySelector: function () { return null; },
+  addEventListener: function (type, fn) {
+    global.documentListeners[type] = global.documentListeners[type] || [];
+    global.documentListeners[type].push(fn);
+  }
+};
+// The storage of the browser: the recent searches and the shortcuts of the
+// person live in it.
+global.localStorage = (function () {
+  var store = {};
+  return {
+    getItem: function (k) {
+      return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null;
+    },
+    setItem: function (k, v) { store[k] = String(v); },
+    removeItem: function (k) { delete store[k]; }
+  };
+})();
+global.location = { reload: function () {} };
+global.calls = [];
+// The server of the app: it answers what the test tells it to, and it
+// remembers what it was asked.
+global.fetch = function (url, opts) {
+  var path = String(url);
+  global.calls.push({
+    url: path,
+    method: (opts && opts.method) || "GET",
+    body: (opts && opts.body) || null
+  });
+  if (path === "/api/workflows/check-url") {
+    if (__MODE__ === "offline") return Promise.reject(new Error("the server is not there"));
+    if (__MODE__ === "refused") {
+      return Promise.resolve({
+        ok: false,
+        status: 400,
+        json: function () { return Promise.resolve(__REPORT__); }
+      });
+    }
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: function () { return Promise.resolve(__REPORT__); }
+    });
+  }
+  return Promise.resolve({
+    ok: true,
+    status: 200,
+    json: function () { return Promise.resolve({}); }
+  });
+};
+// The words of the page: the dictionary of the page, looked up by the full
+// name of the key.
+global._i18n = {
+  t: function (key, vars) {
+    var word = key.split(".").reduce(function (o, k) {
+      return o == null ? undefined : o[k];
+    }, __WORDS__);
+    if (word === undefined) return key;
+    if (vars) {
+      word = word.replace(/\\{(\\w+)\\}/g, function (m, k) { return vars[k]; });
+    }
+    return word;
+  },
+  ready: function () { return Promise.resolve(); },
+  onLocaleChange: function () { }
+};
+process.on("unhandledRejection", function (e) {
+  process.stderr.write("unhandled rejection: " + ((e && e.stack) || String(e)) + "\\n");
+  process.exit(3);
+});
+"""
+
+# The same page, asked about the QA check: the person writes an address in
+# the bar, clicks the door of the check, and the report is read.
+QA_HARNESS = QA_DOM + """
+require(__SCRIPT__);
+var api = global.clBrowser;
+if (!api) {
+  process.stderr.write("the script of /browser did not leave its API on the window\\n");
+  process.exit(4);
+}
+// The person writes an address in the bar: the doors of the bar light up.
+var bar = global.document.getElementById("url");
+bar.value = __ADDRESS__;
+if (bar.listeners["input"]) bar.listeners["input"][0]();
+var button = global.document.getElementById("qa");
+var grey = button.disabled;
+// The click on the door of the QA check.
+if (button.listeners["click"]) button.listeners["click"][0]();
+setTimeout(function () {
+  var modal = global.document.getElementById("qa-modal");
+  var result = global.document.getElementById("qa-result");
+  var opened = !modal.hidden;
+  // The Escape key closes the sheet of the report.
+  var prevented = 0;
+  var escape = { key: "Escape", preventDefault: function () { prevented++; } };
+  (global.documentListeners["keydown"] || []).forEach(function (fn) { fn(escape); });
+  process.stdout.write(JSON.stringify({
+    calls: global.calls.filter(function (c) { return c.url === "/api/workflows/check-url"; }),
+    grey: grey,
+    disabled: button.disabled,
+    open: opened,
+    closed: modal.hidden,
+    prevented: prevented,
+    status: global.document.getElementById("qa-status").textContent,
+    latency: global.document.getElementById("qa-latency").textContent,
+    title: global.document.getElementById("qa-title").textContent,
+    result: result.textContent,
+    message: global.document.getElementById("msg").textContent
+  }));
+  process.exit(0);
+}, 80);
+"""
+
+
 @pytest.fixture(scope="module")
 def omnibox(tmp_path_factory):
     """The answers of the omnibox for a list of (input, engine) pairs."""
@@ -626,6 +822,38 @@ def lead(tmp_path_factory):
             .replace("__TARGETS__", json.dumps(targets or []))
             .replace("__ADDRESS__", json.dumps(address))
             .replace("__TAB__", json.dumps(tab))
+            .replace("__MODE__", json.dumps(mode)),
+            encoding="utf-8",
+        )
+        done = subprocess.run([NODE, str(path)], capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, "the script of /browser did not run:\n" + done.stderr
+        return json.loads(done.stdout)
+
+    return ask
+
+
+@pytest.fixture(scope="module")
+def qa(tmp_path_factory):
+    """The QA check of the page that is open: the request it sends and the
+    report it paints.
+
+    The server of the app is faked and every call it receives is written
+    down. The mode says how the server answers: "ok" (the site answered),
+    "refused" (the server says no) or "offline" (it is not there at all).
+    """
+    if not NODE:
+        if os.environ.get("CI"):
+            pytest.fail("node is required in CI to run the script of the page")
+        pytest.skip("node is not installed")
+
+    def ask(address: str = "https://northwind.example", report: dict | None = None,
+            mode: str = "ok") -> dict:
+        path = tmp_path_factory.mktemp("qa") / "harness.js"
+        path.write_text(
+            QA_HARNESS.replace("__SCRIPT__", json.dumps(str(WEB / "browser.js")))
+            .replace("__WORDS__", json.dumps(_full_dictionary("en")))
+            .replace("__ADDRESS__", json.dumps(address))
+            .replace("__REPORT__", json.dumps(report if report is not None else QA_REPORT))
             .replace("__MODE__", json.dumps(mode)),
             encoding="utf-8",
         )
@@ -1541,6 +1769,273 @@ def test_the_words_of_the_lead_are_written_in_both_languages():
 
 def test_the_lead_button_ships_no_inline_code():
     """The door to the Mini-CRM is written by the script of the page: no
+    handler, no style inside the markup."""
+    assert PAGE.inline_scripts == 0
+    assert PAGE.style_blocks == 0
+    assert PAGE.style_attrs == 0
+    assert PAGE.handlers == []
+    assert not re.search(r"""\bon[a-z]{3,}\s*=\s*(?:\\?["']|\\?&quot;)""", SCRIPT, re.I)
+    assert not re.search(r"""\sstyle\s*=\s*\\?["']""", SCRIPT)
+    assert not re.search(r"""setAttribute\(\s*['"](?:style|on[a-z]+)['"]""", SCRIPT, re.I)
+    assert not re.search(r"""(?:url\(\s*['"]?|@import\s+['"]?)\s*(?:https?:|wss?:)?//""", STYLE, re.I)
+
+
+# ── 13. the QA check of the page that is open ──────────────────────────────
+
+# The door of the local server that looks at a page of the web and says how
+# it answers and what is wrong with it (the health and the SEO of the page).
+QA_ENDPOINT = "/api/workflows/check-url"
+
+# The words of the QA check, in both languages.
+QA_WORDS = (
+    "qa_button",
+    "qa_button_title",
+    "qa_title",
+    "qa_close",
+    "qa_checking",
+    "qa_no_page",
+    "qa_failed",
+    "qa_done",
+    "qa_status",
+    "qa_latency",
+    "qa_page_title",
+    "qa_warnings",
+    "qa_no_warnings",
+    "qa_warn_missing_title",
+    "qa_warn_missing_meta_description",
+    "qa_warn_slow_response",
+    "qa_warn_http_error",
+)
+
+# The reasons why a check does not finish, in both languages.
+QA_ERROR_WORDS = (
+    "qa_err_bad_url",
+    "qa_err_bad_scheme",
+    "qa_err_credentials_refused",
+    "qa_err_dns_failed",
+    "qa_err_host_not_public",
+    "qa_err_url_too_long",
+    "qa_err_timeout",
+    "qa_err_tls_error",
+    "qa_err_network_error",
+    "qa_err_bad_response",
+    "qa_err_fetch_failed",
+    "qa_err_redirect_blocked",
+)
+
+# The report of a page that answered: the status, the time it took, the
+# title of the page and what is wrong with it.
+QA_REPORT = {
+    "ok": True,
+    "url": "https://northwind.example",
+    "status_code": 200,
+    "latency_ms": 143,
+    "title": "Northwind — the catalog of the products",
+    "warnings": [
+        {"code": "missing_title", "message": "the page has no title"},
+        {"code": "slow_response", "message": "the page took 143 ms"},
+    ],
+}
+
+# A page of the web that answers well: nothing is wrong with it.
+QA_REPORT_CLEAN = {
+    "ok": True,
+    "url": "https://northwind.example",
+    "status_code": 200,
+    "latency_ms": 91,
+    "title": "Northwind — the catalog of the products",
+    "warnings": [],
+}
+
+# The pages that are not pages of the web: a blank tab, a local file, an
+# address that is not http(s) and the local network of the person.
+QA_NOT_A_PAGE = (
+    "about:blank",
+    "file:///etc/hosts",
+    "javascript:alert(1)",
+    "mailto:someone@example.com",
+    "http://localhost:7777/leads",
+    "http://127.0.0.1:7777/leads",
+    "http://192.168.1.10/leads",
+    "",
+)
+
+
+def test_the_bar_has_a_door_to_the_qa_check():
+    """A discreet button in the bar of the window, next to the door of the
+    Mini-CRM: one click and the page that is open is looked at."""
+    assert PAGE.has("button", id="qa")
+    assert 'data-i18n="browser.qa_button"' in HTML
+    assert 'data-i18n-title="browser.qa_button_title"' in HTML
+    # It is in the bar of the window, with the other doors.
+    bar = HTML.split('id="bar"', 1)[1].split("</div>", 1)[0]
+    assert 'id="qa"' in bar
+    assert bar.index('id="savelead"') < bar.index('id="qa"')
+    # The look of the button is in the stylesheet of the page (the strict
+    # policy of the server allows no inline style).
+    assert "#bar button.qa" in STYLE
+
+
+def test_the_door_is_grey_when_there_is_no_page_to_check():
+    """The button is disabled until there is a page of the web to look at."""
+    assert re.search(r'id="qa"[^>]*\bdisabled\b', HTML, re.S)
+    assert "function qaUrl()" in SCRIPT
+    assert "function paintQaButton()" in SCRIPT
+    assert "btn.disabled = !qaUrl();" in SCRIPT
+    # The page asks the question every time it is painted.
+    assert re.search(r"paintStart\(\);\s*paintLeadButton\(\);\s*paintQaButton\(\);", SCRIPT)
+    # And every time the person writes in the bar.
+    assert re.search(r'\$\("url"\)\.addEventListener\("input"[^\n]*paintQaButton\(\)', SCRIPT)
+
+
+def test_only_a_page_of_the_web_can_be_checked():
+    """A blank tab, a local file, an address that is not http(s) and the
+    local network of the person are not pages the server can look at."""
+    guard = _function(SCRIPT, "qaUrl")
+    assert 'parsed.protocol !== "http:"' in guard
+    assert 'parsed.protocol !== "https:"' in guard
+    assert "isLocalAddress(parsed.hostname)" in guard
+    # The address of the page that is open: the tab that is active, or the
+    # address the person wrote in the bar.
+    assert "function openPageUrl()" in SCRIPT
+    assert "activeTab()" in SCRIPT
+    assert '$("url")' in _function(SCRIPT, "openPageUrl")
+
+
+def test_the_click_sends_the_page_to_the_qa_check(qa):
+    """The request goes to the door of the local server with the address
+    of the page that is open."""
+    answer = qa("https://northwind.example")
+    assert answer["calls"], "the server was not asked"
+    call = answer["calls"][0]
+    assert call["url"] == QA_ENDPOINT
+    assert call["method"] == "POST"
+    assert json.loads(call["body"]) == {"url": "https://northwind.example"}
+
+
+def test_the_report_shows_the_status_the_latency_the_title_and_the_warnings(qa):
+    """The four things of the report that the person came for."""
+    answer = qa("https://northwind.example")
+    assert answer["status"] == "200"
+    assert answer["latency"] == "143 ms"
+    assert answer["title"] == "Northwind — the catalog of the products"
+    assert "The page has no title." in answer["result"]
+    assert "The page took 143 ms to answer." in answer["result"]
+    # The report is on screen: the sheet is open.
+    assert answer["open"], "the report did not open"
+    # And the person is told that it is done.
+    assert answer["message"] == "The QA check is done: the report is on screen."
+
+
+def test_a_page_without_problems_says_so(qa):
+    """A page that answers well: the report says that nothing is wrong."""
+    answer = qa("https://northwind.example", report=QA_REPORT_CLEAN)
+    assert "No problem was found in the page." in answer["result"]
+    assert answer["status"] == "200"
+
+
+def test_a_site_that_does_not_answer_says_what_happened(qa):
+    """A server that is not there at all: the person is told and the
+    button comes back."""
+    answer = qa("https://northwind.example", mode="offline")
+    assert "The check could not be finished" in answer["result"]
+    assert answer["disabled"] is False, "the button stayed disabled"
+    assert answer["open"], "the person was told nothing"
+    assert "The check could not be finished" in answer["message"]
+
+
+def test_a_server_that_refuses_the_check_says_why(qa):
+    """A server that says no is not a silent sheet: the reason of the
+    server is said in the language of the person."""
+    answer = qa("https://northwind.example", mode="refused",
+                report={"ok": False, "error": "host_not_public",
+                        "message": "the address points inside"})
+    assert "That address points inside the local network" in answer["result"]
+    assert answer["disabled"] is False, "the button stayed disabled"
+
+
+def test_a_page_that_is_not_a_page_of_the_web_is_not_checked(qa):
+    """Nothing is asked of the server when there is no page to look at."""
+    for address in QA_NOT_A_PAGE:
+        answer = qa(address)
+        assert answer["calls"] == [], address
+        assert answer["grey"], address
+
+
+def test_the_request_of_the_qa_check_is_safe_and_relative():
+    """The request is caught (whatever the server says) and the button
+    comes back in every case; and it only asks the local server."""
+    assert f'var QA_ENDPOINT = "{QA_ENDPOINT}";' in SCRIPT
+    check = _function(SCRIPT, "runQaCheck")
+    assert "QA_ENDPOINT" in check
+    assert 'method: "POST"' in check
+    assert "JSON.stringify({ url: url })" in check
+    assert "try {" in check and "catch (e)" in check and "finally {" in check
+    assert "paintQaButton();" in check          # the button comes back
+    # The door of the QA check is relative: the page never leaves the
+    # local server.
+    assert not re.search(r"""fetch\(\s*['"](?:https?:)?//""", check)
+
+
+def test_the_report_of_the_qa_check_is_a_dialog_for_the_screen_reader():
+    """A sheet a screen reader does not know is a sheet read as a part of
+    the page behind it: it says what it is and it starts closed."""
+    assert PAGE.has("div", id="qa-modal", role="dialog", **{"aria-modal": "true"})
+    assert PAGE.has("h2", id="qa-modal-title")
+    assert PAGE.has("button", id="qa-close")
+    assert PAGE.has("button", id="qa-done")
+    # The name of the dialog points at something that is really there.
+    assert 'aria-labelledby="qa-modal-title"' in HTML
+    # It starts closed: nothing is announced before it opens.
+    assert re.search(r'id="qa-modal"[^>]*\bhidden\b', HTML, re.S)
+    # The words of the sheet are in the dictionary, not in the markup.
+    assert 'data-i18n="browser.qa_title"' in HTML
+    assert 'data-i18n="browser.qa_status"' in HTML
+    assert 'data-i18n="browser.qa_latency"' in HTML
+
+
+def test_the_escape_key_closes_the_report_of_the_qa_check():
+    """Escape closes the sheet and the focus comes back to the button that
+    opened it: the way out for the people who type."""
+    assert "function openQaDialog()" in SCRIPT
+    assert "function closeQaDialog()" in SCRIPT
+    assert '$("qa-close").addEventListener("click"' in SCRIPT
+    assert '$("qa-done").addEventListener("click"' in SCRIPT
+    assert 'ev.key !== "Escape"' in SCRIPT
+    assert "closeQaDialog();" in SCRIPT
+    assert "qaReturnFocus" in SCRIPT
+
+
+def test_the_escape_key_closes_the_report_that_is_on_screen(qa):
+    """The key of the browser closes the sheet of the report: it is really
+    a dialog over the page."""
+    answer = qa("https://northwind.example")
+    assert answer["open"], "the report did not open"
+    assert answer["closed"], "the Escape key did not close the report"
+    assert answer["prevented"] == 1, "the key was not taken by the page"
+
+
+def test_the_words_of_the_qa_check_are_written_in_both_languages():
+    """The QA check says something in the language of the person, and the
+    two dictionaries keep the same keys."""
+    en = _words("en")
+    es = _words("es")
+    for key in QA_WORDS + QA_ERROR_WORDS:
+        assert key in en, key + " is missing in English"
+        assert key in es, key + " is missing in Spanish"
+        assert en[key].strip() and es[key].strip(), key
+        # The same placeholders on both sides.
+        assert set(re.findall(r"\{(\w+)\}", en[key])) == \
+            set(re.findall(r"\{(\w+)\}", es[key])), key
+    assert set(QA_WORDS + QA_ERROR_WORDS) <= set(en)
+    assert set(QA_WORDS + QA_ERROR_WORDS) <= set(es)
+    # The sentences are not the same in the two languages.
+    same = sorted(key for key in QA_WORDS + QA_ERROR_WORDS if en[key] == es[key])
+    assert not same, same
+
+
+def test_the_qa_check_ships_no_inline_code():
+    """The door of the QA check is written by the script of the page: no
     handler, no style inside the markup."""
     assert PAGE.inline_scripts == 0
     assert PAGE.style_blocks == 0

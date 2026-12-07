@@ -118,6 +118,12 @@ body { display: flex; flex-direction: column; }
 
 #bar button.lead:hover:not(:disabled) { color: var(--ink); border-color: var(--blue); }
 
+/* The door of the QA check: as discreet as the one of the Mini-CRM, and
+   grey when there is no page of the web to look at. */
+#bar button.qa { color: var(--muted); }
+
+#bar button.qa:hover:not(:disabled) { color: var(--ink); border-color: var(--blue); }
+
 #bar a.back {
   color: var(--muted);
   text-decoration: none;
@@ -711,5 +717,119 @@ body { display: flex; flex-direction: column; }
   color: var(--ink);
   border: 1px solid var(--border);
 }
+
+/* ── The report of the QA check ────────────────────────────────────────── */
+/* A small sheet over the page: the status of the answer, the time it
+   took, the title of the page and what is wrong with it. It is a dialog
+   for the screen reader and for the keyboard (Escape closes it), so it is
+   a real one and not a corner of the page. */
+
+.qa-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(2, 6, 23, 0.62);
+}
+
+.qa-modal[hidden] { display: none; }
+
+.qa-box {
+  width: min(460px, 100%);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+
+.qa-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.qa-title { margin: 0; font-size: 15px; font-weight: 600; }
+
+.qa-close {
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.qa-close:hover { color: var(--ink); }
+
+/* The two numbers of the report: the status of the answer and the time
+   it took. */
+.qa-stats {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.qa-stat {
+  flex: 1;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.qa-stat b { display: block; font-size: 15px; }
+
+.qa-stat span { font-size: 11px; color: var(--muted); }
+
+/* The title of the page that was looked at. */
+.qa-page-title {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.qa-page-title span { color: var(--muted); font-size: 11px; margin-right: 6px; }
+
+.qa-page-title[hidden] { display: none; }
+
+/* What is wrong with the page: the warnings of the report. */
+.qa-result { margin-top: 10px; font-size: 13px; }
+
+.qa-sub {
+  margin: 0 0 4px;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.qa-warnings { margin: 0; padding-left: 18px; }
+
+.qa-warnings li { color: var(--amber); }
+
+.qa-ok { margin: 0; color: var(--muted); }
+
+.qa-failed { margin: 0; color: var(--amber); }
+
+.qa-actions { display: flex; gap: 8px; margin-top: 12px; }
+
+.qa-actions button {
+  background: var(--card-2);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.qa-done { background: var(--blue); color: #fff; border: 1px solid var(--blue); }
 
 /* The last of the styles. */

@@ -109,6 +109,30 @@ open. The person is told what happened — "Saved to /leads" or the reason the
 server gave — and the button comes back even when the server says no, so the
 click can be tried again.
 
+### The QA check of the page that is open
+
+Next to it, the bar has a discreet "QA check" button: one click and the
+local server looks at the page that is open (the Website Health & SEO check
+of `url_qa.py`) and says what it finds. The request is a
+`POST /api/workflows/check-url` with one field:
+
+| Field | What it holds |
+|---|---|
+| `url` | the address that is open |
+
+The report comes back in a small sheet over the page (a real dialog for the
+screen reader — `role="dialog"`, `aria-modal="true"` — and for the keyboard:
+Escape closes it and the focus comes back to the door). It shows the HTTP
+status of the answer, the time the page took, the title of the page and the
+warnings of the report (no title, no meta description, a slow answer, an
+error), each one in the language of the person.
+
+The button is grey when there is no page of the web to look at: a blank tab,
+a local file, an address that is not `http(s)` and the local network of the
+person are not pages the server can look at. A site that does not answer, a
+server that says no and a server that is not there at all are said in the
+sheet — never a silent page — and the button comes back every time.
+
 ## Related
 
 - `ops_dashboard/browse_tools.py` — the tool

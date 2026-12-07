@@ -34,6 +34,11 @@
          /leads with one click. It starts grey (there is no page yet) and
          the script of the page lights it when there is one to save. -->
     <button id="savelead" class="lead" title="Save this page as a lead of your Mini-CRM (/leads)" data-i18n-title="browser.lead_button_title" data-i18n="browser.lead_button" disabled>Save as lead</button>
+    <!-- The health and the SEO of the page that is open: one click and the
+         local server looks at it and says how it answers and what is wrong
+         with it. It starts grey (there is no page of the web to look at
+         yet) and the script of the page lights it when there is one. -->
+    <button id="qa" class="qa" title="Run the Website Health and SEO QA check on the page that is open" data-i18n-title="browser.qa_button_title" data-i18n="browser.qa_button" disabled>QA check</button>
   </div>
   <div id="msg" role="status"></div>
   <div id="agentbar" hidden>
@@ -160,6 +165,41 @@
           <button type="button" class="bm-cancel" id="bm-cancel" data-i18n="browser.bookmark_cancel">Cancel</button>
         </div>
       </form>
+    </div>
+  </div>
+  <!-- The report of the QA check: a small sheet over the page with the
+       status of the answer, the time it took, the title of the page and
+       what is wrong with it. It is a dialog for the screen reader (role,
+       aria-modal and the name of its title), the keyboard closes it
+       (Escape) and it starts closed, so nothing is announced before it
+       opens. -->
+  <div class="qa-modal" id="qa-modal" role="dialog" aria-modal="true"
+       aria-labelledby="qa-modal-title" tabindex="-1" hidden>
+    <div class="qa-box">
+      <div class="qa-head">
+        <h2 class="qa-title" id="qa-modal-title" data-i18n="browser.qa_title">Website QA check</h2>
+        <button type="button" class="qa-close" id="qa-close"
+                data-i18n-title="browser.qa_close"
+                data-i18n-label="browser.qa_close">×</button>
+      </div>
+      <div class="qa-stats">
+        <div class="qa-stat">
+          <b id="qa-status">—</b>
+          <span data-i18n="browser.qa_status">HTTP status</span>
+        </div>
+        <div class="qa-stat">
+          <b id="qa-latency">—</b>
+          <span data-i18n="browser.qa_latency">Time to answer</span>
+        </div>
+      </div>
+      <p class="qa-page-title" id="qa-title-line" hidden>
+        <span data-i18n="browser.qa_page_title">Title of the page</span>
+        <b id="qa-title"></b>
+      </p>
+      <div class="qa-result" id="qa-result" aria-live="polite"></div>
+      <div class="qa-actions">
+        <button type="button" class="qa-done" id="qa-done" data-i18n="browser.qa_close">Close</button>
+      </div>
     </div>
   </div>
 </body>
