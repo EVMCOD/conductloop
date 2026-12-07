@@ -2,6 +2,20 @@
 
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
+## 1.2.37 — 2026-12-07 — Smart Search Browser (/browser), CSV Lead Importer & Workflow Favorites
+
+### A built-in browser that opens ready to search (`/browser`)
+
+- **Clean search start page and smart omnibox.** Opening `/browser` immediately presents a centered search bar and an omnibox that handles both URLs (`example.com`) and web search queries using your preferred engine (**Google**, **DuckDuckGo**, or **Brave**).
+- **Custom bookmarks, recent history, and native shortcuts.** Pin your own quick-launch shortcuts (up to 16), revisit recent searches/pages with 1-click clear, and navigate with `⌘L` (omnibox), `⌘T` (new tab), `⌘R` (reload), and `⌘W` (close tab).
+- **1-click Save as Lead & QA Check from the toolbar.** Save any prospect site straight into `/leads` or run an instant HTTP/latency/SEO QA audit (`POST /api/workflows/check-url`) without leaving the page.
+- **Strict CSP.** Extracted all browser UI scripts and styles into external `browser.js` and `browser.css` files with 100% EN/ES i18n parity and E2E route smoke coverage.
+
+### Mini-CRM & Workflows upgrades
+
+- **Safe CSV Lead Importer (`POST /api/leads/import`).** Import prospect lists into `/leads` in 1 click with duplicate-email skipping and a 500-row safety cap.
+- **Workflow Favorites & Inbox-to-Lead.** Star your favorite workflows to the top of `/workflows` and turn incoming IMAP Inbox Triage emails into tracked leads in 1 click.
+
 ## 1.2.36 — 2026-12-07 — Local Mini-CRM (/leads), 20 Business Workflows, secure Email Connector & stability hardening
 
 ### A local Mini-CRM for the prospects
