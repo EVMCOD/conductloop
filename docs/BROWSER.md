@@ -89,6 +89,26 @@ lives in the browser of the person (`localStorage`, key
 shortcut has a discreet cross that takes it away, and a storage that is off is
 an empty list, never a broken page.
 
+### Save the page as a lead
+
+The bar has a discreet "Save as lead" button: the page that is open becomes a
+prospect of the local Mini-CRM (`/leads`) with one click. The request is a
+`POST /api/leads` with three fields:
+
+| Field | What it holds |
+|---|---|
+| `name` | the title of the page, or its host when the page has no title |
+| `website` | the address that is open |
+| `source` | `browser` — the Mini-CRM shows where the prospect was found |
+
+The button is grey when there is nothing to save: a blank tab, a local file,
+an address that is not `http(s)` and the local network of the person (the
+server of the app itself included) are not prospects. Outside the desktop app
+there are no tabs, so the address written in the bar is the page that is
+open. The person is told what happened — "Saved to /leads" or the reason the
+server gave — and the button comes back even when the server says no, so the
+click can be tried again.
+
 ## Related
 
 - `ops_dashboard/browse_tools.py` — the tool

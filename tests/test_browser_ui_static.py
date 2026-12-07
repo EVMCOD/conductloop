@@ -27,6 +27,10 @@ What is checked here:
   can be added and taken away, only http(s) addresses are kept, the list
   stops at sixteen, and the form that adds one is a real dialog for the
   screen reader and for the keyboard (Escape closes it);
+* the page that is open becomes a lead of the Mini-CRM with one click: the
+  door is in the bar, it is grey when there is no page of the web to save,
+  the request goes to /api/leads with the name of the page, its address and
+  the place it came from, and a server that says no is not a silent page;
 * the window takes ⌘W too: the tab that is open goes away, and with no
   tab at all the key is left to the browser that is reading the page;
 * the page opened in a plain browser (no desktop app, no native tabs)
@@ -168,6 +172,41 @@ def _words(locale: str) -> dict:
 def _marked_keys() -> list[str]:
     """The words the page asks the translator for."""
     return sorted({key for key in re.findall(r"""data-i18n(?!-pages\b)(?:-[a-z]+)?\s*=\s*["']([^"']*)["']""", HTML) if key})
+
+
+def _function(src: str, name: str) -> str:
+    """The source of one function of the script, braces balanced.
+
+    The strings are skipped: a brace inside a sentence is not a brace.
+    """
+    match = re.search(r"(?:async\s+)?function\s+" + re.escape(name) + r"\s*\(", src)
+    assert match, name + ": the function is not there"
+    start = src.index("{", match.end())
+    depth = 0
+    i = start
+    quote = ""
+    while i < len(src):
+        char = src[i]
+        if quote:
+            if char == "\\":
+                i += 2
+                continue
+            if char == quote:
+                quote = ""
+            i += 1
+            continue
+        if char in "\"'`":
+            quote = char
+            i += 1
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return src[match.start():i + 1]
+        i += 1
+    raise AssertionError(name + ": the braces are not balanced")
 
 
 # ── the script of the page, run ────────────────────────────────────────────
@@ -375,6 +414,88 @@ setTimeout(function () {
 }, 120);
 """
 
+# The same page, asked about the lead the page that is open would become:
+# the guard of the address (which pages are prospects) and the request the
+# button sends to the Mini-CRM. The server of the app is faked and every
+# call it receives is written down.
+LEAD_HARNESS = DOM + """
+// The words of the page: the key and what it was given, so the test can
+// see which word the page wrote.
+global._i18n = {
+  t: function (key, vars) {
+    return vars ? key + " " + JSON.stringify(vars) : key;
+  },
+  ready: function () { return Promise.resolve(); },
+  onLocaleChange: function () { }
+};
+global.calls = [];
+global.fetch = function (url, opts) {
+  var path = String(url);
+  global.calls.push({
+    url: path,
+    method: (opts && opts.method) || "GET",
+    body: (opts && opts.body) || null
+  });
+  if (path === "/api/leads" && __MODE__ === "offline") {
+    return Promise.reject(new Error("the server is not there"));
+  }
+  if (path === "/api/leads" && __MODE__ === "error") {
+    return Promise.resolve({
+      ok: false,
+      status: 400,
+      json: function () { return Promise.resolve({ ok: false, error: "name_required" }); }
+    });
+  }
+  return Promise.resolve({
+    ok: true,
+    json: function () { return Promise.resolve({ ok: true, lead: { id: 1 } }); }
+  });
+};
+// The desktop app is faked when there is a tab: the page that is open is
+// the tab that is active. Without a tab there is no desktop app at all
+// and the page that is open is the one in the bar.
+var TAB = __TAB__;
+if (TAB) {
+  global.__TAURI_INTERNALS__ = {
+    invoke: function (cmd, args) {
+      if (cmd === "browser_list") {
+        return Promise.resolve({ tabs: [TAB], active: TAB.id });
+      }
+      return Promise.resolve({});
+    }
+  };
+  global.localStorage.setItem("cl.browser.experimental", "1");
+}
+require(__SCRIPT__);
+var api = global.clBrowser;
+if (!api) {
+  process.stderr.write("the script of /browser did not leave its API on the window\\n");
+  process.exit(4);
+}
+// The guard: what each address would become (null when it is not a
+// prospect at all).
+var targets = __TARGETS__.map(function (t) { return api.leadFor(t[0], t[1]); });
+setTimeout(function () {
+  // The person writes an address in the bar (outside the desktop app
+  // there are no tabs, so the bar is the page that is open).
+  if (!TAB) global.document.getElementById("url").value = __ADDRESS__;
+  api.saveActivePageAsLead().then(function (saved) {
+    var lead = global.calls.filter(function (c) { return c.url === "/api/leads"; });
+    process.stdout.write(JSON.stringify({
+      targets: targets,
+      saved: saved,
+      lead: lead,
+      message: global.document.getElementById("msg").textContent,
+      grey: global.document.getElementById("savelead").disabled
+    }));
+    process.exit(0);
+  }).catch(function (e) {
+    process.stderr.write("the click on the button failed: " + ((e && e.stack) || String(e)) + "\\n");
+    process.exit(5);
+  });
+}, 60);
+"""
+
 
 @pytest.fixture(scope="module")
 def omnibox(tmp_path_factory):
@@ -472,6 +593,40 @@ def keys(tmp_path_factory):
             .replace("__TABS__", json.dumps(tabs))
             .replace("__ACTIVE__", json.dumps(active))
             .replace("__DIALOG__", "true" if dialog else "false"),
+            encoding="utf-8",
+        )
+        done = subprocess.run([NODE, str(path)], capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, "the script of /browser did not run:\n" + done.stderr
+        return json.loads(done.stdout)
+
+    return ask
+
+
+@pytest.fixture(scope="module")
+def lead(tmp_path_factory):
+    """The lead the page that is open would become, and the request the
+    button sends to the Mini-CRM.
+
+    The server of the app is faked and every call it receives is written
+    down. The mode says how the server answers: "ok" (it takes the lead),
+    "error" (it says no) or "offline" (it is not there at all). With a
+    tab the desktop app is faked too and the page that is open is that
+    tab; without one the page that is open is the address in the bar.
+    """
+    if not NODE:
+        if os.environ.get("CI"):
+            pytest.fail("node is required in CI to run the script of the page")
+        pytest.skip("node is not installed")
+
+    def ask(address: str = "", title: str = "", targets: list[list[str]] | None = None,
+            mode: str = "ok", tab: dict | None = None) -> dict:
+        path = tmp_path_factory.mktemp("lead") / "harness.js"
+        path.write_text(
+            LEAD_HARNESS.replace("__SCRIPT__", json.dumps(str(WEB / "browser.js")))
+            .replace("__TARGETS__", json.dumps(targets or []))
+            .replace("__ADDRESS__", json.dumps(address))
+            .replace("__TAB__", json.dumps(tab))
+            .replace("__MODE__", json.dumps(mode)),
             encoding="utf-8",
         )
         done = subprocess.run([NODE, str(path)], capture_output=True, text=True, timeout=60)
@@ -1194,6 +1349,199 @@ def test_the_key_that_closes_the_tab_does_nothing_behind_the_form(keys):
 def test_the_shortcuts_and_their_form_ship_no_inline_code():
     """The shortcuts of the person and their form are written by the
     script of the page: no handler, no style inside the markup."""
+    assert PAGE.inline_scripts == 0
+    assert PAGE.style_blocks == 0
+    assert PAGE.style_attrs == 0
+    assert PAGE.handlers == []
+    assert not re.search(r"""\bon[a-z]{3,}\s*=\s*(?:\\?["']|\\?&quot;)""", SCRIPT, re.I)
+    assert not re.search(r"""\sstyle\s*=\s*\\?["']""", SCRIPT)
+    assert not re.search(r"""setAttribute\(\s*['"](?:style|on[a-z]+)['"]""", SCRIPT, re.I)
+    assert not re.search(r"""(?:url\(\s*['"]?|@import\s+['"]?)\s*(?:https?:|wss?:)?//""", STYLE, re.I)
+
+
+# ── 12. the page becomes a lead of the Mini-CRM ───────────────────────────
+
+# The door of the Mini-CRM that captures a lead.
+LEAD_ENDPOINT = "/api/leads"
+
+# The words of the door, in both languages.
+LEAD_WORDS = (
+    "lead_button",
+    "lead_button_title",
+    "lead_saving",
+    "lead_saved",
+    "lead_failed",
+    "lead_no_page",
+)
+
+# The pages that are not prospects: a blank tab, a local file, an address
+# that is not http(s) and the local network of the person (the server of
+# the app itself included).
+NOT_A_PROSPECT = (
+    ("about:blank", ""),
+    ("file:///etc/hosts", ""),
+    ("data:text/html,hello", ""),
+    ("javascript:alert(1)", ""),
+    ("mailto:someone@example.com", ""),
+    ("http://localhost:7777/leads", ""),
+    ("http://127.0.0.1:7777/leads", ""),
+    ("http://192.168.1.10/leads", ""),
+    ("http://intranet.local/leads", ""),
+    ("http://intranet/leads", ""),
+    ("", ""),
+)
+
+
+def test_the_bar_has_a_door_to_the_mini_crm():
+    """A discreet button in the bar of the window: the page that is open
+    becomes a lead of /leads with one click."""
+    assert PAGE.has("button", id="savelead")
+    assert 'data-i18n="browser.lead_button"' in HTML
+    assert 'data-i18n-title="browser.lead_button_title"' in HTML
+    # It is in the bar of the window, with the other doors.
+    bar = HTML.split('id="bar"', 1)[1].split("</div>", 1)[0]
+    assert 'id="savelead"' in bar
+    # The look of the button is in the stylesheet of the page (the strict
+    # policy of the server allows no inline style).
+    assert "#bar button.lead" in STYLE
+
+
+def test_the_door_is_grey_when_there_is_no_page_to_save():
+    """The button is disabled until there is a page of the web to save."""
+    assert re.search(r'id="savelead"[^>]*\bdisabled\b', HTML, re.S)
+    assert "function leadTarget()" in SCRIPT
+    assert "function paintLeadButton()" in SCRIPT
+    assert "btn.disabled = !leadTarget();" in SCRIPT
+    # The page asks the question every time it is painted.
+    assert re.search(r"paintStart\(\);\s*paintLeadButton\(\);", SCRIPT)
+    # And every time the person writes in the bar.
+    assert re.search(r'\$\("url"\)\.addEventListener\("input"[^\n]*paintLeadButton\(\)', SCRIPT)
+
+
+def test_the_click_sends_the_page_to_the_mini_crm(lead):
+    """The request goes to the door of the Mini-CRM with the name of the
+    page, its address and the place it came from."""
+    answer = lead("https://northwind.example", "")
+    assert answer["saved"] is True
+    assert len(answer["lead"]) == 1
+    call = answer["lead"][0]
+    assert call["method"] == "POST"
+    assert json.loads(call["body"]) == {
+        "name": "northwind.example",
+        "website": "https://northwind.example",
+        "source": "browser",
+    }
+    # The person is told what happened, in the language of the person.
+    assert answer["message"].startswith("browser.lead_saved")
+    # And the button is there for the next page.
+    assert answer["grey"] is False
+
+
+def test_the_name_of_the_lead_is_the_title_of_the_page(lead):
+    """The title of the page that is open is the name of the lead."""
+    answer = lead(tab={"id": 1, "url": "https://northwind.example/case-studies",
+                       "title": "Northwind — Case studies"})
+    assert answer["saved"] is True
+    body = json.loads(answer["lead"][0]["body"])
+    assert body["name"] == "Northwind — Case studies"
+    assert body["website"] == "https://northwind.example/case-studies"
+    assert body["source"] == "browser"
+
+
+def test_the_lead_of_a_page_without_a_title_is_its_host(lead):
+    """A page with no title: the host is the name of the lead."""
+    answer = lead(tab={"id": 1, "url": "https://northwind.example/pricing", "title": ""})
+    body = json.loads(answer["lead"][0]["body"])
+    assert body["name"] == "northwind.example"
+    assert body["website"] == "https://northwind.example/pricing"
+
+
+def test_only_a_page_of_the_web_can_be_saved_as_a_lead(lead):
+    """A blank tab, a local file, an address that is not http(s) and the
+    local network of the person are not prospects."""
+    answer = lead("https://northwind.example", "Northwind",
+                  targets=[("https://northwind.example", "Northwind"),
+                           ("http://northwind.example/pricing", "")] + list(NOT_A_PROSPECT))
+    targets = answer["targets"]
+    assert targets[0] == {
+        "name": "Northwind",
+        "website": "https://northwind.example",
+        "source": "browser",
+    }
+    # An address of the web without a title: the host is the name.
+    assert targets[1] == {
+        "name": "northwind.example",
+        "website": "http://northwind.example/pricing",
+        "source": "browser",
+    }
+    for refused in targets[2:]:
+        assert refused is None, refused
+
+
+def test_a_lead_that_the_server_refuses_says_what_happened(lead):
+    """A server that says no is not a silent page: the person is told
+    and the button comes back, so the click can be tried again."""
+    answer = lead("https://northwind.example", "Northwind", mode="error")
+    assert answer["saved"] is False
+    assert answer["message"].startswith("browser.lead_failed")
+    assert "name_required" in answer["message"]
+    assert answer["grey"] is False
+
+
+def test_a_server_that_is_not_there_says_what_happened(lead):
+    """A server that is not there at all: the person is told and the
+    button comes back."""
+    answer = lead("https://northwind.example", "Northwind", mode="offline")
+    assert answer["saved"] is False
+    assert answer["message"].startswith("browser.lead_failed")
+    assert answer["grey"] is False
+
+
+def test_the_request_of_the_lead_is_safe_and_relative():
+    """The request is caught (whatever the server says) and the button
+    comes back in every case; and it only asks the local server."""
+    save = _function(SCRIPT, "saveActivePageAsLead")
+    assert LEAD_ENDPOINT in save
+    assert 'method: "POST"' in save
+    assert "JSON.stringify(target)" in save
+    assert "try {" in save and "catch (e)" in save and "finally {" in save
+    assert "paintLeadButton();" in save          # the button comes back
+    # The door of the Mini-CRM is relative: the page never leaves the
+    # local server.
+    assert not re.search(r"""fetch\(\s*['"](?:https?:)?//""", save)
+
+
+def test_the_lead_the_page_builds_is_the_one_the_server_wants():
+    """The lead has the three fields the Mini-CRM knows: the name, the
+    address and the place it came from."""
+    build = _function(SCRIPT, "leadFor")
+    for field in ("name", "website", "source"):
+        assert field in build, field
+    assert "source: LEAD_SOURCE" in build
+    assert 'var LEAD_SOURCE = "browser";' in SCRIPT
+
+
+def test_the_words_of_the_lead_are_written_in_both_languages():
+    """The door to the Mini-CRM says something in the language of the
+    person, and the two dictionaries keep the same keys."""
+    en = _words("en")
+    es = _words("es")
+    for key in LEAD_WORDS:
+        assert key in en, key + " is missing in English"
+        assert key in es, key + " is missing in Spanish"
+        assert en[key].strip() and es[key].strip(), key
+    assert set(LEAD_WORDS) <= set(en)
+    assert set(LEAD_WORDS) <= set(es)
+    # The same placeholders on both sides.
+    for key in LEAD_WORDS:
+        assert set(re.findall(r"\{(\w+)\}", en[key])) == set(re.findall(r"\{(\w+)\}", es[key])), key
+    # The person is told where the lead went.
+    assert "/leads" in en["lead_saved"] and "/leads" in es["lead_saved"]
+
+
+def test_the_lead_button_ships_no_inline_code():
+    """The door to the Mini-CRM is written by the script of the page: no
+    handler, no style inside the markup."""
     assert PAGE.inline_scripts == 0
     assert PAGE.style_blocks == 0
     assert PAGE.style_attrs == 0

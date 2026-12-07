@@ -157,6 +157,11 @@
   var BOOKMARKS_KEY = "cl.browser.bookmarks";   // the shortcuts the person wrote
   var BOOKMARKS_MAX = 16;                       // how many of them are kept
 
+  // Where a lead saved from the browser comes from: the Mini-CRM (/leads)
+  // shows it, so a person knows where the prospect was found.
+  var LEAD_SOURCE = "browser";
+  var LEAD_NAME_MAX = 120;                      // how long the name of a lead is
+
   // The address of a shortcut: only http(s), and a domain without a
   // scheme gets "https://" in front, like the omnibox does. Anything else
   // (a "mailto:", a "javascript:", a sentence) is refused: a shortcut
@@ -232,6 +237,52 @@
     return writeBookmarks(kept);
   }
 
+  // ── The page as a lead ──────────────────────────────────────────────────
+  // A prospect the person is looking at is one click away from the
+  // Mini-CRM (/leads): the name of the page (its host when the page has no
+  // title), its address and the place it came from.
+  //
+  // Only a page of the web counts. A blank tab, a local file, an address
+  // that is not http(s) and the local network of the person (the server of
+  // the app itself included) are not prospects: the tabs of the desktop app
+  // cannot reach them anyway.
+
+  // A local address: the server of the app, a page of the LAN, a name of
+  // the local network.
+  function isLocalAddress(host) {
+    var h = String(host == null ? "" : host).toLowerCase();
+    if (h.charAt(0) === "[") h = h.replace(/^\[|\]$/g, "");   // an IPv6 host
+    if (!h) return true;
+    if (h === "localhost" || h === "::1" || h === "0.0.0.0") return true;
+    if (h.endsWith(".localhost") || h.endsWith(".local")) return true;
+    if (/^127\./.test(h)) return true;
+    if (h.indexOf(".") < 0) return true;      // a name of the local network
+    var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+    if (!m) return false;
+    var a = Number(m[1]), b = Number(m[2]);
+    if (a === 10) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 169 && b === 254) return true;
+    return false;
+  }
+
+  // The lead a page would become, or null when the page is not one. The
+  // name is the title of the page and its host when the page has no title;
+  // the address is the one that is open.
+  function leadFor(url, title) {
+    var address = String(url == null ? "" : url).trim();
+    if (!address) return null;
+    var parsed = null;
+    try { parsed = new URL(address); } catch (e) { return null; }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (isLocalAddress(parsed.hostname)) return null;
+    var name = String(title == null ? "" : title).trim();
+    if (!name) name = parsed.hostname;
+    if (!name) return null;
+    return { name: name.slice(0, LEAD_NAME_MAX), website: address, source: LEAD_SOURCE };
+  }
+
   // The pure parts of the omnibox are on the window: the tests drive them
   // without a browser, and any other script of the page can ask them.
   window.clBrowser = {
@@ -250,6 +301,10 @@
     addBookmark: addBookmark,
     removeBookmark: removeBookmark,
     normalizeBookmarkUrl: normalizeBookmarkUrl,
+    leadSource: LEAD_SOURCE,
+    leadFor: leadFor,
+    isLocalAddress: isLocalAddress,
+    saveActivePageAsLead: saveActivePageAsLead,
     onKeyDown: onKeyDown,
     closeActiveTab: closeActiveTab,
     openBookmarkDialog: openBookmarkDialog,
@@ -415,6 +470,7 @@
       $("ag-give").disabled = cur.control === "agent";
     }
     paintStart();
+    paintLeadButton();
     pollApprovals(cur && cur.agent);
   }
 
@@ -793,6 +849,50 @@
   }
 
 
+  // ── The door to the Mini-CRM ────────────────────────────────────────────
+  // The page that is open: the tab that is active, or the address the
+  // person wrote in the bar (outside the desktop app there are no tabs at
+  // all, and the bar is the only page there is).
+  function leadTarget() {
+    var tab = activeTab();
+    if (tab && !isBlank(tab)) return leadFor(tab.url, tab.title);
+    var bar = $("url");
+    return leadFor(bar ? bar.value : "", "");
+  }
+  // The door to the Mini-CRM is grey when there is no page to save, and it
+  // lights up when there is one.
+  function paintLeadButton() {
+    var btn = $("savelead");
+    if (!btn) return;
+    btn.disabled = !leadTarget();
+  }
+  // Save the page that is open in the Mini-CRM (/leads). The request is
+  // safe: whatever the server says, the person is told what happened and
+  // the button comes back, so the click can be tried again.
+  async function saveActivePageAsLead() {
+    var target = leadTarget();
+    if (!target) { say(t("browser.lead_no_page")); return false; }
+    var btn = $("savelead");
+    if (btn) btn.disabled = true;
+    say(t("browser.lead_saving"));
+    try {
+      var answer = await fetch("/api/leads", {
+        method: "POST", credentials: "same-origin",
+        headers: JSON_HEADERS, body: JSON.stringify(target)
+      });
+      var json = (await answer.json()) || {};
+      if (!answer.ok || !json.ok) throw (json.error || json.message || answer.status);
+      say(t("browser.lead_saved", { name: target.name }));
+      return true;
+    } catch (e) {
+      say(t("browser.lead_failed", { msg: String(e && e.message ? e.message : e) }));
+      return false;
+    } finally {
+      paintLeadButton();
+    }
+  }
+
+
   // ── The events of the page ──────────────────────────────────────────────
   // Act on pointerdown so a refresh cannot eat the gesture (see tabsSig).
   $("tabs").addEventListener("pointerdown", function (ev) {
@@ -821,7 +921,7 @@
       quietly(inv("browser_focus_ui"));
     });
   });
-  $("url").addEventListener("input", function () { editing = true; });
+  $("url").addEventListener("input", function () { editing = true; paintLeadButton(); });
   $("url").addEventListener("blur", function () { editing = false; });
   $("url").addEventListener("keydown", function (e) {
     if (e.key === "Enter") {
@@ -927,6 +1027,11 @@
     }).then(function (j) {
       say(t("browser.saved", { title: j.title }) + (j.truncated ? t("browser.truncated") : ""));
     }).catch(err).then(function () { btn.disabled = false; });
+  });
+  // The page that is open becomes a lead of the Mini-CRM (/leads): one
+  // click, and the prospect is in the pipeline.
+  $("savelead").addEventListener("click", function () {
+    quietly(saveActivePageAsLead());
   });
 
 
@@ -1064,7 +1169,7 @@
   function showFallback() {
     $("tabs").classList.add("gone");
     $("startnote").hidden = false;
-    ["back", "fwd", "reload", "newtab", "agenttoggle", "asktoggle", "clip"].forEach(function (id) {
+    ["back", "fwd", "reload", "newtab", "agenttoggle", "asktoggle", "clip", "savelead"].forEach(function (id) {
       var el = $(id);
       if (el) el.disabled = true;
     });

@@ -30,6 +30,10 @@
     <button id="agenttoggle" title="Start a browsing agent" data-i18n-title="browser.agent_button_title" data-i18n="browser.agent_button">Agent…</button>
     <button id="asktoggle" title="Ask the Brain about this page" data-i18n-title="browser.ask_title" data-i18n="browser.ask_button">Ask</button>
     <button id="clip" title="Save the readable part of this page into ConductLoop (marked as untrusted web content; not written into your notes folder)" data-i18n-title="browser.save_title" data-i18n="browser.save_button">Save page</button>
+    <!-- The door to the Mini-CRM: the page that is open becomes a lead of
+         /leads with one click. It starts grey (there is no page yet) and
+         the script of the page lights it when there is one to save. -->
+    <button id="savelead" class="lead" title="Save this page as a lead of your Mini-CRM (/leads)" data-i18n-title="browser.lead_button_title" data-i18n="browser.lead_button" disabled>Save as lead</button>
   </div>
   <div id="msg" role="status"></div>
   <div id="agentbar" hidden>

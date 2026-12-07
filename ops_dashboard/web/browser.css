@@ -111,6 +111,13 @@ body { display: flex; flex-direction: column; }
 
 #bar button:disabled { opacity: 0.45; cursor: default; }
 
+/* The door to the Mini-CRM: discreet, like the rest of the bar, and it
+   says what it does when the mouse is over it. It is grey when there is
+   no page to save. */
+#bar button.lead { color: var(--muted); }
+
+#bar button.lead:hover:not(:disabled) { color: var(--ink); border-color: var(--blue); }
+
 #bar a.back {
   color: var(--muted);
   text-decoration: none;
