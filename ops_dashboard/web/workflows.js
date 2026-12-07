@@ -343,6 +343,66 @@ async function load() {
   renderList();
 }
 
+// ---- The briefing of the day ----
+// Three numbers and one request to the local server: the leads that wait
+// for a follow-up, the approvals that wait for a person (the lessons that
+// were proposed and are not active yet), and the sessions that are up. No
+// model is asked anything, so it is instant and free.
+//
+// The answer is read defensively: a number that is not there is a zero,
+// never a broken page. A server that cannot answer leaves the numbers of
+// before on the screen, with a line that says what happened.
+function briefingNumber(value) {
+  const n = Number(value);
+  if (!isFinite(n) || n < 0) return '0';
+  return String(Math.floor(n));
+}
+
+// Write one number of the briefing. An element that is not there is not an
+// error: the page may be a version that does not have it.
+function setBriefing(id, value) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = briefingNumber(value);
+}
+
+// The sessions that are up: the ones that work, the ones that are free and
+// the ones that wait for a person. The three of them are alive.
+function activeSessions(sessions) {
+  const running = Number(sessions.running) || 0;
+  const idle = Number(sessions.idle) || 0;
+  const waiting = Number(sessions.waiting_human) || 0;
+  return running + idle + waiting;
+}
+
+// Ask the local server for the numbers of the day.
+async function loadBriefing() {
+  const button = document.getElementById('wf-briefing-refresh');
+  const note = document.getElementById('wf-briefing-note');
+  if (button) button.disabled = true;
+  try {
+    const data = await api('/api/briefing/daily');
+    const leads = (data && data.leads) || {};
+    const learning = (data && data.learning) || {};
+    const sessions = (data && data.sessions) || {};
+    setBriefing('briefing-followup', leads.needs_followup_3d);
+    setBriefing('briefing-approvals', learning.pending_review);
+    setBriefing('briefing-sessions', activeSessions(sessions));
+    if (note) {
+      note.textContent = '';
+      note.hidden = true;
+    }
+  } catch (e) {
+    // The page says what happened instead of going blank.
+    if (note) {
+      note.textContent = t('workflows.briefing_error', {msg: e.message});
+      note.hidden = false;
+    }
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
 // The pills of the page: they narrow the catalog that is already loaded.
 // No request, no scroll between dozens of workflows to find the one to run.
 document.getElementById('wf-filters').addEventListener('click', (ev) => {
@@ -374,6 +434,10 @@ document.getElementById('wf-reset').addEventListener('click', () => {
   const field = document.getElementById('wf-search');
   if (field) field.value = '';
   renderList();
+});
+// The button of the briefing: ask the local server for the numbers again.
+document.getElementById('wf-briefing-refresh').addEventListener('click', () => {
+  loadBriefing();
 });
 // The run of a workflow: the drawer of that workflow opens.
 document.getElementById('wf-list').addEventListener('click', (ev) => {
@@ -412,4 +476,6 @@ whenWords(() => {
     relabelDrawer();
   });
   load();
+  // The briefing of the day: the numbers of the local server, at once.
+  loadBriefing();
 });

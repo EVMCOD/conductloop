@@ -1,12 +1,20 @@
 """Morning briefing.
 
-Composes a short daily brief from what ConductLoop already knows — open TODOs,
-recent decisions, anomalies, open captures, and today's agenda — and can deliver
-it to the Obsidian daily note (and, if configured, chat channels). Wire it to a
-schedule (launchd / cron / the app scheduler) to get it every morning.
+Two things live here, and they do not cost a single call to a model:
+
+* ``compose()`` / ``deliver()`` — the written brief: open TODOs, recent
+  decisions, anomalies, open captures and today's agenda, delivered to the
+  Obsidian daily note (and, if configured, chat channels). Wire it to a
+  schedule (launchd / cron / the app scheduler) to get it every morning.
+* ``build_daily_briefing()`` — the numbers of the day, read from the local
+  database: the sessions that are up, the leads of the pipeline and the
+  lessons that wait for a review. It is what the API
+  ``/api/briefing/daily`` answers and what the page of the workflows shows
+  at the top.
 
     from . import briefing
-    briefing.deliver()   # compose + write to <vault>/daily/YYYY-MM-DD.md
+    briefing.deliver()          # compose + write to <vault>/daily/YYYY-MM-DD.md
+    briefing.build_daily_briefing()   # the counts, as a dict
 
 The note lands in the person's own vault and the panel shows it, so it is
 written in the language the person chose — not in ours.
@@ -16,7 +24,11 @@ CLI: `ops briefing`.
 from __future__ import annotations
 
 import logging
+import sqlite3
+import time
+from collections.abc import Sequence
 from datetime import date, datetime
+from typing import Any
 
 from . import db
 
@@ -155,3 +167,166 @@ def deliver(channels: list[str] | None = None, today: date | None = None) -> dic
         except Exception as e:
             out[ch] = f"failed: {e}"
     return out
+
+
+# ── The instant briefing: the numbers of the day, without a model ─────────
+#
+# The written brief above asks a model to write the morning. This one does
+# not: it reads the counts of the local database and gives them back. It is
+# instant, it is free, and it is the same every time it is asked — the
+# numbers of the day, not a story about them.
+#
+# Every number is read defensively. A table that is not there (a database
+# from before the feature, a half-installed app, a table that was dropped)
+# is a zero, never an error: the briefing is a convenience, and a
+# convenience is never the reason a page answers 500.
+
+# The tables the briefing reads. They are constants of the code, never
+# anything a request carries.
+_SESSIONS_TABLE = "agent_sessions"
+_LEADS_TABLE = "leads"
+_LESSONS_TABLE = "lessons"
+
+# The states of the workflow of a lead that the briefing counts.
+LEAD_STATES: tuple[str, ...] = ("new", "draft_ready", "approved", "sent", "replied")
+
+# A lead that was written to more than this many days ago and got no
+# answer is a lead to follow up.
+FOLLOWUP_AFTER_DAYS = 3
+
+# The states of a session that the briefing counts.
+SESSION_STATES: tuple[str, ...] = ("running", "idle", "waiting_human")
+
+
+def _count(conn: sqlite3.Connection, sql: str, params: Sequence[Any] = ()) -> int:
+    """One number of the local database, or zero when it cannot be read.
+
+    The query is the developer's, never the caller's: the values travel as
+    ``?`` parameters. A table that is missing is a zero — the briefing
+    still answers.
+    """
+    try:
+        row = conn.execute(sql, params).fetchone()
+    except Exception as e:
+        log.debug("briefing count failed: %s", e)
+        return 0
+    if not row:
+        return 0
+    try:
+        return int(row[0] or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _counts_by_status(conn: sqlite3.Connection, table: str,
+                      states: tuple[str, ...]) -> dict[str, int]:
+    """How many rows of a table there are in each state.
+
+    The name of the table is a constant of the code (see the constants
+    above); the states are the keys of the answer, and a state nobody
+    asked about is ignored.
+    """
+    counts = {state: 0 for state in states}
+    try:
+        rows = conn.execute(f"SELECT status, COUNT(*) FROM {table} GROUP BY status").fetchall()
+    except Exception as e:
+        log.debug("briefing counts of %s failed: %s", table, e)
+        return counts
+    for row in rows:
+        state = str(row[0] or "")
+        try:
+            counts[state] = int(row[1] or 0)
+        except (TypeError, ValueError):
+            continue
+    return counts
+
+
+def _start_of_day(now: float) -> int:
+    """The local midnight of the day of ``now``, as a unix timestamp."""
+    moment = datetime.fromtimestamp(now)
+    return int(datetime(moment.year, moment.month, moment.day).timestamp())
+
+
+def _sessions(conn: sqlite3.Connection, now: float) -> dict[str, int]:
+    """The sessions of the machine: the ones that work, the ones that are
+    free, the ones that wait for a person, and the ones opened today."""
+    counts = {state: 0 for state in SESSION_STATES}
+    for state in SESSION_STATES:
+        counts[state] = _count(
+            conn,
+            f"SELECT COUNT(*) FROM {_SESSIONS_TABLE} WHERE status = ?",
+            (state,),
+        )
+    counts["total_today"] = _count(
+        conn,
+        f"SELECT COUNT(*) FROM {_SESSIONS_TABLE} WHERE created_at >= ?",
+        (_start_of_day(now),),
+    )
+    return counts
+
+
+def _leads(conn: sqlite3.Connection, now: float) -> dict[str, int]:
+    """The pipeline of the CRM: how many leads there are, how many are in
+    each state, and how many wait for a follow-up.
+
+    A lead to follow up is a lead that was written to (``sent``) more than
+    ``FOLLOWUP_AFTER_DAYS`` days ago and got no answer: the outreach went
+    out and nobody said anything since.
+    """
+    counts = _counts_by_status(conn, _LEADS_TABLE, LEAD_STATES)
+    out: dict[str, int] = {"total": 0}
+    for state in LEAD_STATES:
+        out[state] = counts.get(state, 0)
+    out["total"] = _count(conn, f"SELECT COUNT(*) FROM {_LEADS_TABLE}")
+    cutoff = int(now) - FOLLOWUP_AFTER_DAYS * 86400
+    out["needs_followup_3d"] = _count(
+        conn,
+        f"SELECT COUNT(*) FROM {_LEADS_TABLE} WHERE status = ? AND updated_at <= ?",
+        ("sent", cutoff),
+    )
+    return out
+
+
+def _learning(conn: sqlite3.Connection) -> dict[str, int]:
+    """The lessons: how many wait for a review, and how many are approved."""
+    return {
+        "pending_review": _count(
+            conn, f"SELECT COUNT(*) FROM {_LESSONS_TABLE} WHERE status = ?", ("proposed",)),
+        "approved_total": _count(
+            conn, f"SELECT COUNT(*) FROM {_LESSONS_TABLE} WHERE status = ?", ("active",)),
+    }
+
+
+def build_daily_briefing(now: float | None = None) -> dict[str, object]:
+    """The numbers of the day, read from the local database.
+
+    The answer has three parts and a timestamp:
+
+    * ``sessions`` — how many sessions are running, idle and waiting for a
+      person, and how many were opened today;
+    * ``leads`` — how many leads there are, how many in each state of the
+      workflow, and how many wait for a follow-up;
+    * ``learning`` — how many lessons wait for a review and how many are
+      approved;
+    * ``generated_at`` — the unix timestamp of the answer.
+
+    It never raises: a database that cannot be read is a briefing of
+    zeros, because a page that shows nothing is better than a page that
+    answers 500.
+    """
+    moment = float(now) if now is not None else time.time()
+    answer: dict[str, object] = {
+        "sessions": {state: 0 for state in SESSION_STATES} | {"total_today": 0},
+        "leads": {state: 0 for state in LEAD_STATES} | {
+            "total": 0, "needs_followup_3d": 0},
+        "learning": {"pending_review": 0, "approved_total": 0},
+        "generated_at": int(moment),
+    }
+    try:
+        with db.db() as conn:
+            answer["sessions"] = _sessions(conn, moment)
+            answer["leads"] = _leads(conn, moment)
+            answer["learning"] = _learning(conn)
+    except Exception as e:
+        log.warning("daily briefing could not be read: %s", e)
+    return answer

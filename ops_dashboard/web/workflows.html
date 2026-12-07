@@ -21,6 +21,36 @@
     <p class="sub"><span data-i18n="workflows.sub">Ready-made business agents: fill in the fields, get the prompt, and take it to the chat.</span></p>
     <div id="controls" class="controls"><a href="/" data-i18n="workflows.nav_home">Dashboard</a><a href="/leads" data-i18n="workflows.nav_leads">Leads</a><a href="/workflows" data-i18n="workflows.nav_workflows">Workflows</a><a href="/agents" data-i18n="workflows.nav_agents">Agents</a></div>
 
+    <!-- The briefing of the day: the three numbers the person wants before
+         opening the catalog. They come from the local API in one request
+         (no model, no cost, no waiting), and the button asks for them
+         again. The page ships no inline code: the numbers are written by
+         workflows.js and the look is in workflows.css. -->
+    <div class="card briefing" id="wf-briefing">
+      <div class="briefing-head">
+        <strong class="card-title" data-i18n="workflows.briefing_title">Daily briefing</strong>
+        <button type="button" class="ghost briefing-refresh" id="wf-briefing-refresh"
+                data-i18n="workflows.briefing_refresh">Refresh</button>
+      </div>
+      <div class="summary-bar briefing-stats">
+        <div class="stat" data-stat="followup">
+          <span class="stat-value" id="briefing-followup">…</span>
+          <span class="stat-label" data-i18n="workflows.briefing_followup">Leads to follow up</span>
+        </div>
+        <div class="stat" data-stat="approvals">
+          <span class="stat-value" id="briefing-approvals">…</span>
+          <span class="stat-label" data-i18n="workflows.briefing_approvals">Pending approvals</span>
+        </div>
+        <div class="stat" data-stat="sessions">
+          <span class="stat-value" id="briefing-sessions">…</span>
+          <span class="stat-label" data-i18n="workflows.briefing_sessions">Active sessions</span>
+        </div>
+      </div>
+      <!-- What went wrong, when something did: the numbers keep the value
+           they had, and this line says why they are not newer. -->
+      <p class="briefing-note" id="wf-briefing-note" hidden></p>
+    </div>
+
     <div class="card">
       <strong class="card-title" data-i18n="workflows.catalog_title">The catalog</strong>
       <!-- How many workflows there are, and how many of them in each family.

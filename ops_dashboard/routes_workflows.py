@@ -8,7 +8,9 @@
 * ``POST /api/workflows/check-url`` — the health and the QA of a public
   URL, for the two workflows that talk about a website;
 * ``POST /api/workflows/invoices-csv`` — the rows of the invoices as a
-  file for the spreadsheet, for the workflow of accounting.
+  file for the spreadsheet, for the workflow of accounting;
+* ``GET /api/briefing/daily`` — the numbers of the day (the sessions, the
+  leads and the lessons), for the strip the page shows at the top.
 
 The API is local only, like the rest of the app: a prompt carries the words
 of the person who wrote it, and those do not have to be reachable from
@@ -25,7 +27,7 @@ import functools
 import os
 from collections.abc import Callable
 
-from . import csv_export, url_qa, workflows_catalog
+from . import briefing, csv_export, url_qa, workflows_catalog
 from .i18n import current_locale
 from .routes_learning import PAGE_CSP, _body, _err, _qs, _send_json
 from .routing import router
@@ -106,6 +108,24 @@ def workflows_list(handler) -> None:
         "workflows": [w.to_dict(locale) for w in rows],
         "counts": workflows_catalog.workflow_counts(),
     })
+
+
+@router.get("/api/briefing/daily")
+@_local_only
+def workflows_daily_briefing(handler) -> None:
+    """GET /api/briefing/daily — the numbers of the day, at once.
+
+    The morning brief of the business (the workflow ``morning_briefing``
+    of the catalog), without a model: the counts of the sessions, of the
+    pipeline of the leads and of the lessons, read from the local
+    database. It is instant and it costs nothing, so the page can ask for
+    it every time it is opened.
+
+    The answer is always the same shape, even with an empty database: the
+    numbers are zeros and ``generated_at`` says when they were read. A
+    table that is missing is a zero, never a 500.
+    """
+    _send_json(handler, 200, {"ok": True, **briefing.build_daily_briefing()})
 
 
 @router.post("/api/workflows/<workflow_id>/render")

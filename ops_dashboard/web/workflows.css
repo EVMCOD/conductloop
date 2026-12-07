@@ -36,6 +36,20 @@ a{color:var(--cl-accent-ink)}
 .stat[data-stat="marketing"] .stat-value{color:var(--cl-info)}
 .stat[data-stat="ops"] .stat-value{color:var(--cl-ok)}
 .stat[data-stat="product"] .stat-value{color:var(--cl-warn)}
+/* The briefing of the day: the same counters as the bar above, but only
+   the three that the morning asks for, and a button to read them again.
+   It is the first thing of the page: the numbers before the catalog. */
+.briefing{padding:14px 18px}
+.briefing-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.briefing-stats{margin:8px 0 0}
+.briefing-stats .stat{flex:1 1 120px}
+.stat[data-stat="followup"] .stat-value{color:var(--cl-warn)}
+.stat[data-stat="approvals"] .stat-value{color:var(--cl-accent-ink)}
+.stat[data-stat="sessions"] .stat-value{color:var(--cl-ok)}
+button.briefing-refresh{margin-top:0;padding:4px 14px;font-size:12px}
+/* What went wrong with the briefing: the numbers keep their value, and
+   this line says why they are not newer. */
+.briefing-note{font-size:12px;color:var(--cl-danger);margin:10px 0 0}
 /* The quick filter of the page: the pills and the search narrow the
    catalog that is already loaded (same look as the pills of /leads). */
 .filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0 0}

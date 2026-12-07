@@ -11,9 +11,10 @@ database, then walks the surface of the product the way a browser does:
 
 The pages of the newest features are in the sweep too: the Mini-CRM
 (``/leads``) and the Business Workflows (``/workflows``), with the account of
-the email connector (``/api/email/config``) among the reads. They are the
-surfaces that grew last, so they are the ones nobody opens every day — and
-an open error is an error nobody sees until it happens in front of somebody.
+the email connector (``/api/email/config``) and the briefing of the day
+(``/api/briefing/daily``) among the reads. They are the surfaces that grew
+last, so they are the ones nobody opens every day — and an open error is an
+error nobody sees until it happens in front of somebody.
 
 The unit tests of the app cannot see this class of bug: a page is a file on
 disk and the API is a chain of ``elif``, so an endpoint that is declared but
@@ -52,9 +53,9 @@ PAGES = (
 )
 
 # The core reads of the app: the JSON that every visit of the UI asks for.
-# The Mini-CRM, the email connector and the workflow catalog are in here
-# too: they are pages the person opens, and a page that asks for an answer
-# the server does not give is a broken page.
+# The Mini-CRM, the email connector, the workflow catalog and the briefing
+# of the day are in here too: they are pages the person opens, and a page
+# that asks for an answer the server does not give is a broken page.
 API_ENDPOINTS = (
     "/api/health",
     "/api/sessions",
@@ -64,6 +65,7 @@ API_ENDPOINTS = (
     "/api/leads",
     "/api/email/config",
     "/api/workflows",
+    "/api/briefing/daily",
 )
 
 # What a broken answer looks like in the body of a page: the traceback of the
