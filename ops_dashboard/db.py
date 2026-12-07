@@ -956,15 +956,63 @@ class _Connection(sqlite3.Connection):
             self.close()
 
 
+# How long a connection waits for a competing writer instead of raising
+# "database is locked" — ThreadingHTTPServer serves requests concurrently.
+BUSY_TIMEOUT_MS = 5000
+
+# How long the pragmas that need the lock of the database wait for it. Short
+# on purpose: the journal mode and the sync level are kept in the file and in
+# the connection, so they are set once and the next connection tries again —
+# the app must not look frozen for five seconds because another program holds
+# the database.
+LOCK_PRAGMA_TIMEOUT_MS = 250
+
+
+def _pragma(conn: sqlite3.Connection, statement: str, what: str) -> str:
+    """A pragma that may need the lock of the database, run without crashing.
+
+    The switch to WAL asks for the exclusive lock of the database, and so
+    does the change of the sync level in a database that is not in WAL yet.
+    Another program can hold that lock (a second instance of the app, a
+    backup in progress), and the app must not die of it: the database is
+    perfectly usable in the mode and with the sync level it has, so a
+    refused pragma is a warning and the connection goes on.
+
+    Returns the value of the pragma ("" when it has none, or when it was
+    refused).
+    """
+    try:
+        row = conn.execute(statement).fetchone()
+    except sqlite3.OperationalError:
+        log.warning("could not %s: the database is held by another program",
+                    what, exc_info=True)
+        return ""
+    return str(row[0] or "").lower() if row else ""
+
+
 def get_connection() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, factory=_Connection)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    # Wait up to 5s for a competing writer instead of raising "database is
-    # locked" immediately — ThreadingHTTPServer serves requests concurrently.
-    conn.execute("PRAGMA busy_timeout=5000")
+    # The wait for a competing writer comes first: it is the promise that a
+    # connection waits instead of raising "database is locked".
+    conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+    # The two pragmas below need the lock of the database, so they wait for
+    # it a short while and not the whole busy timeout.
+    conn.execute(f"PRAGMA busy_timeout={LOCK_PRAGMA_TIMEOUT_MS}")
+    mode = _pragma(conn, "PRAGMA journal_mode=WAL",
+                   "switch the database to the wal journal mode")
+    if mode and mode != "wal":
+        # WAL could not be enabled (a filesystem without shared memory, for
+        # instance). The app still works, but readers and writers take turns
+        # instead of running at the same time.
+        log.warning("the database is in %s journal mode, not wal", mode)
+    # The sync level: in a database that is not in WAL yet, changing it asks
+    # for the same lock. A refused change leaves the connection with the sync
+    # level it has (the safe one), which is slower and never wrong.
+    _pragma(conn, "PRAGMA synchronous=NORMAL", "set the sync level of the database")
+    # From here on the connection waits the whole busy timeout for a writer.
+    conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
     # Audit 2026-06-23: SQLite defaults foreign_keys to OFF per-connection.
     # Schema declares 12 FKs but they were silently ignored, allowing orphans.
     # This single line activates them across the whole app.
