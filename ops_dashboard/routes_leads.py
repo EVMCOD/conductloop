@@ -13,8 +13,14 @@ The API:
   spreadsheet (with the same ``?status=`` and ``?q=``);
 * ``GET /api/leads/<id>`` — one lead (404 when there is none);
 * ``POST /api/leads`` — capture a lead (the name is required);
-* ``PATCH /api/leads/<id>`` — change a lead, or move it along the workflow;
+* ``PATCH /api/leads/<id>`` — change a lead: the draft (its subject and its
+  body) or its place in the workflow;
 * ``DELETE /api/leads/<id>`` — remove it.
+
+The ``?status=`` of the list is a state of the workflow, and one question
+about it: ``needs_followup`` asks for the leads that were sent and have
+waited more than three days for an answer. The page asks the same question
+of the rows it has already loaded, so the file and the screen agree.
 
 The page (``/leads``) ships no inline code: the script is ``leads.js`` and
 the styles are ``leads.css``, so it is served with the strict policy of the
@@ -69,6 +75,31 @@ def _text(value: object) -> str:
     return ""
 
 
+def _lead_rows(handler, qs) -> list[dict] | None:
+    """The rows of the list the page asks for.
+
+    ``?status=`` narrows the list to one state of the workflow and ``?q=``
+    searches the name, the company, the email, the site, the fit and the
+    notes. The quick filter of the page asks a question instead of a state
+    (``?status=needs_followup``): the leads that were sent and have waited
+    more than three days for an answer.
+
+    Returns None when the answer has already been sent (a filter that is
+    not one of them): the caller only has to stop.
+    """
+    status = (qs.get("status") or [None])[0]
+    q = (qs.get("q") or [None])[0]
+    if status and status not in LEAD_STATUSES and status != db_leads.FOLLOWUP_FILTER:
+        _err(handler, 400, "bad_status",
+             f"status must be one of {', '.join(LEAD_STATUSES)} or {db_leads.FOLLOWUP_FILTER}")
+        return None
+    if status == db_leads.FOLLOWUP_FILTER:
+        # The question of the quick filter: the sent ones nobody answered.
+        return db_leads.list_leads(status="sent", q=(q or "").strip() or None,
+                                   followup_days=db_leads.FOLLOWUP_DAYS)
+    return db_leads.list_leads(status=status or None, q=(q or "").strip() or None)
+
+
 # ── the API ────────────────────────────────────────────────────────────────
 
 @router.get("/api/leads")
@@ -81,14 +112,12 @@ def leads_list(handler) -> None:
     notes. The counts are of every lead there is: they are the summary of
     the page, the list below is what was asked for.
     """
-    qs = _qs(handler)
-    status = (qs.get("status") or [None])[0]
-    q = (qs.get("q") or [None])[0]
-    if status and status not in LEAD_STATUSES:
-        _err(handler, 400, "bad_status", f"status must be one of {', '.join(LEAD_STATUSES)}")
+    rows = _lead_rows(handler, _qs(handler))
+    if rows is None:
         return
-    rows = db_leads.list_leads(status=status or None, q=(q or "").strip() or None)
-    _send_json(handler, 200, {"ok": True, "leads": rows, "counts": db_leads.lead_counts()})
+    _send_json(handler, 200, {"ok": True, "leads": rows,
+                               "counts": db_leads.lead_counts(),
+                               "followup_days": db_leads.FOLLOWUP_DAYS})
 
 
 @router.get("/api/leads/export.csv")
@@ -109,13 +138,9 @@ def leads_export_csv(handler) -> None:
     registry answers with the first route that matches, and ``export.csv``
     would fit the pattern of an id.
     """
-    qs = _qs(handler)
-    status = (qs.get("status") or [None])[0]
-    q = (qs.get("q") or [None])[0]
-    if status and status not in LEAD_STATUSES:
-        _err(handler, 400, "bad_status", f"status must be one of {', '.join(LEAD_STATUSES)}")
+    rows = _lead_rows(handler, _qs(handler))
+    if rows is None:
         return
-    rows = db_leads.list_leads(status=status or None, q=(q or "").strip() or None)
     handler._send(200, csv_export.leads_to_csv(rows), "text/csv; charset=utf-8",
                   {"Content-Disposition": 'attachment; filename="leads.csv"'})
 

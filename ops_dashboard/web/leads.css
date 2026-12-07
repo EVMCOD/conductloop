@@ -61,6 +61,9 @@ a{color:var(--cl-accent-ink)}
 .lead-meta{font-size:12px;color:var(--cl-ink-muted);margin-top:2px;word-break:break-word}
 .lead-fit{font-size:12px;color:var(--cl-ink-soft);margin-top:4px}
 .lead-draft{font-size:12px;color:var(--cl-ink-muted);margin-top:4px;font-style:italic}
+/* The lead that waits for an answer: the page says how long it waits, so
+   the row says why it is in the list. */
+.lead-waiting{font-size:12px;color:var(--cl-warn);margin-top:4px}
 .lead-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none;max-width:46%}
 /* The state of the lead, so the pill that filters by it means something to
    the eye and not only to the filter. */
@@ -87,3 +90,15 @@ button.send{background:var(--cl-accent);color:#fff}
 .email-connection .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .email-connection .row button{margin-top:14px}
 .email-connection .row button.ghost{color:var(--cl-ink)}
+/* The editor of a draft: a sheet over the page, so the list behind it
+   stays where it was. The strict policy of the server (style-src 'self')
+   allows no inline style: the look of the sheet lives here. */
+.draft-modal{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:16px;background:var(--cl-scrim)}
+.draft-box{width:min(560px,100%);max-height:min(86vh,720px);overflow-y:auto;background:var(--cl-bg-soft);border:1px solid var(--cl-border);border-radius:14px;padding:18px;box-shadow:var(--cl-shadow-3)}
+.draft-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.draft-title{font-size:15px;margin:0}
+.draft-close{margin-top:0;background:transparent;border:0;color:var(--cl-ink-muted);font-size:18px;line-height:1;padding:4px 8px;border-radius:8px;cursor:pointer}
+.draft-close:hover{background:var(--cl-bg-3);color:var(--cl-ink)}
+.draft-who{margin:0}
+.draft-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.draft-actions button{margin-top:0}

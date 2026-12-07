@@ -60,6 +60,9 @@
         <button type="button" class="filter" data-filter="draft_ready" aria-pressed="false" data-i18n="leads.filter_draft_ready">Draft ready</button>
         <button type="button" class="filter" data-filter="approved" aria-pressed="false" data-i18n="leads.filter_approved">Approved</button>
         <button type="button" class="filter" data-filter="sent" aria-pressed="false" data-i18n="leads.filter_sent">Sent</button>
+        <button type="button" class="filter" data-filter="needs_followup" aria-pressed="false"
+                data-i18n="leads.filter_needs_followup"
+                data-i18n-title="leads.filter_needs_followup_title">Needs follow-up (&gt;3d)</button>
         <button type="button" class="filter" data-filter="replied" aria-pressed="false" data-i18n="leads.filter_replied">Replied</button>
         <button type="button" class="filter" data-filter="dismissed" aria-pressed="false" data-i18n="leads.filter_dismissed">Dismissed</button>
         <input type="search" id="lead-search" class="lead-search" autocomplete="off"
@@ -146,6 +149,31 @@
         </div>
         <div class="hint" data-i18n="leads.email_hint">The password is kept in the system keychain and never shown again. The test saves what is in the form first.</div>
       </details>
+    </div>
+  </div>
+
+  <!-- The editor of a draft: the subject and the body of the message of
+       one lead, before it is approved and sent. It is a sheet over the
+       page, and nothing goes out while it is open. -->
+  <div class="draft-modal" id="draft-modal" role="dialog" aria-modal="true"
+       aria-labelledby="draft-modal-title" hidden>
+    <div class="draft-box">
+      <div class="draft-head">
+        <h2 class="draft-title" id="draft-modal-title" data-i18n="leads.draft_editor_title">Edit draft</h2>
+        <button type="button" class="draft-close" id="draft-modal-close"
+                data-i18n-title="leads.draft_editor_close"
+                data-i18n-label="leads.draft_editor_close">×</button>
+      </div>
+      <p class="hint draft-who" id="draft-modal-who"></p>
+      <label data-i18n="leads.draft_subject">Draft subject</label>
+      <input id="draft-modal-subject" autocomplete="off" data-i18n-ph="leads.draft_subject_ph" />
+      <label data-i18n="leads.draft_body">Draft body</label>
+      <textarea id="draft-modal-body" rows="7" data-i18n-ph="leads.draft_body_ph"></textarea>
+      <p class="hint" data-i18n="leads.draft_editor_hint">Nothing is sent: the draft waits here until you approve it.</p>
+      <div class="draft-actions">
+        <button type="button" id="draft-modal-save" data-i18n="leads.draft_save">Save draft</button>
+        <button type="button" class="ghost" id="draft-modal-cancel" data-i18n="leads.draft_cancel">Cancel</button>
+      </div>
     </div>
   </div>
 </body>

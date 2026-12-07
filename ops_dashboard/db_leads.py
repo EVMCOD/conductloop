@@ -15,9 +15,10 @@ and never as text inside the SQL, so nothing a person types can become part
 of a query.
 
 The helpers are the whole life cycle of a row: ``create_lead`` captures it,
-``list_leads`` shows it (filtered by state and searched by text), ``get_lead``
-reads one, ``update_lead`` moves it along the workflow, ``delete_lead``
-removes it and ``lead_counts`` gives the numbers the page shows.
+``list_leads`` shows it (filtered by state, searched by text and narrowed to
+the ones that need a follow-up), ``get_lead`` reads one, ``update_lead`` moves
+it along the workflow, ``delete_lead`` removes it and ``lead_counts`` gives the
+numbers the page shows.
 
 Split out of ``db.py``. ``db.py`` re-exports the names, so a caller that
 reaches for ``db.list_leads`` keeps working.
@@ -30,6 +31,15 @@ from contextlib import AbstractContextManager
 
 # The states a lead walks through: the five of the workflow and the way out.
 STATUSES: tuple[str, ...] = ("new", "draft_ready", "approved", "sent", "replied", "dismissed")
+
+# The question the quick filter of the page asks: the leads that were sent
+# and have waited for an answer. It is not a state of the workflow — it is
+# a filter over the state "sent", and the page asks the same question of
+# the rows it has already loaded.
+FOLLOWUP_FILTER = "needs_followup"
+
+# How many days a sent lead waits before it needs a follow-up.
+FOLLOWUP_DAYS = 3
 
 # The columns a caller may write. Anything else is ignored, so a key that is
 # not a column of the table never reaches the SQL.
@@ -76,11 +86,15 @@ def _check_status(status: str) -> str:
     return status
 
 
-def list_leads(*, status: str | None = None, q: str | None = None, limit: int = 200) -> list[dict]:
+def list_leads(*, status: str | None = None, q: str | None = None, limit: int = 200,
+               followup_days: int | None = None) -> list[dict]:
     """The leads of the CRM, newest first.
 
     ``status`` narrows the list to one state of the workflow; ``q`` searches
     the name, the company, the email, the site, the fit and the notes.
+    ``followup_days`` asks the question of the quick filter: the leads that
+    have not been touched for that many days (with ``status="sent"``, the
+    ones that were sent and got no answer).
     """
     sql = "SELECT * FROM leads"
     clauses: list[str] = []
@@ -88,6 +102,9 @@ def list_leads(*, status: str | None = None, q: str | None = None, limit: int = 
     if status:
         clauses.append("status = ?")
         params.append(status)
+    if followup_days is not None:
+        clauses.append("updated_at <= ?")
+        params.append(_now() - int(followup_days) * 86400)
     if q:
         pattern = _like(q.strip())
         clauses.append(

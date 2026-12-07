@@ -88,16 +88,55 @@ let listFailed = false;
 //
 // The pills, in the order they are shown (and the only filters the page
 // knows: a pill with any other name does nothing):
-//   all         — every lead.
-//   new         — the ones just captured.
-//   draft_ready — the ones whose outreach is written and waits.
-//   approved    — the ones the owner said yes to.
-//   sent        — the ones the outreach went out to.
-//   replied     — the ones that answered.
-//   dismissed   — the ones that were written off.
-const FILTERS = ['all', 'new', 'draft_ready', 'approved', 'sent', 'replied', 'dismissed'];
+//   all            — every lead.
+//   new            — the ones just captured.
+//   draft_ready    — the ones whose outreach is written and waits.
+//   approved       — the ones the owner said yes to.
+//   sent           — the ones the outreach went out to.
+//   needs_followup — the sent ones nobody answered for a while (a
+//                    question, not a state: see needsFollowup below).
+//   replied        — the ones that answered.
+//   dismissed      — the ones that were written off.
+const FILTERS = ['all', 'new', 'draft_ready', 'approved', 'sent', 'needs_followup', 'replied', 'dismissed'];
 // What the person chose: the pill and what was typed.
 const FILTER = { pill: 'all', query: '' };
+
+// How many days a sent lead waits before it needs a follow-up. The server
+// says it (it filters the export of the list with the same number); the
+// page falls back to three days when the answer does not carry it.
+const FOLLOWUP_DAYS = 3;
+let followupDays = FOLLOWUP_DAYS;
+
+// Take the number the server sent. A number that is not one is ignored:
+// the page keeps the three days it knows.
+function setFollowupDays(days) {
+  const value = Number(days);
+  if (value > 0) followupDays = value;
+}
+
+// The moment of the last change of a lead, in milliseconds. The server
+// writes the seconds of its clock (updated_at).
+function updatedMs(lead) {
+  const seconds = Number((lead && lead.updated_at) || 0);
+  return seconds > 0 ? seconds * 1000 : 0;
+}
+
+// The days a lead has been waiting since the last change.
+function waitingDays(lead) {
+  const ms = updatedMs(lead);
+  if (!ms) return 0;
+  const days = Math.floor((Date.now() - ms) / 86400000);
+  return days > 0 ? days : 0;
+}
+
+// Does this lead need a follow-up? A sent lead that has waited longer
+// than the server says (three days by default).
+function needsFollowup(lead) {
+  if (String((lead && lead.status) || '') !== 'sent') return false;
+  const ms = updatedMs(lead);
+  if (!ms) return false;
+  return (Date.now() - ms) > followupDays * 86400000;
+}
 
 // What the search looks at: the things that tell one prospect from another —
 // the name, the company, the email, the site, the fit and the notes. The
@@ -112,7 +151,12 @@ function leadMatches(lead, q) {
 // what was typed. The order is the one the server sent.
 function visibleLeads() {
   let list = leads.slice();
-  if (FILTER.pill !== 'all') list = list.filter(l => String(l.status || '') === FILTER.pill);
+  if (FILTER.pill === 'needs_followup') {
+    // The question of the quick filter: the sent ones nobody answered.
+    list = list.filter(l => needsFollowup(l));
+  } else if (FILTER.pill !== 'all') {
+    list = list.filter(l => String(l.status || '') === FILTER.pill);
+  }
   const q = (FILTER.query || '').trim().toLowerCase();
   if (q) list = list.filter(l => leadMatches(l, q));
   return list;
@@ -184,18 +228,29 @@ function renderList(){
     const fit = l.icp_fit ? '<div class="lead-fit">'+esc(l.icp_fit)+'</div>' : '';
     const draft = l.draft_subject ? '<div class="lead-draft">'+esc(l.draft_subject)+'</div>' : '';
     const tag = '<span class="pill state">'+esc(statusWord(l.status))+'</span>';
-    // The actions of a lead, one click each: send the draft (only when the
-    // draft is written and the owner approved it), approve it, write it
-    // off, or remove it.
+    // The lead that waits for an answer: the page says how long it has
+    // been waiting, so the row says why it is in the list.
+    const waiting = needsFollowup(l)
+      ? '<div class="lead-waiting">'+esc(t('leads.followup_wait', {days: String(waitingDays(l))}))+'</div>'
+      : '';
+    // The actions of a lead, one click each: edit the draft, send it (only
+    // when the draft is written and the owner approved it), approve it,
+    // mark that the prospect answered, write it off, or remove it.
     const send = canSend(l)
       ? '<button type="button" class="send" data-action="send" data-id="'+esc(String(l.id))+'">'+esc(t('leads.send'))+'</button>'
       : '';
+    // The answer of the prospect: only a sent lead can have one.
+    const replied = String(l.status || '') === 'sent'
+      ? '<button type="button" class="ok" data-action="replied" data-id="'+esc(String(l.id))+'">'+esc(t('leads.mark_replied'))+'</button>'
+      : '';
     const actions = '<div class="lead-actions">'+send+
+      '<button type="button" class="ghost" data-action="edit" data-id="'+esc(String(l.id))+'">'+esc(t('leads.edit_draft'))+'</button>'+
       '<button type="button" class="ok" data-action="approve" data-id="'+esc(String(l.id))+'">'+esc(t('leads.approve'))+'</button>'+
+      replied+
       '<button type="button" class="ghost" data-action="dismiss" data-id="'+esc(String(l.id))+'">'+esc(t('leads.dismiss'))+'</button>'+
       '<button type="button" class="danger" data-action="delete" data-id="'+esc(String(l.id))+'">'+esc(t('leads.delete'))+'</button>'+
       '</div>';
-    return '<div class="lead">'+who+'<div class="lead-side">'+tag+fit+draft+actions+'</div></div>';
+    return '<div class="lead">'+who+'<div class="lead-side">'+tag+fit+draft+waiting+actions+'</div></div>';
   }).join('')
     : '<span class="hint">'+esc(t('leads.no_leads'))+'</span>';
   // Two different "there is nothing here": no lead at all, or one that the
@@ -209,6 +264,9 @@ async function load(){
     const d = await api('/api/leads');
     leads = (d && d.leads) || [];
     listFailed = false;
+    // The server says how long a sent lead waits before it needs a
+    // follow-up: the page filters with the same number.
+    setFollowupDays(d && d.followup_days);
   }catch(e){
     leads = [];
     listFailed = true;
@@ -220,14 +278,20 @@ async function load(){
 }
 
 // ---- The actions of a lead ----
-// Send posts the draft of the lead, approve moves it to "approved", dismiss
-// writes it off ("dismissed") and delete removes it. Every one of them is a
-// write to the server: a row that is not there any more is a 404, and the
-// page says so.
+// Send posts the draft of the lead, approve moves it to "approved", mark
+// replied says that the prospect answered, dismiss writes it off
+// ("dismissed") and delete removes it. Every one of them is a write to the
+// server: a row that is not there any more is a 404, and the page says so.
 async function act(btn){
   const action = btn.getAttribute('data-action');
   const id = btn.getAttribute('data-id');
   if (!action || !id) return;
+  // The editor of the draft is a sheet over the page: it opens and waits,
+  // it writes nothing by itself.
+  if (action === 'edit') {
+    openDraftEditor(id);
+    return;
+  }
   btn.disabled = true;
   try{
     if (action === 'delete') {
@@ -239,13 +303,16 @@ async function act(btn){
       const data = await apiWithReason('/api/leads/'+encodeURIComponent(id)+'/send', {method: 'POST'});
       notify(t('leads.sent', {sent: String((data && data.sent_today) || 0)}));
     } else {
-      const status = action === 'approve' ? 'approved' : 'dismissed';
+      // The three moves of the workflow that are a change of state: the
+      // approval, the answer of the prospect and the write-off.
+      const states = {approve: 'approved', replied: 'replied', dismiss: 'dismissed'};
+      const words = {approve: 'leads.approved', replied: 'leads.replied', dismiss: 'leads.dismissed'};
       await api('/api/leads/'+encodeURIComponent(id), {
         method: 'PATCH',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({status: status})
+        body: JSON.stringify({status: states[action] || 'dismissed'})
       });
-      notify(action === 'approve' ? t('leads.approved') : t('leads.dismissed'));
+      notify(t(words[action] || 'leads.dismissed'));
     }
     await load();
     await loadEmailConfig();
@@ -257,6 +324,93 @@ async function act(btn){
   }
 }
 
+// ---- The editor of a draft ----
+// The draft of a lead can be written before it is sent: the sheet below
+// opens with the subject and the body of the message, and saves them with
+// a PATCH. Nothing goes out while it is open — the draft still waits for
+// the approval of the owner.
+let draftLeadId = null;
+
+// The sheet of the editor (it is in the page, hidden until it opens).
+function draftModal(){
+  return document.getElementById('draft-modal');
+}
+
+// Open the editor of the draft of one lead: the subject and the body of
+// the message are put in the fields, so the person edits what is there.
+function openDraftEditor(id){
+  const lead = leads.find(l => String(l.id) === String(id));
+  if(!lead) return;
+  draftLeadId = String(id);
+  const subject = document.getElementById('draft-modal-subject');
+  const body = document.getElementById('draft-modal-body');
+  const who = document.getElementById('draft-modal-who');
+  if(subject) subject.value = String(lead.draft_subject || '');
+  if(body) body.value = String(lead.draft_body || '');
+  if(who) who.textContent = String(lead.name || '');
+  const modal = draftModal();
+  if(modal) modal.hidden = false;
+  if(subject) subject.focus();
+}
+
+// Close the editor without saving: the draft stays as it was.
+function closeDraftEditor(){
+  draftLeadId = null;
+  const modal = draftModal();
+  if(modal) modal.hidden = true;
+}
+
+// Save the draft: the subject and the body go to the server, and the list
+// is read again so the card shows what was written.
+async function saveDraft(){
+  const btn = document.getElementById('draft-modal-save');
+  if(btn) btn.disabled = true;
+  try{
+    const id = draftLeadId;
+    if(!id) return;
+    const subject = document.getElementById('draft-modal-subject');
+    const body = document.getElementById('draft-modal-body');
+    await api('/api/leads/'+encodeURIComponent(id), {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        draft_subject: subject ? subject.value : '',
+        draft_body: body ? body.value : ''
+      })
+    });
+    closeDraftEditor();
+    await load();
+    notify(t('leads.draft_saved'));
+  }catch(e){
+    notifyError(t('leads.error', {msg: e.message}));
+  }finally{
+    // The button never stays stuck, whatever happened.
+    if(btn) btn.disabled = false;
+  }
+}
+
+// The sheet of the editor: the three ways out of it.
+document.getElementById('draft-modal-close').addEventListener('click', () => {
+  closeDraftEditor();
+});
+document.getElementById('draft-modal-cancel').addEventListener('click', () => {
+  closeDraftEditor();
+});
+document.getElementById('draft-modal-save').addEventListener('click', () => {
+  saveDraft();
+});
+// The dark space around the sheet: a click there closes it too.
+const draftSheet = draftModal();
+if(draftSheet) draftSheet.addEventListener('click', (ev) => {
+  if(ev.target === draftSheet) closeDraftEditor();
+});
+// Escape closes the sheet: the way out for the people who type.
+document.addEventListener('keydown', (ev) => {
+  if(ev.key !== 'Escape') return;
+  const modal = draftModal();
+  if(modal && !modal.hidden) closeDraftEditor();
+});
+
 // The pills of the page: they narrow the list that is already loaded. No
 // request, no scroll between dozens of leads to find the one to approve.
 document.getElementById('lead-filters').addEventListener('click', (ev) => {
@@ -267,8 +421,7 @@ document.getElementById('lead-filters').addEventListener('click', (ev) => {
   if(FILTERS.indexOf(pill) < 0) return;   // a pill we do not know
   FILTER.pill = pill;
   renderList();
-});
-// The quick search, next to the pills: it narrows the same list as the
+});// The quick search, next to the pills: it narrows the same list as the
 // person types (name, company, email, site, fit or notes), and it combines
 // with the chosen pill — both have to match. Nothing is asked to the server.
 document.getElementById('lead-search').addEventListener('input', (ev) => {
@@ -299,6 +452,8 @@ document.getElementById('reset-filters').addEventListener('click', () => {
 // whose name is a formula travels as the text it is.
 function exportUrl(){
   const params = new URLSearchParams();
+  // The pill travels with the request: the server knows the question of
+  // the quick filter too, so the file has the rows the screen has.
   if(FILTER.pill && FILTER.pill !== 'all') params.set('status', FILTER.pill);
   const q = (FILTER.query || '').trim();
   if(q) params.set('q', q);
