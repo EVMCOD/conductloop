@@ -203,6 +203,9 @@ function openDrawer(workflow) {
   document.getElementById('wf-drawer-cat').textContent = categoryWord(workflow.category);
   document.getElementById('wf-drawer-desc').textContent = localized(workflow, 'description');
   buildForm(workflow);
+  // The live tools of this workflow (the check of a website, the preview
+  // of the inbox): the ones it has, and only those.
+  prepareLive(workflow);
   const error = document.getElementById('wf-error');
   error.hidden = true;
   error.textContent = '';
@@ -227,6 +230,11 @@ function openDrawer(workflow) {
 function closeDrawer() {
   document.getElementById('wf-drawer').hidden = true;
   current = null;
+  // The live panel goes away with the drawer: its answer belonged to the
+  // workflow that was open.
+  liveState = null;
+  const panel = document.getElementById('wf-live');
+  if (panel) panel.hidden = true;
 }
 
 // The words of the drawer in the new language: the fields keep what the
@@ -247,6 +255,8 @@ function relabelDrawer() {
     const control = document.getElementById(forId);
     if (control) control.placeholder = localized(field, 'placeholder');
   });
+  // The report of the live panel is painted again with the new words.
+  renderLive();
 }
 
 // The fields of the form, as the server wants them.
@@ -323,6 +333,267 @@ function selectPrompt() {
     if (sel) { sel.removeAllRanges(); sel.addRange(range); }
     pre.focus();
   } catch (e) { /* the browser does not let us: the text is still there */ }
+}
+
+// ---- The live tools of the drawer ----
+// Two of the workflows of the catalog need something that the prompt
+// cannot know: how the website answers right now (the health of the
+// page) and what is in the inbox (the messages to triage). The local
+// server has both, and neither of them asks a model: they are instant
+// and they cost nothing.
+//
+// The tools are written here and not in the page: which ones a workflow
+// has depends on the workflow, and the drawer is built by this script.
+const LIVE_CHECK_WORKFLOWS = ['uptime_monitor', 'website_qa_audit'];
+const LIVE_INBOX_WORKFLOWS = ['email_triage'];
+// The last answer of the panel. It is kept so the panel can be painted
+// again when the language changes: the words are in the dictionary, the
+// data of the report is not.
+let liveState = null;
+
+// Which live tool a workflow has: the check of a URL, the preview of the
+// inbox, or none.
+function liveTool(workflow) {
+  const id = String((workflow && workflow.id) || '');
+  if (LIVE_CHECK_WORKFLOWS.indexOf(id) >= 0) return 'check';
+  if (LIVE_INBOX_WORKFLOWS.indexOf(id) >= 0) return 'inbox';
+  return '';
+}
+
+// The word of a key that is built while the page runs (the code of a
+// warning, the code of an error, the bucket of a message): the one of the
+// dictionary when it is there, the text of the server when it is not.
+function wordOf(key, vars, fallback) {
+  const word = t(key, vars);
+  return word === key ? String(fallback == null ? '' : fallback) : word;
+}
+
+// The address to check: the first URL of the fields of the workflow, when
+// one of them has it. The check is free, so guessing it saves a paste.
+const URL_IN_TEXT = /https?:\/\/[^\s"'<>,]+/i;
+function guessUrl(workflow) {
+  const values = formValues(workflow || {});
+  const names = Object.keys(values);
+  for (let i = 0; i < names.length; i++) {
+    const found = String(values[names[i]] || '').match(URL_IN_TEXT);
+    if (found) return found[0];
+  }
+  return '';
+}
+
+// Show the tools of a workflow in the drawer, and hide the ones it does
+// not have. The result of the last run is thrown away: it belonged to the
+// workflow that was open before.
+function prepareLive(workflow) {
+  const panel = document.getElementById('wf-live');
+  if (!panel) return;
+  const tool = liveTool(workflow);
+  liveState = null;
+  panel.hidden = !tool;
+  const urlBox = document.getElementById('wf-live-url-box');
+  const checkBtn = document.getElementById('wf-live-check');
+  const inboxBtn = document.getElementById('wf-live-inbox');
+  if (urlBox) urlBox.hidden = tool !== 'check';
+  if (checkBtn) checkBtn.hidden = tool !== 'check';
+  if (inboxBtn) inboxBtn.hidden = tool !== 'inbox';
+  const field = document.getElementById('wf-live-url');
+  if (field) field.value = tool === 'check' ? guessUrl(workflow) : '';
+  renderLive();
+}
+
+// The live check of a URL: one request to the local server and one report
+// on the screen. The server never raises — a site that does not answer
+// comes back as a report that says so, and that report is what the panel
+// shows.
+async function runLiveCheck(btn) {
+  const field = document.getElementById('wf-live-url');
+  const url = field ? String(field.value || '').trim() : '';
+  if (!url) {
+    liveState = {kind: 'check', error: t('workflows.live_url_missing')};
+    renderLive();
+    return;
+  }
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = t('workflows.live_checking');
+  try {
+    const report = await api('/api/workflows/check-url', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({url: url})
+    });
+    liveState = {kind: 'check', report: report};
+  } catch (e) {
+    // The body of the answer is kept on the error: a report that says the
+    // site did not answer is a result, not a failure of the page.
+    const payload = e.payload || null;
+    liveState = {
+      kind: 'check',
+      failed: true,
+      report: (payload && payload.ok === false) ? payload : null,
+      error: e.message
+    };
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+  renderLive();
+}
+
+// The preview of the inbox: the newest messages, with the bucket of the
+// triage in front of every one of them. The account may not be connected
+// yet: then the panel says so and sends the person to the page where the
+// connection is made.
+async function previewInbox(btn) {
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = t('workflows.live_inbox_loading');
+  try {
+    const data = await api('/api/email/inbox?limit=10');
+    liveState = {kind: 'inbox', data: data};
+  } catch (e) {
+    const payload = e.payload || {};
+    liveState = {
+      kind: 'inbox',
+      failed: true,
+      error: String(payload.error || ''),
+      message: String(payload.message || e.message || '')
+    };
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+  renderLive();
+}
+
+// Paint the last answer of the panel. The words come from the dictionary
+// every time, so the panel speaks the language of the person even after
+// the language changed.
+function renderLive() {
+  const box = document.getElementById('wf-live-result');
+  if (!box) return;
+  if (!liveState) {
+    box.innerHTML = '';
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML = liveState.kind === 'inbox' ? inboxHtml(liveState) : checkHtml(liveState);
+}
+
+// The report of the check: the status of the answer, the time it took,
+// the title of the page and what is wrong with it.
+function checkHtml(state) {
+  const report = state.report;
+  if (!report) {
+    // Nothing was checked: the address was missing, or the request could
+    // not be made. The sentence of the dictionary says which.
+    return '<p class="wf-live-error">' + esc(String(state.error || '')) + '</p>';
+  }
+  if (report.ok !== true) {
+    // The report of a site that did not answer: the reason is in the
+    // dictionary, and the words of the server are the backup.
+    const code = String(report.error || '');
+    const reason = wordOf('workflows.live_err_' + code, null,
+                          report.message || state.error || '');
+    return '<p class="wf-live-error">' +
+      esc(t('workflows.live_check_failed', {msg: reason})) + '</p>';
+  }
+  const warnings = Array.isArray(report.warnings) ? report.warnings : [];
+  let html = '<div class="wf-live-stats">' +
+    '<div class="wf-live-stat"><b>' + esc(String(report.status_code || '')) + '</b>' +
+      '<span>' + esc(t('workflows.live_status')) + '</span></div>' +
+    '<div class="wf-live-stat"><b>' + esc(String(report.latency_ms || '')) + ' ms</b>' +
+      '<span>' + esc(t('workflows.live_latency')) + '</span></div>' +
+    '</div>';
+  const title = String(report.title || '');
+  if (title) html += '<p class="wf-live-page-title">' + esc(title) + '</p>';
+  if (warnings.length) {
+    html += '<p class="wf-live-sub">' + esc(t('workflows.live_warnings')) + '</p>' +
+            '<ul class="wf-live-warnings">';
+    for (let i = 0; i < warnings.length; i++) {
+      html += '<li>' + esc(warningText(warnings[i], report)) + '</li>';
+    }
+    html += '</ul>';
+  } else {
+    html += '<p class="wf-live-ok">' + esc(t('workflows.live_no_warnings')) + '</p>';
+  }
+  return html;
+}
+
+// The words of a warning of the report: the ones of the dictionary when
+// they are there, the words of the server otherwise.
+function warningText(warning, report) {
+  const code = String((warning && warning.code) || '');
+  const vars = {
+    ms: String((report && report.latency_ms) || ''),
+    status: String((report && report.status_code) || '')
+  };
+  return wordOf('workflows.live_warn_' + code, vars, (warning && warning.message) || '');
+}
+
+// The messages of the inbox: the bucket of the triage in front of every
+// one of them, with the sender, the subject and the first lines.
+function inboxHtml(state) {
+  if (state.failed) {
+    // The account is not connected yet: the person has to do it in the
+    // page of the email connection, and the panel says so.
+    if (state.error === 'not_configured' || state.error === 'no_password') {
+      return '<p class="wf-live-error">' + esc(t('workflows.live_inbox_not_configured')) + '</p>' +
+             '<p class="wf-live-note"><a class="wf-live-link" href="/leads">' +
+             esc(t('workflows.live_inbox_configure')) + '</a></p>';
+    }
+    return '<p class="wf-live-error">' +
+      esc(t('workflows.live_inbox_failed', {msg: state.message})) + '</p>';
+  }
+  const data = state.data || {};
+  const messages = Array.isArray(data.messages) ? data.messages : [];
+  if (!messages.length) {
+    return '<p class="wf-live-note">' + esc(t('workflows.live_inbox_empty')) + '</p>';
+  }
+  let html = '<div class="wf-live-counts">' + countBadges(data.counts || {}) + '</div>' +
+             '<ul class="wf-live-messages">';
+  for (let i = 0; i < messages.length; i++) {
+    html += messageHtml(messages[i]);
+  }
+  return html + '</ul>';
+}
+
+// The counters of the buckets: how many messages of every kind the
+// preview found.
+function countBadges(counts) {
+  const order = ['urgent', 'client', 'invoice', 'noise'];
+  let html = '';
+  for (let i = 0; i < order.length; i++) {
+    const number = Number((counts || {})[order[i]] || 0);
+    if (!number) continue;
+    html += '<span class="wf-live-badge" data-cat="' + esc(order[i]) + '">' +
+      esc(badgeWord(order[i])) + ' ' + esc(String(number)) + '</span>';
+  }
+  return html;
+}
+
+// The word of a bucket of the triage, in the language of the person.
+function badgeWord(category) {
+  return wordOf('workflows.live_cat_' + category, null, category);
+}
+
+// One message of the inbox: its bucket, its subject, who sent it and the
+// first lines of the body.
+function messageHtml(message) {
+  const m = message || {};
+  const category = String(m.category || 'noise');
+  const subject = String(m.subject || '').trim() || t('workflows.live_no_subject');
+  const sender = String(m.sender || m.from || '').trim();
+  return '<li class="wf-live-message">' +
+    '<div class="wf-live-message-top">' +
+      '<span class="wf-live-badge" data-cat="' + esc(category) + '">' +
+        esc(badgeWord(category)) + '</span>' +
+      '<span class="wf-live-subject">' + esc(subject) + '</span>' +
+    '</div>' +
+    '<div class="wf-live-from">' + esc(sender) + '</div>' +
+    '<div class="wf-live-snippet">' + esc(String(m.snippet || '')) + '</div>' +
+  '</li>';
 }
 
 // ---- The list of the server ----
@@ -454,6 +725,15 @@ document.getElementById('wf-render').addEventListener('click', (ev) => {
 });
 document.getElementById('wf-copy').addEventListener('click', () => {
   copyPrompt();
+});
+// The two live tools of the drawer: the check of a website and the preview
+// of the inbox. Both ask the local server, and both come back with the
+// button usable again.
+document.getElementById('wf-live-check').addEventListener('click', (ev) => {
+  runLiveCheck(ev.currentTarget);
+});
+document.getElementById('wf-live-inbox').addEventListener('click', (ev) => {
+  previewInbox(ev.currentTarget);
 });
 document.getElementById('wf-close').addEventListener('click', () => {
   closeDrawer();

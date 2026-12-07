@@ -124,6 +124,25 @@
         <a class="wf-link" id="wf-open-target" href="/leads" hidden data-i18n="workflows.open_leads">Open Leads</a>
       </div>
       <p class="wf-error" id="wf-error" hidden></p>
+      <!-- The live tools of the drawer: the check of a website (for the
+           two workflows that talk about one) and the preview of the
+           inbox (for the one that triages the mail). They ask the local
+           server, not a model: they are instant and free. The panel is
+           hidden until a workflow that has one of them is opened, and
+           workflows.js writes what it finds there. -->
+      <section class="wf-live" id="wf-live" hidden>
+        <h3 class="wf-live-title" data-i18n="workflows.live_title">Live tools</h3>
+        <div class="wf-live-url" id="wf-live-url-box" hidden>
+          <label for="wf-live-url" data-i18n="workflows.live_url_label">The address to check</label>
+          <input type="text" id="wf-live-url" class="wf-control" autocomplete="off" spellcheck="false"
+                 placeholder="https://example.com" data-i18n-ph="workflows.live_url_ph" />
+        </div>
+        <div class="wf-live-actions">
+          <button type="button" id="wf-live-check" hidden data-i18n="workflows.live_check">Run live check</button>
+          <button type="button" class="ghost" id="wf-live-inbox" hidden data-i18n="workflows.live_inbox">Preview inbox</button>
+        </div>
+        <div class="wf-live-result" id="wf-live-result" role="status" aria-live="polite" hidden></div>
+      </section>
       <h3 class="wf-prompt-title" id="wf-prompt-title" data-i18n="workflows.prompt_title" hidden>The prompt</h3>
       <pre class="wf-prompt" id="wf-prompt" tabindex="0" hidden></pre>
     </section>

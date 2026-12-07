@@ -103,6 +103,46 @@ button.wf-close{margin-top:0;padding:5px 14px;font-size:12px}
 /* The error of the drawer: a field that is required and empty, or a
    server that could not answer. */
 .wf-error{font-size:12px;color:var(--cl-danger);margin-top:12px}
+/* The live tools of the drawer: the check of a website and the preview of
+   the inbox. They ask the local server, not a model, so they are instant
+   and free: they live inside the drawer of the workflow that needs them. */
+.wf-live{margin-top:18px;padding:14px;border:1px solid var(--cl-border);border-radius:12px;background:var(--cl-bg)}
+.wf-live-title{font-size:13px;margin:0 0 2px}
+.wf-live-url{margin-top:8px}
+.wf-live-url .wf-control{margin-top:0}
+.wf-live-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.wf-live-actions button{margin-top:0}
+.wf-live-result{margin-top:12px;font-size:12px;color:var(--cl-ink-soft)}
+/* The numbers of the report: the status of the answer and the time it
+   took, the two things a person looks at first. */
+.wf-live-stats{display:flex;gap:8px;flex-wrap:wrap}
+.wf-live-stat{flex:1 1 110px;border:1px solid var(--cl-border);border-radius:10px;padding:6px 10px;background:var(--cl-bg-soft)}
+.wf-live-stat b{display:block;font-size:15px;font-weight:600;color:var(--cl-ink)}
+.wf-live-stat span{font-size:11px;color:var(--cl-ink-muted)}
+.wf-live-page-title{font-weight:600;color:var(--cl-ink);margin:10px 0 0;word-break:break-word}
+.wf-live-sub{font-size:11px;color:var(--cl-ink-muted);margin:12px 0 0;letter-spacing:.04em}
+.wf-live-warnings{list-style:none;margin:6px 0 0;padding:0}
+.wf-live-warnings li{border-left:3px solid var(--cl-warn);background:var(--cl-warn-soft);border-radius:0 8px 8px 0;padding:6px 10px;margin-top:6px;color:var(--cl-ink)}
+.wf-live-ok{margin:10px 0 0;color:var(--cl-ok)}
+.wf-live-error{margin:0;color:var(--cl-danger)}
+.wf-live-note{margin:8px 0 0}
+/* The link to the page where the email account is connected. */
+.wf-live-link{font-size:12px}
+/* The buckets of the triage: the colour says what a message is before
+   its words are read. */
+.wf-live-counts{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px}
+.wf-live-badge{font-size:10px;border-radius:999px;padding:2px 8px;border:1px solid var(--cl-border);background:var(--cl-bg-3);color:var(--cl-ink-soft);white-space:nowrap}
+.wf-live-badge[data-cat="urgent"]{background:var(--cl-danger-soft);border-color:var(--cl-danger);color:var(--cl-danger)}
+.wf-live-badge[data-cat="client"]{background:var(--cl-accent-soft);border-color:var(--cl-accent);color:var(--cl-accent-ink)}
+.wf-live-badge[data-cat="invoice"]{background:var(--cl-warn-soft);border-color:var(--cl-warn);color:var(--cl-warn)}
+.wf-live-badge[data-cat="noise"]{background:var(--cl-bg-3);border-color:var(--cl-border);color:var(--cl-ink-muted)}
+/* The messages of the inbox: one card each, with its bucket on top. */
+.wf-live-messages{list-style:none;margin:8px 0 0;padding:0}
+.wf-live-message{border:1px solid var(--cl-border);border-radius:10px;padding:8px 10px;margin-top:8px;background:var(--cl-bg-soft)}
+.wf-live-message-top{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.wf-live-subject{font-size:12px;font-weight:600;color:var(--cl-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wf-live-from{font-size:11px;color:var(--cl-ink-muted);margin-top:4px;word-break:break-word}
+.wf-live-snippet{margin-top:4px;color:var(--cl-ink-soft);word-break:break-word}
 .wf-prompt-title{font-size:13px;margin:18px 0 6px}
 .wf-prompt{background:var(--cl-bg);border:1px solid var(--cl-border);border-radius:10px;padding:12px 14px;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word;margin:0;max-height:44vh;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .wf-prompt:focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}

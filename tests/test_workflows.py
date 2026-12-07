@@ -563,3 +563,56 @@ def test_the_words_of_the_page_come_from_the_dictionary():
     html = (WEB / "workflows.html").read_text(encoding="utf-8")
     for key in ("workflows.loading", "workflows.reset_filters", "workflows.copy"):
         assert key in html, key
+
+
+# ── the live tools of the drawer ────────────────────────────────────────────
+# Two of the workflows of the catalog need something that the prompt cannot
+# know: how the website answers right now (the check of a URL) and what is
+# in the inbox (the preview of the triage). The drawer of the workflow
+# carries them, and they ask the local server — no model, no cost.
+
+# The words of the panel of the drawer, in both languages.
+LIVE_WORDS = (
+    "live_title", "live_url_label", "live_url_ph", "live_check", "live_checking",
+    "live_inbox", "live_inbox_loading", "live_url_missing", "live_check_failed",
+    "live_status", "live_latency", "live_warnings", "live_no_warnings",
+    "live_no_subject", "live_inbox_not_configured", "live_inbox_configure",
+    "live_inbox_failed", "live_inbox_empty",
+    "live_warn_missing_title", "live_warn_missing_meta_description",
+    "live_warn_slow_response", "live_warn_http_error",
+    "live_err_bad_url", "live_err_bad_scheme", "live_err_credentials_refused",
+    "live_err_dns_failed", "live_err_host_not_public", "live_err_url_too_long",
+    "live_err_timeout", "live_err_tls_error", "live_err_network_error",
+    "live_err_bad_response", "live_err_fetch_failed", "live_err_redirect_blocked",
+    "live_cat_urgent", "live_cat_client", "live_cat_invoice", "live_cat_noise",
+)
+
+
+def test_the_drawer_carries_the_panel_of_the_live_tools():
+    """The panel is in the page, hidden: it only shows for the workflows
+    that have one of the tools."""
+    html = (WEB / "workflows.html").read_text(encoding="utf-8")
+    for element_id in ("wf-live", "wf-live-url", "wf-live-check",
+                       "wf-live-inbox", "wf-live-result"):
+        assert f'id="{element_id}"' in html, element_id
+    assert re.search(r'id="wf-live"[^>]*hidden', html), "the panel starts visible"
+
+
+def test_the_live_tools_ask_the_local_server():
+    """The check of a URL and the preview of the inbox are the two doors
+    of the local server, and the drawer uses both."""
+    script = (WEB / "workflows.js").read_text(encoding="utf-8")
+    assert "/api/workflows/check-url" in script
+    assert "/api/email/inbox?limit=10" in script
+    # The tools belong to the workflows that need them.
+    for workflow_id in ("uptime_monitor", "website_qa_audit", "email_triage"):
+        assert workflow_id in script, workflow_id
+
+
+def test_the_live_tools_speak_in_both_languages():
+    """A word of the panel that is not in the dictionary is shown as the
+    key itself."""
+    for locale in ("en", "es"):
+        words = _words(locale)
+        missing = sorted(word for word in LIVE_WORDS if not words.get(word))
+        assert not missing, f"{locale}: {missing}"
