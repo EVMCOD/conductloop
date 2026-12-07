@@ -83,6 +83,11 @@ code.path { flex:1; overflow-wrap:anywhere; }
 .actions { gap:6px; }
 .task { flex-direction:column; align-items:stretch !important; }
 .task .summary { font-size:12px; color:var(--cl-ink-muted); white-space:pre-wrap; overflow-wrap:anywhere; }
+/* The colour of a message the script shows (the warning of a failure, the
+   notice of a success): the script says which one it is, the colour lives
+   here, with the rest of the styles of the page. */
+.error.is-warn { color:var(--cl-warn); font-style:normal; }
+.error.is-ok { color:var(--cl-ok); font-style:normal; }
 .resume, .review { border:1px solid var(--cl-warn); border-radius:10px; padding:12px; margin:12px 0; display:flex; flex-direction:column; gap:8px; }
 .body { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; }
 pre.diff, pre.stat { background:var(--cl-bg); border:1px solid var(--cl-border); border-radius:8px; padding:10px; overflow:auto; max-height:480px; margin:8px 0; font-size:12px; }
@@ -91,3 +96,60 @@ pre.diff .add { color:var(--cl-ok); background:var(--cl-ok-soft); }
 pre.diff .del { color:var(--cl-danger); background:var(--cl-danger-soft); }
 pre.diff .hunk { color:var(--cl-info); }
 pre.diff .meta { color:var(--cl-ink-muted); font-weight:600; }
+
+/* ── the narrow screens (a phone, the narrow pane of a split window) ──────
+   Below 768px the page has one column: the counters of the summary bar
+   wrap two by two, the pills of the quick filter wrap, the search takes a
+   line of its own, the cards of the list go one per line, the fields of
+   the forms go one under the other, and the long texts break on their own
+   lines instead of running off the screen.
+
+   The rules live in this file, not in the page: the strict policy of the
+   server (style-src 'self') allows no inline style, and the page needs no
+   script to know how wide the screen is. */
+@media (max-width: 768px) {
+  /* The page itself: less air around it, so the content keeps its room. */
+  header.top { flex-wrap:wrap; gap:10px; padding:16px 14px 8px; }
+  h1 { font-size:20px; }
+  .grid { grid-template-columns:1fr; gap:12px; padding:8px 14px 40px; }
+  .card { padding:14px; }
+  #global-error { padding:0 14px; }
+
+  /* The counters: two on every line, and never wider than the screen. */
+  .summary-bar { gap:6px; }
+  .stat { flex:1 1 calc(50% - 3px); min-width:0; padding:6px 9px; }
+  .stat-value { font-size:17px; }
+  .stat-label { overflow-wrap:anywhere; }
+
+  /* The quick filter: the pills wrap, and the search takes a line of its
+     own (it is the only control of the bar that needs a whole line). */
+  .filters { gap:6px; }
+  .filter { flex:0 1 auto; max-width:100%; padding:5px 12px; min-height:32px; }
+  .session-search { flex:1 1 100%; width:100%; min-width:0; margin-left:0; }
+
+  /* The list of the sessions: one card per line. */
+  .sessions { grid-template-columns:1fr; gap:10px; }
+  .session { padding:10px; gap:6px; }
+  .session .meta { gap:6px; overflow-wrap:anywhere; }
+  .budget-text { flex-wrap:wrap; gap:4px; overflow-wrap:anywhere; }
+  .last-error { overflow-wrap:anywhere; }
+
+  /* The actions of a card: they wrap, and each one of them can be pressed
+     with a finger. */
+  .actions { flex-wrap:wrap; justify-content:flex-start; gap:6px; }
+  .actions button { flex:0 1 auto; min-height:34px; }
+
+  /* The forms: the fields that stood side by side go one under the other,
+     and the control of a field keeps the room it needs. */
+  .row { gap:6px; }
+  .row > label { flex:1 1 100%; min-width:0; }
+  .row > label + input, .row > label + select { flex:1 1 100%; min-width:0; }
+  .stack { gap:6px; }
+
+  /* The texts of the page: a long sentence breaks on its own lines
+     instead of running off the screen. */
+  .stat-label, .body, .task .summary { overflow-wrap:anywhere; }
+  pre.diff, pre.stat { max-height:40vh; }
+  .tbl { font-size:11px; }
+  .tbl th, .tbl td { padding:3px; }
+}

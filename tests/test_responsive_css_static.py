@@ -1,32 +1,35 @@
-"""The narrow screens of /leads and /workflows: the CSS that makes them fit.
+"""The narrow screens of /leads, /workflows, /sessions, /agents and
+/learning: the CSS that makes them fit.
 
 A page that only looks right on a wide screen is a page a person on a
 phone (or in the narrow pane of a split window) cannot use: the counters
 and the pills of the quick filter run off the screen, the search and the
-actions of a row fight for the same line, and the sheet of the editor of a
-draft or the drawer of a workflow opens wider than the screen.
+actions of a row fight for the same line, the grid of the cards keeps two
+columns where only one fits, and the sheet of the editor of a draft or the
+drawer of a workflow opens wider than the screen.
 
 What is checked here:
 
-* both stylesheets carry a narrow-viewport breakpoint (``max-width: 768px``)
-  and every ``@media`` block of them is closed;
-* the braces of both files are balanced: a missing brace would silently
+* the five stylesheets carry a narrow-viewport breakpoint (``max-width:
+  768px``) and every ``@media`` block of them is closed;
+* the braces of the five files are balanced: a missing brace would silently
   drop every rule that comes after it;
 * the counters of the summary bar and the pills of the quick filter wrap
   instead of overflowing, and the search takes a line of its own;
-* the rows of the list of /leads stack and the catalog of /workflows
-  collapses to one column;
+* the rows of the list of /leads and of /agents stack, and the catalog of
+  /workflows, the catalog of /sessions and the grids of the pages collapse
+  to one column;
 * the sheet of /leads and the drawer of /workflows fit inside a small
   screen (``max-width: calc(100vw - 24px)``) and scroll inside themselves;
 * the long texts break where they have to, instead of running off the
   screen;
 * the styling stays in the external stylesheets: the strict policy of the
-  server (``style-src 'self'``) allows no inline style, so neither page
-  grew a ``style=`` attribute, neither script writes one, and the narrow
+  server (``style-src 'self'``) allows no inline style, so none of the
+  pages grew a ``style=`` attribute, no script writes one, and the narrow
   rules are not written in the page.
 
-The checks read the source of the two stylesheets, the two pages and the
-two scripts. The samples are made up on purpose: no real name, no real
+The checks read the source of the five stylesheets, the five pages and the
+five scripts. The samples are made up on purpose: no real name, no real
 path.
 
     pytest tests/test_responsive_css_static.py -v
@@ -41,22 +44,56 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "ops_dashboard" / "web"
 
-# The two pages of the task: their stylesheet and their script.
-STYLESHEETS = {"leads": WEB / "leads.css", "workflows": WEB / "workflows.css"}
-PAGES = {"leads": WEB / "leads.html", "workflows": WEB / "workflows.html"}
-SCRIPTS = {"leads": WEB / "leads.js", "workflows": WEB / "workflows.js"}
+# The five pages of the task: their stylesheet, their page and their script.
+STYLESHEETS = {
+    "leads": WEB / "leads.css",
+    "workflows": WEB / "workflows.css",
+    "sessions": WEB / "sessions.css",
+    "agents": WEB / "agents.css",
+    "learning": WEB / "learning.css",
+}
+PAGES = {
+    "leads": WEB / "leads.html",
+    "workflows": WEB / "workflows.html",
+    "sessions": WEB / "sessions.html",
+    "agents": WEB / "agents.html",
+    "learning": WEB / "learning.html",
+}
+SCRIPTS = {
+    "leads": WEB / "leads.js",
+    "workflows": WEB / "workflows.js",
+    "sessions": WEB / "sessions.js",
+    "agents": WEB / "agents.js",
+    "learning": WEB / "learning.js",
+}
 
 # The width of a narrow screen: the phone of a person, and the narrow pane
-# of a split window. The same number in both stylesheets.
+# of a split window. The same number in every stylesheet.
 NARROW = "768px"
 
 # The width a sheet may take on a narrow screen: the screen minus a
 # finger of margin on each side.
 FITS_THE_SCREEN = "calc(100vw - 24px)"
 
+# The bar of the counters of each page. On most of them it is the same
+# bar of counters; /learning shows its three counters in a row of its own.
+SUMMARY = {
+    "leads": ".summary-bar",
+    "workflows": ".summary-bar",
+    "sessions": ".summary-bar",
+    "agents": ".summary-bar",
+    "learning": ".stats",
+}
+
 # The search of each page: it is the one control of the filter that needs
 # a whole line of its own on a narrow screen.
-SEARCH = {"leads": ".lead-search", "workflows": ".wf-search"}
+SEARCH = {
+    "leads": ".lead-search",
+    "workflows": ".wf-search",
+    "sessions": ".session-search",
+    "agents": ".agent-search",
+    "learning": ".learning-search",
+}
 
 # The texts of each page that must break instead of running off the
 # screen: an address, a sentence, a prompt.
@@ -64,7 +101,17 @@ BREAKS = {
     "leads": (".lead-meta", ".lead-fit", ".lead-draft", ".stat-label"),
     "workflows": (".wf-live-from", ".wf-live-snippet", ".wf-prompt",
                   ".wf-live-page-title"),
+    "sessions": (".session .meta", ".last-error", ".budget-text",
+                 ".stat-label"),
+    "agents": (".agent-who", ".shift-meta", ".shift-error", ".stat-label"),
+    "learning": (".mono", ".feed .excerpt", ".feed .comment"),
 }
+
+# The properties a script may write through the CSSOM. The width of the
+# bar of the budget of a session is a number only the server knows: it is
+# the one thing a script of these pages writes, and the CSSOM is not an
+# inline style (the strict policy of the server allows it).
+RUNTIME_WIDTH = {"sessions": {"width"}}
 
 
 # -- reading a stylesheet ----------------------------------------------------
@@ -265,13 +312,15 @@ def test_the_narrow_block_has_rules_of_its_own(name):
         name + ": the narrow block has only " + str(len(_rules(body))) + " rules"
 
 
-def test_the_two_stylesheets_use_the_same_breakpoint():
-    """One number for the two pages: a screen narrow enough for /leads is
-    narrow enough for /workflows."""
+def test_the_stylesheets_use_the_same_narrow_breakpoint():
+    """One number for the five pages: a screen narrow enough for /leads is
+    narrow enough for /learning. The wider breakpoint of the pages with two
+    columns (the grid of /sessions and of /learning) is not the narrow one
+    and is left alone."""
     conditions = set()
     for name in sorted(STYLESHEETS):
         for condition, _body in _media(_source(name)):
-            if "max-width" in condition:
+            if "max-width" in condition and NARROW in condition:
                 conditions.add(condition)
     assert len(conditions) == 1, conditions
 
@@ -299,7 +348,7 @@ def test_the_counters_of_the_summary_bar_wrap_instead_of_overflowing(name):
     """The counters are a flex row: on a narrow screen they wrap, and a
     counter may shrink below its own width (``min-width:0``), so the bar
     never asks for more room than the screen has."""
-    bar = _effective(name, ".summary-bar")
+    bar = _effective(name, SUMMARY[name])
     assert "wrap" in _value(bar, "flex-wrap"), bar
     stat = _effective(name, ".stat")
     assert _value(stat, "min-width") == "0", stat
@@ -357,6 +406,47 @@ def test_the_catalog_of_the_workflows_collapses_to_one_column():
     assert _value(decls, "grid-template-columns") == "1fr", decls
 
 
+def test_the_catalog_of_the_sessions_collapses_to_one_column():
+    """The sessions are a grid of cards too: on a narrow screen there is
+    one card per line, instead of a column too narrow to read."""
+    decls = _effective("sessions", ".sessions")
+    assert _value(decls, "grid-template-columns") == "1fr", decls
+
+
+@pytest.mark.parametrize("name", ("sessions", "learning"))
+def test_the_grid_of_the_page_becomes_one_column(name):
+    """The page has a column of forms and a column of the list: on a
+    narrow screen one goes under the other."""
+    decls = _effective(name, ".grid")
+    assert _value(decls, "grid-template-columns") == "1fr", decls
+
+
+def test_the_row_of_an_agent_stacks():
+    """A row of the list of /agents has the agent on the left and its
+    pills on the right: on a narrow screen the pills go under the agent,
+    where the whole width is theirs."""
+    agent = _effective("agents", ".agent")
+    assert _value(agent, "flex-direction") == "column", agent
+    tags = _effective("agents", ".agent-tags")
+    assert "wrap" in _value(tags, "flex-wrap"), tags
+
+
+def test_the_row_of_a_shift_stacks():
+    """A row of a shift has the brief on the left and its button on the
+    right: on a narrow screen the button goes under the brief."""
+    shift = _effective("agents", ".shift")
+    assert _value(shift, "flex-direction") == "column", shift
+    side = _effective("agents", ".shift-side")
+    assert _value(side, "max-width") == "100%", side
+
+
+def test_the_two_fields_of_the_form_of_an_agent_become_one():
+    """The form of a new agent has its role and its model side by side: on
+    a narrow screen one goes under the other."""
+    decls = _effective("agents", ".two")
+    assert _value(decls, "flex-direction") == "column", decls
+
+
 # -- the sheets --------------------------------------------------------------
 
 def test_the_sheet_of_the_leads_fits_a_small_screen():
@@ -404,14 +494,26 @@ def test_the_page_carries_no_inline_style(name):
 
 @pytest.mark.parametrize("name", sorted(SCRIPTS))
 def test_the_script_writes_no_inline_style(name):
-    """The script of the page may not write a style of its own either."""
+    """The script of the page may not write a style of its own either: the
+    only thing it may set is the width of the bar of a budget, a number that
+    only the server knows."""
     script = SCRIPTS[name].read_text(encoding="utf-8")
     assert not re.search(r"""\sstyle\s*=\s*["']""", script), \
         name + ": an inline style"
     assert not re.search(r"""setAttribute\(\s*["'](?:style|on)""", script, re.I), \
         name + ": an inline style or handler written by the script"
-    assert not re.search(r"\.style\b\s*(?:\.|\[|=)", script), \
+    assert not re.search(r"\.style\s*=", script), \
         name + ": the script writes a style of its own"
+    # The properties it writes through the CSSOM: a property set, a
+    # property set through the brackets, or a method called on it.
+    written = set(re.findall(r"\.style\.([A-Za-z][A-Za-z0-9]*)\s*=", script))
+    written |= set(re.findall(
+        r"""\.style\[\s*["']([A-Za-z][A-Za-z0-9]*)["']\s*\]\s*=""", script))
+    written |= set(re.findall(r"\.style\.([A-Za-z][A-Za-z0-9]*)\s*\(", script))
+    allowed = RUNTIME_WIDTH.get(name, set())
+    assert written <= allowed, \
+        name + ": the script writes a style of its own: " \
+        + ", ".join(sorted(written - allowed))
 
 
 @pytest.mark.parametrize("name", sorted(PAGES))
@@ -448,10 +550,24 @@ def test_the_page_says_it_fits_the_screen(name):
         name + ": the viewport tag does not say device-width"
 
 
-def test_the_two_pages_are_served_with_the_strict_policy():
+def test_the_pages_are_served_with_the_strict_policy():
     """The pages are served with the policy that allows no inline style:
     that is why the narrow rules live in a stylesheet."""
-    from ops_dashboard.routes_leads import PAGE_CSP
+    from ops_dashboard.routes_agents import PAGE_CSP as AGENTS_CSP
+    from ops_dashboard.routes_leads import PAGE_CSP as LEADS_CSP
+    from ops_dashboard.routes_learning import PAGE_CSP as LEARNING_CSP
+    from ops_dashboard.routes_sessions import PAGE_CSP as SESSIONS_CSP
+    from ops_dashboard.routes_workflows import PAGE_CSP as WORKFLOWS_CSP
 
-    assert "style-src 'self'" in PAGE_CSP
-    assert "'unsafe-inline'" not in PAGE_CSP
+    policies = {
+        "agents": AGENTS_CSP,
+        "leads": LEADS_CSP,
+        "learning": LEARNING_CSP,
+        "sessions": SESSIONS_CSP,
+        "workflows": WORKFLOWS_CSP,
+    }
+    for name, policy in policies.items():
+        assert "style-src 'self'" in policy, \
+            name + ": the policy does not keep the styles in the stylesheet"
+        assert "'unsafe-inline'" not in policy, \
+            name + ": the policy allows an inline style"

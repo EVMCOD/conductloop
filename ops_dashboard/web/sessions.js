@@ -328,24 +328,35 @@
     var PE = window.ProviderErrors;
     return t('err_generic', (PE ? PE.friendly(d) : msg) || d.error || ('HTTP ' + (err && err.status)));
   }
+  // The colour of a message lives in the stylesheet (sessions.css): the
+  // script only says which kind of message it is. The strict policy of
+  // the server (style-src 'self') allows no inline style.
+  function markMessage(target, kind) {
+    target.classList.remove('is-warn', 'is-ok');
+    if (kind) target.classList.add(kind);
+  }
   function showError(target, err, opts) {
     var PE = window.ProviderErrors;
     target.hidden = false;
     if (PE && PE.providerOf(err && err.data)) { PE.show(target, err.data, opts); return; }
     target.textContent = '⚠ ' + errorText(err);
-    target.style.fontStyle = 'normal';
-    target.style.color = 'var(--amber,#f59e0b)';
+    markMessage(target, 'is-warn');
     target.setAttribute('role', 'alert');
     target.dataset.errorCode = String(((err && err.data) || {}).error || '');
   }
   function showInfo(target, text) {
     target.hidden = false;
     target.textContent = text;
-    target.style.color = 'var(--ok,#22c55e)';
+    markMessage(target, 'is-ok');
     target.removeAttribute('role');
     delete target.dataset.errorCode;
   }
-  function clearError(target) { target.hidden = true; target.textContent = ''; delete target.dataset.errorCode; }
+  function clearError(target) {
+    target.hidden = true;
+    target.textContent = '';
+    markMessage(target, '');
+    delete target.dataset.errorCode;
+  }
   function guarded(target, fn, opts) {
     return async function (ev) {
       if (ev && ev.preventDefault) ev.preventDefault();

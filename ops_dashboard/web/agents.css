@@ -74,3 +74,56 @@ a{color:var(--cl-accent-ink)}
 .empty{margin-top:10px;padding:14px 12px;border:1px dashed var(--cl-border);border-radius:10px;text-align:center}
 .empty p{margin:0 0 8px}
 .empty button{margin-top:0;font-size:13px;padding:6px 14px}
+
+/* ── the narrow screens (a phone, the narrow pane of a split window) ──────
+   Below 768px the page keeps one column: the counters of the summary bar
+   wrap two by two, the pills of the quick filter wrap, the search takes a
+   line of its own, the row of an agent puts its pills under its name, the
+   row of a shift puts its button under its brief, and the two fields of the
+   form go one under the other.
+
+   The rules live in this file, not in the page: the strict policy of the
+   server (style-src 'self') allows no inline style, and the page needs no
+   script to know how wide the screen is. */
+@media (max-width: 768px) {
+  /* The page itself: less air around it, so the content keeps its room. */
+  .wrap{padding:20px 14px 48px}
+  h1{font-size:20px}
+  p.sub{font-size:13px}
+  .card{padding:14px}
+  .controls{flex-wrap:wrap;gap:8px 14px}
+
+  /* The counters: two on every line, and never wider than the screen. */
+  .summary-bar{gap:6px}
+  .stat{flex:1 1 calc(50% - 3px);min-width:0;padding:6px 9px}
+  .stat-value{font-size:17px}
+  .stat-label{overflow-wrap:anywhere}
+
+  /* The quick filter: the pills wrap, and the search takes a line of its
+     own (it is the only control of the bar that needs a whole line). */
+  .filters{gap:6px}
+  .filter{flex:0 1 auto;max-width:100%;padding:5px 12px;min-height:32px}
+  .agent-search{flex:1 1 100%;width:100%;min-width:0;margin-left:0}
+
+  /* The row of an agent: the name on top, the pills of its model and of
+     its state under it, where the whole width is theirs. */
+  .agent{flex-direction:column;align-items:stretch;gap:8px}
+  .agent-who{min-width:0;overflow-wrap:anywhere}
+  .agent-who > div{min-width:0;overflow-wrap:anywhere}
+  .agent-tags{flex-wrap:wrap;justify-content:flex-start;gap:6px}
+
+  /* The row of a shift: the brief on top, the button under it. */
+  .shift{flex-direction:column;align-items:stretch;gap:8px}
+  .shift-who{min-width:0;overflow-wrap:anywhere}
+  .shift-who > div{min-width:0;overflow-wrap:anywhere}
+  .shift-side{align-items:flex-start;max-width:100%;width:100%}
+  .shift-meta{text-align:left;overflow-wrap:anywhere}
+  .shift-error,.shift-warn{overflow-wrap:anywhere}
+
+  /* The two fields of the form: one under the other. */
+  .two{flex-direction:column;gap:0}
+  .two>div{flex:0 0 auto}
+
+  /* The empty state of the filter: the way back takes a line of its own. */
+  .empty button{width:100%}
+}

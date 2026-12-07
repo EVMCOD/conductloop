@@ -83,3 +83,55 @@ textarea.skill { width:100%; min-height:220px; background:var(--cl-bg); color:va
    already on the page. */
 .learning-search { margin-left:auto; flex:0 1 240px; min-width:140px; font-size:12px; padding:4px 10px; border-radius:999px; background:var(--cl-bg); color:var(--cl-ink); border:1px solid var(--cl-border); }
 .learning-search:focus-visible { outline:2px solid var(--cl-accent); outline-offset:2px; }
+
+/* ── the narrow screens (a phone, the narrow pane of a split window) ──────
+   Below 768px the page keeps one column: the counters of the summary wrap
+   two by two, the pills of the quick filter wrap, the search takes a line
+   of its own, the tabs of the page wrap instead of running off the screen,
+   and the long texts (a path, an excerpt, a comment) break on their own
+   lines.
+
+   The rules live in this file, not in the page: the strict policy of the
+   server (style-src 'self') allows no inline style, and the page needs no
+   script to know how wide the screen is. */
+@media (max-width: 768px) {
+  /* The page itself: less air around it, so the content keeps its room. */
+  header.top { flex-wrap:wrap; gap:10px; padding:16px 14px 8px; }
+  h1 { font-size:20px; }
+  .grid { grid-template-columns:1fr; gap:12px; padding:8px 14px 40px; }
+  .card { padding:14px; }
+  .error { max-width:none; padding:0 14px; }
+
+  /* The counters of the summary: two on every line, and never wider than
+     the screen. */
+  .stats { flex-wrap:wrap; gap:6px; }
+  .stat { flex:1 1 calc(50% - 3px); min-width:0; padding:8px; }
+  .stat .num { font-size:18px; }
+  .stat .lbl { overflow-wrap:anywhere; }
+
+  /* The quick filter: the pills wrap, and the search takes a line of its
+     own (it is the only control of the bar that needs a whole line). */
+  .filters { gap:6px; }
+  .filter { flex:0 1 auto; max-width:100%; padding:5px 12px; min-height:32px; }
+  .learning-search { flex:1 1 100%; width:100%; min-width:0; margin-left:0; }
+
+  /* The tabs of the page: they wrap instead of running off the screen. */
+  .tabs { gap:2px; }
+  .tabs button { padding:8px 10px; font-size:12px; }
+
+  /* The rows of the lists: they wrap, and the numbers of a row keep the
+     room they need. */
+  .row { gap:6px; }
+  .list.compact li { flex-wrap:wrap; gap:4px; }
+  .list.compact li > * { min-width:0; overflow-wrap:anywhere; }
+  .feed .meta { gap:6px; }
+  .w-num { width:auto; flex:1 1 120px; min-width:0; max-width:100%; }
+
+  /* The texts of the page: a path, an excerpt or a comment breaks on its
+     own lines instead of running off the screen. */
+  .mono, .feed .excerpt, .feed .comment, .diag { overflow-wrap:anywhere; }
+  pre.skill { max-height:40vh; }
+  textarea.skill { min-height:180px; }
+  .tbl { font-size:11px; }
+  .tbl th, .tbl td { padding:3px; }
+}
