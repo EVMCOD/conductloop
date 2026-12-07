@@ -1,4 +1,5 @@
-"""The theme of /leads, /workflows and /browser: one palette, two appearances.
+"""The theme of /leads, /workflows, /browser, /agents, /sessions and
+/learning: one palette, two appearances.
 
 The app has three appearances (light, dark and system) and the design system
 of /theme.css carries the tokens of each of them. A page that writes a colour
@@ -8,19 +9,21 @@ white, or an ink too dark to read on a dark surface.
 
 What is checked here:
 
-* the three stylesheets take their colours from the design system: every
+* the six stylesheets take their colours from the design system: every
   var(--token) they use is a token /theme.css declares, and they carry no
   palette (and no appearance) of their own;
-* the braces of the three files are balanced: a missing brace would
+* the braces of the six files are balanced: a missing brace would
   silently drop every rule that comes after it;
-* no declaration of the three files hardcodes a colour (a #hex, an rgb(), a
+* no declaration of the six files hardcodes a colour (a #hex, an rgb(), a
   named colour) outside a var(--token, fallback): a colour that is written
   down belongs to one appearance only;
 * the ink of the text, and the ink on a coloured fill, are tokens of the
   design system: they change with the appearance, so a page never shows
   white on white;
-* the pages load the design system before their own stylesheet;
-* every colour token the three stylesheets use is declared in every
+* the pages load the design system before their own stylesheet, and their
+  stylesheet imports nothing: the tokens have to be there before the page
+  asks for them;
+* every colour token the six stylesheets use is declared in every
   appearance of /theme.css (light, dark and system): a token that is
   missing in one of them leaves the page with no colour at all.
 
@@ -38,16 +41,22 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "ops_dashboard" / "web"
 
-# The three pages of the task: their stylesheet and their page.
+# The six pages of the task: their stylesheet and their page.
 STYLESHEETS = {
     "leads": WEB / "leads.css",
     "workflows": WEB / "workflows.css",
     "browser": WEB / "browser.css",
+    "agents": WEB / "agents.css",
+    "sessions": WEB / "sessions.css",
+    "learning": WEB / "learning.css",
 }
 PAGES = {
     "leads": WEB / "leads.html",
     "workflows": WEB / "workflows.html",
     "browser": WEB / "browser.html",
+    "agents": WEB / "agents.html",
+    "sessions": WEB / "sessions.html",
+    "learning": WEB / "learning.html",
 }
 THEME = WEB / "theme.css"
 
@@ -79,6 +88,14 @@ COLOUR_FAMILIES = (
 # of that fill, not a colour of its own.
 FILLS = ("var(--cl-accent)", "var(--cl-ok)", "var(--cl-warn)",
          "var(--cl-danger)", "var(--cl-info)")
+
+# The fills that carry no text of their own: the bar of the budget of a
+# session is a picture, not a line of text, so it has no ink to declare.
+# A coloured fill that is not on this list has to declare the ink of that
+# fill.
+DECORATIONS = {
+    "sessions": (".fill", ".fill.warn", ".fill.over"),
+}
 
 
 # -- reading a stylesheet ----------------------------------------------------
@@ -315,7 +332,7 @@ def test_every_colour_token_of_the_pages_is_declared_in_every_appearance():
     for name in sorted(STYLESHEETS):
         used |= _used_tokens(name)
     colours = {token for token in used if token.startswith(COLOUR_FAMILIES)}
-    assert colours, "the three stylesheets ask for no colour token at all"
+    assert colours, "the six stylesheets ask for no colour token at all"
     for token in sorted(colours):
         for appearance in sorted(palettes):
             assert token in _declared_tokens(palettes[appearance]), \
@@ -365,8 +382,11 @@ def test_the_ink_on_a_coloured_fill_is_the_ink_of_that_fill(name):
     """A text on a coloured fill (the accent, the green, the orange, the
     red) takes the ink the design system keeps for it: white on the deep
     fills of the light palette, the dark ink on the bright fills of the
-    dark one."""
+    dark one. A fill with no text of its own (the bar of a budget) has no
+    ink to declare."""
     for selector, body in _rules(_source(name)):
+        if selector in DECORATIONS.get(name, ()):
+            continue
         declarations = dict(_declarations(body))
         background = declarations.get("background", declarations.get("background-color", ""))
         if background not in FILLS:
@@ -386,3 +406,13 @@ def test_the_page_loads_the_design_system_before_its_own_stylesheet(name):
     assert f'href="/{name}.css"' in html, name + ": the stylesheet is not linked"
     assert html.index("/theme.css") < html.index(f"/{name}.css"), \
         name + ": the stylesheet of the page comes before the design system"
+
+
+@pytest.mark.parametrize("name", sorted(STYLESHEETS))
+def test_the_stylesheet_imports_nothing(name):
+    """The design system is linked by the page, before the stylesheet of
+    the page: an import would put the tokens of the design system in the
+    middle of the rules of the page, and the page would ask for a colour
+    that is not there yet."""
+    assert "@import" not in _source(name), \
+        name + ": the stylesheet imports a stylesheet"

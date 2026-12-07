@@ -1,7 +1,9 @@
 /* The styles of the agents page (/agents).
    They used to live in a <style> block inside agents.html; the page now
    ships with the strict policy of the server (style-src 'self'), so the
-   rules live here, in a file of their own. Colours come from /theme.css. */
+   rules live here, in a file of their own. Colours come from /theme.css,
+   the ink on a coloured fill included (--cl-on-accent): the page reads the
+   same in light and in dark. */
 [hidden]{display:none !important}
 *{box-sizing:border-box}
 body{margin:0;background:var(--cl-bg);color:var(--cl-ink);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
@@ -11,7 +13,7 @@ p.sub{color:var(--cl-ink-muted);margin:0 0 24px;font-size:14px}
 .card{background:var(--cl-bg-soft);border:1px solid var(--cl-border);border-radius:14px;padding:18px;margin-bottom:16px}
 label{display:block;font-size:12px;color:var(--cl-ink-muted);margin:12px 0 4px}
 input,select,textarea{width:100%;background:var(--cl-bg);border:1px solid var(--cl-border);color:var(--cl-ink);border-radius:8px;padding:9px 11px;font-size:14px;font-family:inherit}
-button{background:var(--cl-accent);color:#fff;border:0;border-radius:999px;padding:7px 18px;font-size:14px;font-weight:500;cursor:pointer;margin-top:16px}
+button{background:var(--cl-accent);color:var(--cl-on-accent);border:0;border-radius:999px;padding:7px 18px;font-size:14px;font-weight:500;cursor:pointer;margin-top:16px}
 button:disabled{opacity:.5}
 /* The quiet button: the same shape as the others, without the accent fill
    (the way back out of the empty state). */
@@ -19,8 +21,9 @@ button.ghost{background:transparent;border:1px solid var(--cl-border);color:var(
 .agent{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--cl-border)}
 .agent:last-child{border-bottom:0}
 /* The mark of an agent moves inside the frame, the way the identity kit
-   moves it. */
-.agent-mark{width:28px;height:28px;flex:none;border-radius:9px;overflow:hidden;background:#080812;margin-right:10px}
+   moves it. The frame is the surface the row sits on (the artwork carries
+   its own background), so the page reads the same in light and in dark. */
+.agent-mark{width:28px;height:28px;flex:none;border-radius:9px;overflow:hidden;background:var(--cl-bg-soft);margin-right:10px}
 .agent-mark img{width:100%;height:100%;display:block}
 .agent-who{display:flex;align-items:center;min-width:0}
 /* The tags of the right of the row: the model it runs on and its state. */
@@ -40,7 +43,7 @@ a{color:var(--cl-accent-ink)}
 .shift-meta{font-size:12px;color:var(--cl-ink-muted);text-align:right}
 .shift-meta code{font-size:12px}
 .shift button{background:var(--cl-bg-3);color:var(--cl-ink);border:1px solid var(--cl-border);padding:6px 12px;font-size:12px;margin-top:0;font-weight:600;white-space:nowrap}
-.shift button.on{background:var(--cl-accent);color:#fff;border-color:transparent}
+.shift button.on{background:var(--cl-accent);color:var(--cl-on-accent);border-color:transparent}
 .shift-error{font-size:12px;color:var(--cl-danger);margin-top:4px;word-break:break-word}
 .shift-warn{font-size:12px;color:var(--cl-warn);margin-top:4px}
 .card-title{font-size:14px}
