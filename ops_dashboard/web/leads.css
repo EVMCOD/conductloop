@@ -106,3 +106,64 @@ button.send{background:var(--cl-accent);color:#fff}
    person who types sees the control they are on. */
 .draft-box :focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}
 .draft-box .draft-close:focus-visible{outline-offset:1px}
+
+/* ── the narrow screens (a phone, the narrow pane of a split window) ──────
+   Below 768px the page has one column: the counters of the summary bar
+   wrap two by two, the pills of the quick filter wrap on their own lines,
+   the search takes a line of its own, the rows of the list stack (the
+   lead on top, its state and its actions under it), and the sheet of the
+   editor of a draft fits the screen and scrolls inside itself.
+
+   The rules live in this file, not in the page: the strict policy of the
+   server (style-src 'self') allows no inline style, and the page needs no
+   script to know how wide the screen is. */
+@media (max-width: 768px) {
+  /* The page itself: less air around it, so the content keeps its room. */
+  .wrap{padding:20px 14px 48px}
+  h1{font-size:20px}
+  p.sub{font-size:13px}
+  .card{padding:14px}
+  .controls{flex-wrap:wrap;gap:8px 14px}
+
+  /* The counters: two on every line, and never wider than the screen. */
+  .summary-bar{gap:6px}
+  .stat{flex:1 1 calc(50% - 3px);min-width:0;padding:6px 9px}
+  .stat-value{font-size:17px}
+  .stat-label{overflow-wrap:anywhere}
+
+  /* The quick filter: the pills wrap, and the search takes a line of its
+     own (it is the only control of the bar that needs a whole line). */
+  .filters{gap:6px}
+  .filter{flex:0 1 auto;max-width:100%;padding:5px 12px;min-height:32px}
+  .lead-search{flex:1 1 100%;width:100%;min-width:0;margin-left:0}
+
+  /* The rows of the list: the lead on top, its state and its actions
+     under it, where the whole width is theirs. */
+  .lead{flex-direction:column;align-items:stretch;gap:8px}
+  .lead-side{align-items:flex-start;max-width:100%;width:100%}
+  .lead-actions{justify-content:flex-start;gap:6px}
+  .lead-actions button{flex:0 1 auto;min-height:34px}
+  /* The texts of the row: a long address or a long sentence breaks on
+     its own lines instead of running off the screen. */
+  .lead-who,.lead-fit,.lead-draft,.lead-meta{overflow-wrap:anywhere}
+
+  /* The two columns of the forms: one under the other. */
+  .two{flex-direction:column;gap:0}
+
+  /* The export: the button on its line, the sentence under it. */
+  .export-row{gap:8px}
+  .export-row button{flex:0 1 auto}
+  .export-row .hint{flex:1 1 100%}
+
+  /* The email connection: its buttons take the width of the line. */
+  .email-connection .row{gap:8px}
+  .email-connection .row button{flex:1 1 auto;margin-top:10px}
+
+  /* The sheet of the editor of a draft: inside the screen, and it scrolls
+     inside itself when the draft is long. */
+  .draft-modal{padding:12px}
+  .draft-box{width:100%;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:14px}
+  .draft-head{flex-wrap:wrap;gap:8px}
+  .draft-actions{gap:8px}
+  .draft-actions button{flex:1 1 auto}
+}

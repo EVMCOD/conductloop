@@ -149,3 +149,61 @@ button.wf-close{margin-top:0;padding:5px 14px;font-size:12px}
 /* The keyboard inside the drawer: the ring says where the focus is, so the
    person who types sees the control they are on. */
 .wf-panel :focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}
+
+/* ── the narrow screens (a phone, the narrow pane of a split window) ──────
+   Below 768px the catalog has one card per line, the counters wrap two by
+   two, the pills of the quick filter wrap and the search takes a line of
+   its own, and the drawer of a workflow takes the width of the screen and
+   scrolls inside itself.
+
+   The rules live in this file, not in the page: the strict policy of the
+   server (style-src 'self') allows no inline style, and the page needs no
+   script to know how wide the screen is. */
+@media (max-width: 768px) {
+  /* The page itself: less air around it, so the content keeps its room. */
+  .wrap{padding:20px 14px 48px}
+  h1{font-size:20px}
+  p.sub{font-size:13px}
+  .card{padding:14px}
+  .controls{flex-wrap:wrap;gap:8px 14px}
+
+  /* The counters: two on every line, and never wider than the screen. */
+  .summary-bar{gap:6px}
+  .stat{flex:1 1 calc(50% - 3px);min-width:0;padding:6px 9px}
+  .stat-value{font-size:17px}
+  .stat-label{overflow-wrap:anywhere}
+  .briefing-stats .stat{flex:1 1 calc(50% - 3px)}
+  .briefing-head{flex-wrap:wrap;gap:8px}
+  button.briefing-refresh{flex:0 1 auto}
+
+  /* The quick filter: the pills wrap, and the search takes a line of its
+     own (it is the only control of the bar that needs a whole line). */
+  .filters{gap:6px}
+  .filter{flex:0 1 auto;max-width:100%;padding:5px 12px;min-height:32px}
+  .wf-search{flex:1 1 100%;width:100%;min-width:0;margin-left:0}
+
+  /* The catalog: one card per line. */
+  .wf-grid{grid-template-columns:1fr;gap:10px}
+  .wf-card-foot{flex-wrap:wrap;gap:6px}
+  .wf-card-foot .hint{flex:1 1 auto;min-width:0}
+  button.wf-run{flex:0 1 auto}
+
+  /* The drawer: the width of the screen, and it scrolls inside itself. */
+  .wf-panel{width:100%;max-width:calc(100vw - 24px);padding:18px 16px 40px;border-radius:16px 0 0 16px}
+  .wf-head{flex-wrap:wrap;gap:8px}
+  .wf-actions{gap:8px}
+  .wf-actions button,.wf-actions .wf-link{flex:1 1 auto;text-align:center}
+
+  /* The live tools of the drawer: the numbers wrap two by two, and the
+     subject of a message keeps the room it needs. */
+  .wf-live{padding:12px}
+  .wf-live-stats{gap:6px}
+  .wf-live-stat{flex:1 1 calc(50% - 3px);min-width:0}
+  .wf-live-actions{gap:8px}
+  .wf-live-actions button{flex:1 1 auto}
+  .wf-live-subject{min-width:0}
+  /* The texts of the panel: a long address or a long sentence breaks on
+     its own lines instead of running off the screen. */
+  .wf-live-from,.wf-live-snippet,.wf-live-page-title,.wf-prompt{overflow-wrap:anywhere}
+  .wf-prompt{max-height:38vh}
+}
