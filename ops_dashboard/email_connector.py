@@ -58,6 +58,20 @@ SECRET_NAME = "email-smtp-password"
 _send_lock = threading.Lock()
 
 
+def __getattr__(name: str):
+    """The preview of the inbox is a module of its own; these are its helpers.
+
+    ``email_inbox`` reads the settings of this module, so the shortcut
+    cannot be a plain import at the top: that would be a circle. It is
+    resolved the first time somebody asks for it.
+    """
+    if name in ("classify_email", "decode_header_value", "fetch_inbox"):
+        from . import email_inbox
+
+        return getattr(email_inbox, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 class EmailError(RuntimeError):
     """A problem with the account, the message or the daily limit.
 

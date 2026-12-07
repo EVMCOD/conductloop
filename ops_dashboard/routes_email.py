@@ -7,6 +7,8 @@ The API:
 * ``POST /api/email/config``    — save the settings (and the password, when
   the form carries one);
 * ``POST /api/email/test``      — try to log in to the mail server;
+* ``GET  /api/email/inbox``     — the newest messages of the inbox, read
+  only, sorted into the buckets of the triage;
 * ``POST /api/leads/<id>/send`` — send the draft of a lead.
 
 Local only, like the rest of the local data: the account of the owner and
@@ -21,10 +23,10 @@ from __future__ import annotations
 import functools
 from collections.abc import Callable
 
-from . import email_connector
+from . import email_connector, email_inbox
 from .email_connector import EmailError
 from .routes_leads import _lead_id
-from .routes_learning import _body, _err, _send_json
+from .routes_learning import _body, _err, _int_arg, _qs, _send_json
 from .routing import router
 
 
@@ -119,6 +121,41 @@ def email_test(handler) -> None:
     broken endpoint, it is an answer.
     """
     _send_json(handler, 200, email_connector.test_connection())
+
+
+# ── the preview of the inbox ──────────────────────────────────────────────
+
+@router.get("/api/email/inbox")
+@_local_only
+def email_inbox_preview(handler) -> None:
+    """GET /api/email/inbox — the newest messages of the inbox, read only.
+
+    ``?limit=`` says how many messages to read (10 by default, 25 at
+    most). The answer is the list of the messages — the subject, the
+    sender, the date, a snippet of the body and the bucket of the triage
+    — and the count of every bucket: ``urgent``, ``client``, ``invoice``
+    and ``noise``.
+
+    * 400 when the IMAP account is not connected yet (no host, no user or
+      no password): the owner has to fix that first;
+    * 200 with the messages when the mailbox was read;
+    * 200 with ``ok: false`` and the reason when the mail server did not
+      answer at all: a server that is down is an answer, not a broken
+      endpoint.
+
+    The mailbox is only read: it is opened with ``readonly=True`` and the
+    bodies are fetched with ``BODY.PEEK``, so not even the flag of a
+    message that was seen is changed.
+    """
+    limit = email_inbox.clamp_limit(
+        _int_arg(_qs(handler), "limit", email_inbox.DEFAULT_LIMIT))
+    result = email_inbox.fetch_inbox(limit)
+    error = str(result.get("error") or "")
+    if not result.get("ok") and error in email_inbox.CONFIG_CODES:
+        _err(handler, 400, error,
+             str(result.get("message") or "the IMAP account is not connected yet"))
+        return
+    _send_json(handler, 200, result)
 
 
 # ── sending the draft of a lead ───────────────────────────────────────────

@@ -86,6 +86,7 @@ hidden = (
         "ops_dashboard.csv_export",
         "ops_dashboard.url_qa",
         "ops_dashboard.email_connector",
+        "ops_dashboard.email_inbox",
         "ops_dashboard.routes_email",
         "ops_dashboard.db_search",
         "ops_dashboard.db_tags",
