@@ -6,7 +6,7 @@ miss because the desktop app shows one window.
 | Policy | Where it lives | What it governs |
 |---|---|---|
 | `app.security.csp` | `desktop/src-tauri/tauri.conf.json` | The assets Tauri serves itself: `desktop/src-tauri/loading/index.html`, the page shown while the sidecar starts. |
-| `LEGACY_PAGE_CSP` and the strict `PAGE_CSP` | `ops_dashboard/server.py`, `routes_sessions.py`, `routes_connectors.py`, `routes_learning.py`, `routes_agents.py` | The dashboard itself. After start-up the window navigates to `http://localhost:7777` (the bundled Python server), so the WebView applies **the server's `Content-Security-Policy` header**, not the one in `tauri.conf.json`. |
+| `LEGACY_PAGE_CSP` and the strict `PAGE_CSP` | `ops_dashboard/server.py`, `routes_sessions.py`, `routes_connectors.py`, `routes_learning.py`, `routes_agents.py`, `routes_leads.py`, `routes_workflows.py` | The dashboard itself. After start-up the window navigates to `http://localhost:7777` (the bundled Python server), so the WebView applies **the server's `Content-Security-Policy` header**, not the one in `tauri.conf.json`. |
 
 Until now `tauri.conf.json` had `"csp": null` and the server sent only
 `object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`
@@ -64,7 +64,7 @@ object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
 `'unsafe-inline'` is there **only** because of the inline code listed above; it is
 not in `default-src`, there is no `'unsafe-eval'`, and no remote origin is
 allowed anywhere. The strict `PAGE_CSP` (sessions, connectors, learning, chat,
-agents) is unchanged: no inline code at all.
+agents, leads, workflows) is unchanged: no inline code at all.
 
 Behaviour changes to be aware of:
 
@@ -105,6 +105,10 @@ In order of effort. `tests/test_csp_static.py` holds the current counts
   no UI file loads a resource from outside the local server; every inline
   script/handler/style is covered by the policy of the page that has it; the
   server sends the expected header.
+* CI (`tests/test_security_boundaries.py`, no Mac needed): the pages of the
+  newest surfaces (`/leads`, `/workflows`) are served with the strict policy
+  and with the security headers; no endpoint of them answers with a wildcard
+  origin; the password of the email account never comes back.
 * Not covered by CI (needs the Mac, WKWebView): see the checklist in issue #32
   ("CSP" section): every screen opens with no violation in the WebView console,
   the updater, external links, IPC.

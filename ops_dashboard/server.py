@@ -81,6 +81,18 @@ LEGACY_PAGE_CSP = "; ".join((
     "frame-ancestors 'none'",
 ))
 
+# The security headers of every answer of the server (audit 2026-07-16).
+# They are written down once, so every answer carries the same ones:
+# - X-Content-Type-Options: nosniff prevents MIME-type sniffing attacks.
+# - X-Frame-Options: DENY prevents clickjacking via iframes.
+# - Referrer-Policy: no-referrer stops the Referer header leaking paths
+#   (which often contain tokens or project slugs) to third-party assets.
+SECURITY_HEADERS: dict[str, str] = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
+
 # In-memory rate limiter for login attempts (audit 2026-06-23).
 # Maps client IP → list of recent failure timestamps (sliding 5-min window).
 _LOGIN_FAILS: dict[str, list[float]] = {}
@@ -127,6 +139,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except Exception:
             pass
 
+    def _send_security_headers(self) -> None:
+        """The security headers of the server, on the answer being written.
+
+        The answers that go through _send() carry them already; the ones
+        the handler writes by hand (the preflight of the CORS, the streams
+        of the events) carry them too, so the policy of the server is the
+        same on every answer it sends.
+        """
+        for name, value in SECURITY_HEADERS.items():
+            self.send_header(name, value)
+
     def do_OPTIONS(self) -> None:
         """Handle CORS preflight (audit 2026-06-23).
         Marketing site (conductloop.com) needs to call /api/pricing-tier
@@ -143,6 +166,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token")
         self.send_header("Access-Control-Max-Age", "86400")
+        # The preflight is an answer of the server like any other: it carries
+        # the security headers too (nosniff, no frame, no referrer).
+        self._send_security_headers()
         self.end_headers()
 
     def _send(self, status: int, body: bytes, content_type: str = "text/html", headers: dict | None = None) -> None:
@@ -158,13 +184,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Security-Policy", LEGACY_PAGE_CSP)
         self.send_header("Content-Length", str(len(body)))
         # Security headers (applied to every response, audit 2026-07-16).
-        # - X-Content-Type-Options: nosniff prevents MIME-type sniffing attacks.
-        # - X-Frame-Options: DENY prevents clickjacking via iframes.
-        # - Referrer-Policy: no-referrer stops the Referer header leaking paths
-        #   (which often contain tokens or project slugs) to third-party assets.
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
+        self._send_security_headers()
         if headers:
             for k, v in headers.items():
                 self.send_header(k, v)
@@ -871,6 +891,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
             self.send_header("X-Accel-Buffering", "no")
+            self._send_security_headers()
             self.end_headers()
             try:
                 self.wfile.write(b"data: " + _json.dumps({
@@ -919,6 +940,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Accel-Buffering", "no")
+        self._send_security_headers()
         self.end_headers()
 
         done_event = _threading.Event()
@@ -2211,6 +2233,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Cache-Control", "no-cache")
                 self.send_header("X-Accel-Buffering", "no")
+                self._send_security_headers()
                 self.end_headers()
                 meta = {"type": "meta", "conversation_id": conv_id, "agent_id": member_id, "agent_name": name}
                 self.wfile.write(b"data: " + _json.dumps(meta).encode() + b"\n\n")
@@ -2339,6 +2362,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Accel-Buffering", "no")
+        self._send_security_headers()
         self.end_headers()
         import time as _t
         try:
