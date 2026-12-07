@@ -513,6 +513,10 @@ const LIVE_INBOX_WORKFLOWS = ['email_triage'];
 // again when the language changes: the words are in the dictionary, the
 // data of the report is not.
 let liveState = null;
+// The messages of the inbox that were already saved as a lead. The keys
+// are kept (not the messages): the panel is painted again from time to
+// time, and a message that is a lead must keep saying so.
+const savedLeadKeys = [];
 
 // Which live tool a workflow has: the check of a URL, the preview of the
 // inbox, or none.
@@ -717,7 +721,7 @@ function inboxHtml(state) {
   let html = '<div class="wf-live-counts">' + countBadges(data.counts || {}) + '</div>' +
              '<ul class="wf-live-messages">';
   for (let i = 0; i < messages.length; i++) {
-    html += messageHtml(messages[i]);
+    html += messageHtml(messages[i], i);
   }
   return html + '</ul>';
 }
@@ -741,13 +745,14 @@ function badgeWord(category) {
   return wordOf('workflows.live_cat_' + category, null, category);
 }
 
-// One message of the inbox: its bucket, its subject, who sent it and the
-// first lines of the body.
-function messageHtml(message) {
+// One message of the inbox: its bucket, its subject, who sent it, the
+// first lines of the body and the button that turns it into a lead.
+function messageHtml(message, index) {
   const m = message || {};
   const category = String(m.category || 'noise');
   const subject = String(m.subject || '').trim() || t('workflows.live_no_subject');
   const sender = String(m.sender || m.from || '').trim();
+  const saved = leadSaved(m);
   return '<li class="wf-live-message">' +
     '<div class="wf-live-message-top">' +
       '<span class="wf-live-badge" data-cat="' + esc(category) + '">' +
@@ -756,7 +761,136 @@ function messageHtml(message) {
     '</div>' +
     '<div class="wf-live-from">' + esc(sender) + '</div>' +
     '<div class="wf-live-snippet">' + esc(String(m.snippet || '')) + '</div>' +
+    '<div class="wf-live-message-foot">' + leadButton(m, index, saved) + '</div>' +
   '</li>';
+}
+
+// The button of a message: one click turns the message into a lead of
+// the Mini-CRM. The place of the message in the list is in the button
+// (the panel is painted again from time to time, so the button cannot
+// carry the message itself).
+function leadButton(message, index, saved) {
+  const at = Number(index);
+  const place = (isFinite(at) && at >= 0) ? String(Math.floor(at)) : '';
+  const word = saved ? t('workflows.live_lead_saved') : t('workflows.live_lead_save');
+  return '<button type="button" class="wf-live-lead' + (saved ? ' wf-live-lead-done' : '') + '"' +
+    ' data-lead-index="' + esc(place) + '"' +
+    (saved ? ' disabled' : '') + '>' + esc(word) + '</button>';
+}
+
+// The sender of a message: "Alex Marlow <alex@northwind.example>" is a
+// name and an address, "billing@acme.example" is only an address. The
+// name is empty when the message does not carry one.
+function parseSender(sender) {
+  const text = String(sender == null ? '' : sender).trim();
+  if (!text) return {name: '', email: ''};
+  const angled = text.match(/^([^<>]*)<\s*([^<>]+?)\s*>$/);
+  if (angled) {
+    return {name: unquote(angled[1]), email: unquote(angled[2])};
+  }
+  const plain = text.match(/[^\s<>,;:]+@[^\s<>,;:]+/);
+  return {name: '', email: plain ? unquote(plain[0]) : ''};
+}
+
+// A text of the sender without the quotes that some clients put around it
+// (the name of a sender, or its address).
+function unquote(text) {
+  let out = String(text == null ? '' : text).trim();
+  while (out.length > 1) {
+    const first = out.charAt(0);
+    if ((first === '"' || first === "'") && first === out.charAt(out.length - 1)) {
+      out = out.slice(1, out.length - 1).trim();
+      continue;
+    }
+    break;
+  }
+  return out;
+}
+
+// The lead that comes from a message of the inbox: the name of the
+// sender (the address when there is no name), the address, the subject
+// with the first lines of the body, and the place the lead came from.
+function leadBody(message) {
+  const m = message || {};
+  const sender = parseSender(m.sender || m.from || '');
+  const subject = String(m.subject || '').trim();
+  const snippet = String(m.snippet || '').trim();
+  const notes = [subject, snippet].filter(Boolean).join(' — ');
+  return {
+    name: sender.name || sender.email,
+    email: sender.email,
+    notes: notes,
+    source: 'inbox_triage'
+  };
+}
+
+// The key of a message: the sender and the subject are enough to tell
+// two messages of the preview apart.
+function leadKey(message) {
+  const m = message || {};
+  return String(m.sender || m.from || '').trim() + '|' + String(m.subject || '').trim();
+}
+
+// A message that is already a lead: the button of it says so, also when
+// the panel is painted again.
+function leadSaved(message) {
+  return savedLeadKeys.indexOf(leadKey(message)) >= 0;
+}
+
+// Remember that a message is a lead now.
+function rememberLead(message) {
+  const key = leadKey(message);
+  if (savedLeadKeys.indexOf(key) === -1) savedLeadKeys.push(key);
+}
+
+// One message of the last preview of the inbox: the button of the panel
+// says which one it is (its place in the list).
+function inboxMessage(index) {
+  const state = liveState;
+  if (!state || state.kind !== 'inbox' || state.failed) return null;
+  const data = state.data || {};
+  const messages = Array.isArray(data.messages) ? data.messages : [];
+  const at = Number(index);
+  if (!isFinite(at) || at < 0) return null;
+  return messages[Math.floor(at)] || null;
+}
+
+// One click on a message of the inbox: the message becomes a lead of the
+// Mini-CRM (/leads). The button waits for the server with its label
+// changed, says "Saved" when the lead is there, and comes back with its
+// own label when the server says no.
+async function saveLeadFromInbox(btn, index) {
+  const message = inboxMessage(index);
+  if (!message) return;
+  const body = leadBody(message);
+  if (!body.name) {
+    notifyError(t('workflows.live_lead_no_sender'));
+    return;
+  }
+  let saved = false;
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = t('workflows.live_lead_saving');
+  try {
+    await api('/api/leads', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body)
+    });
+    saved = true;
+    rememberLead(message);
+    btn.textContent = t('workflows.live_lead_saved');
+    notify(t('workflows.live_lead_created', {name: body.name}));
+  } catch (e) {
+    // The lead was not saved: the person is told what happened and the
+    // button comes back, so the message can be tried again.
+    notifyError(t('workflows.live_lead_failed', {msg: e.message}));
+  } finally {
+    if (!saved) {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
 }
 
 // ---- The list of the server ----
@@ -931,6 +1065,14 @@ document.getElementById('wf-live-check').addEventListener('click', (ev) => {
 });
 document.getElementById('wf-live-inbox').addEventListener('click', (ev) => {
   previewInbox(ev.currentTarget);
+});
+// The button of a message of the inbox: it saves the message as a lead
+// of the Mini-CRM. The panel is painted again by the script, so the click
+// is watched on the box that holds the messages.
+document.getElementById('wf-live-result').addEventListener('click', (ev) => {
+  const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-lead-index]') : null;
+  if (!btn) return;
+  saveLeadFromInbox(btn, Number(btn.getAttribute('data-lead-index')));
 });
 document.getElementById('wf-close').addEventListener('click', () => {
   closeDrawer();

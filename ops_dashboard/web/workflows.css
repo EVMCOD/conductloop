@@ -157,6 +157,14 @@ button.wf-close{margin-top:0;padding:5px 14px;font-size:12px}
 .wf-live-subject{font-size:12px;font-weight:600;color:var(--cl-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wf-live-from{font-size:11px;color:var(--cl-ink-muted);margin-top:4px;word-break:break-word}
 .wf-live-snippet{margin-top:4px;color:var(--cl-ink-soft);word-break:break-word}
+/* The button that turns a message into a lead: it is discreet (it sits at
+   the end of the card and it is small), but it is a real button of the
+   page, so the keyboard reaches it. */
+.wf-live-message-foot{display:flex;justify-content:flex-end;margin-top:8px}
+.wf-live-lead{font-size:11px;line-height:1.4;padding:3px 10px;margin-top:0;border-radius:999px;border:1px solid var(--cl-border);background:var(--cl-bg-3);color:var(--cl-ink-soft);cursor:pointer}
+.wf-live-lead:hover:not(:disabled){border-color:var(--cl-accent);color:var(--cl-accent-ink)}
+.wf-live-lead:disabled{opacity:.7;cursor:default}
+.wf-live-lead-done{border-color:var(--cl-ok);color:var(--cl-ok)}
 .wf-prompt-title{font-size:13px;margin:18px 0 6px}
 .wf-prompt{background:var(--cl-bg);border:1px solid var(--cl-border);border-radius:10px;padding:12px 14px;font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-word;margin:0;max-height:44vh;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .wf-prompt:focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}
@@ -219,6 +227,8 @@ button.wf-close{margin-top:0;padding:5px 14px;font-size:12px}
   .wf-live-actions{gap:8px}
   .wf-live-actions button{flex:1 1 auto}
   .wf-live-subject{min-width:0}
+  /* The button of a message: it takes a finger, not a mouse. */
+  .wf-live-lead{padding:6px 12px}
   /* The texts of the panel: a long address or a long sentence breaks on
      its own lines instead of running off the screen. */
   .wf-live-from,.wf-live-snippet,.wf-live-page-title,.wf-prompt{overflow-wrap:anywhere}

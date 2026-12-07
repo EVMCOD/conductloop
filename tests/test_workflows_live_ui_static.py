@@ -18,6 +18,13 @@ instant and free. This file is the cheap guard that keeps them wired:
   server (script-src 'self', style-src 'self') allows none of it;
 * the words of the panel are in the dictionary, in English and in Spanish.
 
+The preview of the inbox is not only a list to read: every message has a
+button that turns it into a lead of the Mini-CRM (``POST /api/leads``),
+so an email that arrives is a prospect with one click. The sender is read
+in two parts (a name and an address), the button says "Saved" when the
+lead is there and comes back when the server says no, and the words of
+it are in the dictionary, in English and in Spanish.
+
 The workflows that are run most can be pinned: the star of a card pins
 one, the pinned ones sit at the top of the catalog and the pill of the
 favorites shows only them. The pins live in the browser of the person
@@ -461,6 +468,8 @@ LIVE_FUNCTIONS = (
     "t", "esc", "api", "formValues", "liveTool", "wordOf", "guessUrl",
     "prepareLive", "runLiveCheck", "previewInbox", "renderLive", "checkHtml",
     "warningText", "inboxHtml", "countBadges", "badgeWord", "messageHtml",
+    "leadButton", "parseSender", "unquote", "leadBody", "leadKey",
+    "leadSaved", "rememberLead", "inboxMessage", "saveLeadFromInbox",
 )
 
 # The harness: the words of the dictionary, a page with the elements of the
@@ -589,6 +598,7 @@ def _run_panel(locale: str = "en") -> dict:
     )
     code = (HARNESS.replace("__WORDS__", json.dumps(_dictionary(locale)))
             + constants
+            + _declaration("savedLeadKeys")
             + "\n".join(_js_source(name) for name in LIVE_FUNCTIONS)
             + SCENARIOS)
     done = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
@@ -679,6 +689,371 @@ def test_the_panel_speaks_the_language_of_the_person():
     assert "Urgente" in out["inbox"]
     assert "La cuenta de email todavía no está conectada" in out["inbox_not_configured"]
     assert "No se pudo leer el buzón" in out["inbox_offline"]
+
+
+# ── the messages of the inbox become leads of the Mini-CRM ─────────────────
+# The preview of the inbox is a list to read, but it is also a list of
+# prospects: every message carries a button that captures it as a lead of
+# /leads with one click. The panel is read-only, so the button is the way
+# from an email that arrives to a lead that is tracked.
+
+# The door of the Mini-CRM that captures a lead.
+LEAD_ENDPOINT = "/api/leads"
+
+# The words of the button, in both languages.
+LEAD_WORDS = (
+    "live_lead_save",
+    "live_lead_saving",
+    "live_lead_saved",
+    "live_lead_created",
+    "live_lead_failed",
+    "live_lead_no_sender",
+)
+
+# The functions of the script that take care of the leads (and the ones
+# they need: the words of the page and the words of the buckets).
+LEAD_FUNCTIONS = (
+    "t",
+    "esc",
+    "api",
+    "wordOf",
+    "parseSender",
+    "unquote",
+    "leadBody",
+    "leadKey",
+    "leadSaved",
+    "rememberLead",
+    "inboxMessage",
+    "saveLeadFromInbox",
+    "messageHtml",
+    "leadButton",
+    "inboxHtml",
+    "countBadges",
+    "badgeWord",
+)
+
+
+def test_every_message_of_the_preview_carries_a_button_to_save_it():
+    """The button is a real button of the page (the keyboard reaches it),
+    it says which message it belongs to, and its words come from the
+    dictionary."""
+    message = _function(SCRIPT, "messageHtml")
+    assert "leadButton" in message, "the message has no button"
+    button = _function(SCRIPT, "leadButton")
+    assert '<button type="button"' in button, "the button is not a button"
+    assert "data-lead-index" in button, "the button does not say which message it is"
+    assert "workflows.live_lead_save" in button
+    assert "workflows.live_lead_saved" in button
+    # The panel tells the button which message it is (its place in the
+    # list of the last preview).
+    inbox = _function(SCRIPT, "inboxHtml")
+    assert "messageHtml(messages[i], i)" in inbox
+
+
+def test_the_click_on_the_button_saves_the_message():
+    """The click on the button of a message is watched (the panel is
+    painted by the script, so the watch is on the box that holds the
+    messages), and it saves that message as a lead."""
+    handler = _listener_with("data-lead-index")
+    assert handler, "no listener watches the button of a message"
+    assert "saveLeadFromInbox" in handler
+
+
+def test_the_lead_is_captured_by_the_door_of_the_mini_crm():
+    """The lead goes to the Mini-CRM with a POST: the name of the sender,
+    the address, the subject with the first lines of the body, and the
+    place it came from."""
+    save = _function(SCRIPT, "saveLeadFromInbox")
+    assert LEAD_ENDPOINT in save
+    assert "method: 'POST'" in save
+    assert "JSON.stringify(body)" in save
+    body = _function(SCRIPT, "leadBody")
+    for field in ("name", "email", "notes", "source"):
+        assert field in body, field
+    assert "'inbox_triage'" in body
+
+
+def test_the_lead_goes_to_the_local_server_and_nowhere_else():
+    """The policy of the page only allows the local server: the request
+    of the lead is relative."""
+    save = _function(SCRIPT, "saveLeadFromInbox")
+    for url in re.findall(r"['\"]([^'\"]*)['\"]", save):
+        if url.startswith("/api/"):
+            assert not url.startswith("//"), url
+
+
+def test_the_lead_is_protected_against_a_failure():
+    """A request that can fail without a catch leaves the person in front
+    of a button that says nothing."""
+    body = _function(SCRIPT, "saveLeadFromInbox")
+    assert "try {" in body, "the request is not inside a try"
+    assert re.search(r"catch\s*\(", body), "the failure is not caught"
+    assert "finally {" in body, "the button has no finally"
+
+
+def test_the_sender_of_a_message_is_read_in_two_parts():
+    """The sender of a message is a name and an address, or only an
+    address: the parser reads both and never invents one."""
+    parse = _function(SCRIPT, "parseSender")
+    assert "<" in parse and ">" in parse, "the parser does not read the brackets"
+    assert "@" in parse, "the parser does not read the address"
+
+
+def test_the_leads_ship_no_inline_code():
+    """The strict policy of the server (script-src 'self', style-src
+    'self') allows none of it: the button is a button of the page, its
+    look is in workflows.css and its behaviour is in workflows.js."""
+    assert "wf-live-lead" in STYLE, "the look of the button is not in the stylesheet"
+    assert not re.search(r"""\sstyle\s*=\s*["']""", SCRIPT)
+    assert not re.search(r"""setAttribute\(\s*["'](?:style|on)""", SCRIPT)
+    assert not re.search(r"""\bon[a-z]{3,}\s*=\s*["']""", SCRIPT)
+    assert not re.search(r"javascript:", SCRIPT, re.I)
+    assert "onclick" not in SCRIPT
+    button = _function(SCRIPT, "leadButton")
+    assert "onclick" not in button, "the button carries a handler"
+
+
+def test_the_words_of_the_leads_are_in_both_languages():
+    """A word that is not in the dictionary is shown as the key itself."""
+    for locale in ("en", "es"):
+        words = _words(locale)
+        missing = sorted(key for key in LEAD_WORDS if not words.get(key))
+        assert not missing, f"{locale}: {missing}"
+
+
+def test_the_words_of_the_leads_are_the_same_in_both_languages():
+    """A word in one language and not in the other is English in a panel
+    that was supposed to speak something else."""
+    assert set(_words("en")) == set(_words("es"))
+
+
+def test_the_sentences_of_the_leads_are_not_the_same_in_both_languages():
+    """The page speaks the language of the person: the words of the
+    button change with it."""
+    en, es = _words("en"), _words("es")
+    same = sorted(key for key in LEAD_WORDS if en[key] == es[key])
+    assert not same, same
+
+
+def test_the_placeholders_of_the_leads_are_the_same_in_both_languages():
+    """A word that fills {name} in one language and not in the other
+    shows the placeholder itself on the screen."""
+    en, es = _words("en"), _words("es")
+    for key in LEAD_WORDS:
+        assert set(re.findall(r"\{(\w+)\}", en[key])) == \
+            set(re.findall(r"\{(\w+)\}", es[key])), key
+
+
+# ── the leads, run against a server that answers ───────────────────────────
+# The checks above read the source. This one runs the button in node,
+# with the words of the dictionary and a server that answers (or does not),
+# and asks what the person would read on the screen.
+
+LEAD_HARNESS = """
+const WORDS = __WORDS__;
+global.window = { _i18n: { t: function (key, vars) {
+  var s = key.split('.').reduce(function (o, k) { return o == null ? undefined : o[k]; }, WORDS);
+  if (s === undefined) return key;
+  if (vars) { s = s.replace(/\\{(\\w+)\\}/g, function (m, k) { return vars[k]; }); }
+  return s;
+} } };
+const els = {'wf-live-result': {innerHTML: '', hidden: true}};
+global.document = { getElementById: function (id) { return els[id] || null; } };
+// The messages of the page: the toast of toast.js.
+const TOASTS = [];
+global.notify = function (message) { TOASTS.push({kind: 'info', message: String(message)}); return null; };
+global.notifyError = function (message) { TOASTS.push({kind: 'error', message: String(message)}); return null; };
+// The server: it answers what the test tells it to, and it remembers what
+// it was asked.
+const CALLS = [];
+let answer = {ok: true, body: {ok: true}};
+global.fetch = function (path, options) {
+  CALLS.push({path: path, options: options || {}});
+  return Promise.resolve({
+    ok: answer.ok !== false,
+    status: answer.status || 200,
+    json: function () { return Promise.resolve(answer.body); }
+  });
+};
+// The button of a message: it is disabled, it has a label, and it can
+// remember what it is.
+function makeButton(label) {
+  return {
+    disabled: false,
+    textContent: label || 'Save as lead',
+    attrs: {},
+    setAttribute: function (k, v) { this.attrs[k] = v; },
+    getAttribute: function (k) { return this.attrs[k]; }
+  };
+}
+"""
+
+LEAD_SCENARIO = """
+async function main() {
+  const out = {};
+
+  // The parser of the sender.
+  out.parsed = [
+    parseSender('Alex Marlow <alex@northwind.example>'),
+    parseSender('billing@acme.example'),
+    parseSender('<alex@northwind.example>'),
+    parseSender('"Alex Marlow" <alex@northwind.example>'),
+    parseSender(''),
+    parseSender('not a sender')
+  ];
+
+  // The body of the lead of a message.
+  out.body = leadBody({sender: 'Alex Marlow <alex@northwind.example>',
+                       subject: 'Proposal', snippet: 'Here is the proposal.'});
+  // The body of the lead of a message whose sender is only an address.
+  out.body_no_name = leadBody({sender: 'billing@acme.example',
+                               subject: 'Overdue invoice', snippet: 'The invoice 42 is overdue.'});
+
+  // The panel with the messages and their buttons.
+  liveState = {kind: 'inbox', data: {counts: {client: 1, urgent: 1}, messages: [
+    {category: 'client', subject: 'Proposal', sender: 'Alex Marlow <alex@northwind.example>',
+     snippet: 'Here is the proposal.'},
+    {category: 'urgent', subject: 'Overdue invoice', sender: 'billing@acme.example',
+     snippet: 'The invoice 42 is overdue.'}
+  ]}};
+  out.panel = inboxHtml(liveState);
+
+  // One click: the message becomes a lead.
+  answer = {ok: true, body: {ok: true, lead: {id: '1'}}};
+  const btn = makeButton();
+  await saveLeadFromInbox(btn, 0);
+  out.saved = {disabled: btn.disabled, label: btn.textContent};
+  out.call = CALLS[0] || null;
+  out.toasts = TOASTS.slice();
+
+  // The panel is painted again: the message that was saved still says so.
+  out.painted = inboxHtml(liveState);
+
+  // A server that refuses the lead: the button comes back and the person
+  // is told what happened.
+  CALLS.length = 0;
+  TOASTS.length = 0;
+  answer = {ok: false, status: 400, body: {ok: false, error: 'bad_request',
+    message: 'name is required'}};
+  const btn2 = makeButton();
+  await saveLeadFromInbox(btn2, 1);
+  out.failed = {disabled: btn2.disabled, label: btn2.textContent};
+  out.failed_toasts = TOASTS.slice();
+
+  // A server that is not there at all.
+  TOASTS.length = 0;
+  global.fetch = function () { return Promise.reject(new TypeError('Failed to fetch')); };
+  const btn3 = makeButton();
+  await saveLeadFromInbox(btn3, 1);
+  out.offline = {disabled: btn3.disabled, label: btn3.textContent};
+  out.offline_toasts = TOASTS.slice();
+
+  console.log(JSON.stringify(out));
+}
+main();
+"""
+
+
+def _run_leads(locale: str = "en") -> dict:
+    """The button of a message, run in node against a server that answers."""
+    code = "\n".join([
+        _declaration("liveState"),
+        _declaration("savedLeadKeys"),
+        LEAD_HARNESS.replace("__WORDS__", json.dumps(_dictionary(locale))),
+        "\n".join(_js_source(name) for name in LEAD_FUNCTIONS),
+        LEAD_SCENARIO,
+    ])
+    done = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_sender_of_a_message_is_read():
+    """A sender with a name and an address, a sender that is only an
+    address, and a message without a sender: the three are read."""
+    out = _run_leads()
+    parsed = out["parsed"]
+    assert parsed[0] == {"name": "Alex Marlow", "email": "alex@northwind.example"}, parsed[0]
+    assert parsed[1] == {"name": "", "email": "billing@acme.example"}, parsed[1]
+    assert parsed[2] == {"name": "", "email": "alex@northwind.example"}, parsed[2]
+    assert parsed[3] == {"name": "Alex Marlow", "email": "alex@northwind.example"}, parsed[3]
+    assert parsed[4] == {"name": "", "email": ""}, parsed[4]
+    assert parsed[5] == {"name": "", "email": ""}, parsed[5]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_one_click_saves_the_message_as_a_lead():
+    """One click on the button of a message asks the Mini-CRM for a lead
+    with the name of the sender, the address, the subject with the first
+    lines of the body, and the place it came from."""
+    out = _run_leads()
+    call = out["call"]
+    assert call, "the server was not asked"
+    assert call["path"] == LEAD_ENDPOINT, call
+    assert call["options"]["method"] == "POST", call
+    body = json.loads(call["options"]["body"])
+    assert body["name"] == "Alex Marlow", body
+    assert body["email"] == "alex@northwind.example", body
+    assert "Proposal" in body["notes"], body
+    assert "Here is the proposal." in body["notes"], body
+    assert body["source"] == "inbox_triage", body
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_lead_carries_the_name_and_the_address_of_the_sender():
+    """The lead of a message that has a name carries it; the lead of a
+    message whose sender is only an address takes the address as its name
+    (the Mini-CRM needs a name)."""
+    out = _run_leads()
+    body = out["body"]
+    assert body["name"] == "Alex Marlow", body
+    assert body["email"] == "alex@northwind.example", body
+    without = out["body_no_name"]
+    assert without["name"] == "billing@acme.example", without
+    assert without["email"] == "billing@acme.example", without
+    assert without["source"] == "inbox_triage", without
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_button_says_that_the_lead_was_saved():
+    """When the lead is there, the button says "Saved" and stops waiting:
+    the same message is not captured twice."""
+    out = _run_leads()
+    assert out["saved"]["disabled"] is True, out["saved"]
+    assert out["saved"]["label"] == "Saved", out["saved"]
+    assert out["toasts"] and out["toasts"][0]["kind"] == "info", out["toasts"]
+    assert "Alex Marlow" in out["toasts"][0]["message"], out["toasts"]
+    # The panel is painted again: the message that was saved still says so.
+    assert "Saved" in out["painted"], out["painted"]
+    assert "Save as lead" in out["painted"], out["painted"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_a_lead_that_was_not_saved_leaves_the_button_usable():
+    """A server that refuses the lead: the button comes back with its own
+    label and the person is told what happened."""
+    out = _run_leads()
+    assert out["failed"]["disabled"] is False, out["failed"]
+    assert out["failed"]["label"] == "Save as lead", out["failed"]
+    assert out["failed_toasts"], out["failed_toasts"]
+    assert out["failed_toasts"][0]["kind"] == "error", out["failed_toasts"]
+    assert "name is required" in out["failed_toasts"][0]["message"], out["failed_toasts"]
+    # The same with a server that is not there at all.
+    assert out["offline"]["disabled"] is False, out["offline"]
+    assert out["offline"]["label"] == "Save as lead", out["offline"]
+    assert out["offline_toasts"], out["offline_toasts"]
+    assert out["offline_toasts"][0]["kind"] == "error", out["offline_toasts"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_button_speaks_the_language_of_the_person():
+    """The words of the button come from the dictionary, so the button
+    says what it does in the language that was chosen."""
+    out = _run_leads("es")
+    assert "Guardar como lead" in out["panel"], out["panel"]
+    assert out["saved"]["label"] == "Guardado", out["saved"]
+    assert "Se guardó el lead" in out["toasts"][0]["message"], out["toasts"]
 
 
 # ── the pinned workflows (the favorites of the person) ──────────────────────
