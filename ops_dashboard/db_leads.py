@@ -86,6 +86,20 @@ def _check_status(status: str) -> str:
     return status
 
 
+def _text_value(value: object) -> str:
+    """A field of a lead, as the text that goes in the column.
+
+    A number is written as its text. A value that is not a scalar (an
+    object, a list) is refused with a ValueError: SQLite cannot bind it,
+    and a binding that fails is a crash of the server, not an answer.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, (str, int, float)):
+        return str(value)
+    raise ValueError("a field of a lead must be text")
+
+
 def list_leads(*, status: str | None = None, q: str | None = None, limit: int = 200,
                followup_days: int | None = None) -> list[dict]:
     """The leads of the CRM, newest first.
@@ -144,20 +158,23 @@ def create_lead(
 
     The name is the one thing a lead cannot do without, and the state has to
     be one of the workflow: both are refused with a ValueError, so the caller
-    answers 400 instead of writing a row nobody can read.
+    answers 400 instead of writing a row nobody can read. Every other field is
+    text: a value that is not (a number is written as its text) is refused the
+    same way, because SQLite cannot bind it.
     """
-    name = (name or "").strip()
+    name = _text_value(name).strip()
     if not name:
         raise ValueError("name is required")
-    status = _check_status(status)
+    status = _check_status(_text_value(status))
     now = _now()
     with _conn() as conn:
         cur = conn.execute(
             "INSERT INTO leads (name, company, email, website, icp_fit, notes, draft_subject, "
             "draft_body, status, source, created_at, updated_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (name, company, email, website, icp_fit, notes, draft_subject, draft_body,
-             status, source, now, now),
+            (name, _text_value(company), _text_value(email), _text_value(website),
+             _text_value(icp_fit), _text_value(notes), _text_value(draft_subject),
+             _text_value(draft_body), status, _text_value(source), now, now),
         )
         return int(cur.lastrowid or 0)
 
@@ -168,7 +185,9 @@ def update_lead(lead_id: int, **fields) -> bool:
     Only the known columns are written: an unknown key is ignored, so a
     caller cannot push a column that does not exist into the query. The state
     is checked before it is written — a state that is not part of the
-    workflow is refused (ValueError) and the row is left as it was.
+    workflow is refused (ValueError) and the row is left as it was. Every
+    value is text: a value that is not (a number is written as its text) is
+    refused the same way, because SQLite cannot bind it.
     """
     if not fields:
         return False
@@ -177,6 +196,7 @@ def update_lead(lead_id: int, **fields) -> bool:
     for key, value in fields.items():
         if key not in FIELDS:
             continue
+        value = _text_value(value)
         if key == "status":
             value = _check_status(value)
         sets.append(f"{key} = ?")

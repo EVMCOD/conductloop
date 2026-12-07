@@ -19,7 +19,7 @@ The API:
 
 The ``?status=`` of the list is a state of the workflow, and one question
 about it: ``needs_followup`` asks for the leads that were sent and have
-waited more than three days for an answer. The page asks the same question
+waited three days or more for an answer. The page asks the same question
 of the rows it has already loaded, so the file and the screen agree.
 
 The page (``/leads``) ships no inline code: the script is ``leads.js`` and
@@ -66,13 +66,37 @@ def _lead_id(handler, raw: str) -> int | None:
         return None
 
 
-def _text(value: object) -> str:
-    """A field of a lead as text: never None, never a dict."""
+def _field(key: str, value: object) -> str:
+    """The value of a field of a lead, as the text that is written.
+
+    A number is written as its text. A value that is not a scalar (an
+    object, a list) is refused with a ValueError: a column of TEXT
+    cannot hold it, and the refusal is a 400 of the API — never a 500 of
+    the server, and never a value that is quietly dropped.
+    """
     if value is None:
         return ""
     if isinstance(value, (str, int, float)):
         return str(value)
-    return ""
+    raise ValueError(f"{key} must be text")
+
+
+def _status(value: object, *, default: str | None = None) -> str | None:
+    """The state of the workflow of a lead, or None when it is not one.
+
+    ``default`` is the state of a lead that says nothing ("new" for a
+    lead that is captured). A state that is not one of the steps is
+    refused, whatever it is: a word that is not a step, a number, an
+    object.
+    """
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        return None
+    state = value.strip()
+    if not state:
+        return default
+    return state if state in LEAD_STATUSES else None
 
 
 def _lead_rows(handler, qs) -> list[dict] | None:
@@ -82,7 +106,7 @@ def _lead_rows(handler, qs) -> list[dict] | None:
     searches the name, the company, the email, the site, the fit and the
     notes. The quick filter of the page asks a question instead of a state
     (``?status=needs_followup``): the leads that were sent and have waited
-    more than three days for an answer.
+    three days or more for an answer.
 
     Returns None when the answer has already been sent (a filter that is
     not one of them): the caller only has to stop.
@@ -171,31 +195,33 @@ def leads_create(handler) -> None:
     """POST /api/leads — capture a lead. Answers 201 with the new row.
 
     The name is required (400 without it) and the state has to be one of the
-    workflow (400 with a state that is not).
+    workflow (400 with a state that is not). Every other field is text: a
+    value that is not (a number is written as its text) is refused with the
+    same 400, because a column of TEXT cannot hold an object.
     """
     data = _body(handler)
     if data is None:
         return
-    name = _text(data.get("name")).strip()
-    if not name:
-        _err(handler, 400, "name_required", "name is required")
-        return
-    status = _text(data.get("status")).strip() or "new"
-    if status not in LEAD_STATUSES:
-        _err(handler, 400, "bad_status", f"status must be one of {', '.join(LEAD_STATUSES)}")
-        return
     try:
+        name = _field("name", data.get("name")).strip()
+        if not name:
+            _err(handler, 400, "name_required", "name is required")
+            return
+        status = _status(data.get("status"), default="new")
+        if status is None:
+            _err(handler, 400, "bad_status", f"status must be one of {', '.join(LEAD_STATUSES)}")
+            return
         lead_id = db_leads.create_lead(
             name,
-            company=_text(data.get("company")),
-            email=_text(data.get("email")),
-            website=_text(data.get("website")),
-            icp_fit=_text(data.get("icp_fit")),
-            notes=_text(data.get("notes")),
-            draft_subject=_text(data.get("draft_subject")),
-            draft_body=_text(data.get("draft_body")),
+            company=_field("company", data.get("company")),
+            email=_field("email", data.get("email")),
+            website=_field("website", data.get("website")),
+            icp_fit=_field("icp_fit", data.get("icp_fit")),
+            notes=_field("notes", data.get("notes")),
+            draft_subject=_field("draft_subject", data.get("draft_subject")),
+            draft_body=_field("draft_body", data.get("draft_body")),
             status=status,
-            source=_text(data.get("source")).strip() or "manual",
+            source=_field("source", data.get("source")).strip() or "manual",
         )
     except ValueError as exc:
         _err(handler, 400, "bad_request", str(exc))
@@ -210,6 +236,9 @@ def leads_update(handler, lead_id: str) -> None:
 
     Only the known fields are written; a state that is not part of the
     workflow is refused with a 400, and a lead that does not exist is a 404.
+    Every value is text: a value that is not (a number is written as its
+    text) is refused with the same 400, because a column of TEXT cannot
+    hold an object.
     """
     lid = _lead_id(handler, lead_id)
     if lid is None:
@@ -220,13 +249,31 @@ def leads_update(handler, lead_id: str) -> None:
     data = _body(handler)
     if data is None:
         return
-    fields = {key: value for key, value in data.items() if key in db_leads.FIELDS}
-    if "status" in fields:
-        status = _text(fields["status"]).strip()
-        if status not in LEAD_STATUSES:
-            _err(handler, 400, "bad_status", f"status must be one of {', '.join(LEAD_STATUSES)}")
+    fields: dict[str, str] = {}
+    for key, value in data.items():
+        if key not in db_leads.FIELDS:
+            continue
+        if key == "status":
+            state = _status(value)
+            if state is None:
+                _err(handler, 400, "bad_status",
+                     f"status must be one of {', '.join(LEAD_STATUSES)}")
+                return
+            fields["status"] = state
+            continue
+        try:
+            text = _field(key, value)
+        except ValueError as exc:
+            _err(handler, 400, "bad_request", str(exc))
             return
-        fields["status"] = status
+        if key == "name":
+            # A lead always has a name: it is the one thing it cannot do
+            # without, and the capture refuses it too.
+            text = text.strip()
+            if not text:
+                _err(handler, 400, "name_required", "name is required")
+                return
+        fields[key] = text
     if not fields:
         _err(handler, 400, "bad_request", "nothing to update")
         return

@@ -129,13 +129,18 @@ function waitingDays(lead) {
   return days > 0 ? days : 0;
 }
 
-// Does this lead need a follow-up? A sent lead that has waited longer
-// than the server says (three days by default).
+// Does this lead need a follow-up? A sent lead that has waited at least
+// the number of days the server says (three days by default).
+//
+// The line is the same one the server draws ("three days or more"), and it
+// has to be: this pill narrows the list of the screen, and the export of
+// the file is filtered by the server with the same number. A lead that
+// waited exactly three days is in both of them, or in neither.
 function needsFollowup(lead) {
   if (String((lead && lead.status) || '') !== 'sent') return false;
   const ms = updatedMs(lead);
   if (!ms) return false;
-  return (Date.now() - ms) > followupDays * 86400000;
+  return (Date.now() - ms) >= followupDays * 86400000;
 }
 
 // What the search looks at: the things that tell one prospect from another —
