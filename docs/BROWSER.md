@@ -133,6 +133,31 @@ person are not pages the server can look at. A site that does not answer, a
 server that says no and a server that is not there at all are said in the
 sheet — never a silent page — and the button comes back every time.
 
+### The address of the page, on the clipboard
+
+The bar has a discreet "Copy URL" button: one click and the address of the
+page that is open is on the clipboard of the person, to paste somewhere else.
+The button says "Copied" for a moment when the click worked.
+
+The button is grey when there is no page of the web to copy: a blank tab, a
+local file, an address that is not `http(s)` and the local network of the
+person are not addresses worth pasting somewhere else.
+
+The clipboard of the browser is asked first (`navigator.clipboard.writeText`,
+inside a try). A browser that refuses it — or that has no clipboard of its
+own — falls back to the old way of copying (a box out of sight, selected and
+copied). If neither way works, the person is told in their language and the
+button comes back, so the click can be tried again.
+
+### A narrow window
+
+The window of the browser is used in panes that are not wide (half of a
+screen, a phone). Below 768px the stylesheet of the page (`browser.css`)
+adapts it: the bar wraps instead of overflowing, the address keeps a line of
+its own, the panels of the Brain and of the agent go under the page, the
+start page gets smaller and the sheets fit the window
+(`max-width: calc(100vw - 24px)`).
+
 ## Related
 
 - `ops_dashboard/browse_tools.py` — the tool

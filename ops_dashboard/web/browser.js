@@ -315,6 +315,8 @@
     runQaCheck: runQaCheck,
     openQaDialog: openQaDialog,
     closeQaDialog: closeQaDialog,
+    copyUrl: copyUrl,
+    copyActiveUrl: copyActiveUrl,
     onKeyDown: onKeyDown,
     closeActiveTab: closeActiveTab,
     openBookmarkDialog: openBookmarkDialog,
@@ -482,6 +484,7 @@
     paintStart();
     paintLeadButton();
     paintQaButton();
+    paintCopyButton();
     pollApprovals(cur && cur.agent);
   }
 
@@ -1077,6 +1080,103 @@
   }
 
 
+  // ── The address of the page, on the clipboard ──────────────────────────
+  // The door of the clipboard: one click and the address of the page that
+  // is open is on the clipboard of the person, to paste somewhere else.
+  //
+  // Only a page of the web counts: a blank tab, a local file, an address
+  // that is not http(s) and the local network of the person are not
+  // addresses worth pasting somewhere else.
+  function copyUrl() {
+    var address = openPageUrl();
+    if (!address) return "";
+    var parsed = null;
+    try { parsed = new URL(address); } catch (e) { return ""; }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    if (isLocalAddress(parsed.hostname)) return "";
+    return address;
+  }
+  // The door of the clipboard is grey when there is no page of the web to
+  // copy, and it lights up when there is one.
+  function paintCopyButton() {
+    var btn = $("copyurl");
+    if (!btn) return;
+    btn.disabled = !copyUrl();
+  }
+  // The button says "Copied" for a moment: the person sees that the click
+  // worked. Then it goes back to what it says.
+  var copyTimer = null;
+  function flashCopied() {
+    var btn = $("copyurl");
+    if (!btn) return;
+    btn.textContent = t("browser.copy_copied");
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(function () {
+      var again = $("copyurl");
+      if (again) again.textContent = t("browser.copy_url");
+    }, 1600);
+  }
+  // The clipboard of the browser, the way it is written today. The promise
+  // of the browser says whether it worked: it refuses in a page that is
+  // not secure and in a browser that does not want to.
+  function writeToClipboard(text) {
+    return new Promise(function (resolve, reject) {
+      try {
+        var clipboard = (typeof navigator !== "undefined") ? navigator.clipboard : null;
+        if (!clipboard || typeof clipboard.writeText !== "function") {
+          reject(new Error("no clipboard"));
+          return;
+        }
+        Promise.resolve(clipboard.writeText(text)).then(resolve, reject);
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+  // The old way of copying, for the browser that has no clipboard of its
+  // own: a box with the address in it, out of sight, selected and copied.
+  function copyWithSelection(text) {
+    try {
+      var box = document.createElement("textarea");
+      box.className = "copy-helper";
+      box.value = text;
+      document.body.appendChild(box);
+      try {
+        box.select();
+        return document.execCommand("copy") === true;
+      } finally {
+        document.body.removeChild(box);
+      }
+    } catch (e) {
+      return false;
+    }
+  }
+  // The address of the page that is open goes to the clipboard. Whatever
+  // the clipboard says, the person is told in the language of the person
+  // and the door comes back, so the click can be tried again.
+  async function copyActiveUrl() {
+    var url = copyUrl();
+    if (!url) { say(t("browser.copy_no_page")); return false; }
+    var copied = false;
+    try {
+      await writeToClipboard(url);
+      copied = true;
+    } catch (e) {
+      // The clipboard of the browser refused (or there is none): the old
+      // way of copying is tried before giving up.
+      copied = copyWithSelection(url);
+    }
+    if (copied) {
+      flashCopied();
+      say(t("browser.copy_copied"));
+    } else {
+      say(t("browser.copy_failed"));
+    }
+    paintCopyButton();
+    return copied;
+  }
+
+
   // ── The events of the page ──────────────────────────────────────────────
   // Act on pointerdown so a refresh cannot eat the gesture (see tabsSig).
   $("tabs").addEventListener("pointerdown", function (ev) {
@@ -1105,7 +1205,7 @@
       quietly(inv("browser_focus_ui"));
     });
   });
-  $("url").addEventListener("input", function () { editing = true; paintLeadButton(); paintQaButton(); });
+  $("url").addEventListener("input", function () { editing = true; paintLeadButton(); paintQaButton(); paintCopyButton(); });
   $("url").addEventListener("blur", function () { editing = false; });
   $("url").addEventListener("keydown", function (e) {
     if (e.key === "Enter") {
@@ -1233,6 +1333,11 @@
   $("qa-done").addEventListener("click", function () { closeQaDialog(); });
   $("qa-modal").addEventListener("click", function (ev) {
     if (ev.target === $("qa-modal")) closeQaDialog();
+  });
+  // The address of the page that is open goes to the clipboard of the
+  // person: one click, and it is there to paste somewhere else.
+  $("copyurl").addEventListener("click", function () {
+    quietly(copyActiveUrl());
   });
 
 
@@ -1370,7 +1475,7 @@
   function showFallback() {
     $("tabs").classList.add("gone");
     $("startnote").hidden = false;
-    ["back", "fwd", "reload", "newtab", "agenttoggle", "asktoggle", "clip", "savelead", "qa"].forEach(function (id) {
+    ["back", "fwd", "reload", "newtab", "agenttoggle", "asktoggle", "clip", "savelead", "qa", "copyurl"].forEach(function (id) {
       var el = $(id);
       if (el) el.disabled = true;
     });

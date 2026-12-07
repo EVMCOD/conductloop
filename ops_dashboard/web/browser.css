@@ -124,6 +124,24 @@ body { display: flex; flex-direction: column; }
 
 #bar button.qa:hover:not(:disabled) { color: var(--ink); border-color: var(--blue); }
 
+/* The door of the clipboard: as discreet as the others, and grey when
+   there is no page of the web to copy. */
+#bar button.copy { color: var(--muted); }
+
+#bar button.copy:hover:not(:disabled) { color: var(--ink); border-color: var(--blue); }
+
+/* The box of the old way of copying: it is there for a moment, out of
+   sight, and nobody ever sees it. */
+.copy-helper {
+  position: fixed;
+  top: -1000px;
+  left: -1000px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
 #bar a.back {
   color: var(--muted);
   text-decoration: none;
@@ -831,5 +849,67 @@ body { display: flex; flex-direction: column; }
 }
 
 .qa-done { background: var(--blue); color: #fff; border: 1px solid var(--blue); }
+
+/* ── A narrow window ─────────────────────────────────────────────────── */
+/* The window of the browser is used in panes that are not wide (half of
+   a screen, a phone). The bar wraps instead of overflowing, the start
+   page gets smaller and the sheets fit the window. */
+@media (max-width: 768px) {
+  /* The bar: the doors wrap and the address keeps a line of its own. */
+  #bar {
+    flex-wrap: wrap;
+  }
+
+  #url {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  #engine { max-width: 96px; }
+
+  #bar button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 4px 8px;
+  }
+
+  /* The notices of the page wrap too: a long sentence is not a reason
+     for the window to scroll sideways. */
+  #msg { overflow-wrap: anywhere; }
+
+  /* The panels of the Brain and of the agent go under the page: in a
+     narrow window there is no room for them beside it. */
+  #main { flex-direction: column; }
+
+  #ask, #agent {
+    width: 100%;
+    max-height: 45%;
+    overflow: auto;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  /* The start page: the search goes over the door that goes with it,
+     and the shortcuts wrap without sticking out of the window. */
+  #start { padding: 16px 12px; }
+
+  .start-inner { gap: 10px; }
+
+  .start-form { flex-direction: column; }
+
+  .start-go { padding: 10px 20px; }
+
+  .quick, .pill, .history-item {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .custom-open { max-width: 100%; }
+
+  /* The sheets fit the window: they never stick out of it. */
+  .bm-modal, .qa-modal { padding: 12px; }
+
+  .bm-box, .qa-box { max-width: calc(100vw - 24px); }
+}
 
 /* The last of the styles. */

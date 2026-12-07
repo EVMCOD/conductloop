@@ -31,6 +31,11 @@ What is checked here:
   door is in the bar, it is grey when there is no page of the web to save,
   the request goes to /api/leads with the name of the page, its address and
   the place it came from, and a server that says no is not a silent page;
+* the address of the page that is open goes to the clipboard of the person
+  with one click (and a browser that has no clipboard of its own is not a
+  broken page: the old way of copying is the fallback);
+* the window of the browser gets smaller instead of breaking: in a narrow
+  pane the bar wraps, the start page adapts and the sheets fit the window;
 * the window takes ⌘W too: the tab that is open goes away, and with no
   tab at all the key is left to the browser that is reading the page;
 * the page opened in a plain browser (no desktop app, no native tabs)
@@ -693,6 +698,81 @@ setTimeout(function () {
 """
 
 
+# The same page, asked about the clipboard: the address of the page that is
+# open goes to the clipboard with one click. The clipboard of the browser is
+# faked (it can work, refuse, or not exist at all) and everything that is
+# copied is written down.
+COPY_DOM = QA_DOM + """
+// The clipboard of the browser: it works, it refuses, or there is none at
+// all. Everything that is copied is written down.
+global.copied = [];
+var clipboard = {
+  writeText: function (text) {
+    if (__CLIPBOARD__ === "refuses" || __CLIPBOARD__ === "closed") {
+      return Promise.reject(new Error("the clipboard is off"));
+    }
+    global.copied.push(String(text));
+    return Promise.resolve();
+  }
+};
+Object.defineProperty(global, "navigator", {
+  value: __CLIPBOARD__ === "missing" ? {} : { clipboard: clipboard },
+  configurable: true,
+  writable: true
+});
+// The body of the page: the old way of copying needs a box to put the
+// address in.
+global.document.body = {
+  children: [],
+  appendChild: function (el) { this.children.push(el); return el; },
+  removeChild: function (el) {
+    var i = this.children.indexOf(el);
+    if (i >= 0) this.children.splice(i, 1);
+    return el;
+  }
+};
+// The old way of copying: the browser copies what is selected.
+global.document.execCommand = function (cmd) {
+  if (cmd !== "copy") return false;
+  if (__CLIPBOARD__ === "closed") return false;
+  var box = global.document.body.children[global.document.body.children.length - 1];
+  if (!box) return false;
+  global.copied.push(String(box.value));
+  return true;
+};
+"""
+
+# The same page, asked about the clipboard: the person writes an address in
+# the bar, clicks the door of the clipboard, and what was copied is read.
+COPY_HARNESS = COPY_DOM + """
+require(__SCRIPT__);
+var api = global.clBrowser;
+if (!api) {
+  process.stderr.write("the script of /browser did not run\\n");
+  process.exit(4);
+}
+// The person writes an address in the bar: the door of the clipboard
+// lights up.
+var bar = global.document.getElementById("url");
+bar.value = __ADDRESS__;
+if (bar.listeners["input"]) bar.listeners["input"][0]();
+var button = global.document.getElementById("copyurl");
+var grey = button.disabled;
+// The click on the door of the clipboard.
+if (button.listeners["click"]) button.listeners["click"][0]();
+setTimeout(function () {
+  process.stdout.write(JSON.stringify({
+    copied: global.copied,
+    grey: grey,
+    label: button.textContent,
+    disabled: button.disabled,
+    message: global.document.getElementById("msg").textContent
+  }));
+  process.exit(0);
+}, 120);
+"""
+
+
 @pytest.fixture(scope="module")
 def omnibox(tmp_path_factory):
     """The answers of the omnibox for a list of (input, engine) pairs."""
@@ -855,6 +935,36 @@ def qa(tmp_path_factory):
             .replace("__ADDRESS__", json.dumps(address))
             .replace("__REPORT__", json.dumps(report if report is not None else QA_REPORT))
             .replace("__MODE__", json.dumps(mode)),
+            encoding="utf-8",
+        )
+        done = subprocess.run([NODE, str(path)], capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, "the script of /browser did not run:\n" + done.stderr
+        return json.loads(done.stdout)
+
+    return ask
+
+
+@pytest.fixture(scope="module")
+def copy(tmp_path_factory):
+    """The clipboard of the browser: the address of the page that is open
+    goes to it with one click.
+
+    The clipboard is faked: it can work ("works"), refuse ("refuses"),
+    refuse with no other way to copy ("closed") or not exist at all
+    ("missing"). Everything that was copied is written down.
+    """
+    if not NODE:
+        if os.environ.get("CI"):
+            pytest.fail("node is required in CI to run the script of the page")
+        pytest.skip("node is not installed")
+
+    def ask(address: str = "https://northwind.example", mode: str = "works") -> dict:
+        path = tmp_path_factory.mktemp("copy") / "harness.js"
+        path.write_text(
+            COPY_HARNESS.replace("__SCRIPT__", json.dumps(str(WEB / "browser.js")))
+            .replace("__WORDS__", json.dumps(_full_dictionary("en")))
+            .replace("__ADDRESS__", json.dumps(address))
+            .replace("__CLIPBOARD__", json.dumps(mode)),
             encoding="utf-8",
         )
         done = subprocess.run([NODE, str(path)], capture_output=True, text=True, timeout=60)
@@ -2045,3 +2155,231 @@ def test_the_qa_check_ships_no_inline_code():
     assert not re.search(r"""\sstyle\s*=\s*\\?["']""", SCRIPT)
     assert not re.search(r"""setAttribute\(\s*['"](?:style|on[a-z]+)['"]""", SCRIPT, re.I)
     assert not re.search(r"""(?:url\(\s*['"]?|@import\s+['"]?)\s*(?:https?:|wss?:)?//""", STYLE, re.I)
+
+
+# ── 14. the address of the page, on the clipboard ─────────────────────────
+
+# The words of the door of the clipboard, in both languages.
+COPY_WORDS = (
+    "copy_url",
+    "copy_url_title",
+    "copy_copied",
+    "copy_failed",
+    "copy_no_page",
+)
+
+
+def test_the_bar_has_a_door_to_the_clipboard():
+    """A discreet button in the bar of the window: one click and the
+    address of the page that is open is on the clipboard of the person."""
+    assert PAGE.has("button", id="copyurl")
+    assert 'data-i18n="browser.copy_url"' in HTML
+    assert 'data-i18n-title="browser.copy_url_title"' in HTML
+    # It is in the bar of the window, with the other doors.
+    bar = HTML.split('id="bar"', 1)[1].split("</div>", 1)[0]
+    assert 'id="copyurl"' in bar
+    # The look of the button is in the stylesheet of the page (the strict
+    # policy of the server allows no inline style).
+    assert "#bar button.copy" in STYLE
+
+
+def test_the_door_is_grey_when_there_is_no_page_to_copy():
+    """The button is disabled until there is a page of the web to copy."""
+    assert re.search(r'id="copyurl"[^>]*\bdisabled\b', HTML, re.S)
+    assert "function copyUrl()" in SCRIPT
+    assert "function paintCopyButton()" in SCRIPT
+    assert "btn.disabled = !copyUrl();" in SCRIPT
+    # The page asks the question every time it is painted.
+    assert re.search(r"paintQaButton\(\);\s*paintCopyButton\(\);", SCRIPT)
+    # And every time the person writes in the bar.
+    assert re.search(r'\$\("url"\)\.addEventListener\("input"[^\n]*paintCopyButton\(\)', SCRIPT)
+
+
+def test_only_a_page_of_the_web_can_be_copied():
+    """A blank tab, a local file, an address that is not http(s) and the
+    local network of the person are not addresses to paste somewhere."""
+    guard = _function(SCRIPT, "copyUrl")
+    assert 'parsed.protocol !== "http:"' in guard
+    assert 'parsed.protocol !== "https:"' in guard
+    assert "isLocalAddress(parsed.hostname)" in guard
+    # The address of the page that is open: the tab that is active, or the
+    # address the person wrote in the bar.
+    assert "function openPageUrl()" in SCRIPT
+    assert '$("url")' in _function(SCRIPT, "openPageUrl")
+
+
+def test_the_click_copies_the_address_of_the_page(copy):
+    """One click and the address of the page that is open is on the
+    clipboard of the person."""
+    answer = copy("https://northwind.example")
+    assert answer["copied"] == ["https://northwind.example"]
+    # The door was lit: there was a page of the web to copy.
+    assert answer["grey"] is False
+    # The person is told, in the language of the person.
+    assert answer["message"] == "Copied"
+    # And the button says it for a moment.
+    assert answer["label"] == "Copied"
+
+
+def test_a_clipboard_that_refuses_falls_back_to_the_old_way(copy):
+    """A browser that refuses the clipboard of its own accord: the page
+    tries the old way of copying before giving up."""
+    answer = copy("https://northwind.example", mode="refuses")
+    assert answer["copied"] == ["https://northwind.example"]
+    assert answer["message"] == "Copied"
+
+
+def test_a_browser_without_a_clipboard_copies_the_address_anyway(copy):
+    """A browser that has no clipboard of its own: the old way of copying
+    is the one that works."""
+    answer = copy("https://northwind.example", mode="missing")
+    assert answer["copied"] == ["https://northwind.example"]
+    assert answer["message"] == "Copied"
+
+
+def test_a_clipboard_that_is_closed_says_what_happened(copy):
+    """No way to copy at all: the person is told, and nothing is copied in
+    silence."""
+    answer = copy("https://northwind.example", mode="closed")
+    assert answer["copied"] == []
+    assert "could not be copied" in answer["message"]
+
+
+def test_nothing_is_copied_when_there_is_no_page(copy):
+    """With no page of the web open the door is grey and nothing is
+    copied."""
+    answer = copy("", mode="works")
+    assert answer["copied"] == []
+    assert answer["grey"] is True
+    assert "Open a page of the web first." in answer["message"]
+
+
+def test_the_clipboard_is_used_the_way_the_browser_writes_it():
+    """The clipboard of the browser is asked first, inside a try, and the
+    old way of copying is the fallback."""
+    assert "navigator.clipboard" in SCRIPT
+    assert "function writeToClipboard(text)" in SCRIPT
+    write = _function(SCRIPT, "writeToClipboard")
+    assert "clipboard.writeText" in write
+    assert "try {" in write and "catch (e)" in write
+    assert "reject(" in write
+    # The fallback: a box with the address in it, selected and copied.
+    old = _function(SCRIPT, "copyWithSelection")
+    assert "document.execCommand" in old
+    assert "try {" in old and "catch (e)" in old
+    # And the two of them are inside the click of the door.
+    click = _function(SCRIPT, "copyActiveUrl")
+    assert "await writeToClipboard(url);" in click
+    assert "catch (e)" in click
+    assert "copyWithSelection(url)" in click
+    # The click of the door is bound to the button of the bar.
+    assert '$("copyurl").addEventListener("click"' in SCRIPT
+
+
+def test_the_words_of_the_clipboard_are_written_in_both_languages():
+    """The door of the clipboard says something in the language of the
+    person, and the two dictionaries keep the same keys."""
+    en = _words("en")
+    es = _words("es")
+    for key in COPY_WORDS:
+        assert key in en, key + " is missing in English"
+        assert key in es, key + " is missing in Spanish"
+        assert en[key].strip() and es[key].strip(), key
+    assert set(COPY_WORDS) <= set(en)
+    assert set(COPY_WORDS) <= set(es)
+    # The two languages do not say the same thing with the same words.
+    same = sorted(key for key in COPY_WORDS if en[key] == es[key])
+    assert not same, same
+
+
+def test_the_clipboard_ships_no_inline_code():
+    """The door of the clipboard is written by the script of the page: no
+    handler, no style inside the markup."""
+    assert PAGE.inline_scripts == 0
+    assert PAGE.style_blocks == 0
+    assert PAGE.style_attrs == 0
+    assert PAGE.handlers == []
+    assert not re.search(r"""\bon[a-z]{3,}\s*=\s*(?:\\?["']|\\?&quot;)""", SCRIPT, re.I)
+    assert not re.search(r"""\sstyle\s*=\s*\\?["']""", SCRIPT)
+    assert not re.search(r"""setAttribute\(\s*['"](?:style|on[a-z]+)['"]""", SCRIPT, re.I)
+    assert not re.search(r"""(?:url\(\s*['"]?|@import\s+['"]?)\s*(?:https?:|wss?:)?//""", STYLE, re.I)
+
+
+# ── 15. a narrow window ────────────────────────────────────────────────────
+
+def _media_block(query: str) -> str:
+    """The rules of one @media block of the stylesheet of the page."""
+    match = re.search(r"@media\s*\(" + re.escape(query) + r"\)\s*\{", STYLE)
+    assert match, query + ": the block is not there"
+    start = match.end() - 1
+    depth = 0
+    for i in range(start, len(STYLE)):
+        if STYLE[i] == "{":
+            depth += 1
+        elif STYLE[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return STYLE[start:i + 1]
+    raise AssertionError(query + ": the braces are not balanced")
+
+
+def test_the_window_adapts_to_a_narrow_viewport():
+    """A split pane and a phone: the window of the browser gets smaller
+    instead of breaking."""
+    block = _media_block("max-width: 768px")
+    # The bar wraps: the doors go to the next line instead of the window
+    # scrolling sideways.
+    assert "#bar" in block
+    assert "flex-wrap: wrap" in block
+    # The address keeps a line of its own.
+    assert "#url" in block
+    # The start page: the search and the shortcuts get smaller.
+    assert ".start-form" in block
+    assert ".quick" in block
+    # The sheets fit the window.
+    assert "max-width: calc(100vw - 24px)" in block
+
+
+def test_the_bar_does_not_overflow_on_a_narrow_window():
+    """Nothing of the bar sticks out of a narrow window."""
+    block = _media_block("max-width: 768px")
+    assert re.search(r"#bar\s*\{[^}]*flex-wrap:\s*wrap", block)
+    assert re.search(r"#url\s*\{[^}]*flex:\s*1 1 100%", block)
+    assert re.search(r"#url\s*\{[^}]*min-width:\s*0", block)
+
+
+def test_the_start_page_adapts_to_a_narrow_window():
+    """The search goes over the door that goes with it and the shortcuts
+    wrap without sticking out of the window."""
+    block = _media_block("max-width: 768px")
+    assert re.search(r"\.start-form\s*\{[^}]*flex-direction:\s*column", block)
+    assert ".start-go" in block
+    assert ".quick" in block
+    assert ".history-item" in block
+    assert ".custom-open" in block
+
+
+def test_the_sheets_fit_a_narrow_window():
+    """The sheets of the page never stick out of the window."""
+    block = _media_block("max-width: 768px")
+    assert re.search(r"\.bm-box,\s*\.qa-box\s*\{[^}]*max-width:\s*calc\(100vw - 24px\)", block)
+    assert ".bm-modal" in block
+    assert ".qa-modal" in block
+
+
+def test_the_panels_of_the_page_go_under_it_on_a_narrow_window():
+    """The panel of the Brain and the one of the agent have no room
+    beside the page in a narrow window: they go under it."""
+    block = _media_block("max-width: 768px")
+    assert re.search(r"#main\s*\{[^}]*flex-direction:\s*column", block)
+    assert "#ask" in block
+    assert "#agent" in block
+
+
+def test_the_narrow_window_rules_are_in_the_stylesheet_of_the_page():
+    """The look of a narrow window is in the stylesheet of the page: no
+    inline style and nothing from outside the local server."""
+    assert PAGE.style_attrs == 0
+    assert not re.search(r"""(?:url\(\s*['"]?|@import\s+['"]?)\s*(?:https?:|wss?:)?//""", STYLE, re.I)
+    # The rules of the narrowest windows are still there (a phone).
+    assert "@media (max-width: 560px)" in STYLE
