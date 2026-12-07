@@ -103,6 +103,7 @@ hidden = (
         "ops_dashboard.routes_media",
         "ops_dashboard.routes_settings",
         "ops_dashboard.routes_analytics",
+        "ops_dashboard.scheduler_cron",
     ]
 )
 

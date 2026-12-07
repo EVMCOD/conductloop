@@ -14,6 +14,15 @@ Each wake:
   2. Calls brain with the agent's memory + reporting chain as system prompt
   3. Records the response and any artifacts the agent creates
   4. Marks the trigger as fired (last_fired_at, fire_count++)
+
+The arithmetic of a cron expression - does this schedule match this
+minute, when was the last time it fired, did the job miss its slot -
+lives in ``scheduler_cron.py``: pure functions over a string and a
+``datetime``, with no database and no import of the rest of the app.
+This module re-exports those names, so every caller that reached for
+``scheduler._cron_matches`` (or for ``scheduler.previous_occurrence``,
+``scheduler.slot_missed``, ``scheduler.last_slot``, ``scheduler.GRACE``)
+keeps working unchanged.
 """
 from __future__ import annotations
 
@@ -22,11 +31,29 @@ import logging
 import os
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 
-from . import brain, db, provider_errors
+from . import brain, db, provider_errors, scheduler_cron
 
 log = logging.getLogger("scheduler")
+
+# The cron parsing and the next-run computation moved to scheduler_cron.py
+# (2026-12-07): the matching of a 5-field expression, the last occurrence
+# of a schedule, and the question of whether a job missed its slot. They
+# are pure functions of a string and a datetime, so they can be read (and
+# tested) without a database. The names are re-exported here, so every
+# caller of this module keeps working.
+GRACE = scheduler_cron.GRACE
+previous_occurrence = scheduler_cron.previous_occurrence
+slot_missed = scheduler_cron.slot_missed
+last_slot = scheduler_cron.last_slot
+_CRON_BOUNDS = scheduler_cron.CRON_BOUNDS
+_CRON_DOW_NAMES = scheduler_cron.CRON_DOW_NAMES
+_allowed = scheduler_cron.allowed
+_cron_dow_value = scheduler_cron.cron_dow_value
+_cron_value = scheduler_cron.cron_value
+_cron_matches = scheduler_cron.cron_matches
+_match_field = scheduler_cron.match_field
 
 # "Did this cron already fire this minute?" The scheduler ticks every 30s, so
 # a matching minute is seen twice. The mark that counts is the row in
@@ -154,62 +181,6 @@ def _system_jobs() -> list[tuple[str, str, object]]:
     ]
 
 
-def _allowed(field: str, bounds: tuple[int, int], dow_field: bool = False) -> list[int]:
-    """Every value of a cron field that matches it, in order."""
-    lo, hi = bounds
-    return [v for v in range(lo, hi + 1)
-            if _match_field(field, v, dow_field=dow_field, bounds=bounds)]
-
-
-def previous_occurrence(expr: str, now: datetime) -> datetime | None:
-    """The last time a cron expression would have fired, at or before `now`.
-
-    This is what tells a job that missed its slot from a job that is simply
-    not due yet. Guessing the period from the expression ("every hour", "every
-    day") is not enough: a monthly job (``0 8 1 * *``) is not late because ten
-    days passed, and a job every five minutes (``*/5 * * * *``) is not late
-    because an hour passed.
-
-    None when the expression never fires (or cannot be understood): then
-    nothing can be said about it being late.
-    """
-    try:
-        fields = expr.split()
-        if len(fields) != 5:
-            return None
-        minute_f, hour_f, dom_f, month_f, dow_f = fields
-        minutes = _allowed(minute_f, _CRON_BOUNDS[0])
-        hours = _allowed(hour_f, _CRON_BOUNDS[1])
-        if not minutes or not hours:
-            return None
-        dom_restricted = dom_f.strip() != "*"
-        dow_restricted = dow_f.strip() != "*"
-        day = now.date()
-        # A year is more than enough to find the previous occurrence of any
-        # expression that fires at all (the longest gap is a yearly one).
-        for _ in range(400):
-            dom_ok = _match_field(dom_f, day.day, bounds=_CRON_BOUNDS[2])
-            month_ok = _match_field(month_f, day.month, bounds=_CRON_BOUNDS[3])
-            dow_ok = _match_field(dow_f, (day.weekday() + 1) % 7,
-                                  dow_field=True, bounds=_CRON_BOUNDS[4])
-            # Standard cron: when BOTH day-of-month and day-of-week are
-            # restricted, the job fires if EITHER of them matches.
-            if dom_restricted and dow_restricted:
-                day_ok = dom_ok or dow_ok
-            else:
-                day_ok = dom_ok and dow_ok
-            if day_ok and month_ok:
-                for hour in reversed(hours):
-                    for minute in reversed(minutes):
-                        cand = datetime(day.year, day.month, day.day, hour, minute)
-                        if cand <= now:
-                            return cand
-            day -= timedelta(days=1)
-        return None
-    except Exception:
-        return None
-
-
 def _problem_in(result, _depth: int = 0) -> str | None:
     """A failure the job reported in its result instead of raising.
 
@@ -305,43 +276,6 @@ def _summary_of(result) -> str | None:
     if not text or text in ("null", "{}", "[]"):
         return None
     return text[:2000]
-
-
-# How long a job has to run its slot before it counts as late, and before it
-# is worth catching up. The scheduler ticks every 30 seconds, so this is
-# generous: it is there for the tick that arrives late, not for a job that
-# stopped.
-GRACE = 600
-
-
-def slot_missed(spec: str, last_run_at: int, now: int) -> bool:
-    """Whether the job missed a slot it should have run in.
-
-    The question is not "how long ago did it run" but "was there a time it
-    should have run and did not". The schedule says when that was: a job
-    every five minutes is not late because an hour passed, and a monthly
-    job is not late because ten days passed.
-
-    The grace period is for the scheduler ticking half a minute late, not
-    for a job that stopped.
-    """
-    slot = last_slot(spec, now)
-    if slot is None:
-        # The schedule says nothing (or cannot be understood): nothing can be
-        # said about it being late.
-        return False
-    return int(last_run_at) < int(slot.timestamp())
-
-
-def last_slot(spec: str, now: int) -> datetime | None:
-    """The slot the job should have served by now, if any.
-
-    This is the occurrence the cron had *before* the grace: the job that
-    owes work is the one whose turn came and went more than half a minute
-    ago.
-    """
-    when = datetime.fromtimestamp(max(0, int(now) - GRACE))
-    return previous_occurrence(spec, when)
 
 
 # Jobs other jobs depend on, recovered first. The briefing reads the traffic
@@ -468,109 +402,6 @@ def run_system_jobs(now: datetime | None = None, *, force: bool = False) -> list
                 continue
         out.append(_run_and_record(name, fn))
     return out
-
-
-# Standard cron day-of-week numbering: 0 and 7 are Sunday, 1 is Monday.
-# The old implementation used Python's weekday() (Monday=0), so every cron
-# expression written anywhere else meant a different day, and name ranges
-# like "MON-FRI" never matched at all. Fixed 2026-10-23.
-_CRON_DOW_NAMES = {
-    "SUN": 0, "MON": 1, "TUE": 2, "WED": 3,
-    "THU": 4, "FRI": 5, "SAT": 6,
-}
-
-# Bounds per field: minute, hour, day-of-month, month, day-of-week.
-_CRON_BOUNDS = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 6))
-
-
-def _cron_dow_value(now: datetime) -> int:
-    """Day of week in standard cron numbering (Sunday=0, Monday=1)."""
-    return (now.weekday() + 1) % 7
-
-
-def _cron_value(token: str, dow_field: bool) -> int | None:
-    """Parse one cron field token (a number, or a day name) into a value."""
-    token = token.strip()
-    if not token:
-        return None
-    if dow_field:
-        named = _CRON_DOW_NAMES.get(token.upper())
-        if named is not None:
-            return named
-    try:
-        n = int(token)
-    except ValueError:
-        return None
-    if dow_field and n == 7:
-        return 0  # standard cron: 7 is Sunday too
-    return n
-
-
-def _cron_matches(expr: str, now: datetime) -> bool:
-    """Match a 5-field cron expression against `now`. Supports *, */N, N, N-M, N,M."""
-    try:
-        fields = expr.split()
-        if len(fields) != 5:
-            return False
-        minute, hour, dom, month, dow = fields
-        vals = [now.minute, now.hour, now.day, now.month, _cron_dow_value(now)]
-        minute_ok, hour_ok, dom_ok, month_ok, dow_ok = (
-            _match_field(f, v, dow_field=(i == 4), bounds=_CRON_BOUNDS[i])
-            for i, (f, v) in enumerate(zip(fields, vals))
-        )
-        # Standard cron: when BOTH day-of-month and day-of-week are restricted
-        # (not "*"), the job fires if EITHER of them matches.
-        if dom.strip() != "*" and dow.strip() != "*":
-            day_ok = dom_ok or dow_ok
-        else:
-            day_ok = dom_ok and dow_ok
-        return bool(minute_ok and hour_ok and month_ok and day_ok)
-    except Exception:
-        return False
-
-
-def _match_field(field: str, value: int, dow_field: bool = False,
-                 bounds: tuple[int, int] = (0, 59)) -> bool:
-    """Match a single cron field. value: minute 0-59, hour 0-23, dom 1-31, month 1-12, dow 0-6 (Sun=0)."""
-    lo, hi = bounds
-    for part in field.split(","):
-        part = part.strip()
-        if not part:
-            continue
-        step = 1
-        base = part
-        if "/" in part:
-            base, step_s = part.split("/", 1)
-            try:
-                step = int(step_s)
-            except ValueError:
-                continue
-            if step <= 0:
-                continue
-        base = base.strip()
-        if base == "*":
-            start, end = lo, hi
-        elif "-" in base:
-            lo_s, hi_s = base.split("-", 1)
-            start = _cron_value(lo_s, dow_field)
-            end = _cron_value(hi_s, dow_field)
-            if start is None or end is None:
-                continue
-        else:
-            v = _cron_value(base, dow_field)
-            if v is None:
-                continue
-            # "5/2" means "from 5, every 2, up to the field maximum".
-            start, end = (v, hi) if step > 1 else (v, v)
-        if start is None or end is None:
-            continue
-        if start < lo or end > hi or start > end:
-            continue
-        if not (start <= value <= end):
-            continue
-        if (value - start) % step == 0:
-            return True
-    return False
 
 
 # Upper bound for OPS_AGENT_WAKE_TIMEOUT: a typo such as 100000 must not turn

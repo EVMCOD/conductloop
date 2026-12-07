@@ -50,6 +50,8 @@ NEW_MODULES = (
     "csv_export",
     # the numbers of the day
     "briefing",
+    # the cron arithmetic of the scheduler
+    "scheduler_cron",
 )
 
 
