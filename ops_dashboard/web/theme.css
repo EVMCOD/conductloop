@@ -918,11 +918,14 @@ body.has-app-nav { padding-left: var(--bar-w); }
   cursor: default;
 }
 .cmdk-item .cl-icon { width: 15px; height: 15px; flex: none; color: var(--cl-ink-muted); }
-.cmdk-item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmdk-item-text { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 1px; }
+.cmdk-item-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cmdk-item-desc { color: var(--cl-ink-faint); font-size: var(--cl-text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cmdk-item-hint { color: var(--cl-ink-faint); font-size: var(--cl-text-xs); }
 .cmdk-item.is-active { background: var(--cl-accent); color: var(--cl-on-accent); }
 .cmdk-item.is-active .cl-icon,
-.cmdk-item.is-active .cmdk-item-hint { color: var(--cl-on-accent); }
+.cmdk-item.is-active .cmdk-item-hint,
+.cmdk-item.is-active .cmdk-item-desc { color: var(--cl-on-accent); }
 .cmdk-empty {
   padding: var(--cl-space-5) var(--cl-space-3);
   color: var(--cl-ink-muted);

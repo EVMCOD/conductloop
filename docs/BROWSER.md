@@ -51,6 +51,15 @@ that open at once. Opened in a plain browser — without the desktop app there
 are no native tabs — the page says so and the searches open in a new tab of
 the browser that is reading it.
 
+### One keystroke away
+
+The browser is one of the doors of the app: the sidebar of every page of the
+app window carries it (in the desktop app, where the native tabs are) and
+the command palette (⌘K, Ctrl+K) opens it from anywhere, with the line that
+says what it is under its name — "The web, inside the app" / "La web, dentro
+de la app". The page is listed in the palette even when the desktop app is
+not there: it says what is missing and opens the web all the same.
+
 ### The keys of the browser
 
 The keys everybody already has in the fingers (⌘ on the Mac, Ctrl
