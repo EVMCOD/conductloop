@@ -147,17 +147,17 @@
           <span data-i18n="learning.skills_external">Leer también ~/.agents/skills y ~/.claude/skills (solo lectura)</span>
         </label>
         <div class="row">
-          <input type="text" id="skills-import-path" class="grow" data-i18n-ph="learning.import_skill_ph" placeholder="/ruta/a/la/carpeta-skill" />
-          <button type="button" class="small" id="skills-import" data-i18n="learning.import_skill">Importar desde una carpeta</button>
+          <input type="text" id="skills-import-path" class="grow" data-i18n-ph="learning.import_skill_ph" placeholder="/path/to/skill-folder" />
+          <button type="button" class="small" id="skills-import" data-i18n="learning.import_skill">Import from a folder</button>
         </div>
-        <p class="hint" data-i18n="learning.import_skill_hint">Carpeta local con SKILL.md (formato agentskills.io). Se valida y se copia a tu vault. Los scripts nunca se ejecutan.</p>
+        <p class="hint" data-i18n="learning.import_skill_hint">Local folder with SKILL.md (agentskills.io format). It is validated and copied to your vault. The scripts are never run.</p>
         <div class="row">
-          <input type="text" id="skills-import-url" class="grow" data-i18n-ph="learning.import_url_ph" placeholder="dirección de GitHub o un .zip / .tar.gz" />
-          <button type="button" class="small" id="skills-import-url-btn" data-i18n="learning.import_url">Revisar desde una URL</button>
+          <input type="text" id="skills-import-url" class="grow" data-i18n-ph="learning.import_url_ph" placeholder="GitHub address or a .zip / .tar.gz" />
+          <button type="button" class="small" id="skills-import-url-btn" data-i18n="learning.import_url">Review from a URL</button>
         </div>
-        <p class="hint" data-i18n="learning.import_url_hint">Solo direcciones https públicas: una carpeta de GitHub (tree o blob) o un .zip / .tar.gz. Se descarga a un área temporal, se valida, y no entra en tu vault hasta que apruebas. Los scripts nunca se ejecutan.</p>
+        <p class="hint" data-i18n="learning.import_url_hint">Only public https addresses: a GitHub folder (tree or blob) or a .zip / .tar.gz. It is downloaded to a temporary area, and it does not enter your vault until you approve it. The scripts are never run.</p>
         <div id="skills-url-review" hidden>
-          <h2 class="sub2" data-i18n="learning.url_review">Revisar esta skill</h2>
+          <h2 class="sub2" data-i18n="learning.url_review">Review this skill</h2>
           <p class="hint mono" id="skills-url-review-src"></p>
           <p id="skills-url-review-name"></p>
           <p class="hint" id="skills-url-review-desc"></p>
@@ -165,8 +165,8 @@
           <ul id="skills-url-review-files" class="list compact"></ul>
           <p class="hint" id="skills-url-review-warn" hidden></p>
           <div class="row">
-            <button type="button" class="small" id="skills-url-approve" data-i18n="learning.url_approve">Aprobar e importar</button>
-            <button type="button" class="ghost small" id="skills-url-discard" data-i18n="learning.url_discard">Descartar</button>
+            <button type="button" class="small" id="skills-url-approve" data-i18n="learning.url_approve">Approve and import</button>
+            <button type="button" class="ghost small" id="skills-url-discard" data-i18n="learning.url_discard">Discard</button>
           </div>
         </div>
         <ul id="skills-list" class="feed"></ul>
