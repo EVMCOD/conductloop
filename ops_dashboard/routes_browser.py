@@ -14,9 +14,24 @@ from .routing import router
 _WEB = Path(__file__).resolve().parent / "web"
 
 
+def _serve_web_file(handler: Any, name: str, content_type: str) -> None:
+    """Send a file of the web directory — or a clean 404 when it is gone.
+
+    A file that is renamed (or a build that leaves it out) must not answer
+    with the traceback of the server: the page asks for it, and the only
+    thing it can do with an error is show an empty window.
+    """
+    try:
+        body = (_WEB / name).read_bytes()
+    except OSError:
+        handler._send(404, b"not found", "text/plain")
+        return
+    handler._send(200, body, content_type)
+
+
 @router.get("/browser")
 def browser_page(handler: Any) -> None:
-    handler._send(200, (_WEB / "browser.html").read_bytes(), "text/html; charset=utf-8")
+    _serve_web_file(handler, "browser.html", "text/html; charset=utf-8")
 
 
 @router.get("/browser.css")
@@ -28,7 +43,7 @@ def browser_css(handler: Any) -> None:
     other pages). Without this route the page of the browser asks for a
     file that the server does not know: the window opens without a style.
     """
-    handler._send(200, (_WEB / "browser.css").read_bytes(), "text/css; charset=utf-8")
+    _serve_web_file(handler, "browser.css", "text/css; charset=utf-8")
 
 
 MAX_CLIP_BODY = 4 * 1024 * 1024
@@ -79,6 +94,8 @@ def brain_ask_page(handler: Any) -> None:
     if length <= 0 or length > MAX_CLIP_BODY:
         reply(413 if length > MAX_CLIP_BODY else 400, {"ok": False, "error": "bad_size"})
         return
+    # The body is read on its own: a broken JSON is a broken request, and
+    # the answer of the route below is about something else entirely.
     try:
         data = json.loads(handler.rfile.read(length).decode("utf-8"))
         if not isinstance(data, dict):
