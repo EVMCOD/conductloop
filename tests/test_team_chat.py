@@ -219,4 +219,4 @@ def test_retired_model_error_is_translated():
     assert err.code == "model_unavailable" and "«MiniMax-M2.7»" in err.message and "{" not in err.message
     assert brain._classify_provider_error(RuntimeError("Error code: 402 - insufficient_balance"), "minimax").code \
         == "insufficient_credit"
-    assert brain.DEFAULT_MODELS["minimax"] == "MiniMax-M3"
+    assert brain.DEFAULT_MODELS["minimax"] == "MiniMax-M3.1-Flash"

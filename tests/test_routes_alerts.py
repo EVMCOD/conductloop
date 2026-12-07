@@ -10,6 +10,14 @@ what the move must not change:
 * the same security: a GET from outside the machine needs a session, exactly
   as before the move.
 
+On top of that it locks in the zero-500 stability of the group: every route
+of it, with every method and with the bodies a request can carry (the good
+ones, the empty ones, the broken ones and the ones of an alert that does not
+exist), answers with a status and never with the traceback of the server.
+Every answer of the group is JSON as well, the errors and the unknown paths
+included: the plain text of the generic 404 of the server is not an answer a
+client of an API can read.
+
 The people in the fixtures are fictional on purpose (``alex``, ``northwind``):
 no name of the team is used here.
 """
@@ -28,6 +36,42 @@ import pytest
 ALERT_ROUTES = (
     ("GET", "/api/alerts"),
     ("GET", "/api/anomalies"),
+)
+
+# The paths of the group that are not a route of it: the group answers a
+# clean 404 (in JSON) on them, so a client that asks for a path that does
+# not exist reads an answer and not the traceback of the server.
+UNKNOWN_ROUTES = (
+    ("GET", "/api/alerts/<rest...>"),
+    ("POST", "/api/alerts/<rest...>"),
+    ("PUT", "/api/alerts/<rest...>"),
+    ("PATCH", "/api/alerts/<rest...>"),
+    ("DELETE", "/api/alerts/<rest...>"),
+    ("GET", "/api/anomalies/<rest...>"),
+    ("POST", "/api/anomalies/<rest...>"),
+    ("PUT", "/api/anomalies/<rest...>"),
+    ("PATCH", "/api/anomalies/<rest...>"),
+    ("DELETE", "/api/anomalies/<rest...>"),
+)
+
+# The group does not write: a write on its paths is a clean 404.
+WRITE_ROUTES = (
+    ("POST", "/api/alerts"),
+    ("PUT", "/api/alerts"),
+    ("PATCH", "/api/alerts"),
+    ("DELETE", "/api/alerts"),
+    ("POST", "/api/anomalies"),
+    ("PUT", "/api/anomalies"),
+    ("PATCH", "/api/anomalies"),
+    ("DELETE", "/api/anomalies"),
+)
+
+# What a broken answer looks like in the body of the server.
+_ERROR_MARKERS = (
+    "Traceback (most recent call last)",
+    "internal server error",
+    "TemplateNotFound",
+    "jinja2.exceptions",
 )
 
 
@@ -89,13 +133,30 @@ def server(db, registry, tmp_path, monkeypatch):
         httpd.shutdown()
 
 
-def _req(base: str, path: str, method: str = "GET"):
-    req = urllib.request.Request(f"{base}{path}", method=method)
+def _req(base: str, path: str, method: str = "GET", body: dict | None = None, *,
+         raw: bytes | None = None):
+    """(status, the body, the content type) of a request.
+
+    A 400 or a 500 is a status and not an exception: the tests are about
+    them. ``raw`` is the body of the request as it goes on the wire, for
+    the bodies that are not JSON at all.
+    """
+    data = raw
+    if data is None and body is not None:
+        data = json.dumps(body).encode()
+    req = urllib.request.Request(f"{base}{path}", data=data, method=method)
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             return r.status, r.read(), r.headers.get("Content-Type")
     except urllib.error.HTTPError as e:
         return e.code, e.read(), e.headers.get("Content-Type")
+
+
+def _looks_like_a_server_error(text: str) -> bool:
+    """True when the body of the answer carries the traceback of the server."""
+    return any(marker in text for marker in _ERROR_MARKERS)
 
 
 def _seed_down_url(db) -> None:
@@ -216,11 +277,17 @@ def test_there_are_no_alerts_when_everything_is_fine(server, db):
 
 def test_the_alerts_do_not_answer_a_write(server, db):
     """Before the move only a GET was answered here: a POST was a 404, and
-    it still is."""
-    st, _, _ = _req(server(), "/api/alerts", method="POST")
-    assert st == 404
-    st, _, _ = _req(server(), "/api/anomalies", method="POST")
-    assert st == 404
+    it still is.
+
+    Every method that writes is a 404 now, and the 404 is JSON: the alerts
+    are what the detector found, they are read and never written.
+    """
+    base = server()
+    for method, path in WRITE_ROUTES:
+        st, body, ctype = _req(base, path, method=method, body={})
+        assert st == 404, (method, path, st)
+        assert ctype == "application/json", (method, path, ctype)
+        assert json.loads(body) == {"error": "not found"}
 
 
 # ── the same security: a GET needs a session from outside ─────────────────
@@ -236,3 +303,178 @@ def test_the_alert_routes_are_not_public(server, db):
     for path in ("/api/alerts", "/api/anomalies"):
         st, _, _ = _req(server(), path)
         assert st == 200, (path, st)
+
+
+def test_the_writes_of_the_group_are_not_public_either(server, db):
+    """Every method that writes answers 401 from another machine.
+
+    The gate is the gate of every write of the app: a session (or the
+    machine itself) and the CSRF token. A write of the group that is not
+    refused here would write on the machine of somebody else.
+    """
+    base = server(peer="192.168.50.7")
+    for method, path in WRITE_ROUTES:
+        st, _, ctype = _req(base, path, method=method, body={})
+        assert st == 401, (method, path, st)
+        assert ctype == "application/json", (method, path, ctype)
+
+
+# ── the paths of the group that are not a route of it ─────────────────────
+
+def test_the_unknown_paths_of_the_group_are_registered():
+    """The paths of the alerts that are not a route are on the registry too:
+    they answer a clean 404 in JSON instead of falling through to the chain
+    of the monolith (whose 404 is a plain text)."""
+    from ops_dashboard import routes_meta  # noqa: F401  (registers the routes)
+    from ops_dashboard.routing import router
+
+    registered = set(router.registered())
+    for method, path in UNKNOWN_ROUTES:
+        assert (method, path) in registered, (method, path)
+    for method, path in WRITE_ROUTES:
+        assert (method, path) in registered, (method, path)
+
+
+@pytest.mark.parametrize("method", ["GET", "POST", "PUT", "PATCH", "DELETE"])
+@pytest.mark.parametrize("path", [
+    "/api/alerts/999999",
+    "/api/alerts/northwind",
+    "/api/alerts/1/unknown",
+    "/api/alerts/",
+    "/api/anomalies/999999",
+    "/api/anomalies/northwind",
+    "/api/anomalies/1/unknown",
+    "/api/anomalies/",
+])
+def test_an_unknown_alert_is_a_clean_404(server, db, method, path):
+    """An alert that does not exist is a 404 in JSON.
+
+    The alerts are not rows a client can ask for one by one: the group
+    answers the list of them and nothing else. The generic 404 of the
+    server is a plain text, and a client of the API cannot read that.
+    """
+    st, body, ctype = _req(server(), path, method=method, body={})
+    assert st == 404, (method, path, st, body[:200])
+    assert ctype == "application/json", (method, path, ctype)
+    assert json.loads(body) == {"error": "not found"}
+    assert not _looks_like_a_server_error(body.decode("utf-8", "replace"))
+
+
+# ── the bodies a request can carry ────────────────────────────────────────
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+@pytest.mark.parametrize("raw", [b"{}", b'{"severity": "high"}', b"{not json",
+                                 b"[1, 2]", b"null", b'"high"', b"", b"\xff\xfe"])
+def test_a_body_the_group_does_not_read_is_refused_the_same_way(server, db, method, raw):
+    """The group reads no body: a write is a 404 with any body at all.
+
+    A broken body is not an exception here: the answer is the same clean
+    404, in JSON, whatever the request carried.
+    """
+    st, body, ctype = _req(server(), "/api/alerts", method=method, raw=raw)
+    assert st == 404, (method, raw, st, body[:200])
+    assert ctype == "application/json", (method, raw, ctype)
+    assert json.loads(body) == {"error": "not found"}
+    assert not _looks_like_a_server_error(body.decode("utf-8", "replace"))
+
+
+def test_a_detector_that_fails_does_not_answer_with_a_server_error(server, db, monkeypatch):
+    """A failure of the detector is the empty list of alerts, not a 500.
+
+    The banner at the top of the dashboard reads this answer on every page
+    load: a 500 there takes the whole dashboard down with it.
+    """
+    from ops_dashboard.indexers import anomalies
+
+    def broken():
+        raise RuntimeError("the detector is down")
+
+    monkeypatch.setattr(anomalies, "detect_recent_anomalies", broken)
+    for path in ("/api/alerts", "/api/anomalies"):
+        st, body, ctype = _req(server(), path)
+        assert st == 200, (path, st, body[:200])
+        assert ctype == "application/json", (path, ctype)
+        data = json.loads(body)
+        assert data["anomalies"] == [] and data["count"] == 0
+        assert data["by_severity"] == {"high": 0, "medium": 0, "info": 0}
+        assert not _looks_like_a_server_error(body.decode("utf-8", "replace"))
+
+
+# ── the answers of the group are always JSON ──────────────────────────────
+
+def test_every_answer_of_the_group_is_json(server, db):
+    """Whatever the request carries, the answer of the group is JSON.
+
+    A caller of an API parses the body of every answer: a plain text on
+    one path is a parse error in the client, and the client does not know
+    what happened.
+    """
+    base = server()
+    paths = ("/api/alerts", "/api/anomalies", "/api/alerts/", "/api/anomalies/",
+             "/api/alerts/999999", "/api/anomalies/999999",
+             "/api/alerts/1/unknown", "/api/anomalies/1/unknown")
+    for method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        for path in paths:
+            st, body, ctype = _req(base, path, method=method, body={"severity": "high"})
+            assert ctype == "application/json", (method, path, ctype)
+            assert json.loads(body) is not None, (method, path, body[:200])
+            assert st < 500, (method, path, st, body[:200])
+
+
+# ── the sweep: no route of the group answers with a server error ──────────
+
+# Every route of the group, with every method and with the bodies a request
+# can carry: the good ones, the empty ones, the broken ones and the ones of
+# an alert that does not exist. The answer of each of them is a status and
+# never a traceback.
+SWEEP = (
+    ("the alerts", "GET", "/api/alerts", None),
+    ("the alerts", "POST", "/api/alerts", b'{"severity": "high"}'),
+    ("the alerts empty", "POST", "/api/alerts", b"{}"),
+    ("the alerts broken", "POST", "/api/alerts", b"{not json"),
+    ("the alerts list", "POST", "/api/alerts", b"[1, 2]"),
+    ("the alerts null", "POST", "/api/alerts", b"null"),
+    ("the alerts no body", "POST", "/api/alerts", b""),
+    ("the alerts put", "PUT", "/api/alerts", b"{}"),
+    ("the alerts patch", "PATCH", "/api/alerts", b'{"severity": "high"}'),
+    ("the alerts delete", "DELETE", "/api/alerts", None),
+    ("the anomalies", "GET", "/api/anomalies", None),
+    ("the anomalies", "POST", "/api/anomalies", b'{"severity": "high"}'),
+    ("the anomalies empty", "POST", "/api/anomalies", b"{}"),
+    ("the anomalies broken", "POST", "/api/anomalies", b"{not json"),
+    ("the anomalies list", "POST", "/api/anomalies", b"[1, 2]"),
+    ("the anomalies null", "POST", "/api/anomalies", b"null"),
+    ("the anomalies put", "PUT", "/api/anomalies", b"{}"),
+    ("the anomalies patch", "PATCH", "/api/anomalies", b'{"severity": "high"}'),
+    ("the anomalies delete", "DELETE", "/api/anomalies", None),
+    ("an alert that is not there", "GET", "/api/alerts/999999", None),
+    ("an alert that is not there", "POST", "/api/alerts/999999", b"{}"),
+    ("an alert that is not there", "PUT", "/api/alerts/999999", b"{}"),
+    ("an alert that is not there", "PATCH", "/api/alerts/999999", b"{}"),
+    ("an alert that is not there", "DELETE", "/api/alerts/999999", None),
+    ("an alert that is not there", "GET", "/api/anomalies/999999", None),
+    ("an alert that is not there", "DELETE", "/api/anomalies/999999", None),
+    ("the group with a slash", "GET", "/api/alerts/", None),
+    ("the group with a slash", "POST", "/api/alerts/", b"{}"),
+    ("a path under the group", "GET", "/api/alerts/1/unknown", None),
+    ("a path under the group", "POST", "/api/alerts/1/unknown", b"{}"),
+    ("a path under the group", "DELETE", "/api/alerts/1/unknown", None),
+    ("a path under the old name", "GET", "/api/anomalies/1/unknown", None),
+)
+
+
+@pytest.mark.parametrize("label,method,path,raw", SWEEP, ids=[s[0] for s in SWEEP])
+def test_no_route_of_the_group_answers_with_a_server_error(server, db, label, method, path, raw):
+    """Every route of the group answers with a status and never with the
+    traceback of the server.
+
+    A 500 in the group is invisible: the dashboard asks for the alerts on
+    every page load, and a banner that cannot be read is a banner nobody
+    can act on.
+    """
+    st, body, ctype = _req(server(), path, method=method, raw=raw)
+    text = body.decode("utf-8", "replace")
+    assert st < 500, f"{method} {path} ({label}) answered {st}: {text[:300]}"
+    assert not _looks_like_a_server_error(text), f"{method} {path} ({label}) leaked a traceback"
+    assert ctype == "application/json", f"{method} {path} ({label}) answered {ctype}"
+    assert json.loads(text) is not None, f"{method} {path} ({label}) answered {text[:300]}"

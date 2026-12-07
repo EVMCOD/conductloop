@@ -59,12 +59,12 @@ def fake_anthropic(monkeypatch):
 
 def test_coding_plan_url_uses_the_anthropic_api(fake_anthropic):
     p = brain.MiniMaxProvider(api_key="k", base_url=brain.MINIMAX_CODING_PLAN_URL)
-    assert p.model == "MiniMax-M3"
+    assert p.model == "MiniMax-M3.1-Flash"
     assert p.ask("sys", [{"role": "user", "content": "hi"}]) == "ok"          # thinking block left out
     client, call = fake_anthropic.created
     assert client == {"api_key": "k", "base_url": "https://api.minimax.io/anthropic"}
     req = call["request"]
-    assert req["model"] == "MiniMax-M3"
+    assert req["model"] == "MiniMax-M3.1-Flash"
     # The system prompt goes out marked for the prompt cache.
     assert req["system"] == [{"type": "text", "text": "sys",
                               "cache_control": {"type": "ephemeral"}}]

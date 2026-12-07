@@ -83,8 +83,10 @@ DEFAULT_MODELS = {
     # The local one has its own default in brain_local, next to the provider.
     "ollama":    DEFAULT_OLLAMA_MODEL,
     # MiniMax retired MiniMax-M2.7 (404 "is no longer available", code 2069) while
-    # its /models list still showed it.
-    "minimax":   "MiniMax-M3",
+    # its /models list still showed it. The default is the flash model of the
+    # M3.1 line; a session that names an older model on purpose still works
+    # with it (the model of a session is the one it was created with).
+    "minimax":   "MiniMax-M3.1-Flash",
     "gateway":   "openai/gpt-4o-mini",
     "mock":      "mock-1",
 }

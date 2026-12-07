@@ -7,7 +7,7 @@ LLM to answer with citations.
 Providers (BYOK):
   - anthropic   (Claude)        needs ANTHROPIC_API_KEY
   - openai      (GPT)           needs OPENAI_API_KEY
-  - minimax     (MiniMax-M3)    needs MINIMAX_API_KEY (OpenAI-compatible)
+  - minimax     (MiniMax-M3.1-Flash)  needs MINIMAX_API_KEY (OpenAI-compatible)
   - ollama      (local)         needs Ollama running on 127.0.0.1:11434
   - mock        (no key, no network)  useful for offline / testing
 
@@ -727,7 +727,7 @@ class OpenAIProvider(Provider):
 class MiniMaxProvider(Provider):
     """MiniMax provider.
 
-    Defaults: model 'MiniMax-M3', base 'https://api.minimaxi.chat/v1' (OpenAI-
+    Defaults: model 'MiniMax-M3.1-Flash', base 'https://api.minimaxi.chat/v1' (OpenAI-
     compatible, pay-as-you-go balance). A base URL ending in '/anthropic' — e.g.
     MINIMAX_CODING_PLAN_URL, where the monthly Coding Plan subscription is
     served — switches every call to MiniMax's Anthropic-compatible API.
