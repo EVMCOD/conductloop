@@ -87,6 +87,15 @@
         <button type="button" class="filter" data-filter="marketing" aria-pressed="false" data-i18n="workflows.cat_marketing">Marketing</button>
         <button type="button" class="filter" data-filter="ops" aria-pressed="false" data-i18n="workflows.cat_ops">Ops</button>
         <button type="button" class="filter" data-filter="product" aria-pressed="false" data-i18n="workflows.cat_product">Product</button>
+        <!-- The pinned workflows. The star of a card pins it (the pins are
+             remembered in this browser), and this pill shows only the ones
+             that are pinned. The count says how many there are. The words
+             of the pill and of the count are painted by workflows.js, so
+             the label of the button always says the right number. -->
+        <button type="button" class="filter filter-fav" id="wf-fav-pill" data-filter="favorites" aria-pressed="false">
+          <span class="filter-name" data-i18n="workflows.cat_favorites">Favorites</span>
+          <span class="filter-count" id="wf-fav-count" aria-hidden="true">0</span>
+        </button>
         <input type="search" id="wf-search" class="wf-search" autocomplete="off"
                aria-label="Search workflows" data-i18n-label="workflows.search_label"
                data-i18n-ph="workflows.search_ph" placeholder="Search by name, description or id" />

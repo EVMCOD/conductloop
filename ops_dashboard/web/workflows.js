@@ -65,7 +65,7 @@ async function api(path, options){
 let workflows = [];
 let counts = {};
 let listFailed = false;
-const FILTER = { category: 'all', query: '' };
+const FILTER = { category: 'all', query: '', favoritesOnly: false };
 // The workflow of the drawer, and the prompt it wrote the last time.
 let current = null;
 let prompt = '';
@@ -79,6 +79,83 @@ let drawerReturnFocus = null;
 const LONG_FIELDS = ['context', 'inbox', 'thread', 'clients', 'scope', 'agenda', 'signals',
                       'idea', 'competitors', 'mentions', 'source', 'invoices', 'subscriptions',
                       'contract', 'notes', 'checks', 'metrics', 'previous', 'pages'];
+
+// ---- The pinned workflows (the favorites of the person) ----
+// The workflows that are run most are pinned to the top of the catalog:
+// the pin is the little star of the card, and the pill of the filter
+// shows only the pinned ones. The list of the pins lives in this browser
+// (localStorage) and never on the server: it is the choice of this
+// browser and it leaves with it.
+const FAVORITES_KEY = 'conductloop_favorite_workflows_v1';
+// The ids of the pinned workflows, in the order they were pinned.
+let favorites = [];
+
+// The pins that are there, read defensively: the storage of the browser
+// may be off (a private window), the value may be broken (another
+// version of the app wrote it) and the JSON.parse of a broken value
+// throws. Every one of those is an empty list of pins, never a broken
+// page.
+function loadFavorites() {
+  let raw = null;
+  try { raw = window.localStorage.getItem(FAVORITES_KEY); }
+  catch (e) { return []; }
+  if (!raw) return [];
+  let parsed = null;
+  try { parsed = JSON.parse(raw); }
+  catch (e) { return []; }
+  if (!Array.isArray(parsed)) return [];
+  const ids = [];
+  for (let i = 0; i < parsed.length; i++) {
+    const id = String(parsed[i] == null ? '' : parsed[i]).trim();
+    if (id && ids.indexOf(id) === -1) ids.push(id);
+  }
+  return ids;
+}
+
+// The pins are written back the same defensive way: a storage that is
+// off must not break the page (the pin still works for this visit).
+function saveFavorites(ids) {
+  try { window.localStorage.setItem(FAVORITES_KEY, JSON.stringify(ids || [])); }
+  catch (e) { /* the storage is off: the pins stay in memory */ }
+}
+
+// Whether a workflow is pinned.
+function isFavorite(id) {
+  return favorites.indexOf(String(id == null ? '' : id)) >= 0;
+}
+
+// Pin a workflow, or let it go. The pins are written and the page is
+// painted again: the pinned one moves to the top of the catalog.
+function toggleFavorite(id) {
+  const key = String(id == null ? '' : id).trim();
+  if (!key) return;
+  const at = favorites.indexOf(key);
+  if (at >= 0) favorites.splice(at, 1);
+  else favorites.push(key);
+  saveFavorites(favorites);
+  renderList();
+}
+
+// How many of the pinned workflows are in the catalog: the pill of the
+// filter says it before it is pressed.
+function favoriteCount() {
+  let count = 0;
+  for (let i = 0; i < workflows.length; i++) {
+    if (isFavorite(workflows[i].id)) count += 1;
+  }
+  return count;
+}
+
+// The star of a workflow in the list, by its id: the keyboard goes back
+// to it when the list is painted again.
+function favoriteButton(id) {
+  const wanted = String(id == null ? '' : id);
+  const buttons = document.querySelectorAll('#wf-list button[data-fav]');
+  for (let i = 0; i < buttons.length; i++) {
+    if (buttons[i].getAttribute('data-fav') === wanted) return buttons[i];
+  }
+  return null;
+}
 
 // The word of the object in the language of the person: the API sends both
 // languages, so the page can repaint itself when the language changes.
@@ -108,15 +185,32 @@ function workflowMatches(w, q) {
 }
 
 // The workflows the page shows: the ones of the chosen family that also
-// match what was typed. The order is the one the server sent.
+// match what was typed. The pinned ones come first: the workflows the
+// person runs most are the ones they should not have to look for. The
+// order of the server is kept inside each group.
 function visibleWorkflows() {
   let list = workflows.slice();
   if (FILTER.category !== 'all') {
     list = list.filter(w => String(w.category || '') === FILTER.category);
   }
+  if (FILTER.favoritesOnly) {
+    list = list.filter(w => isFavorite(w.id));
+  }
   const q = (FILTER.query || '').trim().toLowerCase();
   if (q) list = list.filter(w => workflowMatches(w, q));
-  return list;
+  return sortFavoritesFirst(list);
+}
+
+// The pinned workflows first, the others after: the order of the server
+// is kept inside each group.
+function sortFavoritesFirst(list) {
+  const pinned = [];
+  const rest = [];
+  for (let i = 0; i < list.length; i++) {
+    if (isFavorite(list[i].id)) pinned.push(list[i]);
+    else rest.push(list[i]);
+  }
+  return pinned.concat(rest);
 }
 
 // The counters describe every workflow there is (not only the ones the
@@ -131,21 +225,48 @@ function renderCounts() {
 }
 
 // The chosen pill says so (aria-pressed), so the filter is not only a
-// colour: it is also what a screen reader reads out.
+// colour: it is also what a screen reader reads out. The pill of the
+// favorites is a switch of its own: it can be pressed with a family
+// chosen (both have to match, the same way the search works).
 function renderFilters() {
   const pills = document.querySelectorAll('#wf-filters .filter');
   for (let i = 0; i < pills.length; i++) {
-    const chosen = pills[i].getAttribute('data-filter') === FILTER.category;
+    const filter = pills[i].getAttribute('data-filter');
+    if (filter === 'favorites') {
+      pills[i].setAttribute('aria-pressed', FILTER.favoritesOnly ? 'true' : 'false');
+      continue;
+    }
+    const chosen = filter === FILTER.category;
     pills[i].setAttribute('aria-pressed', chosen ? 'true' : 'false');
   }
+  renderFavoriteCount();
 }
 
-// A workflow of the catalog: its family, its name, what it does, and the
-// one button that runs it.
+// The count of the pinned workflows, on the pill of the favorites: the
+// person sees how many there are before pressing it. The name of the
+// button says the same thing, so the number is not only a colour.
+function renderFavoriteCount() {
+  const count = favoriteCount();
+  const box = document.getElementById('wf-fav-count');
+  if (box) box.textContent = String(count);
+  const pill = document.getElementById('wf-fav-pill');
+  if (pill) pill.setAttribute('aria-label', t('workflows.fav_pill', {n: String(count)}));
+}
+
+// A workflow of the catalog: its family, its name, what it does, the
+// star that pins it and the one button that runs it.
 function cardHtml(w) {
   const inputs = w.inputs || [];
+  const pinned = isFavorite(w.id);
+  const favWord = t(pinned ? 'workflows.fav_remove' : 'workflows.fav_add');
   return '<article class="wf-card">' +
-    '<div class="wf-card-top"><span class="pill wf-cat">' + esc(categoryWord(w.category)) + '</span>' +
+    '<div class="wf-card-top"><div class="wf-card-head">' +
+    '<span class="pill wf-cat">' + esc(categoryWord(w.category)) + '</span>' +
+    '<button type="button" class="wf-fav" data-fav="' + esc(w.id) + '"' +
+    ' aria-pressed="' + (pinned ? 'true' : 'false') + '"' +
+    ' aria-label="' + esc(favWord) + '" title="' + esc(favWord) + '">' +
+    '<span class="wf-fav-mark" aria-hidden="true">' + (pinned ? '★' : '☆') + '</span>' +
+    '</button></div>' +
     '<h3 class="wf-title">' + esc(localized(w, 'title')) + '</h3></div>' +
     '<p class="wf-desc">' + esc(localized(w, 'description')) + '</p>' +
     '<div class="wf-card-foot">' +
@@ -167,10 +288,20 @@ function renderList() {
   renderFilters();
   const list = visibleWorkflows();
   el.innerHTML = list.length ? list.map(cardHtml).join('')
-    : '<span class="hint">' + esc(t('workflows.no_workflows')) + '</span>';
+    : '<span class="hint">' + esc(emptyWord()) + '</span>';
   // Two different "there is nothing here": no workflow at all, or one that
   // the filter left out. The second one offers the way back.
   if (empty) empty.hidden = !(workflows.length && !list.length);
+}
+
+// The word of an empty list: the catalog has no workflows at all, the
+// filter left every one of them out, or nobody has pinned a workflow yet.
+function emptyWord() {
+  if (FILTER.favoritesOnly) {
+    if (favoriteCount() === 0) return t('workflows.fav_none');
+    return t('workflows.no_match');
+  }
+  return t('workflows.no_workflows');
 }
 
 // ---- The drawer of a workflow ----
@@ -630,6 +761,9 @@ function messageHtml(message) {
 
 // ---- The list of the server ----
 async function load() {
+  // The pins of this browser are read before the catalog is painted: the
+  // pinned workflows have to be at the top from the first moment.
+  favorites = loadFavorites();
   try {
     const data = await api('/api/workflows');
     workflows = (data && data.workflows) || [];
@@ -708,11 +842,19 @@ async function loadBriefing() {
 
 // The pills of the page: they narrow the catalog that is already loaded.
 // No request, no scroll between dozens of workflows to find the one to run.
+// The pill of the favorites is a switch: it shows only the pinned ones,
+// and it works with the family and the search (all of them have to
+// match, the same way the search works with the family).
 document.getElementById('wf-filters').addEventListener('click', (ev) => {
   const bar = document.getElementById('wf-filters');
   const btn = ev.target && ev.target.closest ? ev.target.closest('.filter') : null;
   if (!btn || !bar.contains(btn)) return;
-  FILTER.category = btn.getAttribute('data-filter');
+  const filter = btn.getAttribute('data-filter');
+  if (filter === 'favorites') {
+    FILTER.favoritesOnly = !FILTER.favoritesOnly;
+  } else {
+    FILTER.category = filter;
+  }
   renderList();
 });
 // The quick search, next to the pills: it narrows the same catalog as the
@@ -738,6 +880,7 @@ document.getElementById('wf-search').addEventListener('keydown', (ev) => {
 document.getElementById('wf-reset').addEventListener('click', () => {
   FILTER.category = 'all';
   FILTER.query = '';
+  FILTER.favoritesOnly = false;
   const field = document.getElementById('wf-search');
   if (field) field.value = '';
   renderList();
@@ -753,6 +896,24 @@ document.getElementById('wf-list').addEventListener('click', (ev) => {
   const id = btn.getAttribute('data-id');
   const workflow = workflows.filter(w => w.id === id)[0];
   if (workflow) openDrawer(workflow, btn);
+});
+// The star of a card: it pins the workflow, or lets it go. The list is
+// painted again (the pinned ones move to the top) and the keyboard stays
+// on the star that was pressed.
+document.getElementById('wf-list').addEventListener('click', (ev) => {
+  const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-fav]') : null;
+  if (!btn) return;
+  const id = btn.getAttribute('data-fav');
+  toggleFavorite(id);
+  const again = favoriteButton(id);
+  if (again) again.focus();
+  else {
+    // The card is gone (the pill of the favorites was showing only the
+    // pinned ones): the focus goes to the pill, so the keyboard is never
+    // left nowhere.
+    const pill = document.getElementById('wf-fav-pill');
+    if (pill) pill.focus();
+  }
 });
 // The drawer: the button that writes the prompt, the one that copies it,
 // and the two ways out of it.

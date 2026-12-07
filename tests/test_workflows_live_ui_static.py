@@ -1,5 +1,6 @@
 """The live tools of the drawer of /workflows: the check of a website and
-the preview of the inbox.
+the preview of the inbox. And the pinned workflows (the favorites): the
+star of a card and the pill of the filter.
 
 Two of the workflows of the catalog need something that the prompt cannot
 know: how the website answers right now, and what is in the inbox. The
@@ -16,6 +17,13 @@ instant and free. This file is the cheap guard that keeps them wired:
 * the page and the script ship no inline code: the strict policy of the
   server (script-src 'self', style-src 'self') allows none of it;
 * the words of the panel are in the dictionary, in English and in Spanish.
+
+The workflows that are run most can be pinned: the star of a card pins
+one, the pinned ones sit at the top of the catalog and the pill of the
+favorites shows only them. The pins live in the browser of the person
+(never on the server), so the storage of the browser is read and written
+defensively: a storage that is off and a value that is broken are both
+an empty list of pins, never a broken page.
 
 The samples are made up on purpose: no real name, no real path.
 
@@ -156,6 +164,66 @@ def _function(src: str, name: str) -> str:
                 return src[match.start():i + 1]
         i += 1
     raise AssertionError(name + ": the braces are not balanced")
+
+
+def _listeners(src: str, event: str) -> list[str]:
+    """Every listener of an event of the script, with the line it is
+    written on and its body.
+
+    The strings are skipped: a brace inside a sentence is not a brace.
+    """
+    out: list[str] = []
+    for match in re.finditer(r"addEventListener\(\s*['\"]" + re.escape(event) + r"['\"]", src):
+        start = src.index("{", match.end())
+        depth = 0
+        quote = ""
+        i = start
+        while i < len(src):
+            char = src[i]
+            if quote:
+                if char == "\\":
+                    i += 2
+                    continue
+                if char == quote:
+                    quote = ""
+                i += 1
+                continue
+            if char in "\"'`":
+                quote = char
+                i += 1
+                continue
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        # The line of the registration is part of the listener: it says
+        # which element the listener belongs to.
+        line = src.rfind("\n", 0, match.start()) + 1
+        out.append(src[line:i + 1])
+    return out
+
+
+def _listener_with(marker: str) -> str:
+    """The listeners of the script that mention a marker."""
+    return "\n".join(body for body in _listeners(SCRIPT, "click") if marker in body)
+
+
+def _listener_body(marker: str) -> str:
+    """The body of the listener that mentions a marker."""
+    for body in _listeners(SCRIPT, "click"):
+        if marker in body:
+            return body[body.index("{"):body.rindex("}") + 1]
+    raise AssertionError("no listener mentions " + marker)
+
+
+def _declaration(name: str) -> str:
+    """The source of a declaration of the script (a const or a let)."""
+    match = re.search(r"(?:const|let)\s+" + re.escape(name) + r"\s*=.*?;", SCRIPT, re.S)
+    assert match, name + ": the declaration is not there"
+    return match.group(0)
 
 
 class _Scan(HTMLParser):
@@ -611,3 +679,443 @@ def test_the_panel_speaks_the_language_of_the_person():
     assert "Urgente" in out["inbox"]
     assert "La cuenta de email todavía no está conectada" in out["inbox_not_configured"]
     assert "No se pudo leer el buzón" in out["inbox_offline"]
+
+
+# ── the pinned workflows (the favorites of the person) ──────────────────────
+# The workflows that are run most are pinned to the top of the catalog: the
+# star of a card pins one (the pin is remembered in the browser of the
+# person, never on the server) and the pill of the filter shows only the
+# pinned ones.
+
+# The key of the pins in the browser of the person.
+FAVORITES_KEY = "conductloop_favorite_workflows_v1"
+
+# The words of the pins, in both languages.
+FAVORITE_WORDS = (
+    "cat_favorites",
+    "fav_pill",
+    "fav_add",
+    "fav_remove",
+    "fav_none",
+)
+
+# The functions of the script that take care of the pins (and the ones
+# they need: the words of the page and the name of a family).
+FAVORITE_FUNCTIONS = (
+    "t",
+    "esc",
+    "localized",
+    "categoryWord",
+    "workflowMatches",
+    "loadFavorites",
+    "saveFavorites",
+    "isFavorite",
+    "toggleFavorite",
+    "favoriteCount",
+    "favoriteButton",
+    "sortFavoritesFirst",
+    "visibleWorkflows",
+    "cardHtml",
+    "renderFavoriteCount",
+)
+
+
+# ── the star of the card ───────────────────────────────────────────────────
+
+def test_every_card_carries_a_star_that_pins_the_workflow():
+    """The pin is a button of the card: it says if the workflow is pinned
+    (aria-pressed) and it has a name a screen reader reads out."""
+    card = _function(SCRIPT, "cardHtml")
+    assert "data-fav" in card, "the card has no pin"
+    assert "aria-pressed" in card, "the pin does not say if it is pressed"
+    assert "'true'" in card and "'false'" in card
+    assert "wf-fav" in card
+    assert '<button type="button"' in card, "the pin is not a button"
+    assert "aria-label" in card, "the pin has no name"
+
+
+def test_the_star_is_wired_to_the_click_of_the_list():
+    """The click on the star pins the workflow (and the star is not the
+    button that runs it: that one is the other)."""
+    handler = _listener_with("button[data-fav]")
+    assert handler, "no listener looks for the star"
+    assert "toggleFavorite" in handler
+    # The keyboard stays on the star that was pressed: the list is painted
+    # again and the focus goes back to it.
+    assert "favoriteButton" in handler
+    assert ".focus()" in handler
+
+
+def test_the_run_of_a_workflow_is_not_the_pin():
+    """The two buttons of a card are two buttons: the run opens the
+    drawer, the star pins the workflow."""
+    run = _listener_with("button[data-id]")
+    assert run, "no listener looks for the run button"
+    assert "openDrawer" in run
+    assert "toggleFavorite" not in run
+
+
+# ── the pins live in the browser ───────────────────────────────────────────
+
+def test_the_pins_are_kept_in_the_browser_of_the_person():
+    """The pins are the choice of this browser: they live in its local
+    storage, under a key of their own, and never on the server."""
+    assert FAVORITES_KEY in SCRIPT, "the key of the pins is not there"
+    assert "window.localStorage" in SCRIPT
+    write = _function(SCRIPT, "saveFavorites")
+    assert "localStorage.setItem" in write
+    assert "fetch" not in write, "the pins are sent to the server"
+
+
+def test_the_pins_are_read_and_written_defensively():
+    """The storage may be off (a private window) and the value may be
+    broken (another version of the app wrote it): neither of them may
+    break the page."""
+    read = _function(SCRIPT, "loadFavorites")
+    assert "try {" in read, "the storage is read outside a try"
+    assert re.search(r"catch\s*\(", read), "a broken value is not caught"
+    assert "JSON.parse" in read
+    assert "Array.isArray" in read, "a value that is not a list is not refused"
+    write = _function(SCRIPT, "saveFavorites")
+    assert "try {" in write, "the storage is written outside a try"
+    assert re.search(r"catch\s*\(", write), "a storage that is off is not caught"
+
+
+# ── the pill of the favorites ──────────────────────────────────────────────
+
+def test_the_pill_of_the_favorites_is_next_to_the_families():
+    """The pill is in the bar of the filter, it is a switch of its own
+    (aria-pressed) and it carries the number of the pins."""
+    bar = re.search(r'<div class="filters" id="wf-filters".*?</div>', HTML, re.S)
+    assert bar, "the bar of the filter is not there"
+    block = bar.group(0)
+    assert 'data-filter="favorites"' in block
+    assert 'id="wf-fav-pill"' in block
+    assert 'id="wf-fav-count"' in block
+    assert re.search(r'id="wf-fav-pill"[^>]*aria-pressed="false"', block), \
+        "the pill of the favorites starts pressed"
+    # It sits with the families: after the last one and before the search.
+    assert block.index('data-filter="product"') < block.index('data-filter="favorites"')
+    assert block.index('data-filter="favorites"') < block.index('id="wf-search"')
+
+
+def test_the_pill_says_how_many_workflows_are_pinned():
+    """The number of the pins is on the pill, and the name of the button
+    says it too (a screen reader reads the number out)."""
+    count = _function(SCRIPT, "renderFavoriteCount")
+    assert "wf-fav-count" in count
+    assert "wf-fav-pill" in count
+    assert "aria-label" in count
+    assert "favoriteCount" in _function(SCRIPT, "favoriteCount")
+    assert "isFavorite" in _function(SCRIPT, "favoriteCount")
+
+
+def test_the_pinned_workflows_come_first():
+    """The workflows the person pinned are at the top of the catalog, and
+    the order of the server is kept inside each group."""
+    visible = _function(SCRIPT, "visibleWorkflows")
+    assert "sortFavoritesFirst" in visible
+    assert "isFavorite" in visible, "the pill of the favorites does not filter"
+    sorter = _function(SCRIPT, "sortFavoritesFirst")
+    assert "isFavorite" in sorter
+    assert "pinned" in sorter and "rest" in sorter
+
+
+def test_the_reset_of_the_filters_lets_the_favorites_go():
+    """The way back shows every workflow again, the pinned ones
+    included."""
+    reset = _listener_with("wf-reset")
+    assert reset, "the way back has no listener"
+    assert "favoritesOnly = false" in reset
+
+
+# ── the words of the pins ──────────────────────────────────────────────────
+
+def test_the_words_of_the_favorites_are_in_both_languages():
+    """A word that is not in the dictionary is shown as the key itself."""
+    for locale in ("en", "es"):
+        words = _words(locale)
+        missing = sorted(key for key in FAVORITE_WORDS if not words.get(key))
+        assert not missing, f"{locale}: {missing}"
+
+
+def test_the_words_of_the_favorites_are_the_same_in_both_languages():
+    """A word in one language and not in the other is English in a page
+    that was supposed to speak something else."""
+    assert set(_words("en")) == set(_words("es"))
+
+
+def test_the_sentences_of_the_favorites_are_not_the_same_in_both_languages():
+    """The page speaks the language of the person: the words of the pins
+    change with it."""
+    en, es = _words("en"), _words("es")
+    same = sorted(key for key in FAVORITE_WORDS if en[key] == es[key])
+    assert not same, same
+
+
+def test_the_number_of_the_pill_is_the_same_placeholder_in_both_languages():
+    """The count of the pill fills {n} in both languages (a placeholder
+    that is not filled shows itself on the screen)."""
+    en, es = _words("en"), _words("es")
+    assert "{n}" in en["fav_pill"] and "{n}" in es["fav_pill"]
+
+
+# ── the policy of the server ───────────────────────────────────────────────
+
+def test_the_favorites_ship_no_inline_code():
+    """The strict policy of the server (script-src 'self', style-src
+    'self') allows none of it: the star is a button of the page, its
+    look is in workflows.css and its behaviour is in workflows.js."""
+    scanner = _Scan()
+    scanner.feed(HTML)
+    assert scanner.inline_scripts == 0
+    assert scanner.style_attrs == 0
+    assert scanner.handlers == []
+    assert "onclick" not in HTML
+    assert "button.wf-fav" in STYLE, "the look of the star is not in the stylesheet"
+    assert not re.search(r"""\sstyle\s*=\s*["']""", SCRIPT)
+    assert not re.search(r"""setAttribute\(\s*["'](?:style|on)""", SCRIPT)
+    assert not re.search(r"""\bon[a-z]{3,}\s*=\s*["']""", SCRIPT)
+    assert not re.search(r"javascript:", SCRIPT, re.I)
+
+
+# ── the pins, run against a browser of make-up ──────────────────────────────
+# The checks above read the source. These run the pins in node, with a
+# browser of make-up: a storage that holds what it is told to hold, and a
+# storage that is off or holds something broken.
+
+FAVORITE_HARNESS = """
+const WORDS = __WORDS__;
+const PAINTS = {n: 0};
+// The list of the page is painted by the real script; here it is only
+// counted, so the harness does not need a whole page.
+function renderList() { PAINTS.n += 1; }
+// The storage of the browser: it may hold anything, and it may be off.
+const store = {
+  value: null,
+  broken: false,
+  getItem: function () {
+    if (this.broken) throw new Error('the storage is off');
+    return this.value;
+  },
+  setItem: function (key, value) {
+    if (this.broken) throw new Error('the storage is off');
+    this.value = value;
+  }
+};
+global.window = {
+  _i18n: {
+    t: function (key, vars) {
+      var s = key.split('.').reduce(function (o, k) { return o == null ? undefined : o[k]; }, WORDS);
+      if (s === undefined) return key;
+      if (vars) { s = s.replace(/\\{(\\w+)\\}/g, function (m, k) { return vars[k]; }); }
+      return s;
+    },
+    getLocale: function () { return 'en'; }
+  },
+  localStorage: store
+};
+const els = {
+  'wf-filters': {contains: function () { return true; }},
+  'wf-fav-count': {textContent: ''},
+  'wf-fav-pill': {attrs: {}, setAttribute: function (k, v) { this.attrs[k] = v; }}
+};
+const pills = [];
+global.document = {
+  getElementById: function (id) { return els[id] || null; },
+  querySelectorAll: function (sel) { return sel === '#wf-filters .filter' ? pills : []; }
+};
+// The click on a pill of the filter, as the browser delivers it.
+const pill = {attrs: {'data-filter': 'favorites'}, getAttribute: function (n) { return this.attrs[n]; }};
+const pillClick = {target: {closest: function (sel) { return sel === '.filter' ? pill : null; }}};
+"""
+
+FAVORITE_SCENARIO = """
+async function main() {
+  const out = {};
+
+  // The storage of a browser that has two pins.
+  store.value = JSON.stringify(['lead_prospector', 'invoice_extractor']);
+  out.read = loadFavorites();
+
+  // A value that is not JSON at all.
+  store.value = '{not json';
+  out.broken = loadFavorites();
+
+  // A value that is JSON but not a list of ids.
+  store.value = '42';
+  out.not_a_list = loadFavorites();
+
+  // A list with a hole and a duplicate.
+  store.value = JSON.stringify(['alpha', '', 'alpha', null]);
+  out.cleaned = loadFavorites();
+
+  // A storage that is off: the page keeps working and writes nothing.
+  store.value = null;
+  store.broken = true;
+  out.off = loadFavorites();
+  favorites = [];
+  toggleFavorite('alpha');
+  out.off_write = store.value;
+  store.broken = false;
+
+  // The pin of a workflow is remembered in the browser.
+  favorites = [];
+  toggleFavorite('alpha');
+  out.written = store.value;
+  out.pinned = loadFavorites();
+
+  // The catalog: the pinned one comes first and the others keep the
+  // order of the server.
+  workflows = [
+    {id: 'alpha', category: 'sales', title: 'Alpha', description: 'The first one', inputs: []},
+    {id: 'beta', category: 'sales', title: 'Beta', description: 'The second one', inputs: []},
+    {id: 'gamma', category: 'ops', title: 'Gamma', description: 'The third one', inputs: []}
+  ];
+  favorites = ['gamma'];
+  out.order = visibleWorkflows().map(function (w) { return w.id; });
+
+  // The pill of the favorites: only the pinned ones.
+  FILTER.favoritesOnly = true;
+  out.only_favorites = visibleWorkflows().map(function (w) { return w.id; });
+  FILTER.favoritesOnly = false;
+
+  // The count of the pins, on the pill.
+  out.count = favoriteCount();
+  renderFavoriteCount();
+  out.pill = {count: els['wf-fav-count'].textContent, label: els['wf-fav-pill'].attrs['aria-label']};
+
+  // The star of a card: it says if the workflow is pinned.
+  out.card_free = cardHtml(workflows[0]);
+  out.card_pinned = cardHtml(workflows[2]);
+  // The pin repaints the page (the pinned one moves to the top).
+  out.paints = PAINTS.n;
+
+  // The pill of the favorites: one click turns the filter on, another
+  // one turns it off.
+  FILTER.favoritesOnly = false;
+  clickPill(pillClick);
+  out.fav_on = FILTER.favoritesOnly;
+  clickPill(pillClick);
+  out.fav_off = FILTER.favoritesOnly;
+
+  console.log(JSON.stringify(out));
+}
+main();
+"""
+
+
+def _run_favorites(locale: str = "en") -> dict:
+    """The pins of the page, run in node against a browser of make-up."""
+    try:
+        click = "function clickPill(ev) {" + _listener_body("favoritesOnly = !") + "}"
+    except AssertionError:
+        # The click on the pill is not where it was: the test of the
+        # click says so, and the other checks still run.
+        click = "function clickPill(ev) {}"
+    code = "\n".join([
+        _declaration("FILTER"),
+        _declaration("favorites"),
+        _declaration("workflows"),
+        _declaration("FAVORITES_KEY"),
+        FAVORITE_HARNESS.replace("__WORDS__", json.dumps(_dictionary(locale))),
+        "\n".join(_js_source(name) for name in FAVORITE_FUNCTIONS),
+        click,
+        FAVORITE_SCENARIO,
+    ])
+    done = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_a_pin_is_remembered_in_the_browser_of_the_person():
+    """The star of a card pins the workflow, and the pin is written in
+    the browser of the person."""
+    out = _run_favorites()
+    assert out["read"] == ["lead_prospector", "invoice_extractor"], out["read"]
+    assert out["written"] == '["alpha"]', out["written"]
+    assert out["pinned"] == ["alpha"], out["pinned"]
+    # The page is painted again: the pinned one moves to the top.
+    assert out["paints"] > 0, out["paints"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_a_broken_value_in_the_storage_is_not_a_broken_page():
+    """The storage may hold anything (another version of the app wrote
+    it): the page reads no pins and keeps working."""
+    out = _run_favorites()
+    assert out["broken"] == [], out["broken"]
+    assert out["not_a_list"] == [], out["not_a_list"]
+    assert out["cleaned"] == ["alpha"], out["cleaned"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_a_storage_that_is_off_does_not_break_the_page():
+    """A private window may have no storage at all: the pin still works
+    for this visit and nothing is written."""
+    out = _run_favorites()
+    assert out["off"] == [], out["off"]
+    assert out["off_write"] is None, out["off_write"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_pinned_workflows_come_first_in_the_catalog():
+    """The pinned one is at the top; the others keep the order of the
+    server."""
+    out = _run_favorites()
+    assert out["order"] == ["gamma", "alpha", "beta"], out["order"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_pill_of_the_favorites_shows_only_the_pinned_workflows():
+    """One click on the pill and the catalog shows the pinned ones."""
+    out = _run_favorites()
+    assert out["only_favorites"] == ["gamma"], out["only_favorites"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_pill_shows_the_number_of_the_pins():
+    """The number of the pins is on the pill, and the name of the button
+    says the same number."""
+    out = _run_favorites()
+    assert out["count"] == 1, out["count"]
+    assert out["pill"]["count"] == "1", out["pill"]
+    assert "1" in out["pill"]["label"], out["pill"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_star_of_a_card_says_if_the_workflow_is_pinned():
+    """The star of a card is pressed when the workflow is pinned, and it
+    is not pressed when it is not."""
+    out = _run_favorites()
+    assert 'data-fav="alpha"' in out["card_free"], out["card_free"]
+    assert 'aria-pressed="false"' in out["card_free"], out["card_free"]
+    assert 'data-fav="gamma"' in out["card_pinned"], out["card_pinned"]
+    assert 'aria-pressed="true"' in out["card_pinned"], out["card_pinned"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_star_speaks_the_language_of_the_person():
+    """The name of the star comes from the dictionary, so it says what it
+    does in the language that was chosen."""
+    out = _run_favorites("es")
+    assert "Añadir a favoritos" in out["card_free"], out["card_free"]
+    assert "Quitar de favoritos" in out["card_pinned"], out["card_pinned"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_one_click_on_the_pill_turns_the_favorites_on_and_off():
+    """The pill of the favorites is a switch: one click shows only the
+    pinned ones, another one shows everything again."""
+    out = _run_favorites()
+    assert out["fav_on"] is True, out["fav_on"]
+    assert out["fav_off"] is False, out["fav_off"]
+
+
+def test_the_pill_of_the_favorites_is_a_switch():
+    """The click on the pill turns the filter of the favorites on, and
+    another click turns it off."""
+    handler = _listener_with("favoritesOnly")
+    assert handler, "no listener knows about the favorites"
+    assert "favoritesOnly = !FILTER.favoritesOnly" in handler

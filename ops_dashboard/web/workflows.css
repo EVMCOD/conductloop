@@ -57,6 +57,11 @@ button.briefing-refresh{margin-top:0;padding:4px 14px;font-size:12px}
 .filter:hover{background:var(--cl-bg-3)}
 .filter[aria-pressed="true"]{background:var(--cl-accent-soft);border-color:var(--cl-accent);color:var(--cl-accent-ink);font-weight:600}
 .filter:focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}
+/* The pill of the favorites: it is a switch of its own, next to the
+   families, and it carries the number of the pinned workflows. */
+.filter-fav{margin-left:6px}
+.filter-count{font-size:11px;font-weight:600;color:var(--cl-ink-muted);background:var(--cl-bg-3);border-radius:999px;padding:1px 7px;margin-left:6px;min-width:18px;text-align:center;display:inline-block}
+.filter[aria-pressed="true"] .filter-count{background:var(--cl-accent-soft);color:var(--cl-accent-ink)}
 /* The search, next to the pills: small and quiet, it only narrows what is
    already on the page. */
 .wf-search{margin-left:auto;flex:0 1 240px;min-width:130px;width:auto;font-size:12px;padding:4px 10px;border-radius:999px}
@@ -65,6 +70,9 @@ button.briefing-refresh{margin-top:0;padding:4px 14px;font-size:12px}
 .wf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-top:12px}
 .wf-card{background:var(--cl-bg);border:1px solid var(--cl-border);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}
 .wf-card-top{display:flex;flex-direction:column;gap:6px}
+/* The head of the card: the family of the workflow and the star that
+   pins it. */
+.wf-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .wf-title{font-size:14px;margin:0;font-weight:600}
 .wf-desc{font-size:12px;color:var(--cl-ink-muted);margin:0;line-height:1.45;flex:1}
 .wf-card-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -72,6 +80,12 @@ button.briefing-refresh{margin-top:0;padding:4px 14px;font-size:12px}
 /* The run of a workflow: the accent of the page, the action the person
    came for. */
 button.wf-run{margin-top:0;padding:5px 14px;font-size:12px;font-weight:600}
+/* The star of a card: the pin of a workflow. It is quiet until it is
+   pressed, and it is a real button, so the keyboard can use it too. */
+button.wf-fav{margin-top:0;width:28px;height:28px;min-width:28px;padding:0;border-radius:50%;background:transparent;border:1px solid transparent;color:var(--cl-ink-muted);font-size:15px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+button.wf-fav:hover{background:var(--cl-bg-3);color:var(--cl-warn)}
+button.wf-fav[aria-pressed="true"]{color:var(--cl-warn);border-color:var(--cl-border)}
+button.wf-fav:focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}
 /* The family of a workflow, so the pill of the filter means something to
    the eye and not only to the filter. */
 .pill{font-size:11px;color:var(--cl-ink-soft);background:var(--cl-bg-3);border:1px solid var(--cl-border);border-radius:999px;padding:2px 8px;align-self:flex-start}
@@ -187,6 +201,9 @@ button.wf-close{margin-top:0;padding:5px 14px;font-size:12px}
   .wf-card-foot{flex-wrap:wrap;gap:6px}
   .wf-card-foot .hint{flex:1 1 auto;min-width:0}
   button.wf-run{flex:0 1 auto}
+  /* The star of the card: it stays small, but it can be pressed with a
+     finger. */
+  button.wf-fav{width:32px;height:32px;min-width:32px}
 
   /* The drawer: the width of the screen, and it scrolls inside itself. */
   .wf-panel{width:100%;max-width:calc(100vw - 24px);padding:18px 16px 40px;border-radius:16px 0 0 16px}
