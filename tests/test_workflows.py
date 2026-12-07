@@ -209,15 +209,15 @@ def test_the_workflow_speaks_in_both_languages():
 def test_the_prompt_pours_the_fields_into_the_template():
     prompt = workflows_catalog.render_workflow_prompt(
         "outreach_drafter",
-        {"prospect": "Alex Turner, Northwind", "context": "they run the same stack"},
+        {"prospect": "Alex Marlow, Northwind", "context": "they run the same stack"},
     )
-    assert "Alex Turner, Northwind" in prompt
+    assert "Alex Marlow, Northwind" in prompt
     assert "they run the same stack" in prompt
     assert not _LEFT_PLACEHOLDER.search(prompt)
 
 
 def test_an_empty_optional_field_says_that_it_is_empty():
-    prompt = workflows_catalog.render_workflow_prompt("outreach_drafter", {"prospect": "Alex Turner"})
+    prompt = workflows_catalog.render_workflow_prompt("outreach_drafter", {"prospect": "Alex Marlow"})
     assert NOT_SPECIFIED in prompt
     # The prompt is clean: no hole where the field was.
     assert "  \n" not in prompt
@@ -406,13 +406,13 @@ def test_the_api_refuses_a_family_that_does_not_exist(server):
 
 def test_the_api_renders_the_prompt_of_a_workflow(server):
     status, body = _post(server, "/api/workflows/outreach_drafter/render", {
-        "values": {"prospect": "Alex Turner, Northwind"},
+        "values": {"prospect": "Alex Marlow, Northwind"},
     })
     assert status == 200
     assert body["ok"] is True
     assert body["workflow_id"] == "outreach_drafter"
     assert body["title"]
-    assert "Alex Turner, Northwind" in body["prompt"]
+    assert "Alex Marlow, Northwind" in body["prompt"]
     assert not _LEFT_PLACEHOLDER.search(body["prompt"])
 
 

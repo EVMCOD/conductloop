@@ -77,9 +77,9 @@ def _write_leads(db, now: int) -> None:
     """
     from ops_dashboard import db_leads
 
-    db_leads.create_lead("Alex Turner", company="Northwind", email="alex@northwind.example",
+    db_leads.create_lead("Alex Marlow", company="Northwind", email="alex@northwind.example",
                          status="new", source="manual")
-    db_leads.create_lead("Robin Banks", company="Acme", email="robin@acme.example",
+    db_leads.create_lead("Robin Marsh", company="Acme", email="robin@acme.example",
                          status="draft_ready", source="import")
     db_leads.create_lead("Sam Vale", company="Northwind", email="sam@northwind.example",
                          status="approved", source="manual")

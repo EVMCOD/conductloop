@@ -186,7 +186,7 @@ def _connect(base: str, **overrides) -> tuple[int, dict]:
 def _lead(base: str, **overrides) -> int:
     """A lead with a draft, ready to be sent."""
     payload = {
-        "name": "Alex Turner",
+        "name": "Alex Marlow",
         "company": "Northwind",
         "email": "alex@northwind.example",
         "draft_subject": "A short question about your stack",

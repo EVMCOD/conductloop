@@ -100,11 +100,11 @@ def test_a_missing_value_is_an_empty_cell():
 
 def test_the_file_of_the_leads_has_the_header_and_the_bom():
     """UTF-8 with a BOM: Excel opens it with the accents right."""
-    body = csv_export.leads_to_csv([{"id": 1, "name": "Alex Turner", "company": "Northwind"}])
+    body = csv_export.leads_to_csv([{"id": 1, "name": "Alex Marlow", "company": "Northwind"}])
     assert body.startswith(b"\xef\xbb\xbf")
     text = body.decode("utf-8-sig")
     assert text.splitlines()[0] == "id,name,company,email,website,status,icp_fit,source,created_at"
-    assert "Alex Turner" in text
+    assert "Alex Marlow" in text
     assert "Northwind" in text
 
 
@@ -166,12 +166,12 @@ def server(tmp_path_factory):
     patch.setattr(db, "DB_PATH", db_path)
     db.init_db()
 
-    db_leads.create_lead("Alex Turner", company="Northwind", email="alex@northwind.example",
+    db_leads.create_lead("Alex Marlow", company="Northwind", email="alex@northwind.example",
                          website="https://northwind.example", icp_fit="200 people",
                          status="new", source="manual")
     db_leads.create_lead("=CMD", company="Northwind", email="formula@northwind.example",
                          status="draft_ready", source="import")
-    db_leads.create_lead("Robin Banks", company="Acme", email="robin@acme.example",
+    db_leads.create_lead("Robin Marsh", company="Acme", email="robin@acme.example",
                          status="dismissed", source="manual")
 
     class _Quiet(DashboardHandler):
@@ -222,7 +222,7 @@ def test_the_export_of_the_leads_answers_a_file(server):
     assert body.startswith(b"\xef\xbb\xbf")
     text = body.decode("utf-8-sig")
     assert text.splitlines()[0] == "id,name,company,email,website,status,icp_fit,source,created_at"
-    assert "Alex Turner" in text
+    assert "Alex Marlow" in text
     assert "Northwind" in text
 
 
@@ -238,16 +238,16 @@ def test_the_export_of_the_leads_respects_the_filter(server):
     """``?status=`` narrows the file the same way it narrows the list."""
     _status, _headers, body = _get(server, "/api/leads/export.csv?status=new")
     text = body.decode("utf-8-sig")
-    assert "Alex Turner" in text
-    assert "Robin Banks" not in text
+    assert "Alex Marlow" in text
+    assert "Robin Marsh" not in text
 
 
 def test_the_export_of_the_leads_respects_the_search(server):
     """``?q=`` searches the file the same way it searches the list."""
     _status, _headers, body = _get(server, "/api/leads/export.csv?q=acme")
     text = body.decode("utf-8-sig")
-    assert "Robin Banks" in text
-    assert "Alex Turner" not in text
+    assert "Robin Marsh" in text
+    assert "Alex Marlow" not in text
 
 
 def test_the_export_of_the_leads_refuses_a_state_that_is_not(server):

@@ -77,10 +77,22 @@ def _sandbox_config_restored():
 
 @pytest.fixture(autouse=True)
 def _vault_open():
-    """Open the vault for every test, and close it afterwards."""
+    """Open the vault for every test, and close it afterwards.
+
+    The vault is one file for the whole session, so a secret that a test
+    leaves in it was still there for the tests that came after: the first
+    of them found a key it never put there (the bot token of the Telegram
+    channel, left by the tests of the routes of the channels) and failed
+    for a reason that had nothing to do with it. Each test starts with an
+    empty vault, so the file is removed before the vault is opened.
+    """
     from ops_dashboard import secret_vault
 
     secret_vault.lock()
+    try:
+        secret_vault.vault_path().unlink(missing_ok=True)
+    except OSError:
+        pass
     secret_vault.unlock(TEST_PASSPHRASE)
     yield
     secret_vault.lock()

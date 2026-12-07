@@ -112,6 +112,8 @@
     "err_timeout": "The server did not answer in time.",
     "err_http": "The server answered with an error (HTTP {status}).",
     "err_http_why": "The server answered with an error (HTTP {status}): {msg}",
-    "err_request": "The request could not be completed: {msg}"
+    "err_request": "The request could not be completed: {msg}",
+    "dlg_confirm": "Confirm",
+    "dlg_cancel": "Cancel"
   }
 }

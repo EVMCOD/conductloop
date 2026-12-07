@@ -418,6 +418,54 @@ def test_a_message_with_parts_keeps_the_plain_one(server, fake_imap):
     assert data["messages"][0]["snippet"] == "Hello, here is the proposal we talked about."
 
 
+def test_a_message_that_is_not_text_has_no_words(server, fake_imap):
+    """A document sent alone has no words: its snippet is empty.
+
+    The bytes of a PDF are not words: reading them as text would put
+    binary rubbish in the preview of the inbox.
+    """
+    FakeIMAP.messages = {
+        b"1": (
+            b"From: billing@northwind.example\r\n"
+            b"Subject: Invoice 2026-014\r\n"
+            b"MIME-Version: 1.0\r\n"
+            b'Content-Type: application/pdf; name="invoice.pdf"\r\n'
+            b"\r\n"
+        ) + b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\nbinary rubbish\n",
+    }
+    _connect(server)
+    status, data = _get(server, "/api/email/inbox")
+    assert status == 200, data
+    message = data["messages"][0]
+    assert message["snippet"] == ""
+    assert "%PDF" not in message["snippet"]
+    assert "�" not in message["snippet"]
+    # The words of the subject are still read: the bucket is the same.
+    assert message["category"] == "invoice"
+
+
+def test_a_message_with_only_a_document_has_no_words(server, fake_imap):
+    """A message whose only part is a document has no words either."""
+    raw = (
+        "From: billing@northwind.example\r\n"
+        "Subject: Invoice 2026-014\r\n"
+        "MIME-Version: 1.0\r\n"
+        'Content-Type: multipart/mixed; boundary="sep"\r\n'
+        "\r\n"
+        "--sep\r\n"
+        'Content-Type: application/pdf; name="invoice.pdf"\r\n'
+        "Content-Transfer-Encoding: base64\r\n"
+        "\r\n"
+        "JVBERi0xLjQK\r\n"
+        "--sep--\r\n"
+    )
+    FakeIMAP.messages = {b"1": raw.encode("utf-8")}
+    _connect(server)
+    status, data = _get(server, "/api/email/inbox")
+    assert status == 200, data
+    assert data["messages"][0]["snippet"] == ""
+
+
 def test_a_long_body_is_cut(server, fake_imap):
     """A snippet is at most 240 characters, whatever the body says."""
     FakeIMAP.messages = {b"1": _raw("A long message", "sam@client.example", "word " * 400)}
@@ -573,3 +621,20 @@ def test_the_reading_never_raises(server, fake_imap):
     result = email_inbox.fetch_inbox(5)
     assert result["ok"] is True
     assert set(result["counts"]) == {"urgent", "client", "invoice", "noise"}
+
+
+def test_the_shortcut_of_the_connector_reaches_the_preview():
+    """``email_connector`` carries the helpers of the preview, resolved lazily.
+
+    The shortcut is resolved the first time somebody asks for it, so the
+    two modules do not import each other in a circle.
+    """
+    from ops_dashboard import email_connector
+
+    assert email_connector.classify_email(
+        "Invoice 2026-014", "billing@northwind.example", "") == "invoice"
+    assert email_connector.decode_header_value("=?utf-8?Q?Factura?=") == "Factura"
+    assert callable(email_connector.fetch_inbox)
+    # A name that is not one of them is still a name that is not there.
+    with pytest.raises(AttributeError):
+        _missing = email_connector.a_name_that_is_not_there

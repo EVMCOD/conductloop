@@ -226,10 +226,13 @@ def test_a_filesystem_that_refuses_chmod_does_not_break_saving(monkeypatch, tmp_
 def test_the_call_sites_use_the_helper(monkeypatch, tmp_path):
     seen = []
     monkeypatch.setattr(fileperms, "restrict_to_owner", lambda p, mode=0o600: seen.append(Path(p).name) or True)
-    from ops_dashboard import brain, secret_vault, sync_bundle
-    for mod in (brain, secret_vault, sync_bundle):
+    # The module that writes the keys of the providers is ``brain_registry``:
+    # the file it saves was in ``brain`` before the registry was pulled out
+    # of it, and the helper came along with the writing.
+    from ops_dashboard import brain_registry, secret_vault, sync_bundle
+    for mod in (brain_registry, secret_vault, sync_bundle):
         assert mod.restrict_to_owner is not None
-    sources = {m: Path(m.__file__).read_text() for m in (brain, secret_vault, sync_bundle)}
+    sources = {m: Path(m.__file__).read_text() for m in (brain_registry, secret_vault, sync_bundle)}
     for m, src in sources.items():
         assert "restrict_to_owner(" in src and ".chmod(0o600)" not in src, m.__name__
     assert ".chmod(0o600)" not in (ROOT / "ops_dashboard" / "learning" / "store.py").read_text()

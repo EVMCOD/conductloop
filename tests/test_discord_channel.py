@@ -75,6 +75,11 @@ def env(monkeypatch):
         conn.execute("DELETE FROM channel_peers")
         conn.execute("DELETE FROM channel_members")
         conn.execute("DELETE FROM channel_deliveries")
+        # The results of the runs are a list of the whole database: a run
+        # left behind by another test would be pushed instead of the one of
+        # this test, and the assertion would be about somebody else's run.
+        conn.execute("DELETE FROM runs")
+        conn.execute("DELETE FROM tasks")
     items: dict[str, str] = {}
     monkeypatch.setattr(secrets_store, "keychain_available", lambda: True)
     monkeypatch.setattr(secrets_store, "keychain_get", lambda name: items.get(name))

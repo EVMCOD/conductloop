@@ -474,7 +474,7 @@ async function main() {
     messages: [
       {category: 'urgent', subject: 'Overdue invoice', sender: 'billing@acme.example',
        snippet: 'The invoice 42 is overdue.'},
-      {category: 'client', subject: 'Proposal', sender: 'Alex Turner <alex@northwind.example>',
+      {category: 'client', subject: 'Proposal', sender: 'Alex Marlow <alex@northwind.example>',
        snippet: 'Here is the proposal.'},
       {category: 'noise', subject: '', sender: 'news@shop.example', snippet: 'Black friday % off'}]}};
   await previewInbox(els['wf-live-inbox']);

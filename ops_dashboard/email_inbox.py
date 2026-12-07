@@ -304,10 +304,16 @@ def _message_text(message: Message) -> str:
     an empty snippet, never an error.
     """
     if not message.is_multipart():
-        text = _part_text(message)
-        if message.get_content_type() == "text/html":
-            return _strip_html(text)
-        return text
+        kind = message.get_content_type()
+        if kind == "text/html":
+            return _strip_html(_part_text(message))
+        if not kind.startswith("text/"):
+            # A message that is not text (a PDF sent alone, an image) has
+            # no words to show: its bytes are not words, and reading them
+            # as text would put binary rubbish in the snippet of the
+            # triage.
+            return ""
+        return _part_text(message)
     plain = ""
     html = ""
     for part in message.walk():

@@ -340,7 +340,7 @@ def _open(url: str) -> Fetched:
     status is the answer. The body of the error page is read too — a 404
     with a title is still a page to judge.
     """
-    request = Request(url, method="GET", headers={
+    request = Request(url, method="GET", headers={  # noqa: S310 - the URL was checked, and every redirect of it is checked again
         "User-Agent": USER_AGENT,
         "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5",
         "Accept-Encoding": "identity",

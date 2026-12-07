@@ -116,11 +116,19 @@
     });
   }
 
+  // The words of the dialog's buttons, in the language of the person.
+  // confirm.js keeps English as its default -- the product's default copy is
+  // English -- so a page that ships another language passes its own words.
+  // Without them the buttons answered in English inside a Spanish app.
+  function _confirmLabels() {
+    return { confirm: tr('setup.dlg_confirm'), cancel: tr('setup.dlg_cancel') };
+  }
+
   // The question of the page: the app's own dialog, never the browser's.
   function ask(message) {
     try {
       if (typeof confirmAction !== 'function') throw new Error(tr('setup.err_network'));
-      return Promise.resolve(confirmAction(message));
+      return Promise.resolve(confirmAction(message, _confirmLabels()));
     } catch (e) {
       return Promise.reject(e);
     }

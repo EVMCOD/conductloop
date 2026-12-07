@@ -498,7 +498,7 @@ except through the Linux CI tests.** Notes:
    Rust, so it is **untested** until CI compiles it for Windows (PR 9).
 4. **Windows: file permissions.** `chmod(0o600)` and `os.open(..., 0o600)` are
    no-ops (only the read-only bit is honoured). Call sites: `secrets_store.py`,
-   `secret_vault.py`, `connectors_token/base.py`, `brain.py`, `sync_bundle.py`,
+   `secret_vault.py`, `connectors_token/base.py`, `brain_registry.py`, `sync_bundle.py`,
    `learning/store.py`. Files under `%LOCALAPPDATA%` inherit an ACL limited to
    the user, SYSTEM and Administrators, which is acceptable for non-secret
    files. For anything secret, use the vault (encrypted) rather than relying on

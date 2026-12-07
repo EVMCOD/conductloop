@@ -233,8 +233,8 @@ WORKFLOWS: tuple[Workflow, ...] = (
                 name="prospect",
                 label_en="Prospect (name and company)",
                 label_es="Prospecto (nombre y empresa)",
-                placeholder_en="e.g. Alex Turner, Northwind",
-                placeholder_es="p. ej. Alex Turner, Northwind",
+                placeholder_en="e.g. Alex Marlow, Northwind",
+                placeholder_es="p. ej. Alex Marlow, Northwind",
                 required=True,
             ),
             WorkflowInput(
