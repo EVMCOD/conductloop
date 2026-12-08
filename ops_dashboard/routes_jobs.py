@@ -37,15 +37,26 @@ The security is the one these routes have always had:
 The corners are kept on purpose, because a client may still ask for them:
 a job that is not one of the app's is a 404 ``unknown_job``, and a body
 that is not JSON is a 400 ``bad_json``.
+
+And the rule the group keeps on top of that, whatever the request carries:
+no answer of the group carries the traceback of the server. The state of
+the jobs lives in the database, and a database that cannot be read is the
+empty panel (nothing is known to be broken), not a 500 — the panel of the
+jobs asks for these answers on every visit, and a 500 there is a broken
+page.
 """
 from __future__ import annotations
 
+import logging
 import os
+import time
 from collections.abc import Callable
 
 from . import scheduler, system_jobs
 from .routes_learning import PAGE_CSP, _body, _err, _send_json
 from .routing import router
+
+log = logging.getLogger(__name__)
 
 _WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
@@ -81,11 +92,66 @@ def _serve(name: str, ctype: str, headers: dict | None = None) -> Callable:
         if not os.path.exists(path):
             handler._send(404, b"not found", "text/plain")
             return
-        with open(path, "rb") as fh:
-            body = fh.read()
+        try:
+            with open(path, "rb") as fh:
+                body = fh.read()
+        except OSError:
+            # The file is there but cannot be read (it is a directory, the
+            # disk says no): the same clean 404, never a 500.
+            log.warning("the file %s of the jobs page could not be read", name,
+                        exc_info=True)
+            handler._send(404, b"not found", "text/plain")
+            return
         handler._send(200, body, ctype, headers or None)
     serve.__name__ = f"serve_{name.replace('.', '_').replace('-', '_')}"
     return serve
+
+
+def _overview() -> dict:
+    """Every job of the app and how it is doing — or the empty panel.
+
+    The state of the jobs is read from the database: a database that cannot
+    be read is an empty list of jobs (nothing is known to be broken), not a
+    500. The text of the failure stays in the log: it can carry a path or a
+    query of the machine.
+    """
+    try:
+        return system_jobs.overview()
+    except Exception as e:
+        log.warning("the state of the jobs could not be read: %s", e)
+        return {"ok": True, "generated_at": int(time.time()), "jobs": [],
+                "counts": {"ok": 0, "error": 0, "never": 0, "overdue": 0},
+                "needs_attention": []}
+
+
+def _run(name: str) -> dict:
+    """Run one job of the app and say how it went.
+
+    A job that breaks is not a 500 of the server: the run says it did not
+    work, and the panel shows it.
+    """
+    try:
+        result = scheduler.run_system_job(name)
+    except Exception as e:
+        log.warning("the job %s could not be run: %s", name, e)
+        return {"system_job": name, "ok": False, "error": "the job could not be run"}
+    if not isinstance(result, dict):
+        log.warning("the job %s answered with something that is not a result", name)
+        return {"system_job": name, "ok": False, "error": "the job could not be run"}
+    return result
+
+
+def _state(name: str) -> dict | None:
+    """The state of one job after its run — or nothing, when it cannot be read.
+
+    The state is a nicety of the answer: the run itself is the answer, and
+    a database that cannot be read must not turn it into a 500.
+    """
+    try:
+        return system_jobs.one(name)
+    except Exception as e:
+        log.warning("the state of the job %s could not be read: %s", name, e)
+        return None
 
 
 # The page of the jobs and its stylesheet. A strict page: no inline code, no
@@ -111,7 +177,7 @@ def jobs_css(handler) -> None:
 @_local_only
 def system_jobs_get(handler) -> None:
     """GET /api/system-jobs — every built-in job and how it is doing."""
-    _send_json(handler, 200, system_jobs.overview())
+    _send_json(handler, 200, _overview())
 
 
 @router.post("/api/system-jobs/<name>/run")
@@ -129,9 +195,47 @@ def system_job_run(handler, name: str) -> None:
     if name not in known:
         _err(handler, 404, "unknown_job", f"{name} is not a job of this app")
         return
-    result = scheduler.run_system_job(name)
+    result = _run(name)
     payload = {"ok": bool(result.get("ok")), "result": result}
-    job = system_jobs.one(name)
+    job = _state(name)
     if job:
         payload["job"] = job
     _send_json(handler, 200, payload)
+
+
+# ── the paths of the group that are not a route of it ─────────────────────
+# The catch-alls come last on purpose: every route of the group above is
+# registered before them, so they only answer what none of them answered.
+# The answer is the clean 404 of the group, in JSON like every answer of it:
+# a client of an API deserves JSON on every path.
+
+def _drain(handler) -> None:
+    """Read the body of a request the group does not answer.
+
+    A body that is not read stays in the socket: the next request of the
+    same connection would read it as a request of its own.
+    """
+    try:
+        length = int(handler.headers.get("Content-Length") or 0)
+    except (AttributeError, TypeError, ValueError):
+        length = 0
+    if length > 0:
+        try:
+            handler.rfile.read(length)
+        except OSError:
+            pass
+
+
+def _not_found(handler, rest: str = "") -> None:
+    """A path of the group that is not a route of it (a write, a tail, a
+    ".." that tries to walk out of it): the same clean 404."""
+    _drain(handler)
+    handler._send(404, b'{"error":"not found"}', "application/json")
+
+
+_GROUP_PATHS = ("/jobs", "/api/system-jobs")
+
+for _method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+    for _path in _GROUP_PATHS:
+        router.add(_method, _path, _not_found)
+        router.add(_method, f"{_path}/<rest...>", _not_found)
