@@ -2,6 +2,19 @@
 
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
+## 1.2.38 — 2026-12-08 — MiniMax-M3.1-Flash default, zero-500 API hardening & theme/mobile polish
+
+### Stability & zero-500 backend hardening
+
+- **Upgraded default MiniMax model to `MiniMax-M3.1-Flash`.** Faster and more reliable default in `brain_registry.py` and `brain.py` while keeping full compatibility with existing sessions.
+- **Zero-500 HTTP hardening across 12 route modules.** Added comprehensive negative-path HTTP tests and fixed real edge-case crashes across `routes_browser`, `routes_projects`, `routes_notes`, `routes_alerts`, `routes_settings`, `routes_boardroom`, `routes_vault`, `routes_health`, `routes_jobs`, `routes_skills`, `routes_mcp`, `routes_connectors`, `routes_channels`, `routes_media`, `routes_analytics`, `routes_pairing`, and `routes_brain`.
+- **Modular scheduler.** Extracted `scheduler_cron.py` and `scheduler_execution.py` from `scheduler.py` with full unit test coverage and backward-compatible re-exports.
+
+### UI, theme & mobile polish
+
+- **Light/Dark semantic CSS tokens across every page.** Audited and normalized `browser.css`, `leads.css`, `workflows.css`, `agents.css`, `sessions.css`, and `learning.css` to use semantic `theme.css` variables.
+- **Mobile & narrow-viewport responsiveness.** Added `@media (max-width: 768px)` rules across `/browser`, `/sessions`, `/agents`, and `/learning`, plus 1-click Copy URL in `/browser` and full `/browser`, `/leads`, `/workflows` discoverability in `⌘K`.
+
 ## 1.2.37 — 2026-12-07 — Smart Search Browser (/browser), CSV Lead Importer & Workflow Favorites
 
 ### A built-in browser that opens ready to search (`/browser`)
