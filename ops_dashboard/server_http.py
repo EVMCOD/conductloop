@@ -21,6 +21,8 @@ What it holds:
   of an exception (it may carry paths, SQL or secrets).
 * :func:`parse_json_body` and :func:`read_json_body` — the JSON of a body,
   and the refusals of a body that is not JSON or that is too big.
+* :func:`check_body_length` and :func:`body_length` — the length a request
+  promises, and the refusals of a length that is not one.
 * :func:`split_target`, :func:`path_of` and :func:`query_of` — the path and
   the query of a request.
 * :func:`query_value`, :func:`query_int` and :func:`query_bool` — the value
@@ -36,11 +38,13 @@ from urllib.parse import parse_qs, urlparse
 __all__ = [
     "BodyError",
     "BodyTooLarge",
+    "InvalidContentLength",
     "InvalidJsonBody",
     "JSON_CONTENT_TYPE",
     "MAX_BODY_BYTES",
     "TRUE_VALUES",
     "body_length",
+    "check_body_length",
     "dump_json",
     "error_body",
     "error_payload",
@@ -91,6 +95,16 @@ class BodyTooLarge(BodyError):
     code = "body_too_large"
 
 
+class InvalidContentLength(BodyError):
+    """The ``Content-Length`` of the request is not a number of bytes.
+
+    A header that says "abc" (or "-1") is a broken promise: the server
+    cannot know how many bytes to read, so it reads nothing and says so.
+    """
+
+    code = "invalid_content_length"
+
+
 def dump_json(obj: Any) -> str:
     """The JSON of an answer, as text.
 
@@ -136,6 +150,40 @@ def internal_error_body(error_id: str) -> bytes:
     return json_bytes({"error": "internal server error", "id": error_id})
 
 
+def check_body_length(
+    headers: Mapping[str, str],
+    *,
+    max_bytes: int | None = None,
+) -> int:
+    """The number of bytes the body of a request promises, checked.
+
+    Two refusals, both said out loud:
+
+    * a ``Content-Length`` that is not a number of bytes (or that is
+      negative) is a broken header: the caller promised a body the
+      server cannot read, so the server reads nothing and refuses the
+      request (:class:`InvalidContentLength`);
+    * a body bigger than ``max_bytes`` is a body the server does not
+      want to hold (:class:`BodyTooLarge`).
+
+    Nothing is read here, on purpose: a request that promises a
+    hundred megabytes and sends nothing must not keep a thread of the
+    server waiting forever. The server refuses before it waits.
+    """
+    raw = headers.get("Content-Length")
+    if raw is None:
+        return 0
+    text = str(raw).strip()
+    # Only digits: "-1" and "+5" are not lengths, and a length written
+    # in another script is not one either.
+    if not text.isascii() or not text.isdigit():
+        raise InvalidContentLength("Content-Length is not a number of bytes")
+    length = int(text)
+    if max_bytes is not None and length > max_bytes:
+        raise BodyTooLarge(f"body must be <= {max_bytes} bytes")
+    return length
+
+
 def body_length(headers: Mapping[str, str]) -> int:
     """The number of bytes the body of a request has.
 
@@ -143,15 +191,15 @@ def body_length(headers: Mapping[str, str]) -> int:
     the request is answered as if it had no body, instead of failing with
     a traceback in the middle of the router. A length that is not a
     number is not a length either, so it is read the same way.
+
+    It is the lenient version of :func:`check_body_length`: it never
+    refuses, it only says how many bytes there are (none, when the
+    header is broken).
     """
-    raw = headers.get("Content-Length")
-    if raw is None:
-        return 0
     try:
-        length = int(str(raw).strip())
-    except (TypeError, ValueError):
+        return check_body_length(headers)
+    except InvalidContentLength:
         return 0
-    return length if length > 0 else 0
 
 
 def parse_json_body(raw: bytes | str, *, max_bytes: int | None = None) -> Any:
@@ -186,13 +234,12 @@ def read_json_body(
     """The JSON of the body of a request, read from the stream of it.
 
     The length of the body comes from the headers of the request (that is
-    what the client promised to send), and the body is read once. A body
-    bigger than ``max_bytes`` is refused before it is read: the server
-    does not hold a body it is going to refuse.
+    what the client promised to send), and the body is read once. A broken
+    ``Content-Length`` is a refusal of its own, and a body bigger than
+    ``max_bytes`` is refused before it is read: the server does not hold a
+    body it is going to refuse.
     """
-    length = body_length(headers)
-    if max_bytes is not None and length > max_bytes:
-        raise BodyTooLarge(f"body must be <= {max_bytes} bytes")
+    length = check_body_length(headers, max_bytes=max_bytes)
     raw = stream.read(length) if length else b""
     return parse_json_body(raw, max_bytes=max_bytes)
 

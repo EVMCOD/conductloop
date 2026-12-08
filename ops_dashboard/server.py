@@ -66,7 +66,9 @@ from .server_http import (
     MAX_BODY_BYTES,
     BodyError,
     BodyTooLarge,
+    InvalidContentLength,
     body_length,
+    check_body_length,
     dump_json,
     error_body,
     internal_error_body,
@@ -252,6 +254,34 @@ class DashboardHandler(BaseHTTPRequestHandler):
             internal_error_body(err_id),
             "application/json",
         )
+
+    def _check_body(self) -> bool:
+        """Refuse a request whose body the server cannot read.
+
+        Two refusals, both said out loud, and both before any route sees
+        the request:
+
+        * a ``Content-Length`` that is not a number of bytes (or that is
+          negative) is a broken header: a 400, because the caller
+          promised a body the server cannot read;
+        * a body bigger than the limit of the server is a body the
+          server does not hold: a 413, because a body it is going to
+          refuse must not be waited for.
+
+        Nothing is read here. A caller that promises a hundred
+        megabytes and sends nothing used to keep a thread of the server
+        busy until the socket gave up; now the request is refused at
+        once, and the answer says why.
+        """
+        try:
+            check_body_length(self.headers, max_bytes=MAX_BODY_BYTES)
+        except InvalidContentLength as exc:
+            self._send(400, error_body(str(exc)), "application/json")
+            return False
+        except BodyTooLarge as exc:
+            self._send(413, error_body(str(exc)), "application/json")
+            return False
+        return True
 
     def _route(self) -> None:
         path, qs = split_target(self.path)
@@ -672,7 +702,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path.startswith("/api/ideas/"):
             self._idea_action(path[len("/api/ideas/"):])
         elif path == "/api/graph":
-            limit = query_int(qs, "limit", 500)
+            # A limit that is not a number is not a limit: the default one
+            # is used (a broken parameter is not a broken server).
+            try: limit = query_int(qs, "limit", 500)
+            except Exception: limit = 500
             self._send(200, _json(db.build_relations(limit=limit)).encode(), "application/json")
         elif path == "/api/webhooks/status":
             from . import webhooks
@@ -684,11 +717,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path == "/api/find/recent":
             since_q = query_value(qs, "when", "esta_semana")
             date_range = db.parse_date_range(since_q) or (0, int(time.time()))
+            # A number that is not a number is not a number of documents:
+            # the default one is used (a broken parameter is not a broken
+            # server).
+            try: n_recent = query_int(qs, "n", 30)
+            except Exception: n_recent = 30
             with db.db() as conn:
                 rows = conn.execute(
                     "SELECT id, source, path, title, mtime FROM documents "
                     "WHERE mtime >= ? AND mtime <= ? ORDER BY mtime DESC LIMIT ?",
-                    (date_range[0], date_range[1], query_int(qs, "n", 30)),
+                    (date_range[0], date_range[1], n_recent),
                 ).fetchall()
             self._send(200, _json([dict(r) for r in rows]).encode(), "application/json")
         elif path == "/api/find":
@@ -702,7 +740,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if not q:
                 self._send(400, error_body("missing q"), "application/json")
                 return
-            limit = query_int(qs, "n", 15)
+            # A number that is not a number is not a number of documents:
+            # the default one is used (a broken parameter is not a broken
+            # server).
+            try: limit = query_int(qs, "n", 15)
+            except Exception: limit = 15
             mode = query_value(qs, "mode", "text")   # 'text' | 'semantic' | 'hybrid'
             fuzzy = query_value(qs, "fuzzy", "1") not in ("0", "false", "")
             # Project prefix filter (e.g. ":acme verifactu")
@@ -1031,6 +1073,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(401, error_body("authentication required"), "application/json"); return
         if path not in _PUBLIC_POSTS and not _is_webhook and not self._is_local() and not self._check_csrf():
             self._send(403, error_body("csrf token missing or invalid"), "application/json"); return
+        # A body the server cannot read is refused before any route sees it.
+        if not self._check_body():
+            return
         try:
             path = path_of(self.path)
             # Route registry (#4/#6): registered POST routes run after the auth
@@ -1327,6 +1372,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # CSRF check (double-submit cookie) — skipped for loopback (local owner).
         if not self._is_local() and not self._check_csrf():
             self._send(403, error_body("csrf token missing or invalid"), "application/json"); return
+        # A body the server cannot read is refused before any route sees it.
+        if not self._check_body():
+            return
         try:
             path = path_of(self.path)
             # Route registry: registered PUT routes run after the auth gate
@@ -1498,6 +1546,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(401, error_body("authentication required"), "application/json"); return
         if not self._is_local() and not self._check_csrf():
             self._send(403, error_body("csrf token missing or invalid"), "application/json"); return
+        # A body the server cannot read is refused before any route sees it.
+        if not self._check_body():
+            return
         try:
             path = path_of(self.path)
             # Route registry: the registered PATCH routes run after the auth
@@ -1520,6 +1571,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(401, error_body("authentication required"), "application/json"); return
         if not self._is_local() and not self._check_csrf():
             self._send(403, error_body("csrf token missing or invalid"), "application/json"); return
+        # A body the server cannot read is refused before any route sees it.
+        if not self._check_body():
+            return
         try:
             path = path_of(self.path)
             # Per-CEO channel bindings (2026-07-16):
