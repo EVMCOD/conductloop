@@ -45,6 +45,18 @@ The catch-all at the end of this module is registered AFTER the routes
 above it, and it only answers the paths under ``/api/boardroom/ceo/``: the
 router matches the first route that fits, so the module that owns
 ``/api/boardroom/holding-ceo`` (routes_holding_ceo) keeps its own paths.
+
+On top of that, the group never answers with the traceback of the server
+(task #124). Whatever a request carries — a body that is not an object, a
+field of the wrong shape, an id that is not a number, an id too big for the
+database — the answer of the group is a status and a body of its own:
+
+* a body that is not a JSON object is refused with 400 "body must be an
+  object", and nothing is written;
+* a field that should be a text but is not reads as an empty one, so the
+  route refuses it with the answer it already had;
+* an id that is not a number, or one too big for a row of the database, is a
+  bad id (400), never a crash of the server.
 """
 from __future__ import annotations
 
@@ -69,13 +81,19 @@ def _qs(handler) -> dict:
     return parse_qs(urlparse(handler.path).query)
 
 
-def _body(handler) -> dict:
-    """The JSON body of the request. A body that cannot be read is an empty
-    one, exactly as the old chain read it."""
+def _object_body(handler) -> dict | None:
+    """The JSON body of the request, or None when it is not an object.
+
+    A body that cannot be read reads as an empty object, exactly as the old
+    chain read it. A body that is a list, a text, a number or null is not
+    something the group can read at all: the route answers 400 and nothing
+    is written.
+    """
     try:
-        return handler._read_json()
+        data = handler._read_json()
     except Exception:
         return {}
+    return data if isinstance(data, dict) else None
 
 
 def _not_found(handler) -> None:
@@ -83,17 +101,64 @@ def _not_found(handler) -> None:
     handler._send(404, b"not found")
 
 
+# The biggest number the database can hold: an id bigger than that is not an
+# id of a row, it is a bad id (and SQLite would raise on it).
+_MAX_ID = 2 ** 63 - 1
+
+
+def _int_or_none(raw: Any) -> int | None:
+    """The value as a number the database can hold, or None.
+
+    None means two things, and both are the same thing for the caller: the
+    value is not a number at all, or it is a number too big (or too small)
+    for a row of the database. A number that does not fit is a bad id, not a
+    crash of the server.
+    """
+    try:
+        number = int(raw)
+    except (TypeError, ValueError):
+        return None
+    if number < -_MAX_ID - 1 or number > _MAX_ID:
+        return None
+    return number
+
+
+def _text(raw: Any) -> str:
+    """The value as a trimmed text.
+
+    A value that is not a text (a number, a list, a dict) is not a text at
+    all: it reads as an empty one, so the route refuses it with its own
+    answer instead of crashing on it.
+    """
+    return raw.strip() if isinstance(raw, str) else ""
+
+
 def _ceo_id(handler, raw: Any) -> int | None:
     """The id of the CEO, or the answer of the old chain (400 "bad ceo id").
 
-    Returns None when the id is not a number: the answer has already been
-    sent, so the caller only has to stop.
+    Returns None when the id is not a number — or not a number the database
+    can hold: the answer has already been sent, so the caller only has to
+    stop.
     """
-    try:
-        return int(raw)
-    except (TypeError, ValueError):
+    cid = _int_or_none(raw)
+    if cid is None:
         handler._send(400, b'{"error":"bad ceo id"}', "application/json")
         return None
+    return cid
+
+
+def _ids(handler, raw_ceo: Any, raw_channel: Any) -> tuple[int, int] | None:
+    """The id of the CEO and the id of its channel, read together.
+
+    The old chain read them together, so a wrong one is the same 400:
+    "bad ceo id or channel id". None means the answer has already been sent.
+    """
+    cid = _int_or_none(raw_ceo)
+    chid = _int_or_none(raw_channel)
+    if cid is None or chid is None:
+        handler._send(400, b'{"error":"bad ceo id or channel id"}', "application/json")
+        return None
+    return cid, chid
 
 
 # ── the panel: the inbox, the recap, the vault ───────────────────────────
@@ -143,12 +208,11 @@ def boardroom_vault(handler) -> None:
     filed, filtered by kind, by member and by time."""
     qs = _qs(handler)
     kind = (qs.get("kind") or [None])[0]
-    mid = None
-    try: mid = int((qs.get("member_id") or ["0"])[0]) or None
-    except Exception: mid = None
-    since = None
-    try: since = int((qs.get("since") or ["0"])[0]) or None
-    except Exception: since = None
+    # A filter that is not a number the database can hold is no filter: the
+    # old chain read the filters with a guard, and a number too big for a row
+    # is a bad filter too.
+    mid = _int_or_none((qs.get("member_id") or ["0"])[0]) or None
+    since = _int_or_none((qs.get("since") or ["0"])[0]) or None
     items = _boardroom.vault_feed(limit=100, kind=kind, member_id=mid, since=since)
     kinds = _boardroom.vault_kinds()
     handler._send(200, json.dumps({"items": items, "kinds": kinds, "filters": {"kind": kind, "member_id": mid, "since": since}}, default=str).encode(), "application/json")
@@ -248,9 +312,7 @@ def boardroom_ceo_events(handler, ceo_id) -> None:
     The from_id query param lets the client resume from a known position."""
     cid = _ceo_id(handler, ceo_id)
     if cid is None: return
-    from_id = 0
-    try: from_id = int((_qs(handler).get("from_id") or ["0"])[0])
-    except Exception: from_id = 0
+    from_id = _int_or_none((_qs(handler).get("from_id") or ["0"])[0]) or 0
     _ceo_stream(handler, cid, from_id=from_id)
 
 
@@ -275,14 +337,16 @@ def boardroom_autonomy(handler, rest) -> None:
 def todos_list(handler) -> None:
     """GET /api/todos — the todos of the projects, the open ones by default.
 
-    The number of todos read ("n") is read without a guard, exactly as the
-    old chain did: a number that is not a number is the generic 500 of the
-    server, not a body of our own.
+    The number of todos read ("n") is read with a guard: a number that is
+    not a number (or one too big for the database) is a clean 400, not the
+    generic 500 of the server.
     """
     qs = _qs(handler)
     project = qs.get("project", [None])[0]
     only_open = qs.get("all", [None])[0] is None
-    limit = int((qs.get("n") or ["80"])[0])
+    limit = _int_or_none((qs.get("n") or ["80"])[0])
+    if limit is None or limit < 0:
+        handler._send(400, b'{"error":"bad n"}', "application/json"); return
     rows = db.list_todos(project=project, only_open=only_open, limit=limit)
     handler._send(200, _json([dict(r) for r in rows]).encode(), "application/json")
 
@@ -297,11 +361,13 @@ def boardroom_bind_channel(handler, ceo_id) -> None:
     """
     cid = _ceo_id(handler, ceo_id)
     if cid is None: return
-    payload = _body(handler)
-    platform = (payload.get("platform") or "").strip()
-    target_id = (payload.get("target_id") or "").strip()
-    target_name = (payload.get("target_name") or "").strip() or None
-    direction = (payload.get("direction") or "both").strip()
+    payload = _object_body(handler)
+    if payload is None:
+        handler._send(400, b'{"error":"body must be an object"}', "application/json"); return
+    platform = _text(payload.get("platform"))
+    target_id = _text(payload.get("target_id"))
+    target_name = _text(payload.get("target_name")) or None
+    direction = _text(payload.get("direction")) or "both"
     if not platform or not target_id:
         handler._send(400, b'{"error":"platform and target_id required"}', "application/json"); return
     out = _cc.bind_channel(cid, platform, target_id, target_name, direction)
@@ -315,8 +381,10 @@ def boardroom_test_channel(handler, ceo_id) -> None:
     the CEO to all its bound outbound channels."""
     cid = _ceo_id(handler, ceo_id)
     if cid is None: return
-    payload = _body(handler)
-    text = (payload.get("text") or "👋 test from ConductLoop").strip()
+    payload = _object_body(handler)
+    if payload is None:
+        handler._send(400, b'{"error":"body must be an object"}', "application/json"); return
+    text = _text(payload.get("text")) or "👋 test from ConductLoop"
     handler._send(200, json.dumps(_cc.publish_outbound(cid, text, kind="test"), default=str).encode(), "application/json")
 
 
@@ -326,11 +394,13 @@ def boardroom_inbound_channel(handler, ceo_id) -> None:
     bound channel: it is routed to the CEO thread as a chairman message."""
     cid = _ceo_id(handler, ceo_id)
     if cid is None: return
-    payload = _body(handler)
-    platform = (payload.get("platform") or "").strip()
+    payload = _object_body(handler)
+    if payload is None:
+        handler._send(400, b'{"error":"body must be an object"}', "application/json"); return
+    platform = _text(payload.get("platform"))
     target_id = str(payload.get("target_id") or "")
-    text = (payload.get("text") or "").strip()
-    author = (payload.get("author") or "").strip() or None
+    text = _text(payload.get("text"))
+    author = _text(payload.get("author")) or None
     if not platform or not target_id or not text:
         handler._send(400, b'{"error":"platform, target_id, text required"}', "application/json"); return
     body = f"[{author}] {text}" if author else text
@@ -346,12 +416,12 @@ def boardroom_toggle_channel(handler, ceo_id, channel_id) -> None:
     Body: {enabled?}. The id of the CEO and the id of the channel are read
     together, as the old chain read them: a wrong one is the same 400.
     """
-    try:
-        cid = int(ceo_id)
-        chid = int(channel_id)
-    except (TypeError, ValueError):
-        handler._send(400, b'{"error":"bad ceo id or channel id"}', "application/json"); return
-    payload = _body(handler)
+    ids = _ids(handler, ceo_id, channel_id)
+    if ids is None: return
+    cid, chid = ids
+    payload = _object_body(handler)
+    if payload is None:
+        handler._send(400, b'{"error":"body must be an object"}', "application/json"); return
     out = _cc.toggle_channel(chid, bool(payload.get("enabled", True)), ceo_id=cid)
     status = 200 if out.get("ok") else 400
     handler._send(status, json.dumps(out).encode(), "application/json")
@@ -374,11 +444,9 @@ def boardroom_toggle_channel_loose(handler, ceo_id, mid, channel_id) -> None:
 def boardroom_unbind_channel(handler, ceo_id, channel_id) -> None:
     """DELETE /api/boardroom/ceo/<id>/channels/<channel_id> — unbind a
     channel from a CEO."""
-    try:
-        cid = int(ceo_id)
-        chid = int(channel_id)
-    except (TypeError, ValueError):
-        handler._send(400, b'{"error":"bad ceo id or channel id"}', "application/json"); return
+    ids = _ids(handler, ceo_id, channel_id)
+    if ids is None: return
+    cid, chid = ids
     out = _cc.unbind_channel(chid, ceo_id=cid)
     status = 200 if out.get("ok") else 404
     handler._send(status, json.dumps(out).encode(), "application/json")
@@ -401,11 +469,13 @@ def boardroom_unbind_channel_loose(handler, ceo_id, mid, channel_id) -> None:
 def boardroom_route_inbound(handler) -> None:
     """POST /api/boardroom/channels/route-inbound — the multi-CEO inbound
     router (called by the Telegram/Discord webhooks)."""
-    payload = _body(handler)
-    platform = (payload.get("platform") or "").strip()
+    payload = _object_body(handler)
+    if payload is None:
+        handler._send(400, b'{"error":"body must be an object"}', "application/json"); return
+    platform = _text(payload.get("platform"))
     target_id = str(payload.get("target_id") or "")
-    text = (payload.get("text") or "").strip()
-    author = (payload.get("author") or "").strip() or None
+    text = _text(payload.get("text"))
+    author = _text(payload.get("author")) or None
     if not platform or not target_id or not text:
         handler._send(400, b'{"error":"platform, target_id, text required"}', "application/json"); return
     out = _cc.route_inbound(platform, target_id, text, author)
@@ -428,7 +498,9 @@ def boardroom_seed_starter(handler) -> None:
     Pass {"force": true} to wipe the non-Holding CEOs first; that needs the
     explicit {"confirm": "delete"} token too, because it deletes rows.
     """
-    payload = _body(handler)
+    payload = _object_body(handler)
+    if payload is None:
+        handler._send(400, b'{"error":"body must be an object"}', "application/json"); return
     force = bool(payload.get("force"))
     if force and payload.get("confirm") != "delete":
         # force wipes every non-Holding CEO/VP/director: demand an
@@ -465,25 +537,43 @@ def boardroom_create(handler) -> None:
         ok, err = _boardroom.require_chairman(user)
         if not ok:
             handler._send(403, json.dumps({"error": err}).encode(), "application/json"); return
-    payload = _body(handler)
-    name = (payload.get("name") or "").strip()
+    payload = _object_body(handler)
+    if payload is None:
+        handler._send(400, json.dumps({"error": "body must be an object"}).encode(), "application/json"); return
+    name = _text(payload.get("name"))
     if not name:
         handler._send(400, json.dumps({"error": "name required"}).encode(), "application/json"); return
+    tier = payload.get("tier")
+    if tier is None or tier == "":
+        tier = 2
+    else:
+        tier = _int_or_none(tier)
+        if tier is None:
+            handler._send(400, json.dumps({"error": "bad tier"}).encode(), "application/json"); return
+    tools = payload.get("tools")
+    if tools is None:
+        tools = []
+    elif not isinstance(tools, list):
+        handler._send(400, json.dumps({"error": "tools must be a list"}).encode(), "application/json"); return
+    else:
+        tools = [t for t in tools if isinstance(t, str)]
     try:
         ceo = _boardroom.create_ceo(
             name=name,
-            project_slug=(payload.get("project_slug") or "").strip() or None,
-            persona_summary=(payload.get("persona_summary") or "").strip(),
-            tier=int(payload.get("tier") or 2),
-            maturity=payload.get("maturity") or "traction",
-            tools=list(payload.get("tools") or []),
+            project_slug=_text(payload.get("project_slug")) or None,
+            persona_summary=_text(payload.get("persona_summary")),
+            tier=tier,
+            maturity=_text(payload.get("maturity")) or "traction",
+            tools=tools,
             chairman_user_id=user["id"] if user else None,
         )
         handler._send(200, json.dumps({"ok": True, "ceo": ceo}, default=str).encode(), "application/json")
     except ValueError as e:
         handler._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
     except Exception as e:
-        handler._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
+        # A real failure of the server: the traceback goes to the log, the
+        # answer does not carry it.
+        handler._send_500(e, "boardroom create")
 
 
 @router.post("/api/boardroom/ceo/<ceo_id>/chat")
@@ -496,8 +586,10 @@ def boardroom_chat(handler, ceo_id) -> None:
     """
     cid = _ceo_id(handler, ceo_id)
     if cid is None: return
-    payload = _body(handler)
-    content = (payload.get("content") or "").strip()
+    payload = _object_body(handler)
+    if payload is None:
+        handler._send(400, b'{"error":"body must be an object"}', "application/json"); return
+    content = _text(payload.get("content"))
     if not content:
         handler._send(400, b'{"error":"content required"}', "application/json"); return
     user = handler._current_user()
@@ -518,7 +610,9 @@ def boardroom_chat(handler, ceo_id) -> None:
             "note": "ceo reply is being generated in the background — refresh the thread in a few seconds",
         }, default=str).encode(), "application/json")
     except Exception as e:
-        handler._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
+        # A real failure of the server: the traceback goes to the log, the
+        # answer does not carry it.
+        handler._send_500(e, "boardroom chat")
 
 
 @router.put("/api/boardroom/autonomy/<rest...>")
@@ -528,19 +622,43 @@ def boardroom_set_autonomy(handler, rest) -> None:
     Body: {default_tier, maturity_stage, per_action, require_chairman}.
     Persists an audit decision row.
     """
-    try:
-        cid = int(rest.split("/")[0] if rest else "")
-    except (TypeError, ValueError):
+    cid = _int_or_none(rest.split("/")[0] if rest else "")
+    if cid is None:
         handler._send(400, b'{"error":"bad ceo id"}', "application/json"); return
-    payload = _body(handler)
+    payload = _object_body(handler)
+    if payload is None:
+        handler._send(400, b'{"error":"body must be an object"}', "application/json"); return
+    tier = payload.get("default_tier")
+    if tier is None or tier == "":
+        tier = 2
+    else:
+        tier = _int_or_none(tier)
+        if tier is None:
+            handler._send(400, b'{"error":"bad tier"}', "application/json"); return
+    require_chairman = payload.get("require_chairman")
+    if require_chairman is None or require_chairman == "":
+        require_chairman = 0
+    else:
+        require_chairman = _int_or_none(require_chairman)
+        if require_chairman is None:
+            handler._send(400, b'{"error":"bad require_chairman"}', "application/json"); return
     user = handler._current_user()
     try:
-        tier = int(payload.get("default_tier") or 2)
-        maturity = payload.get("maturity_stage") or "traction"
+        maturity = _text(payload.get("maturity_stage")) or "traction"
+        # The per-action map is stored as a JSON text: a map that is not a map
+        # (a list, a number, a text that is not JSON) is an empty map.
         per_action = payload.get("per_action")
-        if not isinstance(per_action, str):
-            per_action = json.dumps(per_action or {})
-        require_chairman = int(payload.get("require_chairman") or 0)
+        per_action_obj: Any = {}
+        if isinstance(per_action, dict):
+            per_action_obj = per_action
+        elif isinstance(per_action, str):
+            try:
+                loaded = json.loads(per_action)
+            except ValueError:
+                loaded = None
+            if isinstance(loaded, dict):
+                per_action_obj = loaded
+        per_action = json.dumps(per_action_obj)
         now = int(time.time())
         with db.get_connection() as conn:
             exists = conn.execute(
@@ -580,14 +698,16 @@ def boardroom_set_autonomy(handler, rest) -> None:
                     (
                         audit_uid, cid,
                         f"Autonomy updated: {ceo_name_str}",
-                        json.dumps({"tier": tier, "maturity": maturity, "per_action_count": len(json.loads(per_action) or {})}),
+                        json.dumps({"tier": tier, "maturity": maturity, "per_action_count": len(per_action_obj)}),
                         now,
                     ),
                 )
             conn.commit()
         handler._send(200, json.dumps({"ok": True, "member_id": cid}).encode(), "application/json")
     except Exception as e:
-        handler._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
+        # A real failure of the server: the traceback goes to the log, the
+        # answer does not carry it.
+        handler._send_500(e, "boardroom autonomy")
 
 
 # ── the corners of the old chain ─────────────────────────────────────────

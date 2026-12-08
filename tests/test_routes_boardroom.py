@@ -15,6 +15,13 @@ must not change:
 * the same security: the reads need a session from outside the machine, the
   writes need one too, and the inbox and the wizard are still the chairman's.
 
+On top of that (task #124), the group never answers with the traceback of the
+server: every route, with every method and with the bodies a request can
+carry (the good ones, the empty ones, the broken ones, the ones that are not
+an object at all and the ones of a CEO or of a channel that does not exist)
+answers with a status of its own — 200, 201, 202, 400, 403, 404 — and never
+with a 500.
+
 The people in the fixtures are fictional on purpose (``alex``, ``northwind``):
 no name of the team is used here.
 """
@@ -24,6 +31,7 @@ import json
 import socket
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -115,8 +123,15 @@ def server(db, tmp_path, monkeypatch):
         httpd.shutdown()
 
 
-def _req(base: str, path: str, method: str = "GET", body=None, headers: dict | None = None):
-    data = json.dumps(body).encode() if body is not None else None
+def _req(base: str, path: str, method: str = "GET", body=None, headers: dict | None = None,
+         *, raw: bytes | None = None):
+    """(status, the body, the content type) of a request.
+
+    A 400 or a 500 is a status and not an exception: the tests are about
+    them. ``raw`` is the body of the request as it goes on the wire, for the
+    bodies that are not JSON at all.
+    """
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     hdrs = {"Content-Type": "application/json"}
     hdrs.update(headers or {})
     req = urllib.request.Request(f"{base}{path}", data=data, method=method, headers=hdrs)
@@ -778,3 +793,409 @@ def test_the_wizard_is_the_chairmans(server, db):
                                 "X-CSRF-Token": csrf})
     assert st == 200
     assert json.loads(body)["ceo"]["name"] == "northwind"
+
+
+# ── the group never answers with the traceback of the server ──────────────
+#
+# The panel is read on every visit of the dashboard: a route of the group
+# that answers with a 500 is a panel nobody can act on. Whatever a request
+# carries — a body that is not an object, a field of the wrong shape, an id
+# that is not a number, an id too big for the database — the answer of the
+# group is a status of its own and a body a client can read.
+
+# What a broken answer looks like in the body of the server.
+_ERROR_MARKERS = (
+    "Traceback (most recent call last)",
+    "internal server error",
+    "OverflowError",
+    "AttributeError",
+    "TypeError",
+    "ValueError",
+    "KeyError",
+    "sqlite3.",
+)
+
+# A number that is too big for a row of the database.
+HUGE_ID = "99999999999999999999"
+
+# The statuses a route of the group may answer with: a status of its own, and
+# never the 500 of the server.
+_CLEAN_STATUSES = (200, 201, 202, 400, 403, 404, 405)
+
+
+def _looks_like_a_server_error(text: str) -> bool:
+    """True when the body of the answer carries the traceback of the server."""
+    return any(marker in text for marker in _ERROR_MARKERS)
+
+
+def _is_json(body: bytes) -> bool:
+    """True when the body of the answer is a JSON document."""
+    try:
+        json.loads(body.decode("utf-8", "replace"))
+    except ValueError:
+        return False
+    return True
+
+
+@pytest.fixture()
+def ceo(db):
+    """One CEO of the panel (alex)."""
+    return _ceo(db)
+
+
+# Every route of the group, with every method and with the bodies a request
+# can carry: the good ones, the empty ones, the broken ones, the ones that
+# are not an object at all and the ones of a CEO or of a channel that does
+# not exist. The answer of each of them is a status and never a traceback.
+#
+# The live stream of a thread (``/events``) is not in this sweep: it is a
+# stream that stays open on purpose, and it has a test of its own below.
+SWEEP = (
+    # the panel
+    ("the inbox", "GET", "/api/boardroom/inbox", None),
+    ("the inbox with a post", "POST", "/api/boardroom/inbox", b"{}"),
+    ("the inbox with a delete", "DELETE", "/api/boardroom/inbox", None),
+    ("the inbox with a patch", "PATCH", "/api/boardroom/inbox", b"{}"),
+    ("the recap", "GET", "/api/boardroom/recap", None),
+    ("the recap with a post", "POST", "/api/boardroom/recap", b"{}"),
+    ("the recap refresh", "GET", "/api/boardroom/recap/refresh", None),
+    ("the recap refresh with a post", "POST", "/api/boardroom/recap/refresh", b"{}"),
+    ("the recap refresh with a patch", "PATCH", "/api/boardroom/recap/refresh", b"{}"),
+    ("the vault", "GET", "/api/boardroom/vault", None),
+    ("the vault with a filter", "GET", "/api/boardroom/vault?kind=note&member_id=1&since=1", None),
+    ("the vault with a filter that is not a number", "GET",
+     "/api/boardroom/vault?member_id=northwind&since=northwind", None),
+    ("the vault with a filter too big for the database", "GET",
+     f"/api/boardroom/vault?member_id={HUGE_ID}&since={HUGE_ID}", None),
+    ("the vault with a post", "POST", "/api/boardroom/vault", b"{}"),
+    ("the directory", "GET", "/api/boardroom/directory", None),
+    ("the directory with a delete", "DELETE", "/api/boardroom/directory", None),
+    ("the portfolio", "GET", "/api/boardroom/portfolio", None),
+    ("the tools", "GET", "/api/boardroom/tools", None),
+    ("the tools with a post", "POST", "/api/boardroom/tools", b"{}"),
+    ("the tools of a project", "GET", "/api/boardroom/tools/suggest?slug=northwind", None),
+    ("the summary", "GET", "/api/boardroom/summary", None),
+    ("the starter pack", "GET", "/api/boardroom/starter-pack", None),
+    # one CEO
+    ("a ceo", "GET", "/api/boardroom/ceo/{ceo}", None),
+    ("a ceo with a post", "POST", "/api/boardroom/ceo/{ceo}", b"{}"),
+    ("a ceo with a delete", "DELETE", "/api/boardroom/ceo/{ceo}", None),
+    ("a ceo that is not there", "GET", "/api/boardroom/ceo/424242", None),
+    ("a ceo whose id is not a number", "GET", "/api/boardroom/ceo/northwind", None),
+    ("a ceo whose id is too big for the database", "GET", f"/api/boardroom/ceo/{HUGE_ID}", None),
+    ("the words chat and events are not a ceo", "GET", "/api/boardroom/ceo/chat", None),
+    ("the channels of a ceo", "GET", "/api/boardroom/ceo/{ceo}/channels", None),
+    ("the channels of a ceo that is not there", "GET", "/api/boardroom/ceo/424242/channels", None),
+    ("the stats of the channels of a ceo", "GET", "/api/boardroom/ceo/{ceo}/channels/stats", None),
+    ("the autonomy of a ceo", "GET", "/api/boardroom/autonomy/{ceo}", None),
+    ("the autonomy of a ceo that is not there", "GET", "/api/boardroom/autonomy/424242", None),
+    ("the autonomy whose id is not a number", "GET", "/api/boardroom/autonomy/northwind", None),
+    # the channels of a CEO
+    ("a channel is bound", "POST", "/api/boardroom/ceo/{ceo}/channels",
+     b'{"platform": "slack", "target_id": "C123", "target_name": "northwind"}'),
+    ("a channel is bound empty", "POST", "/api/boardroom/ceo/{ceo}/channels", b"{}"),
+    ("a channel is bound broken", "POST", "/api/boardroom/ceo/{ceo}/channels", b"{not json"),
+    ("a channel is bound to a ceo that is not there", "POST",
+     "/api/boardroom/ceo/424242/channels", b'{"platform": "slack", "target_id": "C123"}'),
+    ("a channel is bound to an unknown platform", "POST",
+     "/api/boardroom/ceo/{ceo}/channels", b'{"platform": "northwind", "target_id": "C123"}'),
+    ("the test message of a ceo", "POST", "/api/boardroom/ceo/{ceo}/channels/test", b"{}"),
+    ("the test message of a ceo that is not there", "POST",
+     "/api/boardroom/ceo/424242/channels/test", b"{}"),
+    ("a message arrives from a channel", "POST", "/api/boardroom/ceo/{ceo}/channels/inbound",
+     b'{"platform": "slack", "target_id": "C123", "text": "northwind ships on friday"}'),
+    ("a message arrives without a text", "POST", "/api/boardroom/ceo/{ceo}/channels/inbound", b"{}"),
+    ("a channel is turned off", "POST", "/api/boardroom/ceo/{ceo}/channels/1", b'{"enabled": false}'),
+    ("a channel that is not there is turned off", "POST",
+     "/api/boardroom/ceo/{ceo}/channels/424242", b'{"enabled": false}'),
+    ("a channel whose id is not a number is turned off", "POST",
+     "/api/boardroom/ceo/{ceo}/channels/northwind", b'{"enabled": false}'),
+    ("the turn off that ignores the middle segment", "POST",
+     "/api/boardroom/ceo/{ceo}/northwind/1", b'{"enabled": false}'),
+    ("a channel is unbound", "DELETE", "/api/boardroom/ceo/{ceo}/channels/1", None),
+    ("a channel that is not there is unbound", "DELETE",
+     "/api/boardroom/ceo/{ceo}/channels/424242", None),
+    ("a channel whose id is not a number is unbound", "DELETE",
+     "/api/boardroom/ceo/{ceo}/channels/northwind", None),
+    ("the unbind that ignores the middle segment", "DELETE",
+     "/api/boardroom/ceo/{ceo}/northwind/1", None),
+    ("the inbound router", "POST", "/api/boardroom/channels/route-inbound",
+     b'{"platform": "slack", "target_id": "C123", "text": "hello"}'),
+    ("the inbound router without a text", "POST", "/api/boardroom/channels/route-inbound", b"{}"),
+    ("the stats of the channels", "POST", "/api/boardroom/channels/stats", b"{}"),
+    # the writes of the panel
+    ("the starter pack is seeded", "POST", "/api/boardroom/seed-starter", b"{}"),
+    ("the starter pack is seeded again", "POST", "/api/boardroom/seed-starter",
+     b'{"force": true, "confirm": "delete"}'),
+    ("the starter pack without the token", "POST", "/api/boardroom/seed-starter",
+     b'{"force": true}'),
+    ("a ceo is created", "POST", "/api/boardroom/create",
+     b'{"name": "northwind", "project_slug": "northwind", "tier": 3}'),
+    ("a ceo is created without a name", "POST", "/api/boardroom/create", b"{}"),
+    ("the chairman writes to a ceo", "POST", "/api/boardroom/ceo/{ceo}/chat",
+     b'{"content": "northwind ships on friday"}'),
+    ("the chairman writes without a content", "POST", "/api/boardroom/ceo/{ceo}/chat", b"{}"),
+    ("the chairman writes to a ceo that is not there", "POST",
+     "/api/boardroom/ceo/424242/chat", b'{"content": "hello"}'),
+    ("the autonomy of a ceo is saved", "PUT", "/api/boardroom/autonomy/{ceo}",
+     b'{"default_tier": 4, "maturity_stage": "scale", "per_action": {"search": 1}}'),
+    ("the autonomy of a ceo that is not there", "PUT", "/api/boardroom/autonomy/424242", b"{}"),
+    ("the autonomy whose id is not a number", "PUT", "/api/boardroom/autonomy/northwind", b"{}"),
+    # the corners of the old chain
+    ("a path that ends like a chat", "POST", "/api/boardroom/ceo/{ceo}/northwind/chat",
+     b'{"content": "hello"}'),
+    ("a path under the panel that is not one of ours", "POST",
+     "/api/boardroom/ceo/{ceo}/northwind", b"{}"),
+    ("a put on a ceo", "PUT", "/api/boardroom/ceo/{ceo}", b"{}"),
+    ("a patch on a ceo", "PATCH", "/api/boardroom/ceo/{ceo}", b"{}"),
+    ("a delete on a ceo", "DELETE", "/api/boardroom/ceo/{ceo}", None),
+    # the agenda of the panel
+    ("the todos", "GET", "/api/todos", None),
+    ("the todos of a project", "GET", "/api/todos?project=northwind&all=1", None),
+    ("the todos with a number that is not a number", "GET", "/api/todos?n=northwind", None),
+    ("the todos with a number too big for the database", "GET", f"/api/todos?n={HUGE_ID}", None),
+)
+
+
+@pytest.mark.parametrize("label,method,path,raw", SWEEP, ids=[s[0] for s in SWEEP])
+def test_no_route_of_the_group_answers_with_a_server_error(server, db, ceo,
+                                                           label, method, path, raw):
+    """Every route of the group answers with a status and never with the
+    traceback of the server.
+
+    A 500 in the group is invisible: the dashboard asks for the panel on
+    every visit, and a panel that cannot be read is a panel nobody can act
+    on.
+    """
+    st, body, ctype = _req(server(), path.format(ceo=ceo), method=method, raw=raw)
+    text = body.decode("utf-8", "replace")
+    assert st < 500, f"{method} {path} ({label}) answered {st}: {text[:300]}"
+    assert st in _CLEAN_STATUSES, f"{method} {path} ({label}) answered {st}: {text[:300]}"
+    assert not _looks_like_a_server_error(text), f"{method} {path} ({label}) leaked a traceback"
+
+
+# The routes that read a body: a body that is not an object at all is a
+# clean 400, and nothing is written.
+BODY_ROUTES = (
+    ("a channel is bound", "POST", "/api/boardroom/ceo/{ceo}/channels"),
+    ("a test message", "POST", "/api/boardroom/ceo/{ceo}/channels/test"),
+    ("a message arrives", "POST", "/api/boardroom/ceo/{ceo}/channels/inbound"),
+    ("a channel is turned off", "POST", "/api/boardroom/ceo/{ceo}/channels/1"),
+    ("the inbound router", "POST", "/api/boardroom/channels/route-inbound"),
+    ("the starter pack is seeded", "POST", "/api/boardroom/seed-starter"),
+    ("a ceo is created", "POST", "/api/boardroom/create"),
+    ("the chairman writes", "POST", "/api/boardroom/ceo/{ceo}/chat"),
+    ("the autonomy is saved", "PUT", "/api/boardroom/autonomy/{ceo}"),
+)
+
+
+@pytest.mark.parametrize("label,method,path", BODY_ROUTES, ids=[s[0] for s in BODY_ROUTES])
+@pytest.mark.parametrize("raw", [b"[1, 2]", b"null", b'"northwind"', b"7", b"true"])
+def test_a_body_that_is_not_an_object_is_refused(server, db, ceo, label, method, path, raw):
+    """A body that is not a JSON object is a clean 400, never a 500.
+
+    The group reads data, and data it does not understand is refused: a
+    list, a text, a number or null is not a body the group can read.
+    """
+    st, body, ctype = _req(server(), path.format(ceo=ceo), method=method, raw=raw)
+    text = body.decode("utf-8", "replace")
+    assert st == 400, (label, raw, st, text[:200])
+    assert ctype == "application/json", (label, ctype)
+    assert json.loads(text)["error"], (label, text[:200])
+    assert not _looks_like_a_server_error(text), (label, text[:200])
+
+
+@pytest.mark.parametrize("raw", [b"{not json", b"", b"\xff\xfe"])
+def test_a_body_the_group_cannot_read_is_refused_the_same_way(server, db, ceo, raw):
+    """A body that is broken (or empty) is refused the way the route refuses
+    an empty one: a 400 with a body of its own."""
+    st, body, ctype = _req(server(), f"/api/boardroom/ceo/{ceo}/channels", method="POST", raw=raw)
+    text = body.decode("utf-8", "replace")
+    assert st == 400, (raw, st, text[:200])
+    assert ctype == "application/json", (raw, ctype)
+    assert json.loads(text)["error"] == "platform and target_id required"
+    assert not _looks_like_a_server_error(text), (raw, text[:200])
+
+
+# The routes that read an id: an id too big for a row of the database is a
+# bad id, not a crash of the server.
+HUGE_ID_ROUTES = (
+    ("a ceo", "GET", "/api/boardroom/ceo/{big}"),
+    ("the channels of a ceo", "GET", "/api/boardroom/ceo/{big}/channels"),
+    ("the stats of the channels of a ceo", "GET", "/api/boardroom/ceo/{big}/channels/stats"),
+    ("the autonomy of a ceo", "GET", "/api/boardroom/autonomy/{big}"),
+    ("a channel is bound", "POST", "/api/boardroom/ceo/{big}/channels"),
+    ("a test message", "POST", "/api/boardroom/ceo/{big}/channels/test"),
+    ("a message arrives", "POST", "/api/boardroom/ceo/{big}/channels/inbound"),
+    ("the chairman writes", "POST", "/api/boardroom/ceo/{big}/chat"),
+    ("the autonomy is saved", "PUT", "/api/boardroom/autonomy/{big}"),
+    ("a channel is turned off", "POST", "/api/boardroom/ceo/{ceo}/channels/{big}"),
+    ("a channel is unbound", "DELETE", "/api/boardroom/ceo/{ceo}/channels/{big}"),
+)
+
+
+@pytest.mark.parametrize("label,method,path", HUGE_ID_ROUTES, ids=[s[0] for s in HUGE_ID_ROUTES])
+def test_an_id_too_big_for_the_database_is_a_bad_id(server, db, ceo, label, method, path):
+    """A number too big for a row of the database is a bad id (400).
+
+    The database cannot hold it, and the group does not pass it on: the
+    answer is the same 400 of a wrong id, never a 500.
+    """
+    st, body, ctype = _req(server(), path.format(ceo=ceo, big=HUGE_ID), method=method, raw=b"{}")
+    text = body.decode("utf-8", "replace")
+    assert st == 400, (label, st, text[:200])
+    assert ctype == "application/json", (label, ctype)
+    assert json.loads(text)["error"] in ("bad ceo id", "bad ceo id or channel id"), (label, text[:200])
+    assert not _looks_like_a_server_error(text), (label, text[:200])
+
+
+def test_a_number_of_todos_that_is_not_a_number_is_refused(server, db):
+    """The number of todos read ("n") is read with a guard."""
+    for value in ("northwind", HUGE_ID, "-1"):
+        st, body, ctype = _req(server(), f"/api/todos?n={value}")
+        text = body.decode("utf-8", "replace")
+        assert st == 400, (value, st, text[:200])
+        assert ctype == "application/json", (value, ctype)
+        assert json.loads(text)["error"] == "bad n", (value, text[:200])
+
+
+# A field of the wrong shape: the route refuses it with the answer it
+# already had, or reads it as an empty one. Never a crash.
+WRONG_SHAPE_REFUSED = (
+    ("a ceo without a name", "POST", "/api/boardroom/create", b'{"name": 5}', "name required"),
+    ("a ceo with a tier that is not a number", "POST", "/api/boardroom/create",
+     b'{"name": "northwind", "tier": "abc"}', "bad tier"),
+    ("a ceo with tools that are not a list", "POST", "/api/boardroom/create",
+     b'{"name": "northwind", "tools": 5}', "tools must be a list"),
+    ("a channel without a platform", "POST", "/api/boardroom/ceo/{ceo}/channels",
+     b'{"platform": 5, "target_id": "C123"}', "platform and target_id required"),
+    ("a message without a text", "POST", "/api/boardroom/ceo/{ceo}/channels/inbound",
+     b'{"platform": "slack", "target_id": "C123", "text": 5}',
+     "platform, target_id, text required"),
+    ("the inbound router without a platform", "POST", "/api/boardroom/channels/route-inbound",
+     b'{"platform": 5, "target_id": "C123", "text": "hello"}',
+     "platform, target_id, text required"),
+    ("the chairman writes without a content", "POST", "/api/boardroom/ceo/{ceo}/chat",
+     b'{"content": 5}', "content required"),
+    ("the autonomy with a tier that is not a number", "PUT", "/api/boardroom/autonomy/{ceo}",
+     b'{"default_tier": "abc"}', "bad tier"),
+    ("the autonomy with a chairman that is not a number", "PUT", "/api/boardroom/autonomy/{ceo}",
+     b'{"require_chairman": "abc"}', "bad require_chairman"),
+)
+
+
+@pytest.mark.parametrize("label,method,path,raw,error", WRONG_SHAPE_REFUSED,
+                         ids=[s[0] for s in WRONG_SHAPE_REFUSED])
+def test_a_field_of_the_wrong_shape_is_refused(server, db, ceo, label, method, path, raw, error):
+    """A field that should be a text (or a number) but is not is refused by
+    the route, with the answer the route already had."""
+    st, body, ctype = _req(server(), path.format(ceo=ceo), method=method, raw=raw)
+    text = body.decode("utf-8", "replace")
+    assert st == 400, (label, st, text[:200])
+    assert ctype == "application/json", (label, ctype)
+    assert json.loads(text)["error"] == error, (label, text[:200])
+    assert not _looks_like_a_server_error(text), (label, text[:200])
+
+
+WRONG_SHAPE_READ_AS_EMPTY = (
+    ("a ceo with a project that is not a text", "POST", "/api/boardroom/create",
+     b'{"name": "northwind", "project_slug": 5, "persona_summary": 7, "maturity": 5}'),
+    ("a ceo with tools that are not texts", "POST", "/api/boardroom/create",
+     b'{"name": "northwind", "tools": [1, "read_file"]}'),
+    ("the autonomy with a per-action map that is not a map", "PUT", "/api/boardroom/autonomy/{ceo}",
+     b'{"per_action": 5}'),
+    ("the autonomy with a per-action map that is a list", "PUT", "/api/boardroom/autonomy/{ceo}",
+     b'{"per_action": [1, 2]}'),
+    ("the autonomy with a per-action map that is not JSON", "PUT",
+     "/api/boardroom/autonomy/{ceo}", b'{"per_action": "northwind"}'),
+    ("the autonomy with a maturity that is not a text", "PUT", "/api/boardroom/autonomy/{ceo}",
+     b'{"maturity_stage": 5}'),
+)
+
+
+@pytest.mark.parametrize("label,method,path,raw", WRONG_SHAPE_READ_AS_EMPTY,
+                         ids=[s[0] for s in WRONG_SHAPE_READ_AS_EMPTY])
+def test_a_field_of_the_wrong_shape_is_read_as_an_empty_one(server, db, ceo,
+                                                            label, method, path, raw):
+    """A field the route can still make sense of is read as an empty one.
+
+    The route answers with its own body, and the server never crashes on
+    data it does not understand.
+    """
+    st, body, ctype = _req(server(), path.format(ceo=ceo), method=method, raw=raw)
+    text = body.decode("utf-8", "replace")
+    assert st in (200, 202), (label, st, text[:200])
+    assert ctype == "application/json", (label, ctype)
+    assert _is_json(body), (label, text[:200])
+    assert not _looks_like_a_server_error(text), (label, text[:200])
+
+
+# ── the answers of the group are JSON ────────────────────────────────────
+
+# The routes of the group answer with a body of their own: a client of the
+# API parses the body of every answer.
+JSON_ROUTES = (
+    "/api/boardroom/inbox",
+    "/api/boardroom/recap",
+    "/api/boardroom/recap/refresh",
+    "/api/boardroom/vault",
+    "/api/boardroom/directory",
+    "/api/boardroom/portfolio",
+    "/api/boardroom/tools",
+    "/api/boardroom/tools/suggest",
+    "/api/boardroom/summary",
+    "/api/boardroom/starter-pack",
+    "/api/boardroom/ceo/{ceo}",
+    "/api/boardroom/ceo/{ceo}/channels",
+    "/api/boardroom/ceo/{ceo}/channels/stats",
+    "/api/boardroom/autonomy/{ceo}",
+    "/api/boardroom/ceo/424242",
+    "/api/boardroom/autonomy/424242",
+    "/api/todos",
+)
+
+
+@pytest.mark.parametrize("path", JSON_ROUTES, ids=[p for p in JSON_ROUTES])
+def test_the_answers_of_the_group_are_json(server, db, ceo, path):
+    """Whatever the request carries, the answer of the group is JSON.
+
+    The plain 404 of the corners of the old chain ("not found", the answer
+    of the server itself) is the one exception, and it is pinned on purpose
+    above.
+    """
+    for method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        st, body, ctype = _req(server(), path.format(ceo=ceo), method=method, body={})
+        assert st < 500, (method, path, st, body[:200])
+        if body == b"not found":
+            continue
+        assert ctype == "application/json", (method, path, ctype)
+        assert _is_json(body), (method, path, body[:200])
+
+
+def test_the_live_stream_of_a_thread_answers_with_its_headers(server, db, ceo):
+    """GET /api/boardroom/ceo/<id>/events — the stream of a thread.
+
+    The stream stays open on purpose, so the test reads the head of the
+    answer and closes the connection: what is pinned here is the status and
+    the content type, not the stream itself.
+    """
+    import http.client
+
+    base = server()
+    port = urllib.parse.urlparse(base).port
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    try:
+        conn.request("GET", f"/api/boardroom/ceo/{ceo}/events")
+        resp = conn.getresponse()
+        assert resp.status == 200
+        assert resp.getheader("Content-Type") == "text/event-stream"
+    finally:
+        conn.close()
+
+
+def test_the_live_stream_of_a_ceo_that_is_not_there_is_a_404(server, db):
+    """The stream of a CEO that does not exist is a clean 404."""
+    st, body, ctype = _req(server(), "/api/boardroom/ceo/424242/events")
+    assert st == 404
+    assert ctype == "application/json"
+    assert json.loads(body)["error"] == "ceo not found"
