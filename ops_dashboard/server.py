@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import secrets
 import socket
 import sys
 import time
@@ -26,6 +25,25 @@ from . import provider_errors as _pe
 from .indexers import live_urls
 from .logging_setup import get_logger
 from .routing import router as _router
+
+# The rules of the trust (the loopback addresses, the session cookie, the
+# bearer token, the CSRF token) live in their own module now: they are the
+# rules of who may do what, not plumbing, and they were buried in the middle
+# of the request router.
+from .server_auth import (
+    CSRF_COOKIE,
+    CSRF_HEADER,
+    CSRF_TOKENS,
+    SESSION_COOKIE,
+    bearer_token,
+    cookie_value,
+    csrf_valid,
+    forget_csrf_token,
+    is_local_request,
+    issue_csrf_token,
+    peer_is_loopback,
+    session_token,
+)
 
 # The JSON of the requests and of the answers (the body of a request, the
 # query of a request, the shape of a refusal) live in their own module
@@ -83,7 +101,10 @@ _LOGIN_FAILS: dict[str, list[float]] = {}
 # Maps session token → bound CSRF token. Tokens are issued when a session is
 # created and must match the value sent by the client in X-CSRF-Token header
 # on every state-changing request.
-_CSRF_TOKENS: dict[str, str] = {}
+# The store itself lives in ops_dashboard/server_auth.py now (the rule of the
+# CSRF token is there too); the name stays here, because the server and the
+# tests know it. It is the same object, not a copy.
+_CSRF_TOKENS: dict[str, str] = CSRF_TOKENS
 
 
 def _json(obj) -> str:
@@ -1673,18 +1694,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def _session_token(self) -> str | None:
         """Extract session token from Cookie header (format: ops_session=<token>)."""
-        cookie = self.headers.get("Cookie", "")
-        for part in cookie.split(";"):
-            part = part.strip()
-            if part.startswith("ops_session="):
-                return part[len("ops_session="):]
-        return None
+        return session_token(self.headers.get("Cookie", "") or "")
 
     def _bearer_token(self) -> str | None:
-        auth = self.headers.get("Authorization", "")
-        if auth.startswith("Bearer "):
-            return auth[len("Bearer "):].strip() or None
-        return None
+        return bearer_token(self.headers.get("Authorization", "") or "")
 
     def _current_user(self) -> dict | None:
         """Resolve the caller from (a) a paired-device Bearer token, or
@@ -1727,10 +1740,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
         NOTE: when a relay is added (step 2), the relay must forward an
         X-Forwarded-For/Origin so we DON'T treat relayed traffic as local."""
-        if self.headers.get("X-Forwarded-For") or self.headers.get("X-Relay"):
-            return False
-        ip = self.client_address[0] if self.client_address else ""
-        return ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost")
+        return is_local_request(
+            self.client_address,
+            forwarded_for=self.headers.get("X-Forwarded-For") or "",
+            relay=self.headers.get("X-Relay") or "",
+        )
 
     def _peer_is_loopback(self) -> bool:
         """True when the request came from THIS machine (socket address only).
@@ -1743,8 +1757,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         anybody on the LAN can send any header it likes. So this looks at the
         socket address only. 2026-11-09.
         """
-        ip = self.client_address[0] if self.client_address else ""
-        return ip in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost")
+        return peer_is_loopback(self.client_address)
 
     # ── Boardroom (2026-07-01) handlers ─────────────────────────────────
     # The Boardroom's own endpoints (/api/boardroom/*) answer on the route
@@ -1766,13 +1779,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._pending_cookies = []
         # Session cookie (HttpOnly, not readable by JS)
         self._pending_cookies.append(
-            f"ops_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
+            f"{SESSION_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
         )
         # CSRF token (NOT HttpOnly, so JS can echo it back; tied to session in-memory)
-        csrf = secrets.token_urlsafe(24)
-        _CSRF_TOKENS[token] = csrf
+        csrf = issue_csrf_token(token, _CSRF_TOKENS)
         self._pending_cookies.append(
-            f"ops_csrf={csrf}; Path=/; SameSite=Lax; Max-Age={max_age}"
+            f"{CSRF_COOKIE}={csrf}; Path=/; SameSite=Lax; Max-Age={max_age}"
         )
 
     def _check_csrf(self) -> bool:
@@ -1787,36 +1799,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
         Exceptions (no CSRF needed):
           - GET / HEAD / OPTIONS (read-only or preflight)
           - requests authenticated by Authorization header (API clients)
+
+        The rule itself lives in ``ops_dashboard/server_auth.py`` now.
         """
         # Audit 2026-06-23 fix: was only checking for POST, which meant PUT
         # and DELETE requests always passed CSRF (security hole).
-        if self.command in ("GET", "HEAD", "OPTIONS"):
-            return True  # read-only / preflight; CSRF not needed
-        # Allow Authorization header (Bearer tokens for API clients)
-        if self.headers.get("Authorization", "").startswith("Bearer "):
-            return True
-        cookie_token = self._get_cookie("ops_csrf", "")
-        header_token = self.headers.get("X-CSRF-Token", "")
-        if not cookie_token or not header_token:
-            return False
-        if cookie_token != header_token:
-            return False
-        # Also verify the token is bound to the current session
-        session = self._session_token()
-        if session:
-            bound = _CSRF_TOKENS.get(session)
-            if bound != cookie_token:
-                return False
-        return True
+        return csrf_valid(
+            self.command,
+            cookie_header=self.headers.get("Cookie", "") or "",
+            csrf_header=self.headers.get(CSRF_HEADER, "") or "",
+            authorization=self.headers.get("Authorization", "") or "",
+            tokens=_CSRF_TOKENS,
+        )
 
     def _get_cookie(self, name: str, default: str = "") -> str:
         """Extract a single cookie value from the Cookie header."""
-        cookie_hdr = self.headers.get("Cookie", "") or ""
-        for part in cookie_hdr.split(";"):
-            part = part.strip()
-            if part.startswith(name + "="):
-                return part[len(name) + 1:]
-        return default
+        return cookie_value(self.headers.get("Cookie", "") or "", name, default)
 
     def _clear_session_cookie(self) -> None:
         if not hasattr(self, "_pending_cookies"):
@@ -1831,7 +1829,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # Invalidate any bound CSRF tokens for this session
         session = self._session_token()
         if session:
-            _CSRF_TOKENS.pop(session, None)
+            forget_csrf_token(session, _CSRF_TOKENS)
 
     def _clear_session_cookie(self) -> None:
         if not hasattr(self, "_extra_headers"):
