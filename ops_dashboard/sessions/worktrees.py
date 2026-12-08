@@ -210,21 +210,37 @@ def _registered(repo: Path) -> list[dict[str, str]]:
     return items
 
 
+def _registration(repo: Path, path: Path) -> dict[str, str] | None:
+    """The ``git worktree list`` entry of ``path`` (None when there is none).
+
+    The main checkout is never a candidate: it is the person's own working
+    tree, not one of ours.
+    """
+    for wt in _registered(repo)[1:]:
+        if Path(wt.get("worktree", "")).resolve() == path:
+            return wt
+    return None
+
+
+def _is_main_checkout(repo: Path, path: Path) -> bool:
+    reg = _registered(repo)
+    return bool(reg) and Path(reg[0].get("worktree", "")).resolve() == path
+
+
 def _ours(repo: Path, path: str | Path, root: str | Path | None) -> tuple[Path, dict[str, str]]:
     p = Path(path).expanduser().resolve()
     base = (Path(root).expanduser() if root else default_root()).resolve()
     if base not in p.parents:
         raise WorktreeError("not a session worktree (outside the worktrees root)")
-    reg = _registered(repo)
-    if reg and Path(reg[0].get("worktree", "")).resolve() == p:
+    if _is_main_checkout(repo, p):
         raise WorktreeError("refusing to operate on the main checkout")
-    for wt in reg[1:]:
-        if Path(wt.get("worktree", "")).resolve() == p:
-            branch = wt.get("branch", "").removeprefix("refs/heads/")
-            if not branch.startswith(BRANCH_PREFIX):
-                raise WorktreeError(f"worktree is on {branch or 'a detached HEAD'}, not a session branch")
-            return p, wt
-    raise WorktreeError("not a registered worktree of this repo")
+    wt = _registration(repo, p)
+    if wt is None:
+        raise WorktreeError("not a registered worktree of this repo")
+    branch = wt.get("branch", "").removeprefix("refs/heads/")
+    if not branch.startswith(BRANCH_PREFIX):
+        raise WorktreeError(f"worktree is on {branch or 'a detached HEAD'}, not a session branch")
+    return p, wt
 
 
 def assert_session_worktree(repo_path: str | Path, path: str | Path, *,
@@ -235,9 +251,41 @@ def assert_session_worktree(repo_path: str | Path, path: str | Path, *,
     return p, wt.get("branch", "").removeprefix("refs/heads/")
 
 
+def _require_dir(path: str | Path) -> Path:
+    """The directory of a worktree that must still be there.
+
+    A worktree whose directory was deleted behind our back is not an
+    accident of the caller: it is a fact of the disk. Every operation that
+    needs the directory says so with a ``WorktreeError`` — never with the
+    ``FileNotFoundError`` of a subprocess that could not start.
+    """
+    p = Path(path)
+    if not p.is_dir():
+        raise WorktreeError(f"the worktree directory is gone: {p}")
+    return p
+
+
+def _cleanup_empty_parent(path: str | Path) -> None:
+    """Remove the empty directory a session worktree lived in.
+
+    A session worktree is ``<root>/<slug>/<id>``: git removes the ``<id>``
+    directory, and the ``<slug>`` one would stay behind as an empty shell for
+    every repository that ever ran a session. Only an empty directory is
+    removed — a repository with other sessions keeps its own.
+    """
+    parent = Path(path).parent
+    try:
+        if parent.is_dir() and not any(parent.iterdir()):
+            parent.rmdir()
+    except OSError:
+        pass            # a directory that will not go is not a reason to fail
+
+
 def head_file(worktree: str | Path, rel: str) -> tuple[bytes, bool] | None:
     """HEAD's ``(content, executable)`` for ``rel``, or None if HEAD has no such
     file. Read-only; bytes, so binary files survive (``_git`` is text-mode)."""
+    if not Path(worktree).is_dir():
+        return None
     _EMPTY_HOOKS.mkdir(exist_ok=True)
     base = ["git", "-c", f"core.hooksPath={_EMPTY_HOOKS}", "-c", "core.fsmonitor=false"]
     r = subprocess.run([*base, "cat-file", "blob", f"HEAD:{rel}"], cwd=str(worktree),  # noqa: S603
@@ -250,7 +298,8 @@ def head_file(worktree: str | Path, rel: str) -> tuple[bytes, bool] | None:
 
 def list_files(path: str | Path) -> list[str]:
     """Tracked + untracked-not-ignored files of a worktree (repo-relative)."""
-    out = _git(path, "ls-files", "-z", "--cached", "--others", "--exclude-standard").stdout
+    out = _git(_require_dir(path), "ls-files", "-z", "--cached", "--others",
+               "--exclude-standard").stdout
     return sorted({f for f in out.split("\0") if f})
 
 
@@ -278,7 +327,7 @@ def commit_paths(worktree: str | Path, paths_: list[str], message: str) -> str |
     never the user's — with signing and hooks off. Returns the new commit SHA,
     or None when there was nothing to commit. Callers pass a worktree already
     verified with ``assert_session_worktree``."""
-    wt = Path(worktree)
+    wt = _require_dir(worktree)
     branch = _git(wt, "symbolic-ref", "--short", "HEAD").stdout.strip()
     if not branch.startswith(BRANCH_PREFIX):
         raise WorktreeError(f"refusing to commit on {branch!r}")
@@ -317,8 +366,19 @@ def create(repo_path: str | Path, base_ref: str, *, session_id: int, role: str,
     _check_outside_repo(repo, path)
     if path.exists():
         raise WorktreeError(f"worktree path already exists: {path}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    _git(repo, "worktree", "add", "-b", branch, str(path), base_commit.stdout.strip())
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        # Something that is not a directory sits in the way: the worktree
+        # cannot be created, and the app says so instead of crashing.
+        raise WorktreeError(f"could not create the worktree directory: {e}") from None
+    try:
+        _git(repo, "worktree", "add", "-b", branch, str(path), base_commit.stdout.strip())
+    except WorktreeError:
+        # The worktree was not created: the directory it would have lived in
+        # must not stay behind as an empty shell for every failed session.
+        _cleanup_empty_parent(path)
+        raise
     return inspect(repo, path, base_ref, root=root)
 
 
@@ -326,6 +386,7 @@ def inspect(repo_path: str | Path, path: str | Path, base_ref: str, *,
             root: str | Path | None = None) -> WorktreeInfo:
     repo = repo_toplevel(repo_path)
     p, wt = _ours(repo, path, root)
+    _require_dir(p)
     branch = wt.get("branch", "").removeprefix("refs/heads/")
     status = _git(p, "status", "--porcelain=v1", "-z", "--untracked-files=all").stdout
     changed = [e[3:] for e in status.split("\0") if len(e) > 3]
@@ -340,9 +401,33 @@ def inspect(repo_path: str | Path, path: str | Path, base_ref: str, *,
 def prune(repo_path: str | Path, path: str | Path, base_ref: str, *,
           root: str | Path | None = None) -> PruneResult:
     """Remove the worktree and its branch ONLY if it is clean and has no commits
-    beyond ``base_ref``; otherwise keep both and say why ("para revisar")."""
+    beyond ``base_ref``; otherwise keep both and say why ("para revisar").
+
+    Cleaning up twice is not an error: a worktree that is already gone is
+    reported as removed, so the caller can prune again without a try/except.
+    """
     repo = repo_toplevel(repo_path)
-    info = inspect(repo, path, base_ref, root=root)
+    p = Path(path).expanduser().resolve()
+    base = (Path(root).expanduser() if root else default_root()).resolve()
+    if base not in p.parents:
+        raise WorktreeError("not a session worktree (outside the worktrees root)")
+    if _is_main_checkout(repo, p):
+        raise WorktreeError("refusing to operate on the main checkout")
+    wt = _registration(repo, p)
+    if wt is None:
+        # Not registered: either it was already pruned (nothing is left to do)
+        # or it is a directory that is not ours — that one is never touched.
+        if not p.exists():
+            return PruneResult(True, "removed: already gone")
+        raise WorktreeError("not a registered worktree of this repo")
+    branch = wt.get("branch", "").removeprefix("refs/heads/")
+    if not branch.startswith(BRANCH_PREFIX):
+        raise WorktreeError(f"worktree is on {branch or 'a detached HEAD'}, not a session branch")
+    if not p.is_dir():
+        # The directory was deleted behind our back: the registration and the
+        # branch are still there, and the branch may still hold work.
+        return _prune_gone_dir(repo, p, wt, branch, base_ref)
+    info = inspect(repo, p, base_ref, root=root)
     if info.dirty:
         return PruneResult(False, "kept: uncommitted changes", info)
     if info.ahead:
@@ -355,7 +440,43 @@ def prune(repo_path: str | Path, path: str | Path, base_ref: str, *,
     if _git(repo, "update-ref", "-d", f"refs/heads/{info.branch}", info.head,
             check=False).returncode != 0:
         return PruneResult(False, f"kept: {info.branch} moved while pruning", info)
+    _cleanup_empty_parent(info.path)
     return PruneResult(True, "removed: clean and no commits", info)
+
+
+def _branch_ahead(repo: Path, base_ref: str, branch: str) -> int:
+    """How many commits ``branch`` has beyond ``base_ref`` (0 when it cannot be
+    told: the branch is gone, or the base is not there any more)."""
+    out = _git(repo, "rev-list", "--count", f"{base_ref}..{branch}", check=False).stdout.strip()
+    try:
+        return int(out or 0)
+    except ValueError:
+        return 0
+
+
+def _prune_gone_dir(repo: Path, path: Path, wt: dict[str, str], branch: str,
+                    base_ref: str) -> PruneResult:
+    """Prune a worktree whose directory was deleted behind our back.
+
+    The work is gone from the disk, but the branch may still hold commits
+    nobody reviewed: those are kept — a deleted directory is never a reason to
+    lose work. Only a branch that is level with the base is deleted, and the
+    stale registration of the worktree goes with it.
+    """
+    ahead = _branch_ahead(repo, base_ref, branch)
+    info = WorktreeInfo(path=str(path), branch=branch, base_ref=base_ref,
+                        head=wt.get("HEAD", ""), dirty=False, changed=[],
+                        ahead=ahead, files_vs_base=[])
+    if ahead:
+        return PruneResult(False, f"kept: {ahead} commit(s) to review on {branch}", info)
+    # --force: there is no directory left for git to check whether it is dirty.
+    _git(repo, "worktree", "remove", "--force", str(path))
+    _check_branch(repo, branch, base_ref)
+    if _git(repo, "update-ref", "-d", f"refs/heads/{branch}", info.head,
+            check=False).returncode != 0:
+        return PruneResult(False, f"kept: {branch} moved while pruning", info)
+    _cleanup_empty_parent(path)
+    return PruneResult(True, "removed: the worktree directory was already gone", info)
 
 
 def dry_merge(repo_path: str | Path, base_ref: str, branch: str) -> DryMergeResult:

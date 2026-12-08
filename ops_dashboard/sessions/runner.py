@@ -676,7 +676,10 @@ class SessionRunner:
                     self._ledger.note_change(str(p), "changed by a command")
                 return r
             return {"ok": False, "error": f"unknown tool {name!r}"}
-        except (ToolDenied, ToolError, PathConflictError, sandbox.SandboxUnavailable) as e:
+        except (ToolDenied, ToolError, PathConflictError, sandbox.SandboxUnavailable,
+                worktrees.WorktreeError) as e:
+            # A worktree that is not there any more (it was deleted behind the
+            # session's back) is an error of the tool, not a crash of the run.
             return {"ok": False, "error": str(e)[:500]}
         except (KeyError, TypeError, ValueError) as e:
             return {"ok": False, "error": f"bad arguments for {name}: {e!s}"[:500]}
