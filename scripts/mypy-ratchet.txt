@@ -138,3 +138,4 @@ ops_dashboard/csv_export.py
 ops_dashboard/scheduler_cron.py
 ops_dashboard/scheduler_execution.py
 ops_dashboard/server_static.py
+ops_dashboard/server_http.py

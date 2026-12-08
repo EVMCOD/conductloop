@@ -27,6 +27,28 @@ from .indexers import live_urls
 from .logging_setup import get_logger
 from .routing import router as _router
 
+# The JSON of the requests and of the answers (the body of a request, the
+# query of a request, the shape of a refusal) live in their own module
+# now: they are the rules of the wire format, not plumbing, and they were
+# buried in the middle of the request router.
+from .server_http import (
+    MAX_BODY_BYTES,
+    BodyError,
+    BodyTooLarge,
+    body_length,
+    dump_json,
+    error_body,
+    internal_error_body,
+    json_bytes,
+    path_of,
+    query_bool,
+    query_int,
+    query_of,
+    query_value,
+    read_json_body,
+    split_target,
+)
+
 # The rules of the static assets (the MIME types, the paths a request may
 # read, the security headers) live in their own module now: they are rules,
 # not plumbing, and they were buried in the middle of the request router.
@@ -65,7 +87,12 @@ _CSRF_TOKENS: dict[str, str] = {}
 
 
 def _json(obj) -> str:
-    return json.dumps(obj, ensure_ascii=False, default=str, indent=2)
+    """The JSON of an answer, as text (the old name of the helper).
+
+    The rule itself lives in ``ops_dashboard/server_http.py`` now; the
+    name stays here, because the routes and the tests know it.
+    """
+    return dump_json(obj)
 
 
 def _ts(ts: int | None) -> str:
@@ -115,10 +142,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         cross-origin, which the browser preflights with OPTIONS."""
         # 2026-10-21: CORS only for the allowlisted app origins (origin_guard);
         # foreign origins get no Allow-Origin, so their preflight fails.
-        from urllib.parse import urlparse
-
         from . import origin_guard as _og  # CORS allowlist + cross-site write guard
-        cors = _og.cors_headers(self, urlparse(self.path).path)
+        cors = _og.cors_headers(self, path_of(self.path))
         self.send_response(204)
         for k, v in cors.items():
             self.send_header(k, v)
@@ -150,10 +175,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # CORS (2026-10-21, origin_guard): credentials only for the allowlisted
         # app origins; the public pricing/health GETs keep `*` without
         # credentials for the marketing site; any other origin gets nothing.
-        from urllib.parse import urlparse as _up
-
         from . import origin_guard as _og  # CORS allowlist + cross-site write guard
-        for k, v in _og.cors_headers(self, _up(getattr(self, "path", "/")).path).items():
+        for k, v in _og.cors_headers(self, path_of(getattr(self, "path", "/"))).items():
             self.send_header(k, v)
         # If the handler queued extra headers (e.g. Set-Cookie from auth), apply them
         extras = getattr(self, "_extra_headers", None)
@@ -192,15 +215,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
         report_exception(exc)
         self._send(
             500,
-            json.dumps({"error": "internal server error", "id": err_id}).encode(),
+            internal_error_body(err_id),
             "application/json",
         )
 
     def _route(self) -> None:
-        from urllib.parse import parse_qs, urlparse
-        parsed = urlparse(self.path)
-        path = parsed.path
-        qs = parse_qs(parsed.query)
+        path, qs = split_target(self.path)
 
         # The language of this request: until somebody chooses one, the
         # server speaks the language the browser asked for, so the page and
@@ -305,13 +325,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
             else:
                 self._send(404, b"not found", "text/plain")
         elif path == "/api/playbook":
-            name = (qs.get("name") or [""])[0]
+            name = query_value(qs, "name", "")
             if not name:
-                self._send(400, b'{"error":"missing name"}', "application/json")
+                self._send(400, error_body("missing name"), "application/json")
                 return
             data = db.get_playbook(name)
             if not data["entries"]:
-                self._send(404, b'{"error":"not found"}', "application/json")
+                self._send(404, error_body("not found"), "application/json")
                 return
             self._send(200, _json(data).encode(), "application/json")
         elif path == "/api/stream":
@@ -321,7 +341,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # routes_brain.py now (task #33).
         elif path == "/api/snapshot/diff":
             from . import snapshots
-            d = snapshots.diff(day=qs.get("day", [None])[0])
+            d = snapshots.diff(day=query_value(qs, "day"))
             self._send(200, _json(d).encode(), "application/json")
         elif path == "/api/snapshot/weekly":
             from . import snapshots
@@ -338,18 +358,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path == "/api/docs/create":
             self._docs_create()
         elif path == "/api/activity_feed":
-            from urllib.parse import parse_qs, urlparse
-
             from . import db as _db
-            qs = parse_qs(urlparse(self.path).query)
-            try: limit = int((qs.get("limit") or ["50"])[0])
+            qs = query_of(self.path)
+            try: limit = query_int(qs, "limit", 50)
             except Exception: limit = 50
             self._send(200, _json(_db.recent_activity(limit=limit)).encode(), "application/json")
         elif path == "/api/calendar":
-            from urllib.parse import parse_qs, urlparse
-
             from . import db as _db
-            qs = parse_qs(urlparse(self.path).query)
+            qs = query_of(self.path)
             from datetime import datetime
             today = datetime.now().date()
             start = int(datetime(today.year, today.month, 1).timestamp())
@@ -391,22 +407,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
             parts = tail.split("/")
             try: sid = int(parts[0])
             except (ValueError, IndexError):
-                self._send(400, b'{"error":"bad id"}', "application/json"); return
+                self._send(400, error_body("bad id"), "application/json"); return
             if len(parts) == 1:
                 self._sentry_project_action(sid); return
             if len(parts) == 2 and parts[1] == "test":
                 self._sentry_project_test(sid); return
             if len(parts) == 2 and parts[1] == "poll":
                 self._sentry_project_poll(sid); return
-            self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
+            self._send(404, error_body("unknown subpath"), "application/json"); return
         elif path == "/api/cost/seed-mock":
             self._cost_seed_mock(); return
         elif path == "/api/risk":
-            from urllib.parse import parse_qs, urlparse
-
             from .indexers import risk as risk_mod
-            qs = parse_qs(urlparse(self.path).query)
-            project = (qs.get("project") or [None])[0]
+            qs = query_of(self.path)
+            project = query_value(qs, "project")
             result = risk_mod.run_assessment(project_key=project)
             self._send(200, json.dumps(result, default=str).encode(), "application/json")
             return
@@ -417,21 +431,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # credentials) answer on the route registry: they live in
         # routes_settings.py now (task #43).
         elif path == "/api/teams":
-            from urllib.parse import parse_qs, urlparse
-
             from . import db as _db
-            qs = parse_qs(urlparse(self.path).query)
+            qs = query_of(self.path)
             _db.seed_default_teams()
             self._send(200, _json(_db.list_teams()).encode(), "application/json")
         elif path.startswith("/api/teams/"):
-            from urllib.parse import parse_qs, urlparse
-
             from . import db as _db
-            qs = parse_qs(urlparse(self.path).query)
+            qs = query_of(self.path)
             try: tid = int(path[len("/api/teams/"):])
-            except ValueError: self._send(400, b'{"error":"bad id"}', "application/json"); return
+            except ValueError: self._send(400, error_body("bad id"), "application/json"); return
             t = _db.get_team(tid)
-            if not t: self._send(404, b'{"error":"not found"}', "application/json"); return
+            if not t: self._send(404, error_body("not found"), "application/json"); return
             self._send(200, _json(t).encode(), "application/json")
         elif path == "/api/members":
             from . import db as _db
@@ -443,9 +453,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path.startswith("/api/members/"):
             from . import db as _db
             try: mid = int(path[len("/api/members/"):])
-            except ValueError: self._send(400, b'{"error":"bad id"}', "application/json"); return
+            except ValueError: self._send(400, error_body("bad id"), "application/json"); return
             m = _db.get_member(mid)
-            if not m: self._send(404, b'{"error":"not found"}', "application/json"); return
+            if not m: self._send(404, error_body("not found"), "application/json"); return
             self._send(200, _json(m).encode(), "application/json")
         elif path == "/api/teams":
             from . import db as _db
@@ -454,9 +464,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path.startswith("/api/teams/"):
             from . import db as _db
             try: tid = int(path[len("/api/teams/"):])
-            except ValueError: self._send(400, b'{"error":"bad id"}', "application/json"); return
+            except ValueError: self._send(400, error_body("bad id"), "application/json"); return
             t = _db.get_team(tid)
-            if not t: self._send(404, b'{"error":"not found"}', "application/json"); return
+            if not t: self._send(404, error_body("not found"), "application/json"); return
             self._send(200, _json(t).encode(), "application/json")
         elif path == "/api/members":
             from . import db as _db
@@ -464,17 +474,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path.startswith("/api/members/"):
             from . import db as _db
             try: mid = int(path[len("/api/members/"):])
-            except ValueError: self._send(400, b'{"error":"bad id"}', "application/json"); return
+            except ValueError: self._send(400, error_body("bad id"), "application/json"); return
             m = _db.get_member(mid)
-            if not m: self._send(404, b'{"error":"not found"}', "application/json"); return
+            if not m: self._send(404, error_body("not found"), "application/json"); return
             self._send(200, _json(m).encode(), "application/json")
         elif path == "/api/code_todos":
             from . import db as _db
-            qs = parse_qs(urlparse(self.path).query)
-            project = (qs.get("project") or [None])[0]
-            priority = (qs.get("priority") or [None])[0]
-            only_open = (qs.get("all") or [None])[0] is None
-            try: limit = int((qs.get("limit") or ["200"])[0])
+            qs = query_of(self.path)
+            project = query_value(qs, "project")
+            priority = query_value(qs, "priority")
+            only_open = query_value(qs, "all") is None
+            try: limit = query_int(qs, "limit", 200)
             except Exception: limit = 200
             rows = _db.list_code_todos(project_key=project, priority=priority,
                                        only_open=only_open, limit=limit)
@@ -486,13 +496,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 _db.mark_code_todo_done(int(payload["id"]), done=bool(payload.get("done", True)))
                 self._send(200, b'{"ok":true}', "application/json")
             except Exception as e:
-                self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                self._send(400, error_body(str(e)), "application/json")
         elif path == "/api/decisions":
             from . import db as _db
-            qs = parse_qs(urlparse(self.path).query)
-            project = (qs.get("project") or [None])[0]
-            search = (qs.get("q") or [None])[0]
-            try: limit = int((qs.get("limit") or ["100"])[0])
+            qs = query_of(self.path)
+            project = query_value(qs, "project")
+            search = query_value(qs, "q")
+            try: limit = query_int(qs, "limit", 100)
             except Exception: limit = 100
             rows = _db.list_decisions(project_key=project, search=search, limit=limit)
             self._send(200, _json({"rows": rows, "summary": _db.decisions_summary()}).encode(), "application/json")
@@ -509,36 +519,36 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     links=payload.get("links"),
                     tags=payload.get("tags"),
                 )
-                self._send(200, json.dumps({"id": did, "ok": True}).encode(), "application/json")
+                self._send(200, json_bytes({"id": did, "ok": True}), "application/json")
             except Exception as e:
-                self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                self._send(400, error_body(str(e)), "application/json")
         elif path.startswith("/api/decision/"):
             from . import db as _db
             try:
                 did = int(path[len("/api/decision/"):])
             except ValueError:
-                self._send(400, b'{"error":"bad id"}', "application/json"); return
+                self._send(400, error_body("bad id"), "application/json"); return
             if self.command == "DELETE":
                 ok = _db.delete_decision(did)
-                self._send(200, json.dumps({"ok": ok}).encode(), "application/json")
+                self._send(200, json_bytes({"ok": ok}), "application/json")
             elif self.command == "PUT":
                 try:
                     payload = self._read_json()
                     ok = _db.update_decision(did, **payload)
-                    self._send(200, json.dumps({"ok": ok}).encode(), "application/json")
+                    self._send(200, json_bytes({"ok": ok}), "application/json")
                 except Exception as e:
-                    self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                    self._send(400, error_body(str(e)), "application/json")
             else:
                 d = _db.get_decision(did)
                 if not d:
-                    self._send(404, b'{"error":"not found"}', "application/json"); return
+                    self._send(404, error_body("not found"), "application/json"); return
                 self._send(200, _json(d).encode(), "application/json")
         elif path == "/api/costs":
             from . import db as _db
-            qs = parse_qs(urlparse(self.path).query)
-            period = (qs.get("period") or [None])[0]
-            project = (qs.get("project") or [None])[0]
-            provider = (qs.get("provider") or [None])[0]
+            qs = query_of(self.path)
+            period = query_value(qs, "period")
+            project = query_value(qs, "project")
+            provider = query_value(qs, "provider")
             self._send(200, _json({"rows": _db.list_costs(period=period, project_key=project, provider=provider),
                                    "summary": _db.costs_summary(period=period)}).encode(), "application/json")
         elif path == "/api/cost":
@@ -555,19 +565,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         description=payload.get("description"),
                         period=payload.get("period"),
                     )
-                    self._send(200, json.dumps({"id": cid, "ok": True}).encode(), "application/json")
+                    self._send(200, json_bytes({"id": cid, "ok": True}), "application/json")
                 except Exception as e:
-                    self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                    self._send(400, error_body(str(e)), "application/json")
             else:
-                self._send(405, b'{"error":"use POST"}', "application/json")
+                self._send(405, error_body("use POST"), "application/json")
         elif path.startswith("/api/cost/") and self.command == "DELETE":
             from . import db as _db
             try:
                 cid = int(path[len("/api/cost/"):])
             except ValueError:
-                self._send(400, b'{"error":"bad id"}', "application/json"); return
+                self._send(400, error_body("bad id"), "application/json"); return
             ok = _db.delete_cost(cid)
-            self._send(200, json.dumps({"ok": ok}).encode(), "application/json")
+            self._send(200, json_bytes({"ok": ok}), "application/json")
         elif path == "/api/templates":
             from . import db as _db
             self._send(200, _json({"rows": _db.list_templates()}).encode(), "application/json")
@@ -585,34 +595,34 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # A path of the auth or the system group that is not one of them
             # (the wrong method, a name that does not exist) is a clean JSON
             # 404: the browser reads it as JSON, not as a page of text.
-            self._send(404, b'{"error":"not found"}', "application/json"); return
+            self._send(404, error_body("not found"), "application/json"); return
         elif path.startswith("/api/templates/") and path.endswith("/instantiate"):
             from . import db as _db
             if self.command != "POST":
-                self._send(405, b'{"error":"use POST"}', "application/json"); return
+                self._send(405, error_body("use POST"), "application/json"); return
             try:
                 tail = path[len("/api/templates/"):-len("/instantiate")]
                 # Either int id or "by-key/<key>"
                 if tail.startswith("by-key/"):
                     tpl = _db.get_template_by_key(tail[len("by-key/"):])
                     if not tpl:
-                        self._send(404, b'{"error":"not found"}', "application/json"); return
+                        self._send(404, error_body("not found"), "application/json"); return
                     payload = self._read_json() if int(self.headers.get("Content-Length", 0)) > 0 else {}
                     ids = _db.instantiate_template(tpl["id"], project_key=payload.get("project_key"))
                 else:
                     tid = int(tail)
                     payload = self._read_json() if int(self.headers.get("Content-Length", 0)) > 0 else {}
                     ids = _db.instantiate_template(tid, project_key=payload.get("project_key"))
-                self._send(200, json.dumps({"ok": True, "ids": ids}).encode(), "application/json")
+                self._send(200, json_bytes({"ok": True, "ids": ids}), "application/json")
             except Exception as e:
-                self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                self._send(400, error_body(str(e)), "application/json")
         elif path == "/api/github":
             from . import db as _db
-            qs = parse_qs(urlparse(self.path).query)
-            repo = (qs.get("repo") or [None])[0]
-            item_type = (qs.get("type") or [None])[0]
-            state = (qs.get("state") or [None])[0]
-            try: limit = int((qs.get("limit") or ["100"])[0])
+            qs = query_of(self.path)
+            repo = query_value(qs, "repo")
+            item_type = query_value(qs, "type")
+            state = query_value(qs, "state")
+            try: limit = query_int(qs, "limit", 100)
             except Exception: limit = 100
             rows = _db.list_github_items(repo=repo, item_type=item_type, state=state, limit=limit)
             self._send(200, _json({"rows": rows, "summary": _db.github_summary()}).encode(), "application/json")
@@ -624,11 +634,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send(200, _json({"ok": True, "counters": counters,
                                         "summary": _db.github_summary()}).encode(), "application/json")
             except Exception as e:
-                self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
+                self._send(500, error_body(str(e)), "application/json")
         elif path.startswith("/api/ideas/"):
             self._idea_action(path[len("/api/ideas/"):])
         elif path == "/api/graph":
-            limit = int((qs.get("limit") or ["500"])[0])
+            limit = query_int(qs, "limit", 500)
             self._send(200, _json(db.build_relations(limit=limit)).encode(), "application/json")
         elif path == "/api/webhooks/status":
             from . import webhooks
@@ -638,29 +648,29 @@ class DashboardHandler(BaseHTTPRequestHandler):
             results = webhooks.notify("test notification from ops-dashboard", severity="info")
             self._send(200, _json(results).encode(), "application/json")
         elif path == "/api/find/recent":
-            since_q = (qs.get("when") or ["esta_semana"])[0]
+            since_q = query_value(qs, "when", "esta_semana")
             date_range = db.parse_date_range(since_q) or (0, int(time.time()))
             with db.db() as conn:
                 rows = conn.execute(
                     "SELECT id, source, path, title, mtime FROM documents "
                     "WHERE mtime >= ? AND mtime <= ? ORDER BY mtime DESC LIMIT ?",
-                    (date_range[0], date_range[1], int((qs.get("n") or ["30"])[0])),
+                    (date_range[0], date_range[1], query_int(qs, "n", 30)),
                 ).fetchall()
             self._send(200, _json([dict(r) for r in rows]).encode(), "application/json")
         elif path == "/api/find":
-            exact = (qs.get("path") or [""])[0]
+            exact = query_value(qs, "path", "")
             if exact:
                 # Exact path lookup (vault clicks): a URL-backed web clip has no
                 # usable basename to search for.
                 self._send(200, _json(db.documents_by_path(exact)).encode(), "application/json")
                 return
-            q = (qs.get("q") or [""])[0]
+            q = query_value(qs, "q", "")
             if not q:
-                self._send(400, b'{"error":"missing q"}', "application/json")
+                self._send(400, error_body("missing q"), "application/json")
                 return
-            limit = int((qs.get("n") or ["15"])[0])
-            mode = (qs.get("mode") or ["text"])[0]   # 'text' | 'semantic' | 'hybrid'
-            fuzzy = (qs.get("fuzzy") or ["1"])[0] not in ("0", "false", "")
+            limit = query_int(qs, "n", 15)
+            mode = query_value(qs, "mode", "text")   # 'text' | 'semantic' | 'hybrid'
+            fuzzy = query_value(qs, "fuzzy", "1") not in ("0", "false", "")
             # Project prefix filter (e.g. ":acme verifactu")
             project_prefix, q = db.parse_project_prefix(q)
             # Date range filter (e.g. "qué hice ayer")
@@ -697,7 +707,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                                headers={"X-Embeddings-Engine": engine})
                     return
                 except Exception as e:
-                    self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
+                    self._send(500, error_body(str(e)), "application/json")
                     return
             if not q and project_prefix:
                 # Project-only search: get all docs that mention the project alias
@@ -742,9 +752,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path == "/api/orgchart":
             self._send(200, _json(self._orgchart()).encode(), "application/json")
         elif path == "/api/hierarchy":
-            from urllib.parse import parse_qs, urlparse
-            qs = parse_qs(urlparse(self.path).query)
-            root = (qs.get("root") or [None])[0]
+            qs = query_of(self.path)
+            root = query_value(qs, "root")
             root_id = int(root) if root else None
             tree = db.get_org_tree(root_id=root_id)
             tree["balance_suggestions"] = db.hierarchy_balance_suggestions()
@@ -752,11 +761,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path == "/api/hierarchy/balance-suggestions":
             self._send(200, _json(db.hierarchy_balance_suggestions()).encode(), "application/json")
         elif path == "/api/tasks" or (path.startswith("/api/tasks/") and re.match(r"^/api/tasks/\d+(?:/runs)?/?$", path)):
-            from urllib.parse import parse_qs, urlparse
-            qs = parse_qs(urlparse(self.path).query)
-            project = (qs.get("project") or [None])[0]
+            qs = query_of(self.path)
+            project = query_value(qs, "project")
             status  = (qs.get("status")  or [None])[0]
-            try: limit = int((qs.get("limit") or ["100"])[0])
+            try: limit = query_int(qs, "limit", 100)
             except Exception: limit = 100
             tail = path[len("/api/tasks"):]
             # /api/tasks/123 or /api/tasks/123/runs
@@ -768,7 +776,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 else:
                     task = db.get_task(task_id)
                     if not task:
-                        self._send(404, b'{"error":"not found"}', "application/json")
+                        self._send(404, error_body("not found"), "application/json")
                         return
                     task["runs"] = db.list_runs(task_id)
                     self._send(200, _json(task).encode(), "application/json")
@@ -778,14 +786,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif re.match(r"^/api/tasks/\d+/run$", path):
             # /run is POST-only (start/re-run a task). GET returns 405.
             if self.command != "POST":
-                self._send(405, b'{"error":"use POST"}', "application/json")
+                self._send(405, error_body("use POST"), "application/json")
                 return
             m = re.match(r"^/api/tasks/(\d+)/run$", path)
             if m:
                 from . import orchestrator
                 tid = int(m.group(1))
-                qs = parse_qs(urlparse(self.path).query)
-                sync = (qs.get("sync") or ["1"])[0] in ("1", "true", "yes")
+                qs = query_of(self.path)
+                sync = query_bool(qs, "sync", True)
                 result = orchestrator.run_task(tid, sync=sync)
                 _pe.send_result(self, result, 200 if result.get("ok") else 400, _json(result).encode())
             else:
@@ -795,7 +803,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif re.match(r"^/api/tasks/\d+/approve$", path):
             # /approve is POST-only.
             if self.command != "POST":
-                self._send(405, b'{"error":"use POST"}', "application/json")
+                self._send(405, error_body("use POST"), "application/json")
                 return
             m = re.match(r"^/api/tasks/(\d+)/approve$", path)
             if m:
@@ -813,21 +821,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _get_allowed(self) -> bool:
         if self._is_local():
             return True
-        from urllib.parse import urlparse
-        path = urlparse(self.path).path
+        path = path_of(self.path)
         if path in self._PUBLIC_GET_PATHS:
             return True
         return bool(self._current_user())
 
     def do_GET(self) -> None:
-        from urllib.parse import urlparse
         try:
             if not self._get_allowed():
-                self._send(401, b'{"error":"authentication required"}', "application/json")
+                self._send(401, error_body("authentication required"), "application/json")
                 return
             # GETs with side effects get the same Origin check as writes.
             from . import origin_guard as _og  # CORS allowlist + cross-site write guard
-            if not _og.guard(self, "GET", urlparse(self.path).path):
+            if not _og.guard(self, "GET", path_of(self.path)):
                 return
             self._route()
         except Exception as e:
@@ -847,7 +853,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         task_id = int(m.group(1))
         task = db.get_task(task_id)
         if not task:
-            self._send(404, b'{"error":"task not found"}', "application/json"); return
+            self._send(404, error_body("task not found"), "application/json"); return
 
         # If the task has a finished run, replay it
         runs = db.list_runs(task_id, limit=1)
@@ -960,8 +966,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         """POST handlers."""
-        from urllib.parse import urlparse
-        path = urlparse(self.path).path
+        path = path_of(self.path)
         # Same auth gate as do_PUT/do_DELETE — see security note there.
         # Public POSTs: signup/login.
         # Pairing POSTs skip session+CSRF but are hard-gated to localhost inside
@@ -989,11 +994,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # may mutate without a session. Remote (LAN/relay) still needs a bearer
         # token — _is_local() returns False when X-Forwarded-For/X-Relay is set.
         if path not in _PUBLIC_POSTS and not _is_webhook and not self._is_local() and not self._current_user():
-            self._send(401, b'{"error":"authentication required"}', "application/json"); return
+            self._send(401, error_body("authentication required"), "application/json"); return
         if path not in _PUBLIC_POSTS and not _is_webhook and not self._is_local() and not self._check_csrf():
-            self._send(403, b'{"error":"csrf token missing or invalid"}', "application/json"); return
+            self._send(403, error_body("csrf token missing or invalid"), "application/json"); return
         try:
-            path = urlparse(self.path).path
+            path = path_of(self.path)
             # Route registry (#4/#6): registered POST routes run after the auth
             # gate above, before the legacy chain.
             from . import routes_meta  # noqa: F401  (import registers routes)
@@ -1015,7 +1020,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if m and self.command == "POST":
                     self._approval_action(int(m.group(1)))
                     return
-                self._send(404, b'{"error":"not found"}', "application/json"); return
+                self._send(404, error_body("not found"), "application/json"); return
             # ── Discord bridge POST endpoints (2026-07-01) ────────────────────
             # The bridges of the Holding CEO (Discord, Slack) answer on the
             # route registry: they live in routes_channels.py now (task #41).
@@ -1026,7 +1031,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     _db.mark_code_todo_done(int(payload["id"]), done=bool(payload.get("done", True)))
                     self._send(200, b'{"ok":true}', "application/json")
                 except Exception as e:
-                    self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                    self._send(400, error_body(str(e)), "application/json")
             if path == "/api/backlinks/scan":
                 from .indexers import backlinks
                 doc_id = None
@@ -1046,12 +1051,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 parts = tail.split("/")
                 try: sid = int(parts[0])
                 except (ValueError, IndexError):
-                    self._send(400, b'{"error":"bad id"}', "application/json"); return
+                    self._send(400, error_body("bad id"), "application/json"); return
                 if len(parts) == 2 and parts[1] == "test":
                     self._sentry_project_test(sid); return
                 if len(parts) == 2 and parts[1] == "poll":
                     self._sentry_project_poll(sid); return
-                self._send(404, b'{"error":"unknown subpath"}', "application/json"); return
+                self._send(404, error_body("unknown subpath"), "application/json"); return
             if path == "/api/cost/seed-mock":
                 self._cost_seed_mock(); return
             if path == "/api/auth/signup":
@@ -1063,7 +1068,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if path.startswith(("/api/auth/", "/api/system/")):
                 # The other method of a path of the auth or the system group
                 # is a clean JSON 404 (see the read chain above).
-                self._send(404, b'{"error":"not found"}', "application/json"); return
+                self._send(404, error_body("not found"), "application/json"); return
             # The analytics (the revenue, the GA4 properties, the Search
             # Console properties and the daily digest) answer on the route
             # registry: they live in routes_analytics.py now (task #44).
@@ -1083,9 +1088,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         links=payload.get("links"),
                         tags=payload.get("tags"),
                     )
-                    self._send(200, json.dumps({"id": did, "ok": True}).encode(), "application/json")
+                    self._send(200, json_bytes({"id": did, "ok": True}), "application/json")
                 except Exception as e:
-                    self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                    self._send(400, error_body(str(e)), "application/json")
                 return
             if path == "/api/cost":
                 from . import db as _db
@@ -1101,9 +1106,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         description=payload.get("description"),
                         period=payload.get("period"),
                     )
-                    self._send(200, json.dumps({"id": cid, "ok": True}).encode(), "application/json")
+                    self._send(200, json_bytes({"id": cid, "ok": True}), "application/json")
                 except Exception as e:
-                    self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                    self._send(400, error_body(str(e)), "application/json")
                 return
             if path.startswith("/api/templates/") and path.endswith("/instantiate"):
                 from . import db as _db
@@ -1120,25 +1125,25 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         # by id - find key first
                         try: tid = int(tail)
                         except ValueError:
-                            self._send(400, b'{"error":"bad id"}', "application/json"); return
+                            self._send(400, error_body("bad id"), "application/json"); return
                         rows = _db.list_templates()
                         tpl = next((t for t in rows if t["id"] == tid), None)
                         if not tpl:
-                            self._send(404, b'{"error":"not found"}', "application/json"); return
+                            self._send(404, error_body("not found"), "application/json"); return
                         ids = _db.instantiate_template(tpl["key"], project_key=payload.get("project_key"))
-                    self._send(200, json.dumps({"ok": True, "ids": ids}).encode(), "application/json")
+                    self._send(200, json_bytes({"ok": True, "ids": ids}), "application/json")
                 except Exception as e:
-                    self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                    self._send(400, error_body(str(e)), "application/json")
                 return
             if path == "/api/github/sync":
                 from . import db as _db
                 from .indexers import github as gh
                 try:
                     counters = gh.run()
-                    self._send(200, json.dumps({"ok": True, "counters": counters,
-                                                "summary": _db.github_summary()}).encode(), "application/json")
+                    self._send(200, json_bytes({"ok": True, "counters": counters,
+                                                "summary": _db.github_summary()}), "application/json")
                 except Exception as e:
-                    self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
+                    self._send(500, error_body(str(e)), "application/json")
                 return
             # The transcription of a recording (/api/voice/transcribe)
             # answers on the route registry: it lives in routes_media.py
@@ -1149,7 +1154,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 title = (data.get("title") or "").strip()
                 prompt = (data.get("prompt") or "").strip()
                 if not title or not prompt:
-                    self._send(400, b'{"error":"title and prompt are required"}', "application/json")
+                    self._send(400, error_body("title and prompt are required"), "application/json")
                     return
                 task_id = db.create_task(
                     project_key=(data.get("project_key") or "").strip() or None,
@@ -1256,16 +1261,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send(404, b"not found")
                 return
             key = parts[3]
-            length = int(self.headers.get("Content-Length", "0"))
-            body = self.rfile.read(length).decode("utf-8") if length else "{}"
             try:
-                data = json.loads(body)
-            except Exception:
-                self._send(400, b'{"error":"bad json"}', "application/json")
+                data = read_json_body(self.rfile, self.headers, max_bytes=MAX_BODY_BYTES)
+            except BodyTooLarge:
+                self._send(413, error_body("body too large"), "application/json")
+                return
+            except BodyError:
+                self._send(400, error_body("bad json"), "application/json")
                 return
             content = (data.get("content") or "").strip()
             if not content:
-                self._send(400, b'{"error":"content required"}', "application/json")
+                self._send(400, error_body("content required"), "application/json")
                 return
             kind = data.get("kind") or "agent_in_use"
             done = bool(data.get("done", False))
@@ -1276,21 +1282,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def do_PUT(self) -> None:
         """PUT /api/playbook/<key>/entry/<id>  PUT /api/user_todos/<id>  PUT /api/ideas/<id>  PUT /api/decision/<id>  PUT /api/members/<id>  PUT /api/teams/<id>  (the agents group answers on the route registry, task #31; the MCP servers too, task #37; the settings of the app, task #43)"""
-        from urllib.parse import urlparse
-
         # CRITICAL: every state-changing request must be authenticated.
         # Audit 2026-06-23 found unauthenticated PUT could rewrite any
         # team_members row (IDOR). Reject anonymous mutations globally.
         from . import origin_guard as _og  # CORS allowlist + cross-site write guard
-        if not _og.guard(self, "PUT", urlparse(self.path).path):
+        if not _og.guard(self, "PUT", path_of(self.path)):
             return
         if not self._is_local() and not self._current_user():
-            self._send(401, b'{"error":"authentication required"}', "application/json"); return
+            self._send(401, error_body("authentication required"), "application/json"); return
         # CSRF check (double-submit cookie) — skipped for loopback (local owner).
         if not self._is_local() and not self._check_csrf():
-            self._send(403, b'{"error":"csrf token missing or invalid"}', "application/json"); return
+            self._send(403, error_body("csrf token missing or invalid"), "application/json"); return
         try:
-            path = urlparse(self.path).path
+            path = path_of(self.path)
             # Route registry: registered PUT routes run after the auth gate
             # above, before the legacy chain (the same place the POST routes
             # run). The agents group (task #31) is the first one to answer a
@@ -1317,19 +1321,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 try:
                     self._member_action(path[len("/api/members/"):])
                 except Exception as e:
-                    self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                    self._send(400, error_body(str(e)), "application/json")
                 return
             if path.startswith("/api/teams/"):
                 try:
                     tid = int(path[len("/api/teams/"):])
                     payload = self._read_json()
                     ok = db.update_team(tid, **payload)
-                    if not ok: self._send(404, b'{"error":"not found"}', "application/json"); return
+                    if not ok: self._send(404, error_body("not found"), "application/json"); return
                     self._send(200, b'{"ok":true}', "application/json")
                 except ValueError:
-                    self._send(400, b'{"error":"bad id"}', "application/json")
+                    self._send(400, error_body("bad id"), "application/json")
                 except Exception as e:
-                    self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                    self._send(400, error_body(str(e)), "application/json")
                 return
             if path == "/api/docs/delete":
                 self._docs_delete()
@@ -1340,9 +1344,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     did = int(path[len("/api/decision/"):])
                     payload = self._read_json()
                     ok = _db.update_decision(did, **payload)
-                    self._send(200, json.dumps({"ok": ok}).encode(), "application/json")
+                    self._send(200, json_bytes({"ok": ok}), "application/json")
                 except Exception as e:
-                    self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                    self._send(400, error_body(str(e)), "application/json")
                 return
             if not path.startswith("/api/playbook/"):
                 self._send(404, b"not found")
@@ -1352,12 +1356,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send(404, b"not found")
                 return
             key, entry_id = parts[3], int(parts[5])
-            length = int(self.headers.get("Content-Length", "0"))
-            body = self.rfile.read(length).decode("utf-8") if length else "{}"
             try:
-                data = json.loads(body)
-            except Exception:
-                self._send(400, b'{"error":"bad json"}', "application/json")
+                data = read_json_body(self.rfile, self.headers, max_bytes=MAX_BODY_BYTES)
+            except BodyTooLarge:
+                self._send(413, error_body("body too large"), "application/json")
+                return
+            except BodyError:
+                self._send(400, error_body("bad json"), "application/json")
                 return
             self._update_entry(key, entry_id, data)
             self._send(200, b'{"ok":true}', "application/json")
@@ -1451,42 +1456,38 @@ class DashboardHandler(BaseHTTPRequestHandler):
         through the same gate (the origin guard, the session and the CSRF
         token) before the route registry is asked.
         """
-        from urllib.parse import urlparse
-
         # Same auth gate as do_PUT — loopback (local owner) bypasses; remote needs bearer.
         from . import origin_guard as _og  # CORS allowlist + cross-site write guard
-        if not _og.guard(self, "PATCH", urlparse(self.path).path):
+        if not _og.guard(self, "PATCH", path_of(self.path)):
             return
         if not self._is_local() and not self._current_user():
-            self._send(401, b'{"error":"authentication required"}', "application/json"); return
+            self._send(401, error_body("authentication required"), "application/json"); return
         if not self._is_local() and not self._check_csrf():
-            self._send(403, b'{"error":"csrf token missing or invalid"}', "application/json"); return
+            self._send(403, error_body("csrf token missing or invalid"), "application/json"); return
         try:
-            path = urlparse(self.path).path
+            path = path_of(self.path)
             # Route registry: the registered PATCH routes run after the auth
             # gate above, before the legacy chain (the same place the other
             # methods run).
             from . import routes_meta  # noqa: F401  (import registers routes)
             if _router.dispatch(self, "PATCH", path):
                 return
-            self._send(404, b'{"error":"not found"}', "application/json")
+            self._send(404, error_body("not found"), "application/json")
         except Exception as e:
-            self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
+            self._send(500, error_body(str(e)), "application/json")
 
     def do_DELETE(self) -> None:
         """DELETE /api/user_todos/<id>  DELETE /api/ideas/<id>  DELETE /api/decision/<id>  DELETE /api/cost/<id>  DELETE /api/members/<id>  DELETE /api/teams/<id>  DELETE /api/revenue/sources/<id>  DELETE /api/ga/sites/<id>  (the agents group answers on the route registry, task #31; the MCP servers too, task #37; the settings of the app, task #43; the analytics, task #44)"""
-        from urllib.parse import urlparse
-
         # Same auth gate as do_PUT — loopback (local owner) bypasses; remote needs bearer.
         from . import origin_guard as _og  # CORS allowlist + cross-site write guard
-        if not _og.guard(self, "DELETE", urlparse(self.path).path):
+        if not _og.guard(self, "DELETE", path_of(self.path)):
             return
         if not self._is_local() and not self._current_user():
-            self._send(401, b'{"error":"authentication required"}', "application/json"); return
+            self._send(401, error_body("authentication required"), "application/json"); return
         if not self._is_local() and not self._check_csrf():
-            self._send(403, b'{"error":"csrf token missing or invalid"}', "application/json"); return
+            self._send(403, error_body("csrf token missing or invalid"), "application/json"); return
         try:
-            path = urlparse(self.path).path
+            path = path_of(self.path)
             # Per-CEO channel bindings (2026-07-16):
             # DELETE /api/boardroom/ceo/<id>/channels/<channel_id> answers on
             # the route registry (routes_boardroom.py, task #36).
@@ -1500,7 +1501,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 tail = path[len("/api/sentry/projects/"):].split("/")
                 try: sid = int(tail[0])
                 except (ValueError, IndexError):
-                    self._send(400, b'{"error":"bad id"}', "application/json"); return
+                    self._send(400, error_body("bad id"), "application/json"); return
                 self._sentry_project_action(sid); return
             if path.startswith("/api/user_todos/"):
                 self._user_todo_delete(int(path[len("/api/user_todos/"):]))
@@ -1512,60 +1513,61 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 try:
                     mid = int(path[len("/api/members/"):])
                     ok = db.delete_member(mid)
-                    if not ok: self._send(404, b'{"error":"not found"}', "application/json"); return
+                    if not ok: self._send(404, error_body("not found"), "application/json"); return
                     self._send(200, b'{"ok":true}', "application/json")
                 except ValueError:
-                    self._send(400, b'{"error":"bad id"}', "application/json")
+                    self._send(400, error_body("bad id"), "application/json")
                 return
             if path.startswith("/api/teams/"):
                 try:
                     tid = int(path[len("/api/teams/"):])
                     ok = db.delete_team(tid)
-                    if not ok: self._send(404, b'{"error":"not found"}', "application/json"); return
+                    if not ok: self._send(404, error_body("not found"), "application/json"); return
                     self._send(200, b'{"ok":true}', "application/json")
                 except ValueError:
-                    self._send(400, b'{"error":"bad id"}', "application/json")
+                    self._send(400, error_body("bad id"), "application/json")
                 return
             if path.startswith("/api/decision/"):
                 from . import db as _db
                 try:
                     did = int(path[len("/api/decision/"):])
                     ok = _db.delete_decision(did)
-                    self._send(200, json.dumps({"ok": ok}).encode(), "application/json")
+                    self._send(200, json_bytes({"ok": ok}), "application/json")
                 except Exception as e:
-                    self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                    self._send(400, error_body(str(e)), "application/json")
                 return
             if path.startswith("/api/cost/"):
                 from . import db as _db
                 try:
                     cid = int(path[len("/api/cost/"):])
                     ok = _db.delete_cost(cid)
-                    self._send(200, json.dumps({"ok": ok}).encode(), "application/json")
+                    self._send(200, json_bytes({"ok": ok}), "application/json")
                 except Exception as e:
-                    self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                    self._send(400, error_body(str(e)), "application/json")
                 return
             # Registered DELETE routes (media assets, 2026-10-23). The legacy
             # chain above still answers everything it already handled.
             if _router.dispatch(self, "DELETE", path):
                 return
-            self._send(404, b'{"error":"not found"}', "application/json")
+            self._send(404, error_body("not found"), "application/json")
         except Exception as e:
-            self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
+            self._send(500, error_body(str(e)), "application/json")
 
     def _tags_action(self) -> None:
         """POST /api/tags  body: {doc_id, tag, action: 'add'|'remove'}"""
-        length = int(self.headers.get("Content-Length", "0"))
-        body = self.rfile.read(length).decode("utf-8") if length else "{}"
         try:
-            data = json.loads(body)
-        except Exception:
-            self._send(400, b'{"error":"bad json"}', "application/json")
+            data = read_json_body(self.rfile, self.headers, max_bytes=MAX_BODY_BYTES)
+        except BodyTooLarge:
+            self._send(413, error_body("body too large"), "application/json")
+            return
+        except BodyError:
+            self._send(400, error_body("bad json"), "application/json")
             return
         doc_id = data.get("doc_id")
         tag = (data.get("tag") or "").strip()
         action = data.get("action", "add")
         if not doc_id or not tag:
-            self._send(400, b'{"error":"doc_id and tag required"}', "application/json")
+            self._send(400, error_body("doc_id and tag required"), "application/json")
             return
         if action == "remove":
             db.remove_tag(int(doc_id), tag)
@@ -1583,13 +1585,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
         try:
             data = self._read_json()
         except Exception:
-            self._send(400, b'{"error":"bad json"}', "application/json"); return
+            self._send(400, error_body("bad json"), "application/json"); return
         source = (data.get("source") or "").strip()
         path = (data.get("path") or "").strip()
         title = (data.get("title") or "").strip() or None
         content = data.get("content") or ""
         if not source or not path:
-            self._send(400, b'{"error":"source and path required"}', "application/json"); return
+            self._send(400, error_body("source and path required"), "application/json"); return
         try:
             new_id = db.create_document(source=source, path=path, title=title, content=content)
         except Exception as e:
@@ -1602,14 +1604,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
         try:
             data = self._read_json()
         except Exception:
-            self._send(400, b'{"error":"bad json"}', "application/json"); return
+            self._send(400, error_body("bad json"), "application/json"); return
         doc_id = data.get("doc_id")
         content = data.get("content") or ""
         if not doc_id:
-            self._send(400, b'{"error":"doc_id required"}', "application/json"); return
+            self._send(400, error_body("doc_id required"), "application/json"); return
         ok = db.update_document_content(int(doc_id), content)
         if not ok:
-            self._send(404, b'{"error":"not found"}', "application/json"); return
+            self._send(404, error_body("not found"), "application/json"); return
         # Touch indexed_at via rename trick would be cleaner, but update_document_content
         # already sets indexed_at to now(), so the next indexer run will skip this file
         # (mtime unchanged). That's fine: re-running the indexer will reload content
@@ -1623,42 +1625,46 @@ class DashboardHandler(BaseHTTPRequestHandler):
         try:
             data = self._read_json()
         except Exception:
-            self._send(400, b'{"error":"bad json"}', "application/json"); return
+            self._send(400, error_body("bad json"), "application/json"); return
         doc_id = data.get("doc_id")
         if not doc_id:
-            self._send(400, b'{"error":"doc_id required"}', "application/json"); return
+            self._send(400, error_body("doc_id required"), "application/json"); return
         ok = db.rename_document(
             int(doc_id),
             title=data.get("title"),
             path=data.get("path"),
         )
         if not ok:
-            self._send(404, b'{"error":"not found or no change"}', "application/json"); return
+            self._send(404, error_body("not found or no change"), "application/json"); return
         self._send(200, _json({"ok": True}).encode(), "application/json")
 
     def _docs_delete(self) -> None:
         """DELETE /api/docs/delete  body: {doc_id}  (in query string)
         Removes the document from the index. The original file on disk is NOT
         touched — only the indexed row. This is intentional: index = cache."""
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
+        qs = query_of(self.path)
         try:
-            doc_id = int((qs.get("doc_id") or ["0"])[0])
+            doc_id = query_int(qs, "doc_id", 0)
         except Exception:
-            self._send(400, b'{"error":"bad doc_id"}', "application/json"); return
+            self._send(400, error_body("bad doc_id"), "application/json"); return
         ok = db.delete_document(doc_id)
         if not ok:
-            self._send(404, b'{"error":"not found"}', "application/json"); return
+            self._send(404, error_body("not found"), "application/json"); return
         self._send(200, _json({"ok": True}).encode(), "application/json")
 
     # ---- user_todos handlers ----
 
     def _read_json(self) -> dict:
-        length = int(self.headers.get("Content-Length", "0"))
-        body = self.rfile.read(length).decode("utf-8") if length else "{}"
+        """The JSON of the body of the request, or an empty object.
+
+        A body that is not JSON is not a failure of the server: the
+        routes that need a field of it say what is missing (a 400). The
+        reading of the body itself is the rule of
+        ``ops_dashboard/server_http.py``.
+        """
         try:
-            return json.loads(body)
-        except Exception:
+            return read_json_body(self.rfile, self.headers)
+        except BodyError:
             return {}
 
     # ============================================================
@@ -1873,26 +1879,26 @@ class DashboardHandler(BaseHTTPRequestHandler):
         with a QR and carries a device token. 2026-11-09.
         """
         if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
+            self._send(405, error_body("method not allowed"), "application/json"); return
         if not self._peer_is_loopback():
-            self._send(403, b'{"error":"account creation is only allowed on the machine that runs ConductLoop"}', "application/json"); return
+            self._send(403, error_body("account creation is only allowed on the machine that runs ConductLoop"), "application/json"); return
         data, problem = self._auth_body()
         if problem:
-            self._send(400, json.dumps({"error": problem}).encode(), "application/json"); return
+            self._send(400, error_body(problem), "application/json"); return
         email = (data.get("email") or "").strip().lower()
         password = data.get("password") or ""
         name = (data.get("name") or "").strip() or email.split("@")[0]
         locale = data.get("locale") or "en"
         if not email or "@" not in email:
-            self._send(400, json.dumps({"error": "invalid email"}).encode(), "application/json"); return
+            self._send(400, error_body("invalid email"), "application/json"); return
         if len(password) < 8:
-            self._send(400, json.dumps({"error": "password too short (min 8 chars)"}).encode(), "application/json"); return
+            self._send(400, error_body("password too short (min 8 chars)"), "application/json"); return
         existing = db.get_user_by_email(email)
         if existing:
-            self._send(409, json.dumps({"error": "email already registered"}).encode(), "application/json"); return
+            self._send(409, error_body("email already registered"), "application/json"); return
         user = db.create_user(email=email, password=password, name=name, locale=locale, email_verified=False)
         if not user:
-            self._send(500, json.dumps({"error": "could not create user"}).encode(), "application/json"); return
+            self._send(500, error_body("could not create user"), "application/json"); return
         # Issue session
         token = db.create_session(user["id"], ip=self.client_address[0] if self.client_address else None,
                                   user_agent=(self.headers.get("User-Agent") or "")[:200])
@@ -1910,7 +1916,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         slow down brute-force scans. Counter clears on success.
         """
         if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
+            self._send(405, error_body("method not allowed"), "application/json"); return
         # Rate limit check by client IP
         client_ip = (self.client_address[0] if self.client_address else "unknown")
         now = time.time()
@@ -1918,19 +1924,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # Drop entries older than 5 minutes
         window = [t for t in window if now - t < 300]
         if len(window) >= 5:
-            self._send(429, json.dumps({"error": "too many login attempts, try again in 5 minutes"}).encode(), "application/json"); return
+            self._send(429, error_body("too many login attempts, try again in 5 minutes"), "application/json"); return
         data, problem = self._auth_body()
         if problem:
-            self._send(400, json.dumps({"error": problem}).encode(), "application/json"); return
+            self._send(400, error_body(problem), "application/json"); return
         email = (data.get("email") or "").strip().lower()
         password = data.get("password") or ""
         if not email or not password:
-            self._send(400, json.dumps({"error": "email and password required"}).encode(), "application/json"); return
+            self._send(400, error_body("email and password required"), "application/json"); return
         user = db.get_user_by_email(email)
         if not user or not db.verify_password(user, password):
             window.append(now)
             _LOGIN_FAILS[client_ip] = window
-            self._send(401, json.dumps({"error": "invalid credentials"}).encode(), "application/json"); return
+            self._send(401, error_body("invalid credentials"), "application/json"); return
         # Success: clear the failure window for this IP
         _LOGIN_FAILS.pop(client_ip, None)
         token = db.create_session(user["id"], ip=client_ip,
@@ -1943,7 +1949,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _auth_logout(self) -> None:
         """POST /api/auth/logout — kill session."""
         if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
+            self._send(405, error_body("method not allowed"), "application/json"); return
         tok = self._session_token()
         if tok:
             db.delete_session(tok)
@@ -1953,10 +1959,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _auth_me(self) -> None:
         """GET /api/auth/me — current user (or null if not logged in)."""
         if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
+            self._send(405, error_body("method not allowed"), "application/json"); return
         user = self._current_user()
         if not user:
-            self._send(200, json.dumps({"user": None}).encode(), "application/json"); return
+            self._send(200, json_bytes({"user": None}), "application/json"); return
         body = json.dumps({
             "user": {"id": user["id"], "email": user["email"], "name": user["name"], "locale": user.get("locale") or "en"},
         }, default=str).encode()
@@ -1966,12 +1972,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
     # the route registry: it lives in routes_media.py now (task #42).
 
     def _user_todos_list(self) -> None:
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        status = (qs.get("status") or ["open"])[0]
-        project = qs.get("project", [None])[0]
-        assignee = qs.get("assignee", [None])[0]
-        try: limit = int((qs.get("limit") or ["200"])[0])
+        qs = query_of(self.path)
+        status = query_value(qs, "status", "open")
+        project = query_value(qs, "project")
+        assignee = query_value(qs, "assignee")
+        try: limit = query_int(qs, "limit", 200)
         except Exception: limit = 200
         if assignee:
             with db.db() as conn:
@@ -1987,12 +1992,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
         try:
             todo_id = int(tail)
         except ValueError:
-            self._send(400, b'{"error":"bad id"}', "application/json")
+            self._send(400, error_body("bad id"), "application/json")
             return
         data = self._read_json()
         ok = db.update_user_todo(todo_id, **data)
         if not ok:
-            self._send(404, b'{"error":"not found"}', "application/json")
+            self._send(404, error_body("not found"), "application/json")
             return
         try: db.recompute_member_workload()
         except Exception: pass
@@ -2002,7 +2007,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         data = self._read_json()
         content = (data.get("content") or "").strip()
         if not content:
-            self._send(400, b'{"error":"content required"}', "application/json")
+            self._send(400, error_body("content required"), "application/json")
             return
         # due_date can be YYYY-MM-DD or unix timestamp
         due = data.get("due_date")
@@ -2027,18 +2032,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _user_todo_delete(self, todo_id: int) -> None:
         ok = db.delete_user_todo(todo_id)
         if not ok:
-            self._send(404, b'{"error":"not found"}', "application/json")
+            self._send(404, error_body("not found"), "application/json")
             return
         self._send(200, b'{"ok": true}', "application/json")
 
     # ---- ideas handlers ----
 
     def _ideas_list(self) -> None:
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        status = qs.get("status", [None])[0]
-        project = qs.get("project", [None])[0]
-        try: limit = int((qs.get("limit") or ["200"])[0])
+        qs = query_of(self.path)
+        status = query_value(qs, "status")
+        project = query_value(qs, "project")
+        try: limit = query_int(qs, "limit", 200)
         except Exception: limit = 200
         rows = db.list_ideas(status=status, project_key=project, limit=limit)
         self._send(200, _json({"rows": rows, "summary": db.idea_summary()}).encode(), "application/json")
@@ -2047,12 +2051,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
         try:
             idea_id = int(tail)
         except ValueError:
-            self._send(400, b'{"error":"bad id"}', "application/json")
+            self._send(400, error_body("bad id"), "application/json")
             return
         data = self._read_json()
         ok = db.update_idea(idea_id, **data)
         if not ok:
-            self._send(404, b'{"error":"not found"}', "application/json")
+            self._send(404, error_body("not found"), "application/json")
             return
         self._send(200, _json({"ok": True, "id": idea_id}).encode(), "application/json")
 
@@ -2060,7 +2064,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         data = self._read_json()
         content = (data.get("content") or "").strip()
         if not content:
-            self._send(400, b'{"error":"content required"}', "application/json")
+            self._send(400, error_body("content required"), "application/json")
             return
         new_id = db.add_idea(
             content=content,
@@ -2072,7 +2076,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _idea_delete(self, idea_id: int) -> None:
         ok = db.delete_idea(idea_id)
         if not ok:
-            self._send(404, b'{"error":"not found"}', "application/json")
+            self._send(404, error_body("not found"), "application/json")
             return
         self._send(200, b'{"ok": true}', "application/json")
 
@@ -2081,7 +2085,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         key = (data.get("key") or "").strip()
         name = (data.get("name") or "").strip()
         if not key or not name:
-            self._send(400, b'{"error":"key and name required"}', "application/json")
+            self._send(400, error_body("key and name required"), "application/json")
             return
         new_id = db.create_team(
             key=key, name=name, description=data.get("description"),
@@ -2091,13 +2095,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def _team_action(self, tail: str) -> None:
         try: tid = int(tail)
-        except ValueError: self._send(400, b'{"error":"bad id"}', "application/json"); return
+        except ValueError: self._send(400, error_body("bad id"), "application/json"); return
         if self.command == "PUT":
             data = self._read_json()
-            if not db.update_team(tid, **data): self._send(404, b'{"error":"not found"}', "application/json"); return
+            if not db.update_team(tid, **data): self._send(404, error_body("not found"), "application/json"); return
             self._send(200, b'{"ok": true}', "application/json")
         elif self.command == "DELETE":
-            if not db.delete_team(tid): self._send(404, b'{"error":"not found"}', "application/json"); return
+            if not db.delete_team(tid): self._send(404, error_body("not found"), "application/json"); return
             self._send(200, b'{"ok": true}', "application/json")
 
     def _members_create(self) -> None:
@@ -2105,7 +2109,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         team_id = data.get("team_id")
         name = (data.get("name") or "").strip()
         if not team_id or not name:
-            self._send(400, b'{"error":"team_id and name required"}', "application/json")
+            self._send(400, error_body("team_id and name required"), "application/json")
             return
         # The new agent may report to somebody from the start: the form for a
         # new agent asks for it (prompt-minimax-2026-11-15 P1-1).
@@ -2116,10 +2120,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             try:
                 manager = int(manager)
             except (TypeError, ValueError):
-                self._send(400, b'{"error":"bad manager_id"}', "application/json")
+                self._send(400, error_body("bad manager_id"), "application/json")
                 return
             if not db.get_member(manager):
-                self._send(400, b'{"error":"manager not found"}', "application/json")
+                self._send(400, error_body("manager not found"), "application/json")
                 return
         new_id = db.add_member(
             team_id=int(team_id), name=name, type=data.get("type", "human"),
@@ -2132,10 +2136,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def _member_action(self, tail: str) -> None:
         try: mid = int(tail)
-        except ValueError: self._send(400, b'{"error":"bad id"}', "application/json"); return
+        except ValueError: self._send(400, error_body("bad id"), "application/json"); return
         if self.command == "PUT":
             data = self._read_json()
-            if not db.get_member(mid): self._send(404, b'{"error":"not found"}', "application/json"); return
+            if not db.get_member(mid): self._send(404, error_body("not found"), "application/json"); return
             # A new manager goes through the loop check: dragging a manager onto
             # someone in its own branch used to write A→B→A, and the tree lost both.
             if "manager_id" in data:
@@ -2143,16 +2147,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 try:
                     mgr = None if mgr in (None, "") else int(mgr)
                 except (TypeError, ValueError):
-                    self._send(400, b'{"error":"bad manager_id"}', "application/json"); return
+                    self._send(400, error_body("bad manager_id"), "application/json"); return
                 if mgr is not None and not db.get_member(mgr):
-                    self._send(400, b'{"error":"manager not found"}', "application/json"); return
+                    self._send(400, error_body("manager not found"), "application/json"); return
                 if not db.set_member_manager(mid, mgr):
-                    self._send(409, b'{"error":"that would make a loop"}', "application/json"); return
+                    self._send(409, error_body("that would make a loop"), "application/json"); return
             if data and not db.update_member(mid, **data):
-                self._send(404, b'{"error":"not found"}', "application/json"); return
+                self._send(404, error_body("not found"), "application/json"); return
             self._send(200, b'{"ok": true}', "application/json")
         elif self.command == "DELETE":
-            if not db.delete_member(mid): self._send(404, b'{"error":"not found"}', "application/json"); return
+            if not db.delete_member(mid): self._send(404, error_body("not found"), "application/json"); return
             self._send(200, b'{"ok": true}', "application/json")
 
     def _member_chat(self, member_id: int) -> None:
@@ -2166,12 +2170,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             with db.db() as conn:
                 row = conn.execute("SELECT * FROM team_members WHERE id = ?", (member_id,)).fetchone()
             if not row:
-                self._send(404, b'{"error":"member not found"}', "application/json"); return
+                self._send(404, error_body("member not found"), "application/json"); return
             member = dict(row)
         data = self._read_json()
         message = (data.get("message") or "").strip()
         if not message:
-            self._send(400, b'{"error":"message is required"}', "application/json"); return
+            self._send(400, error_body("message is required"), "application/json"); return
         from . import brain as brain_mod
 
         # Build the agent's system prompt
@@ -2198,9 +2202,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             f"{__import__('time').strftime('%Y-%m-%d')}"
         )
 
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        stream = (qs.get("stream") or ["0"])[0] in ("1", "true")
+        qs = query_of(self.path)
+        stream = query_value(qs, "stream", "0") in ("1", "true")
 
         # Persist the conversation + message
         conv_id = data.get("conversation_id")
@@ -2218,7 +2221,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         for m in reversed(prior):
             msgs.append({"role": m["role"], "content": m["content"]})
 
-        provider_name = (qs.get("provider") or [None])[0] or data.get("provider") or None
+        provider_name = query_value(qs, "provider") or data.get("provider") or None
         if not provider_name and model and ":" in model:
             provider_name = model.split(":", 1)[0]
         try:
@@ -2281,16 +2284,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
         appended to the agent's prompt so external systems can pass context.
         """
         if self.command != "POST":
-            self._send(405, b'{"error":"POST only"}', "application/json"); return
+            self._send(405, error_body("POST only"), "application/json"); return
         trigger = db.get_trigger_by_token(token)
         if not trigger:
-            self._send(404, b'{"error":"unknown or disabled webhook"}', "application/json"); return
+            self._send(404, error_body("unknown or disabled webhook"), "application/json"); return
         # Read body (may be empty)
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length).decode("utf-8", errors="ignore") if length else ""
-        except Exception:
-            raw = ""
+        length = body_length(self.headers)
+        raw = self.rfile.read(length).decode("utf-8", errors="ignore") if length else ""
         # Append body to prompt if present
         base_prompt = trigger.get("prompt") or ""
         if raw:
@@ -2311,8 +2311,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             db.record_trigger_fire(trigger["id"], status="ok")
         else:
             db.record_trigger_fire(trigger["id"], status="error", error=r.get("error"))
-        self._send(200, json.dumps({"ok": r["ok"], "log_id": r.get("log_id"),
-                                    "response": r.get("response", "")[:500]}).encode(),
+        self._send(200, json_bytes({"ok": r["ok"], "log_id": r.get("log_id"),
+                                    "response": r.get("response", "")[:500]}),
                    "application/json")
 
     # ============================================================
@@ -2322,9 +2322,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _approvals(self) -> None:
         """GET /api/approvals — list pending approval items."""
         if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
+            self._send(405, error_body("method not allowed"), "application/json"); return
         rows = db.list_pending_approvals()
-        self._send(200, json.dumps({"rows": rows}).encode(), "application/json")
+        self._send(200, json_bytes({"rows": rows}), "application/json")
 
     def _now(self) -> None:
         """GET /api/now — what is waiting for the user, in one answer.
@@ -2333,7 +2333,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         open on it without a side effect or a wait.
         """
         if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
+            self._send(405, error_body("method not allowed"), "application/json"); return
         from . import now as now_mod
         self._send(200, json.dumps(now_mod.build(), default=str).encode(), "application/json")
 
@@ -2342,8 +2342,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         action = "approve" if self.path.endswith("/approve") else "reject"
         ok = db.resolve_approval(approval_id, action=action)
         if not ok:
-            self._send(404, b'{"error":"not found"}', "application/json"); return
-        self._send(200, json.dumps({"ok": True, "action": action}).encode(), "application/json")
+            self._send(404, error_body("not found"), "application/json"); return
+        self._send(200, json_bytes({"ok": True, "action": action}), "application/json")
 
     # ============================================================
     # SSE streaming logs (live activity feed)
@@ -2355,7 +2355,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         Event types: snapshot (initial), urls (URL changes), revenue (summary
         snapshot), anomalies (latest detection)."""
         if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
+            self._send(405, error_body("method not allowed"), "application/json"); return
         from .indexers import anomalies as anomalies_mod
         from .indexers import live_urls
         self.send_response(200)
@@ -2419,11 +2419,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _sentry_projects(self) -> None:
         """GET/POST /api/sentry/projects — list or add a Sentry project."""
         if self.command == "GET":
-            from urllib.parse import parse_qs, urlparse
-            qs = parse_qs(urlparse(self.path).query)
+            qs = query_of(self.path)
             rows = db.list_sentry_projects(
-                project_key=(qs.get("project") or [None])[0],
-                enabled_only=(qs.get("enabled_only") or ["0"])[0] in ("1", "true", "yes"),
+                project_key=query_value(qs, "project"),
+                enabled_only=query_bool(qs, "enabled_only"),
             )
             # Don't leak auth_token in list
             for r in rows:
@@ -2435,7 +2434,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             name = (data.get("name") or "").strip()
             project_key = (data.get("project_key") or "").strip()
             if not name or not project_key:
-                self._send(400, b'{"error":"name, project_key required"}', "application/json"); return
+                self._send(400, error_body("name, project_key required"), "application/json"); return
             try:
                 sid = db.add_sentry_project(
                     name=name, source_type=data.get("source_type", "sentry"),
@@ -2446,45 +2445,44 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     enabled=bool(data.get("enabled", True)),
                 )
             except Exception as e:
-                self._send(400, json.dumps({"error": str(e)}).encode(), "application/json"); return
-            self._send(200, json.dumps({"ok": True, "id": sid}).encode(), "application/json")
+                self._send(400, error_body(str(e)), "application/json"); return
+            self._send(200, json_bytes({"ok": True, "id": sid}), "application/json")
         else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
+            self._send(405, error_body("method not allowed"), "application/json")
 
     def _sentry_project_action(self, sid: int) -> None:
         """GET/PUT/DELETE /api/sentry/projects/<id>"""
         if self.command == "GET":
             row = db.get_sentry_project(sid)
-            if not row: self._send(404, b'{"error":"not found"}', "application/json"); return
+            if not row: self._send(404, error_body("not found"), "application/json"); return
             self._send(200, json.dumps(row, default=str).encode(), "application/json")
         elif self.command == "PUT":
             try: data = self._read_json()
             except Exception: data = {}
             ok = db.update_sentry_project(sid, **data)
-            if not ok: self._send(400, b'{"error":"bad update"}', "application/json"); return
+            if not ok: self._send(400, error_body("bad update"), "application/json"); return
             self._send(200, b'{"ok":true}', "application/json")
         elif self.command == "DELETE":
             ok = db.delete_sentry_project(sid)
-            if not ok: self._send(404, b'{"error":"not found"}', "application/json"); return
+            if not ok: self._send(404, error_body("not found"), "application/json"); return
             self._send(200, b'{"ok":true}', "application/json")
         else:
-            self._send(405, b'{"error":"method not allowed"}', "application/json")
+            self._send(405, error_body("method not allowed"), "application/json")
 
     def _sentry_project_test(self, sid: int) -> None:
         """POST /api/sentry/projects/<id>/test — test connection."""
         if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
+            self._send(405, error_body("method not allowed"), "application/json"); return
         from .indexers import sentry as sentry_idx
         ok, message = sentry_idx.test_project(sid)
-        self._send(200, json.dumps({"ok": ok, "message": message}).encode(), "application/json")
+        self._send(200, json_bytes({"ok": ok, "message": message}), "application/json")
 
     def _sentry_project_poll(self, sid: int) -> None:
         """POST /api/sentry/projects/<id>/poll — fetch issues."""
         if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        try: days = int((qs.get("days") or ["7"])[0])
+            self._send(405, error_body("method not allowed"), "application/json"); return
+        qs = query_of(self.path)
+        try: days = query_int(qs, "days", 7)
         except Exception: days = 7
         from .indexers import sentry as sentry_idx
         result = sentry_idx.run(project_id=sid, days=days)
@@ -2493,17 +2491,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _sentry_issues(self) -> None:
         """GET /api/sentry/issues — list with filters."""
         if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        try: limit = int((qs.get("limit") or ["200"])[0])
+            self._send(405, error_body("method not allowed"), "application/json"); return
+        qs = query_of(self.path)
+        try: limit = query_int(qs, "limit", 200)
         except Exception: limit = 200
-        try: since = int((qs.get("since") or [None])[0]) if qs.get("since") else None
+        try: since = query_int(qs, "since", 0) if qs.get("since") else None
         except Exception: since = None
         rows = db.list_sentry_issues(
-            project_key=(qs.get("project") or [None])[0],
-            level=(qs.get("level") or [None])[0],
-            status=(qs.get("status") or [None])[0],
+            project_key=query_value(qs, "project"),
+            level=query_value(qs, "level"),
+            status=query_value(qs, "status"),
             since=since, limit=limit,
         )
         self._send(200, json.dumps({"rows": rows}, default=str).encode(), "application/json")
@@ -2511,10 +2508,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _sentry_summary(self) -> None:
         """GET /api/sentry/summary — totals + breakdowns."""
         if self.command != "GET":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
-        from urllib.parse import parse_qs, urlparse
-        qs = parse_qs(urlparse(self.path).query)
-        try: since = int((qs.get("since") or [None])[0]) if qs.get("since") else None
+            self._send(405, error_body("method not allowed"), "application/json"); return
+        qs = query_of(self.path)
+        try: since = query_int(qs, "since", 0) if qs.get("since") else None
         except Exception: since = None
         result = db.sentry_summary(since=since)
         self._send(200, json.dumps(result, default=str).encode(), "application/json")
@@ -2522,7 +2518,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def _sentry_seed_mock(self) -> None:
         """POST /api/sentry/seed-mock — create one mock source per known project + poll."""
         if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
+            self._send(405, error_body("method not allowed"), "application/json"); return
         from . import projects as proj_mod
         created = []
         for p in proj_mod.PROJECTS:
@@ -2585,11 +2581,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # of it ("../") is refused like a locale that does not exist.
         full = static_file_for(rel)
         if full is None:
-            self._send(404, b'{"error":"locale not found"}', "application/json"); return
+            self._send(404, error_body("locale not found"), "application/json"); return
         try:
             body = full.read_bytes()
         except Exception as e:
-            self._send(500, json.dumps({"error": str(e)}).encode(), "application/json"); return
+            self._send(500, error_body(str(e)), "application/json"); return
         self._send(200, body, "application/json; charset=utf-8",
                    headers={"Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*"})
 
@@ -2597,7 +2593,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         """POST /api/cost/seed-mock — create realistic monthly costs per project
         for the current and previous 2 months. Idempotent (skips existing periods)."""
         if self.command != "POST":
-            self._send(405, b'{"error":"method not allowed"}', "application/json"); return
+            self._send(405, error_body("method not allowed"), "application/json"); return
         try: data = self._read_json()
         except Exception: data = {}
         months = int(data.get("months") or 3)
@@ -2646,11 +2642,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
         with db.db() as conn:
             parent = conn.execute("SELECT * FROM team_members WHERE id = ?", (manager_id,)).fetchone()
         if not parent:
-            self._send(404, b'{"error":"manager not found"}', "application/json"); return
+            self._send(404, error_body("manager not found"), "application/json"); return
         data = self._read_json()
         name = (data.get("name") or "").strip()
         if not name:
-            self._send(400, b'{"error":"name is required"}', "application/json"); return
+            self._send(400, error_body("name is required"), "application/json"); return
         # Inherit team_id, type, capabilities from parent
         role  = (data.get("role")  or "agent").strip()
         level = (data.get("level") or "agent").strip()
