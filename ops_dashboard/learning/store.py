@@ -31,6 +31,10 @@ FAILURE_KINDS = ("provider_error", "timeout", "broken_citation", "tool_error", "
 RETENTION_DAYS = 30  # D6
 MAX_COMMENT = 2000
 MAX_ANSWER_MATCH = 200_000
+# SQLite keeps 64-bit integers: an id that does not fit is not a row that is
+# missing, it is a number the database cannot even be asked about (the query
+# of it overflows, and the answer was a 500 of the server).
+MAX_ID = 2 ** 63 - 1
 
 _CODE_RE = re.compile(r"^[a-z0-9][a-z0-9_.:\-]{0,63}$")
 _SETTING_FAILURE_LOG = "failure_log.enabled"
@@ -104,6 +108,10 @@ def resolve_brain_message(*, message_id: Any = None, conversation_id: Any = None
                 mid = int(message_id)
             except (TypeError, ValueError) as e:
                 raise LearningError("bad_target", "message_id must be an integer") from e
+            if abs(mid) > MAX_ID:
+                # A number the database cannot hold is a bad target, not a
+                # crash of the query.
+                raise LearningError("bad_target", "message_id is out of range")
             row = conn.execute("SELECT id, role FROM messages WHERE id = ?", (mid,)).fetchone()
             if not row or not _is_votable_role(row["role"]):
                 raise LearningError("target_not_found", "message not found", 404)

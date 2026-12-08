@@ -22,6 +22,11 @@ PAGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 's
             "frame-ancestors 'none'")
 MAX_BODY = 256 * 1024
 
+# SQLite keeps 64-bit integers: an id that does not fit is not a row that is
+# missing, it is a number the database cannot even be asked about (the query
+# of it overflows, and the answer was a 500 of the server).
+_MAX_ID = 2 ** 63 - 1
+
 
 def _send_json(handler, status: int, obj: dict) -> None:
     handler._send(status, json.dumps(obj, ensure_ascii=False, default=str).encode(),
@@ -132,7 +137,7 @@ def learning_impact(handler) -> None:
 def _observation_id(data: dict) -> int:
     """The id of the observation the owner acted on."""
     oid = data.get("id")
-    if not isinstance(oid, int) or isinstance(oid, bool):
+    if not isinstance(oid, int) or isinstance(oid, bool) or abs(oid) > _MAX_ID:
         raise learning.LearningError("bad_id", "id must be an integer")
     return oid
 
@@ -325,7 +330,7 @@ def learning_feedback_delete(handler) -> None:
     if data is None:
         return
     fid = data.get("id")
-    if not isinstance(fid, int) or isinstance(fid, bool):
+    if not isinstance(fid, int) or isinstance(fid, bool) or abs(fid) > _MAX_ID:
         _err(handler, 400, "bad_id", "id must be an integer")
         return
     if not learning.delete_feedback(fid):

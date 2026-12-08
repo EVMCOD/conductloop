@@ -10,9 +10,14 @@ from .learning import lessons as L
 from .routes_learning import _body, _err, _local_only, _qs, _send_json
 from .routing import router
 
+# SQLite keeps 64-bit integers: an id that does not fit is not a row that is
+# missing, it is a number the database cannot even be asked about (the query
+# of it overflows, and the answer was a 500 of the server).
+_MAX_ID = 2 ** 63 - 1
+
 
 def _int(v: Any) -> int:
-    if not isinstance(v, int) or isinstance(v, bool):
+    if not isinstance(v, int) or isinstance(v, bool) or abs(v) > _MAX_ID:
         raise LearningError("bad_id", "id must be an integer")
     return v
 
