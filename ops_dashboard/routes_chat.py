@@ -13,6 +13,9 @@ from . import provider_errors as _pe
 from .routes_learning import PAGE_CSP, _body, _err, _qs, _send_json, _serve_web
 from .routing import router
 
+# The biggest number SQLite can hold: an id above it is a bad id, not a row.
+_MAX_ID = 2 ** 63 - 1
+
 
 def _local_only(fn):
     """403 unless the request comes from this Mac; passes route params through."""
@@ -51,10 +54,19 @@ def threads(handler) -> None:
 
 
 def _thread_id(raw: str) -> int | None:
+    """The id of a conversation, or None when the path cannot be one.
+
+    A name, a float or a number too big for SQLite is not a conversation:
+    the answer is a 404, never a crash of the server (SQLite cannot even
+    hold a number that big, and it says so with an OverflowError).
+    """
     try:
-        return int(raw)
+        value = int(raw)
     except (TypeError, ValueError):
         return None
+    if value < -_MAX_ID or value > _MAX_ID:
+        return None
+    return value
 
 
 @_local_only
@@ -129,6 +141,11 @@ def send(handler) -> None:
     thread_id = data.get("thread_id")
     if thread_id is not None and not isinstance(thread_id, int):
         _err(handler, 400, "bad_request", "thread_id must be an integer")
+        return
+    if thread_id is not None and (thread_id < -_MAX_ID or thread_id > _MAX_ID):
+        # An id no row of the database can ever have is a conversation that is
+        # not there, not a crash of the server.
+        _err(handler, 404, "not_found", "no such conversation")
         return
     try:
         turn = team_chat.ChatTurn(
