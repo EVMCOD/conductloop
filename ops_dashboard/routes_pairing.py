@@ -109,7 +109,10 @@ def network_state(handler) -> dict:
     """Whether a phone can reach this server, now and after a restart."""
     from . import network_access
     server = getattr(handler, "server", None)
-    bound = server.server_address[0] if server else "127.0.0.1"
+    try:
+        bound = server.server_address[0] if server else "127.0.0.1"
+    except (AttributeError, IndexError, TypeError):
+        bound = "127.0.0.1"
     return {
         "lan_now": bound not in ("127.0.0.1", "::1", "localhost"),
         "lan_next": network_access.wanted(),
@@ -174,13 +177,23 @@ def pair_qr(handler) -> None:
         handler._send(400, b"missing data", "text/plain")
         return
     try:
+        import segno
+    except Exception as e:
+        # The library of the QR codes is not there: that is a broken install,
+        # not a bad payload, and it stays a 500 (a clean one, no traceback).
+        handler._send(500, f"qr error: {e}".encode(), "text/plain")
+        return
+    try:
         import io
 
-        import segno
         buf = io.BytesIO()
         segno.make(payload, error="m").save(buf, kind="svg", scale=6, border=2)
         handler._send(200, buf.getvalue(), "image/svg+xml",
                       headers={"Cache-Control": "no-store"})
+    except segno.DataOverflowError:
+        # A payload too big for any QR code is the fault of the payload: a
+        # 400, never a 500 (the phone would show the traceback otherwise).
+        handler._send(400, b"payload too large for a QR code", "text/plain")
     except Exception as e:
         handler._send(500, f"qr error: {e}".encode(), "text/plain")
 
@@ -199,7 +212,18 @@ def pair_start(handler) -> None:
         data = handler._read_json()
     except Exception:
         data = {}
-    name = (data.get("name") or "device").strip()[:60]
+    if not isinstance(data, dict):
+        # A body that is not an object (a list, a number, a string) is not a
+        # pairing request: a 400, never a 500.
+        handler._send(400, b'{"error":"body must be a JSON object"}', "application/json")
+        return
+    raw_name = data.get("name")
+    if raw_name is not None and not isinstance(raw_name, str):
+        handler._send(400, b'{"error":"name must be a string"}', "application/json")
+        return
+    # A name that is empty (or only spaces) is no name at all: the device
+    # keeps the default one.
+    name = (raw_name or "").strip()[:60] or "device"
     # Attach to the single owner user if exactly one exists (single-tenant local).
     user_id = None
     try:
@@ -234,9 +258,24 @@ def pair_revoke(handler) -> None:
         return
     try:
         data = handler._read_json()
-        tid = int(data["id"])
     except Exception:
+        data = {}
+    if not isinstance(data, dict) or "id" not in data:
         handler._send(400, b'{"error":"missing id"}', "application/json")
+        return
+    tid = data["id"]
+    # An id is a number: a flag, a list or a name is not one, and neither is
+    # a number that is not there.
+    if isinstance(tid, bool) or not isinstance(tid, (int, str)):
+        handler._send(400, b'{"error":"bad id"}', "application/json")
+        return
+    try:
+        tid = int(tid)
+    except (TypeError, ValueError):
+        handler._send(400, b'{"error":"bad id"}', "application/json")
+        return
+    if tid <= 0:
+        handler._send(400, b'{"error":"bad id"}', "application/json")
         return
     ok = db.revoke_device_token(tid)
     handler._send(200 if ok else 404, _json({"ok": ok}).encode(), "application/json")
@@ -252,10 +291,13 @@ def pair_network_set(handler) -> None:
     from . import network_access
     try:
         data = handler._read_json()
-        lan = data["lan"]
-        if not isinstance(lan, bool):
-            raise ValueError
     except Exception:
+        data = {}
+    if not isinstance(data, dict):
+        handler._send(400, b'{"error":"body must be a JSON object"}', "application/json")
+        return
+    lan = data.get("lan")
+    if not isinstance(lan, bool):
         handler._send(400, b'{"error":"lan must be true or false"}', "application/json")
         return
     if network_access.managed_by_env():
