@@ -118,7 +118,9 @@ def library_apply(handler) -> None:
     """
     from . import notes_structure
 
-    data = _body(handler) or {}
+    data = _body(handler)
+    if data is None:
+        return  # the body was refused and the answer is already on the wire
     stems = data.get("stems")
     if stems is not None and not isinstance(stems, list):
         _err(handler, 400, "bad_request", "stems must be a list")
@@ -150,7 +152,9 @@ def library_link_orphans(handler) -> None:
     """
     from . import notes_structure
 
-    data = _body(handler) or {}
+    data = _body(handler)
+    if data is None:
+        return  # the body was refused and the answer is already on the wire
     project = str(data.get("project") or "").strip()
     stems = data.get("stems")
     if not project:

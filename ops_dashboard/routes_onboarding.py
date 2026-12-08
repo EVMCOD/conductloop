@@ -74,7 +74,9 @@ def onboarding_connect(handler) -> None:
     the model are the ones this app recommends, so the wizard asks for two
     things only. The key is never read back and never leaves this Mac.
     """
-    body = _body(handler) or {}
+    body = _body(handler)
+    if body is None:
+        return  # the body was refused and the answer is already on the wire
     provider = str(body.get("provider") or "").strip()
     api_key = body.get("api_key")
     try:
@@ -128,7 +130,9 @@ def onboarding_demo_seed(handler) -> None:
     """Load the sample workspace, so a first-time user can see the product
     before they have a vault or an API key. Refused once there are real notes:
     the fixture must never end up mixed with the user's own material."""
-    body = _body(handler) or {}
+    body = _body(handler)
+    if body is None:
+        return  # the body was refused and the answer is already on the wire
     lang = body.get("lang")
     if not isinstance(lang, str) or lang.lower() not in ("es", "en"):
         lang = "en"
