@@ -49,6 +49,11 @@ KEYED_PROVIDERS = ("anthropic", "openai", "minimax", "gateway")   # take a key (
 MAX_BODY = 1024 * 1024
 MAX_DIFF_BYTES = 256 * 1024
 
+# SQLite keeps 64-bit integers: an id that does not fit is not a row that is
+# missing, it is a number the database cannot even be asked about (the query
+# of it overflows, and the answer was a 500 of the server).
+_MAX_ID = 2 ** 63 - 1
+
 # ── process-wide supervisor ─────────────────────────────────────────────────
 
 _LOCK = threading.Lock()
@@ -178,7 +183,9 @@ def _int(value: Any, field: str, *, minimum: int | None = None, maximum: int | N
     except (TypeError, ValueError):
         raise ApiError(400, "validation_error", f"{field}: must be an integer",
                        field=field) from None
-    if (minimum is not None and out < minimum) or (maximum is not None and out > maximum):
+    if maximum is None:
+        maximum = _MAX_ID   # a number the database cannot hold is not one
+    if (minimum is not None and out < minimum) or out > maximum:
         raise ApiError(400, "validation_error", f"{field}: out of range", field=field)
     return out
 
@@ -242,11 +249,25 @@ def route(method: str, path: str) -> Callable:
     return deco
 
 
-def _session_or_404(sid: str) -> dict:
+def _id_of(raw: str, what: str) -> int:
+    """The id of a row, or the 404 of a row that is not there.
+
+    A path segment carries whatever the client sends: a name is not an id,
+    and a number too big for the database cannot be a row (SQLite would
+    answer the query of it with an overflow). Neither of them is a failure
+    of the server.
+    """
     try:
-        n = int(sid)
-    except ValueError:
-        raise ApiError(404, "not_found", "no such session") from None
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise ApiError(404, "not_found", f"no such {what}") from None
+    if abs(value) > _MAX_ID:
+        raise ApiError(404, "not_found", f"no such {what}") from None
+    return value
+
+
+def _session_or_404(sid: str) -> dict:
+    n = _id_of(sid, "session")
     s = _store().get_session(n)
     if s is None:
         raise ApiError(404, "not_found", "no such session")
@@ -254,10 +275,7 @@ def _session_or_404(sid: str) -> dict:
 
 
 def _task_or_404(tid: str) -> dict:
-    try:
-        n = int(tid)
-    except ValueError:
-        raise ApiError(404, "not_found", "no such task") from None
+    n = _id_of(tid, "task")
     t = _store().get_task(n)
     if t is None:
         raise ApiError(404, "not_found", "no such task")
@@ -503,7 +521,7 @@ def create_task(handler):
     if not isinstance(hints, list) or not all(isinstance(h, str) for h in hints):
         raise ApiError(400, "validation_error", "paths_hint: list of strings", field="paths_hint")
     if not isinstance(deps, list) or not all(isinstance(d, int) and not isinstance(d, bool)
-                                             for d in deps):
+                                             and abs(d) <= _MAX_ID for d in deps):
         raise ApiError(400, "validation_error", "depends_on: list of task ids", field="depends_on")
     tid = _store().enqueue_task(title=_str(data, "title", max_len=200) or "",
                                 prompt=_str(data, "prompt", required=False, max_len=20_000) or "",
@@ -562,7 +580,8 @@ def release_claims(handler):
     sid = _int(data.get("session_id"), "session_id", minimum=1)
     ids = data.get("claim_ids")
     if ids is not None and (not isinstance(ids, list) or not all(
-            isinstance(i, int) and not isinstance(i, bool) for i in ids)):
+            isinstance(i, int) and not isinstance(i, bool) and abs(i) <= _MAX_ID
+            for i in ids)):
         raise ApiError(400, "validation_error", "claim_ids: list of ids", field="claim_ids")
     n = _store().release_paths(sid, claim_ids=ids)
     return 200, {"ok": True, "released": n}
