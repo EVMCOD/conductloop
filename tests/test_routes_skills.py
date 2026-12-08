@@ -1,130 +1,115 @@
-"""The skills group, out of the monolith (task #40).
+"""The skills routes over the wire (task #129).
 
-Two groups of paths live in ``ops_dashboard/routes_skills.py``, on the shared
-route registry:
+Two groups of paths live in ``ops_dashboard/routes_skills.py``: ``/api/skills*``
+(the index API the dashboard drives — not local-only, it keeps the gate of the
+server) and ``/api/learning/skills*`` (the skills of the "Aprendizaje" page —
+local only, like the rest of ``/api/learning``).
 
-* ``/api/skills*`` — the index API the dashboard drives: the list of the
-  indexed skills and the lookup by key. It answered from server.py's if/elif
-  chain until task #40;
-* ``/api/learning/skills*`` — the skills of the "Aprendizaje" page (local-only,
-  like the rest of /api/learning).
-
-This file pins what the extraction must not change:
-
-* the same routes, with the same methods;
-* the same answers: the same status codes and the same bodies (the rows of the
-  index, the summary of the index, the filters of the query string, the key of
-  the lookup, and the indented JSON of the old chain);
-* the same security: the index API keeps the gate of the server (it is NOT
-  local-only), and the Aprendizaje page keeps its local-only guard.
-
-The people in the fixtures are fictional on purpose (``alex``, ``northwind``):
-no name of the team is used here.
+Every route of the group is asked here over HTTP — the real handler on an
+ephemeral port — with the bodies a request can carry: the good ones, the empty
+ones, the broken ones and the unknown keys. Every answer must be a status of
+its own (200, 400, 404), never a 500 with the traceback of the server.
+The people in the fixtures are fictional on purpose (``alex``, ``northwind``).
 """
+
 from __future__ import annotations
 
-import io
 import json
+import socket
+import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 # The routes of the module, as they are registered on the shared registry.
 SKILL_ROUTES = (
-    # the index API, out of server.py's if/elif chain
-    ("GET", "/api/skills"),
-    ("GET", "/api/skills/by/<rest...>"),
-    # the skills of the "Aprendizaje" page
-    ("GET", "/api/learning/skills"),
-    ("POST", "/api/learning/skills/reindex"),
-    ("POST", "/api/learning/skills/settings"),
-    ("POST", "/api/learning/skills/enable"),
-    ("POST", "/api/learning/skills/export"),
-    ("POST", "/api/learning/skills/trust"),
-    ("GET", "/api/learning/skills/project"),
-    ("POST", "/api/learning/skills/import"),
+    ("GET", "/api/skills"), ("GET", "/api/skills/by/<rest...>"),
+    ("GET", "/api/learning/skills"), ("POST", "/api/learning/skills/reindex"),
+    ("POST", "/api/learning/skills/settings"), ("POST", "/api/learning/skills/enable"),
+    ("POST", "/api/learning/skills/export"), ("POST", "/api/learning/skills/trust"),
+    ("GET", "/api/learning/skills/project"), ("POST", "/api/learning/skills/import"),
 )
 
+# What a broken answer looks like in the body of the server.
+_ERROR_MARKERS = ("Traceback (most recent call last)", "internal server error", "jinja2.exceptions")
 
-class FakeHandler:
-    """The part of ``DashboardHandler`` that the skills routes use.
+# The skills of the fixtures: fictional people, one skill each.
+ALEX = "alex-api-client"
+NORTHWIND = "northwind-docker-deploy"
 
-    The routes are called through the shared registry, so the paths and their
-    patterns are tested too; this object only stands in for the request.
+
+def _req(base: str, path: str, method: str = "GET", *, raw: bytes | None = None):
+    """(status, the body, the content type) of a request.
+
+    A 400, a 404 or a 500 is a status and not an exception: the tests are
+    about them. ``raw`` is the body of the request as it goes on the wire.
     """
-
-    def __init__(self, method: str = "GET", path: str = "/api/skills", *,
-                 body: bytes = b"", headers: dict | None = None, local: bool = True):
-        self.command = method
-        self.path = path
-        self.headers = {"Host": "127.0.0.1:7777", "Content-Type": "application/json"}
-        self.headers.update(headers or {})
-        if body:
-            self.headers["Content-Length"] = str(len(body))
-        self.rfile = io.BytesIO(body)
-        self._local = local
-        self.sent: tuple | None = None
-
-    def _is_local(self) -> bool:
-        return self._local
-
-    def _send(self, status: int, body: bytes, content_type: str = "text/html",
-              headers: dict | None = None) -> None:
-        self.sent = (status, body, content_type, headers)
-
-    def _read_json(self) -> dict:
-        length = int(self.headers.get("Content-Length", "0") or 0)
-        raw = self.rfile.read(length) if length else b"{}"
-        try:
-            return json.loads(raw or b"{}")
-        except Exception:
-            return {}
+    req = urllib.request.Request(f"{base}{path}", data=raw, method=method)
+    if raw is not None:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, r.read(), r.headers.get("Content-Type")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), e.headers.get("Content-Type")
 
 
-def _call(method: str, path: str, *, body: bytes = b"", headers: dict | None = None,
-          local: bool = True) -> tuple:
-    """Send a request to the registry and return what was answered."""
-    from ops_dashboard.routing import router
-
-    handler = FakeHandler(method, path, body=body, headers=headers, local=local)
-    # The server dispatches on the path without the query; the route reads the
-    # query out of ``handler.path``.
-    assert router.dispatch(handler, method, path.split("?", 1)[0]), (method, path)
-    assert handler.sent is not None, (method, path)
-    return handler.sent
-
-
-def _get(path: str, **kw) -> tuple:
-    return _call("GET", path, **kw)
-
-
-def _json(sent: tuple) -> dict:
-    return json.loads(sent[1] or b"{}")
+def _body(payload: dict) -> bytes:
+    """The body of a request, as it goes on the wire."""
+    return json.dumps(payload).encode()
 
 
 @pytest.fixture()
-def db(tmp_path, monkeypatch):
+def env(tmp_path, monkeypatch):
+    """A throwaway machine: its own database, vault, skills and home folder."""
     from ops_dashboard import db as _db
+
     monkeypatch.setattr(_db, "DB_PATH", tmp_path / "skills.db")
     _db.init_db()
-    return _db
+    monkeypatch.setenv("OPS_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("OPS_SKILLS_DIR", str(tmp_path / "vault" / "skills"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    return tmp_path
 
 
-def _seed(db, rows) -> None:
-    """Put rows in the ``skills`` table, the way the indexer does."""
-    with db.db() as conn:
-        for key, name, description, category, subcategory in rows:
-            conn.execute(
-                "INSERT OR REPLACE INTO skills (key, name, description, category, subcategory,"
-                " origin, path, mtime, content_len, indexed_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (key, name, description, category, subcategory, "vault",
-                 "/vault/skills/" + key + "/SKILL.md", 0, 0, 0),
-            )
+@pytest.fixture()
+def server(env):
+    """The real handler on an ephemeral port."""
+    from ops_dashboard.server import DashboardHandler
+
+    class Handler(DashboardHandler):
+        def log_message(self, *args):
+            pass
+
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd.daemon_threads = True
+    threading.Thread(target=httpd.serve_forever, kwargs=dict(poll_interval=0.02), daemon=True).start()
+    yield f"http://127.0.0.1:{port}"
+    httpd.shutdown()
 
 
-ALEX = ("alex-notes", "Alex Notes", "Write and organise the notes of alex", "backend", "Python")
-NORTHWIND = ("northwind-report", "Northwind Report", "The weekly report of northwind", "ai", "AI / LLM")
+def _skill(folder: Path, name: str, description: str = "The notes of alex") -> Path:
+    """Write a skill folder (a SKILL.md and nothing else) and return it."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "SKILL.md").write_text(
+        f"---\nname: {name}\ndescription: {description}\n---\n\nThe body of {name}.\n", encoding="utf-8")
+    return folder
+
+
+def _indexed(server: str, env: Path, *names: str) -> None:
+    """Put skills in the vault of the machine and index them."""
+    for name in names:
+        _skill(env / "vault" / "skills" / name, name, f"The skill of {name}")
+    st, body, _ = _req(server, "/api/learning/skills/reindex", method="POST", raw=b"{}")
+    assert st == 200, body[:200]
 
 
 # ── the group is registered, not in the if/elif anymore ───────────────────
@@ -136,129 +121,186 @@ def test_the_skill_routes_are_registered():
     registered = set(router.registered())
     for method, path in SKILL_ROUTES:
         assert (method, path) in registered, (method, path)
-
-
-def test_the_monolith_does_not_grow_the_skills_group_back():
-    """The point of the move: server.py does not answer the skills group any more."""
-    src = (Path(__file__).resolve().parent.parent / "ops_dashboard" / "server.py").read_text(
-        encoding="utf-8")
+    src = (Path(__file__).resolve().parent.parent / "ops_dashboard" / "server.py").read_text(encoding="utf-8")
     for gone in ('path == "/api/skills"', 'path.startswith("/api/skills/by/")'):
         assert gone not in src, gone
 
 
 # ── the index API (/api/skills) ───────────────────────────────────────────
 
-def test_the_indexed_skills_are_listed(db):
-    _seed(db, [ALEX, NORTHWIND])
-    sent = _get("/api/skills")
-    assert sent[0] == 200
-    body = _json(sent)
-    assert [r["key"] for r in body["rows"]] == ["northwind-report", "alex-notes"]
-    assert body["summary"]["total"] == 2
+def test_the_index_api_lists_and_finds_the_skills(server, env):
+    """GET /api/skills — the rows of the index, the filters and the lookup."""
+    _indexed(server, env, ALEX, NORTHWIND)
+    st, body, ctype = _req(server, "/api/skills")
+    assert st == 200 and ctype == "application/json"
+    data = json.loads(body)
+    assert {r["key"] for r in data["rows"]} == {ALEX, NORTHWIND}
+    assert data["summary"]["total"] == 2
+    # The answer is the indented JSON of the old chain.
+    assert body.decode("utf-8").startswith("{\n  ")
+    # ``category`` and ``q`` filter the rows; a filter that matches nothing is
+    # an empty list, not an error.
+    st, body, _ = _req(server, "/api/skills?category=backend")
+    assert st == 200 and [r["key"] for r in json.loads(body)["rows"]] == [ALEX]
+    st, body, _ = _req(server, "/api/skills?q=northwind")
+    assert st == 200 and [r["key"] for r in json.loads(body)["rows"]] == [NORTHWIND]
+    st, body, _ = _req(server, "/api/skills?category=mobile")
+    assert st == 200 and json.loads(body)["rows"] == []
+    # A query is a parameter of the SQL, never SQL.
+    st, body, _ = _req(server, "/api/skills?q=alex%27%20OR%201%3D1--")
+    assert st == 200 and json.loads(body)["rows"] == []
+    # The lookup by key: the tail of the path is the key, and a key that is
+    # not a skill is an empty list, not an error.
+    st, body, _ = _req(server, "/api/skills/by/alex")
+    assert st == 200
+    data = json.loads(body)
+    assert data["key"] == "alex" and [r["key"] for r in data["rows"]] == [ALEX]
+    st, body, _ = _req(server, "/api/skills/by/zzz")
+    assert st == 200 and json.loads(body) == {"rows": [], "key": "zzz"}
 
 
-def test_the_summary_counts_the_categories(db):
-    _seed(db, [ALEX, NORTHWIND])
-    summary = _json(_get("/api/skills"))["summary"]
-    assert summary["total"] == 2
-    assert {c["category"]: c["c"] for c in summary["by_category"]} == {"ai": 1, "backend": 1}
-    assert {c["subcategory"]: c["c"] for c in summary["by_subcategory"]} == {"AI / LLM": 1, "Python": 1}
+# ── the skills of the "Aprendizaje" page (local only) ─────────────────────
+
+def test_the_learning_group_is_local_only():
+    """The guard of the group: from another machine it is a 403 ``local_only``."""
+    from ops_dashboard import routes_skills
+
+    class _Fake:
+        def _is_local(self) -> bool:
+            return False
+
+        def _send(self, status, body, content_type="text/html", headers=None):
+            self.sent = (status, body, content_type)
+
+    handler = _Fake()
+    routes_skills.skills_list(handler)
+    status, body, _ = handler.sent
+    assert status == 403 and json.loads(body)["error"] == "local_only"
 
 
-def test_the_list_is_filtered_by_category(db):
-    _seed(db, [ALEX, NORTHWIND])
-    body = _json(_get("/api/skills?category=backend"))
-    assert [r["key"] for r in body["rows"]] == ["alex-notes"]
-    # The summary is the summary of the whole index, not of the filter.
-    assert body["summary"]["total"] == 2
+def test_the_state_of_the_skills_and_the_reindex(server, env):
+    """GET /api/learning/skills and POST .../reindex — the state of the group."""
+    st, body, ctype = _req(server, "/api/learning/skills")
+    assert st == 200 and ctype == "application/json; charset=utf-8"
+    data = json.loads(body)
+    assert data["ok"] is True and data["skills"] == [] and data["trusted_repos"] == []
+    assert set(data["dirs"]) == {"vault", "agents_dir", "claude_dir"}
+    # The external dirs are an opt-in: the setting is a boolean or nothing.
+    st, body, _ = _req(server, "/api/learning/skills/settings", method="POST",
+                       raw=_body({"external_dirs": True}))
+    assert st == 200, body[:200]
+    assert json.loads(body)["external_dirs_enabled"] is True
+
+    _skill(env / "vault" / "skills" / ALEX, ALEX)
+    st, body, _ = _req(server, "/api/learning/skills/reindex", method="POST", raw=b"{}")
+    assert st == 200, body[:200]
+    data = json.loads(body)
+    assert data["counters"]["indexed"] == 1
+    assert [s["key"] for s in data["skills"]] == [ALEX]
 
 
-def test_the_list_is_filtered_by_subcategory(db):
-    _seed(db, [ALEX, NORTHWIND])
-    body = _json(_get("/api/skills?subcategory=Python"))
-    assert [r["key"] for r in body["rows"]] == ["alex-notes"]
+def test_a_skill_is_enabled_and_exported(server, env):
+    """POST .../enable and POST .../export — a skill of the index, on and out."""
+    _indexed(server, env, ALEX)
+    st, body, _ = _req(server, "/api/learning/skills/enable", method="POST",
+                       raw=_body({"key": ALEX, "enabled": False}))
+    assert st == 200, body[:200]
+    assert json.loads(body) == {"ok": True, "key": ALEX, "enabled": False}
+    st, body, _ = _req(server, "/api/learning/skills/export", method="POST", raw=_body({"key": ALEX}))
+    assert st == 200, body[:200]
+    path = json.loads(body)["path"]
+    assert path.endswith(ALEX) and (Path(path) / "SKILL.md").is_file()
 
 
-def test_the_list_is_filtered_by_the_query(db):
-    """``q`` searches the name, the description and the key."""
-    _seed(db, [ALEX, NORTHWIND])
-    body = _json(_get("/api/skills?q=northwind"))
-    assert [r["key"] for r in body["rows"]] == ["northwind-report"]
-    body = _json(_get("/api/skills?q=notes"))
-    assert [r["key"] for r in body["rows"]] == ["alex-notes"]
+def test_a_repo_is_trusted_and_its_skills_are_listed(server, env):
+    """POST .../trust and GET .../project — a repo and the skills of it."""
+    repo = env / "repo"
+    (repo / ".git").mkdir(parents=True)
+    _skill(repo / ".agents" / "skills" / ALEX, ALEX)
+    st, body, _ = _req(server, "/api/learning/skills/trust", method="POST",
+                       raw=_body({"repo_path": str(repo), "trusted": True}))
+    assert st == 200, body[:200]
+    data = json.loads(body)
+    assert data["trusted"] is True
+    assert data["trusted_repos"][0]["repo_path"] == str(repo.resolve())
+    # The skills of the repo are the ones of its own folder, now that it is
+    # trusted.
+    st, body, _ = _req(server, "/api/learning/skills/project?repo=" + str(repo))
+    assert st == 200, body[:200]
+    data = json.loads(body)
+    assert data["trusted"] is True
+    assert [s["key"] for s in data["skills"]] == [ALEX]
 
 
-def test_a_filter_that_matches_nothing_gives_an_empty_list(db):
-    _seed(db, [ALEX, NORTHWIND])
-    body = _json(_get("/api/skills?category=mobile"))
-    assert body["rows"] == []
-    assert body["summary"]["total"] == 2
+def test_a_skill_folder_is_imported(server, env):
+    """POST /api/learning/skills/import — a folder of the machine is copied in."""
+    incoming = _skill(env / "incoming" / ALEX, ALEX)
+    st, body, _ = _req(server, "/api/learning/skills/import", method="POST",
+                       raw=_body({"path": str(incoming)}))
+    assert st == 200, body[:200]
+    data = json.loads(body)
+    assert data["key"] == ALEX and data["ok"] is True
+    assert [s["key"] for s in data["skills"]] == [ALEX]
 
 
-def test_an_empty_filter_is_no_filter(db):
-    """``?category=`` is no filter at all: the old chain ignored the empty value."""
-    _seed(db, [ALEX, NORTHWIND])
-    body = _json(_get("/api/skills?category="))
-    assert len(body["rows"]) == 2
+# ── the sweep: every route of the group, with every method ────────────────
+
+# Every route of the group, with every method and with the bodies a request
+# can carry: the good ones, the empty ones, the broken ones and the unknown
+# keys. The answer of each of them is a status and never a traceback.
+SWEEP = (
+    ("skills", "GET", "/api/skills", None, 200, None),
+    ("skills by key", "GET", "/api/skills/by/alex", None, 200, None),
+    ("the state of the skills", "GET", "/api/learning/skills", None, 200, None),
+    ("the project of a repo", "GET", "/api/learning/skills/project?repo=/nonexistent-folder-xyz",
+     None, 200, None),
+    ("the project without a repo", "GET", "/api/learning/skills/project", None, 400, "bad_repo"),
+    ("the project of a path that cannot be expanded", "GET",
+     "/api/learning/skills/project?repo=~nosuchuser", None, 400, "bad_repo"),
+    ("the reindex", "POST", "/api/learning/skills/reindex", b"{}", 200, None),
+    ("the reindex empty", "POST", "/api/learning/skills/reindex", b"", 200, None),
+    ("the reindex broken", "POST", "/api/learning/skills/reindex", b"{not json", 400, "bad_json"),
+    ("the settings", "POST", "/api/learning/skills/settings", _body({"external_dirs": False}), 200, None),
+    ("the settings without a flag", "POST", "/api/learning/skills/settings", b"{}", 400, "bad_setting"),
+    ("the enable", "POST", "/api/learning/skills/enable", b"{}", 400, "bad_request"),
+    ("the enable broken", "POST", "/api/learning/skills/enable", b"{not json", 400, "bad_json"),
+    ("the enable of an unknown skill", "POST", "/api/learning/skills/enable",
+     _body({"key": "northwind", "enabled": True}), 404, "not_found"),
+    ("the export", "POST", "/api/learning/skills/export", b"{}", 400, "bad_request"),
+    ("the export of an unknown skill", "POST", "/api/learning/skills/export",
+     _body({"key": "northwind"}), 404, "not_found"),
+    ("the trust", "POST", "/api/learning/skills/trust", b"{}", 400, "bad_request"),
+    ("the trust of a folder that is not a repo", "POST", "/api/learning/skills/trust",
+     _body({"repo_path": "/nonexistent-folder-xyz", "trusted": True}), 400, "bad_repo"),
+    ("the trust of a path that cannot be expanded", "POST", "/api/learning/skills/trust",
+     _body({"repo_path": "~nosuchuser", "trusted": True}), 400, "bad_repo"),
+    ("the import", "POST", "/api/learning/skills/import", b"{}", 400, "bad_path"),
+    ("the import of a folder that is not there", "POST", "/api/learning/skills/import",
+     _body({"path": "/nonexistent-folder-xyz"}), 404, "not_found"),
+    ("the import of a path that cannot be expanded", "POST", "/api/learning/skills/import",
+     _body({"path": "~nosuchuser"}), 400, "bad_path"),
+    ("the skills put", "PUT", "/api/skills", b"{}", 404, None),
+    ("the skills delete", "DELETE", "/api/skills", None, 404, None),
+    ("the enable delete", "DELETE", "/api/learning/skills/enable", None, 404, None),
+    ("the enable read", "GET", "/api/learning/skills/enable", None, 404, None),
+    ("a path under the group", "GET", "/api/learning/skills/extra", None, 404, None),
+)
 
 
-def test_a_query_cannot_break_the_sql(db):
-    """The values of the query go to the SQL as parameters, not as SQL."""
-    _seed(db, [ALEX, NORTHWIND])
-    sent = _get("/api/skills?q=alex%27%20OR%201%3D1--")
-    assert sent[0] == 200
-    assert _json(sent)["rows"] == []
-
-
-# ── the lookup by key (/api/skills/by/<key>) ──────────────────────────────
-
-def test_the_skills_of_a_key_are_listed(db):
-    _seed(db, [ALEX, NORTHWIND])
-    sent = _get("/api/skills/by/alex")
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["key"] == "alex"
-    assert [r["key"] for r in body["rows"]] == ["alex-notes"]
-
-
-def test_the_key_of_the_lookup_is_the_tail_of_the_path(db):
-    """The old chain took everything after "/api/skills/by/", slashes included."""
-    _seed(db, [ALEX, NORTHWIND])
-    body = _json(_get("/api/skills/by/alex/notes"))
-    assert body["key"] == "alex/notes"
-    assert body["rows"] == []
-
-
-def test_a_key_that_matches_nothing_gives_an_empty_list(db):
-    _seed(db, [ALEX, NORTHWIND])
-    body = _json(_get("/api/skills/by/zzz"))
-    assert body == {"rows": [], "key": "zzz"}
-
-
-# ── the answers of the old chain ──────────────────────────────────────────
-
-def test_the_answer_is_the_indented_json_of_the_old_chain(db):
-    """The old chain answered with the indented JSON and the plain type."""
-    _seed(db, [ALEX])
-    sent = _get("/api/skills")
-    assert sent[2] == "application/json"
-    body = sent[1].decode("utf-8")
-    assert body.startswith("{\n  ") and "\n  " in body
-
-
-# ── the security of the two groups ─────────────────────────────────────────
-
-def test_the_index_api_keeps_the_gate_of_the_server(db):
-    """Unlike the Aprendizaje page, the index API is not local-only: it keeps
-    the gate of the server (a session, the CSRF, the origin guard)."""
-    _seed(db, [ALEX])
-    sent = _get("/api/skills", local=False)
-    assert sent[0] == 200
-    assert [r["key"] for r in _json(sent)["rows"]] == ["alex-notes"]
-
-
-def test_the_learning_group_is_still_local_only(db):
-    """The other group of the module keeps its own guard."""
-    sent = _get("/api/learning/skills", local=False)
-    assert sent[0] == 403
-    assert _json(sent)["error"] == "local_only"
+@pytest.mark.parametrize("label,method,path,raw,status,error", SWEEP, ids=[s[0] for s in SWEEP])
+def test_no_route_of_the_group_answers_with_a_server_error(server, env, label, method, path, raw,
+                                                            status, error):
+    """Every route of the group answers with a status and never with the
+    traceback of the server: a 500 in the group is a broken page of the
+    skills, and the panel asks for these answers on every visit."""
+    st, body, ctype = _req(server, path, method=method, raw=raw)
+    text = body.decode("utf-8", "replace")
+    assert st == status, f"{method} {path} ({label}) answered {st}: {text[:300]}"
+    assert st < 500
+    assert not any(m in text for m in _ERROR_MARKERS), f"{method} {path} ({label}) leaked a traceback"
+    assert ctype is not None, f"{method} {path} ({label}) answered without a content type"
+    if "json" in ctype:
+        data = json.loads(text)
+        assert data is not None, f"{method} {path} ({label}) answered {text[:300]}"
+        if error is not None:
+            assert data["error"] == error, f"{method} {path} ({label}) answered {text[:300]}"

@@ -40,6 +40,15 @@ def _fail(handler, e: catalog.SkillError) -> None:
     _err(handler, e.status, e.code, e.message)
 
 
+# The paths a person types are paths of the machine, and a path of the
+# machine can be one that cannot be used: a home folder of a user that does
+# not exist ("~nobody"), a folder that cannot be read, a symlink that cannot
+# be resolved. Those are a 400 of the route, never a crash of the server.
+# ``SkillError`` is a ``ValueError``: it is caught before this one, so the
+# answer of the catalog keeps its own code and its own status.
+_PATH_ERRORS = (OSError, RuntimeError, ValueError)
+
+
 @router.get("/api/learning/skills")
 @_local_only
 def skills_list(handler) -> None:
@@ -105,6 +114,9 @@ def skills_export(handler) -> None:
     except catalog.SkillError as e:
         _fail(handler, e)
         return
+    except _PATH_ERRORS:
+        _err(handler, 409, "export_failed", "the skill could not be copied out of the vault")
+        return
     _send_json(handler, 200, {"ok": True, "path": str(dest)})
 
 
@@ -124,6 +136,9 @@ def skills_trust(handler) -> None:
     except catalog.SkillError as e:
         _fail(handler, e)
         return
+    except _PATH_ERRORS:
+        _err(handler, 400, "bad_repo", "repo_path is not a path of this machine")
+        return
     _send_json(handler, 200, {"ok": True, "repo_path": path, "trusted": trusted,
                               "trusted_repos": catalog.trusted_repos()})
 
@@ -135,8 +150,15 @@ def skills_project(handler) -> None:
     if not repo:
         _err(handler, 400, "bad_repo", "repo is required")
         return
-    trusted = catalog.is_trusted(repo)
-    recs = catalog.project_skills(repo)
+    try:
+        trusted = catalog.is_trusted(repo)
+        recs = catalog.project_skills(repo)
+    except catalog.SkillError as e:
+        _fail(handler, e)
+        return
+    except _PATH_ERRORS:
+        _err(handler, 400, "bad_repo", "repo is not a path of this machine")
+        return
     _send_json(handler, 200, {"ok": True, "repo": repo, "trusted": trusted, "skills": [
         {"key": r.key, "description": r.description, "path": r.path, "loadable": r.loadable,
          "diagnostics": r.diag_dicts()} for r in recs]})
@@ -156,6 +178,9 @@ def skills_import(handler) -> None:
         result = import_from_folder(path)
     except catalog.SkillError as e:
         _fail(handler, e)
+        return
+    except _PATH_ERRORS:
+        _err(handler, 400, "bad_path", "the folder of the skill cannot be read")
         return
     counters = _reindex()
     _send_json(handler, 200, {**_state(), **result, "counters": counters})
