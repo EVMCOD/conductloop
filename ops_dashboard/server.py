@@ -620,6 +620,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._auth_logout(); return
         elif path == "/api/auth/me":
             self._auth_me(); return
+        elif path.startswith(("/api/auth/", "/api/system/")):
+            # A path of the auth or the system group that is not one of them
+            # (the wrong method, a name that does not exist) is a clean JSON
+            # 404: the browser reads it as JSON, not as a page of text.
+            self._send(404, b'{"error":"not found"}', "application/json"); return
         elif path.startswith("/api/templates/") and path.endswith("/instantiate"):
             from . import db as _db
             if self.command != "POST":
@@ -1094,6 +1099,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._auth_login(); return
             if path == "/api/auth/logout":
                 self._auth_logout(); return
+            if path.startswith(("/api/auth/", "/api/system/")):
+                # The other method of a path of the auth or the system group
+                # is a clean JSON 404 (see the read chain above).
+                self._send(404, b'{"error":"not found"}', "application/json"); return
             # The analytics (the revenue, the GA4 properties, the Search
             # Console properties and the daily digest) answer on the route
             # registry: they live in routes_analytics.py now (task #44).
@@ -1864,6 +1873,34 @@ class DashboardHandler(BaseHTTPRequestHandler):
             "ops_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
         )
 
+    def _auth_body(self) -> tuple[dict, str | None]:
+        """The body of an auth request, as an object of strings.
+
+        A body that is not JSON reads as an empty body (the fields the
+        request asks for are missing, and the answer says so). A body that
+        is JSON but not an object — a list, a text, a number, ``null`` — and
+        a field that is not a string are a 400 and never an exception: the
+        sign-in page must not answer with the traceback of the server.
+
+        Returns ``(fields, problem)``: the fields of the body, and the
+        reason the body cannot be read (None when it can).
+        """
+        try:
+            data = self._read_json()
+        except Exception:
+            data = {}
+        if not isinstance(data, dict):
+            return {}, "body must be a JSON object"
+        fields: dict = {}
+        for key in ("email", "password", "name", "locale"):
+            value = data.get(key)
+            if value is None:
+                continue
+            if not isinstance(value, str):
+                return {}, f"{key} must be a string"
+            fields[key] = value
+        return fields, None
+
     def _auth_signup(self) -> None:
         """POST /api/auth/signup — create account, start session.
 
@@ -1878,8 +1915,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(405, b'{"error":"method not allowed"}', "application/json"); return
         if not self._peer_is_loopback():
             self._send(403, b'{"error":"account creation is only allowed on the machine that runs ConductLoop"}', "application/json"); return
-        try: data = self._read_json()
-        except Exception: data = {}
+        data, problem = self._auth_body()
+        if problem:
+            self._send(400, json.dumps({"error": problem}).encode(), "application/json"); return
         email = (data.get("email") or "").strip().lower()
         password = data.get("password") or ""
         name = (data.get("name") or "").strip() or email.split("@")[0]
@@ -1920,8 +1958,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         window = [t for t in window if now - t < 300]
         if len(window) >= 5:
             self._send(429, json.dumps({"error": "too many login attempts, try again in 5 minutes"}).encode(), "application/json"); return
-        try: data = self._read_json()
-        except Exception: data = {}
+        data, problem = self._auth_body()
+        if problem:
+            self._send(400, json.dumps({"error": problem}).encode(), "application/json"); return
         email = (data.get("email") or "").strip().lower()
         password = data.get("password") or ""
         if not email or not password:
