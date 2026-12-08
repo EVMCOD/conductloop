@@ -195,23 +195,29 @@ def list_ga_metrics_daily(*, project_key: str | None = None, site_id: int | None
 
 def ga_summary(*, project_key: str | None = None, since: str | None = None,
                 until: str | None = None) -> dict:
-    """Aggregate metrics across the date range."""
+    """Aggregate metrics across the date range.
+
+    The columns of the filter are qualified with the alias of the metrics
+    table (``m``): the breakdown joins the properties, and both tables have
+    a ``project_key`` — an unqualified filter made the database refuse the
+    query and the route answered a 500.
+    """
     where = "WHERE 1=1"
     params: list = []
-    if project_key: where += " AND project_key = ?"; params.append(project_key)
-    if since: where += " AND date >= ?"; params.append(since)
-    if until: where += " AND date <= ?"; params.append(until)
+    if project_key: where += " AND m.project_key = ?"; params.append(project_key)
+    if since: where += " AND m.date >= ?"; params.append(since)
+    if until: where += " AND m.date <= ?"; params.append(until)
 
     sql_total = f"""SELECT
-        COALESCE(SUM(users), 0) as users,
-        COALESCE(SUM(new_users), 0) as new_users,
-        COALESCE(SUM(sessions), 0) as sessions,
-        COALESCE(SUM(page_views), 0) as page_views,
-        COALESCE(SUM(events), 0) as events,
-        COALESCE(AVG(engagement_rate), 0) as avg_engagement_rate,
-        COALESCE(AVG(avg_session_duration), 0) as avg_session_duration,
-        COALESCE(AVG(bounce_rate), 0) as avg_bounce_rate
-        FROM ga_metrics_daily {where}"""
+        COALESCE(SUM(m.users), 0) as users,
+        COALESCE(SUM(m.new_users), 0) as new_users,
+        COALESCE(SUM(m.sessions), 0) as sessions,
+        COALESCE(SUM(m.page_views), 0) as page_views,
+        COALESCE(SUM(m.events), 0) as events,
+        COALESCE(AVG(m.engagement_rate), 0) as avg_engagement_rate,
+        COALESCE(AVG(m.avg_session_duration), 0) as avg_session_duration,
+        COALESCE(AVG(m.bounce_rate), 0) as avg_bounce_rate
+        FROM ga_metrics_daily m {where}"""
     sql_by_site = f"""SELECT
         s.id as site_id, s.display_name, s.url, s.project_key,
         COALESCE(SUM(m.users), 0) as users,
