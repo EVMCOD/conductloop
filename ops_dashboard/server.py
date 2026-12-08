@@ -8,8 +8,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import socket
-import sys
 import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -43,6 +41,21 @@ from .server_auth import (
     issue_csrf_token,
     peer_is_loopback,
     session_token,
+)
+
+# The rules of the startup (the address to bind, the socket, the options of
+# the command line) live in their own module now: they are the rules of what
+# the app exposes to the network, not plumbing, and they were buried at the
+# bottom of the request router.
+from .server_boot import (
+    LocalHTTPServer,
+    bind_server,
+    exclusive_bind,
+    host_option,
+    port_option,
+    resolve_bind,
+    scheduler_interval_option,
+    scheduler_option,
 )
 
 # The JSON of the requests and of the answers (the body of a request, the
@@ -2842,99 +2855,31 @@ def _changelog_data():
     ]
 
 
-def _resolve_bind(host: str, port: int) -> str:
-    """Opt-in LAN binding for mobile pairing. When network access is wanted
-    (OPS_ALLOW_MOBILE=1, or the person's choice when the desktop app passes
-    OPS_ALLOW_MOBILE=setting -- see network_access) and the host is still the
-    loopback default, bind 0.0.0.0 and print LAN URLs + pairing hint.
-    Default stays localhost-only (private)."""
-    from . import network_access
-    allow = network_access.wanted()
-    if allow and host == "127.0.0.1":
-        host = "0.0.0.0"
-    if allow:
-        import socket
-        ips: set[str] = set()
-        try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.connect(("8.8.8.8", 80)); ips.add(s.getsockname()[0]); s.close()
-        except Exception:
-            pass
-        urls = [f"http://{ip}:{port}" for ip in sorted(ips) if not ip.startswith("127.")]
-        console.print("[bold cyan]▸ MOBILE ACCESS ON[/bold cyan] — bound to LAN")
-        for u in urls:
-            console.print(f"    {u}")
-        console.print(f"    Pair a phone at [cyan]http://127.0.0.1:{port}/pair[/cyan]")
-    return host
-
-
-def _exclusive_bind() -> bool:
-    """True where ``SO_REUSEADDR`` would let a second process share our port."""
-    return sys.platform == "win32"
-
-
-class _LocalHTTPServer(ThreadingHTTPServer):
-    """``ThreadingHTTPServer`` with the right "port already in use" semantics.
-
-    On POSIX ``SO_REUSEADDR`` only allows re-binding a port in TIME_WAIT, and a
-    second bind to a port in use still fails. On Windows it allows two processes
-    to bind the very same port, so the "refuse to start" guard of
-    ``_bind_server`` would never fire. There the server must not set it and must
-    set ``SO_EXCLUSIVEADDRUSE`` instead. Everywhere else this is exactly
-    ``ThreadingHTTPServer``. UNTESTED on real Windows.
-    """
-
-    # The queue of connections waiting to be accepted. The browser opens one
-    # connection per resource (the server speaks HTTP/1.0, so it cannot reuse
-    # one) and Chrome opens six of them at once: with the default queue of
-    # five the extra ones were dropped, the browser got a resource with no
-    # response (no error anywhere), and the panel stayed on "cargando..." for
-    # ever with half of its scripts missing. Keep-alive is not the fix here:
-    # the panel holds four SSE streams open, and those would take the
-    # browser's six connections for themselves.
-    request_queue_size = 128
-
-    def handle_error(self, request, client_address) -> None:
-        # A browser that drops a connection (a tab closed or navigated away, a
-        # stream it gave up on) is not a server error, but the stdlib printed
-        # the whole traceback for it: the app's log filled with "Connection
-        # reset by peer" and hid the errors that matter. Those stay printed.
-        exc = sys.exc_info()[1]
-        if isinstance(exc, (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)):
-            return
-        super().handle_error(request, client_address)
-
-    def server_bind(self) -> None:
-        if _exclusive_bind():
-            self.allow_reuse_address = False
-            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
-                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        super().server_bind()
+# The rules of the startup (the address to bind, the socket, the refusal of a
+# port that is taken) live in ``ops_dashboard/server_boot.py`` now. The names
+# the server, the desktop entry point and the tests know stay here: they are
+# the same objects, not copies.
+_LocalHTTPServer = LocalHTTPServer
+_exclusive_bind = exclusive_bind
+_resolve_bind = resolve_bind
 
 
 def _bind_server(host: str, port: int) -> ThreadingHTTPServer:
-    """Bind the HTTP server, failing loudly if the port is taken.
+    """Bind the server on the handler of this module.
 
-    A local process that grabs the port first would receive the app's boot
-    nonce and become the privileged origin of the app (it could hand out the
-    app token). So: refuse to start instead of silently serving somebody
-    else, and say so. 2026-10-23.
+    The rule (and the refusal when the port is taken) lives in
+    ``ops_dashboard/server_boot.py`` now; the name stays here because the
+    desktop entry point and the tests know it. The handler is given here so
+    the module of the boot does not have to import the server (a cycle).
     """
-    try:
-        return _LocalHTTPServer((host, port), DashboardHandler)
-    except OSError as e:
-        raise SystemExit(
-            f"Cannot bind {host}:{port} — {e}.\n"
-            f"Another process is already using that port. Close it (or run the "
-            f"app on another port) and try again."
-        ) from e
+    return bind_server(host, port, DashboardHandler)
 
 
 @app.callback(invoke_without_command=True)
 def _default(
     ctx: typer.Context,
-    host: str = typer.Option("127.0.0.1", help="Bind host"),
-    port: int = typer.Option(7777, help="Bind port"),
+    host: str = host_option(),
+    port: int = port_option(),
 ) -> None:
     """Run the local web dashboard (default if no subcommand given)."""
     if ctx.invoked_subcommand is not None:
@@ -2979,10 +2924,10 @@ def _default(
 
 @app.command("serve")
 def serve_cmd(
-    host: str = typer.Option("127.0.0.1", help="Bind host"),
-    port: int = typer.Option(7777, help="Bind port"),
-    with_scheduler: bool = typer.Option(True, "--with-scheduler/--no-scheduler", help="Start the agent scheduler thread"),
-    scheduler_interval: float = typer.Option(30.0, help="Scheduler tick interval in seconds"),
+    host: str = host_option(),
+    port: int = port_option(),
+    with_scheduler: bool = scheduler_option(),
+    scheduler_interval: float = scheduler_interval_option(),
 ) -> None:
     """Alias for the default action."""
     host = _resolve_bind(host, port)

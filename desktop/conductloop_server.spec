@@ -231,6 +231,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.seed_agents",
     "ops_dashboard.server",
     "ops_dashboard.server_auth",
+    "ops_dashboard.server_boot",
     "ops_dashboard.server_http",
     "ops_dashboard.server_static",
     "ops_dashboard.servers",
