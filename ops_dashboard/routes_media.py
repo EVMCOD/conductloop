@@ -44,6 +44,9 @@ def media_page(handler: Any) -> None:
 
 MAX_BODY = 256 * 1024
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"}
+# SQLite keeps 64-bit integers: an id that does not fit is not a row that is
+# missing, it is a number the database cannot even be asked about.
+_MAX_ID = 2 ** 63 - 1
 
 
 def _send_json(handler: Any, status: int, obj: dict) -> None:
@@ -92,6 +95,52 @@ def _str(data: dict, key: str, default: str = "") -> str:
     return default
 
 
+def _number(value: Any, key: str, default: int | None = None) -> int | None:
+    """A number the client sent, or a clean 400.
+
+    A JSON body can carry anything: a number, a string, a list, a boolean.
+    A body that is not a number is a bad request, never a crash of the
+    server — the media page sends these fields from a form, and a form
+    that was filled by a machine must not take the page down.
+    """
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        raise ValueError(f"{key} must be a number")
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{key} must be a number") from None
+
+
+def _decimal(value: Any, key: str) -> float | None:
+    """A number with decimals (the speed of a narration), or a clean 400."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"{key} must be a number")
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{key} must be a number") from None
+
+
+def _row_id(value: Any, what: str) -> int:
+    """The id of a row, as the database can hold it.
+
+    An id that is not a number is a bad request; an id that no row can
+    ever have (too big for the database) is refused here too, instead of
+    reaching SQLite and breaking the answer.
+    """
+    try:
+        num = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{what} must be an integer") from None
+    if num < 0 or num > _MAX_ID:
+        raise ValueError(f"{what} is out of range")
+    return num
+
+
 def _resolve_source(source: str) -> str | None:
     """Turn an asset id or a path into a local file inside the media library.
 
@@ -118,6 +167,10 @@ def _keyframe(data: dict, field: str, asset_field: str) -> str | None:
         return path
     raw = _str(data, field)
     if not raw:
+        if asset_id not in (None, ""):
+            # The caller named an asset that cannot be used: say so instead
+            # of rendering a different clip and charging for it.
+            raise ValueError(f"{asset_field}: no usable media asset for '{asset_id}'")
         return None
     path = media.allowed_media_path(raw, must_exist=True)
     if not path:
@@ -174,12 +227,12 @@ def media_provider_save(handler: Any, key: str) -> None:
         if config is not None and not isinstance(config, dict):
             raise ValueError("config must be an object")
         enabled = data.get("enabled")
-        priority = data.get("priority")
+        priority = _number(data.get("priority"), "priority")
         media.providers.save_config(
             key,
             config or {},
             enabled=None if enabled is None else bool(enabled),
-            priority=int(priority) if priority is not None else None,
+            priority=priority,
         )
         if enabled is not None:
             media.providers.set_enabled(key, bool(enabled))
@@ -226,9 +279,14 @@ def media_image(handler: Any) -> None:
         if preset:
             if prompt:
                 raise ValueError("send either a prompt or a preset, not both")
-            expanded = media.apply_preset(preset, _str(data, "subject"),
-                                          aspect_ratio=_str(data, "aspect_ratio") or None,
-                                          background=_str(data, "background") or None)
+            try:
+                expanded = media.apply_preset(preset, _str(data, "subject"),
+                                              aspect_ratio=_str(data, "aspect_ratio") or None,
+                                              background=_str(data, "background") or None)
+            except media.MediaError as e:
+                # The preset is part of the request: a preset that cannot be
+                # expanded is a bad request, not a failure of the engine.
+                raise ValueError(str(e)) from e
             prompt, aspect = expanded["prompt"], expanded["aspect_ratio"]
         if not prompt:
             _err(handler, 400, "bad_request", "prompt (or preset + subject) is required")
@@ -238,7 +296,7 @@ def media_image(handler: Any) -> None:
             project_key=_str(data, "project_key") or None,
             aspect_ratio=aspect,
             resolution=_str(data, "resolution", "1K") or "1K",
-            n=int(data.get("n") or 1),
+            n=_number(data.get("n"), "n", 1),
             image_path=_keyframe(data, "image_path", "image_asset_id"),
             provider=_str(data, "provider") or None,
         )
@@ -280,7 +338,7 @@ def media_vary(handler: Any) -> None:
             project_key=_str(data, "project_key") or None,
             aspect_ratio=_str(data, "aspect_ratio") or "1:1",
             resolution=_str(data, "resolution", "1K") or "1K",
-            n=int(data.get("n") or 4),
+            n=_number(data.get("n"), "n", 4),
             image_path=path,
             provider=_str(data, "provider") or None,
         )
@@ -314,7 +372,7 @@ def media_video(handler: Any) -> None:
             prompt,
             project_key=_str(data, "project_key") or None,
             model=_str(data, "model", media.DEFAULT_VIDEO_MODEL) or media.DEFAULT_VIDEO_MODEL,
-            duration=int(data.get("duration") or 6),
+            duration=_number(data.get("duration"), "duration", 6),
             ratio=_str(data, "ratio", "16:9") or "16:9",
             resolution=_str(data, "resolution") or None,
             image_path=_keyframe(data, "image_path", "image_asset_id"),
@@ -370,7 +428,7 @@ def media_animate(handler: Any) -> None:
             path, prompt,
             project_key=_str(data, "project_key") or None,
             model=_str(data, "model", media.FALLBACK_VIDEO_MODEL) or media.FALLBACK_VIDEO_MODEL,
-            duration=int(data.get("duration") or 6),
+            duration=_number(data.get("duration"), "duration", 6),
             resolution=_str(data, "resolution") or None,
             provider=_str(data, "provider") or None,
         )
@@ -391,10 +449,17 @@ def media_video_poll(handler: Any, job_id: str) -> None:
         _err(handler, 403, "forbidden", "media jobs are only reachable from this Mac")
         return
     try:
-        job = media.poll_video(int(job_id))
-    except ValueError:
-        _err(handler, 400, "bad_request", "job_id must be an integer")
+        jid = _row_id(job_id, "job_id")
+    except ValueError as e:
+        _err(handler, 400, "bad_request", str(e))
         return
+    if not db_media.get_job(jid):
+        # A job that is not there is not a failure of the engine: the client
+        # asked about a render this machine never accepted.
+        _err(handler, 404, "not_found", f"no media job with id {jid}")
+        return
+    try:
+        job = media.poll_video(jid)
     except media.MediaError as e:
         _err(handler, 502, "engine_error", str(e))
         return
@@ -481,9 +546,9 @@ def media_file(handler: Any, asset_id: str) -> None:
         _err(handler, 403, "forbidden", "media files are only reachable from this Mac")
         return
     try:
-        aid = int(asset_id)
-    except ValueError:
-        _err(handler, 400, "bad_request", "asset_id must be an integer")
+        aid = _row_id(asset_id, "asset_id")
+    except ValueError as e:
+        _err(handler, 400, "bad_request", str(e))
         return
     asset = db_media.get_asset(aid)
     path = media.allowed_media_path((asset or {}).get("path") or "")
@@ -507,9 +572,9 @@ def media_delete_asset(handler: Any, asset_id: str) -> None:
         _err(handler, 403, "forbidden", "media is only reachable from this Mac")
         return
     try:
-        aid = int(asset_id)
-    except ValueError:
-        _err(handler, 400, "bad_request", "asset_id must be an integer")
+        aid = _row_id(asset_id, "asset_id")
+    except ValueError as e:
+        _err(handler, 400, "bad_request", str(e))
         return
     asset = db_media.get_asset(aid)
     if not asset:
@@ -526,7 +591,9 @@ def media_delete_asset(handler: Any, asset_id: str) -> None:
         except FileNotFoundError:
             pass
         except OSError as e:
-            _err(handler, 500, "delete_failed", f"could not remove the file: {e}")
+            # The row stays with its file: a file that cannot be removed now
+            # is a conflict, not a broken server.
+            _err(handler, 409, "delete_failed", f"could not remove the file: {e}")
             return
     db_media.delete_asset(aid)
     _send_json(handler, 200, {"ok": True, "id": aid, "file_removed": removed})
@@ -566,7 +633,7 @@ def media_voiceover(handler: Any) -> None:
             project_key=_str(data, "project_key") or None,
             voice_id=_str(data, "voice_id") or None,
             emotion=_str(data, "emotion") or None,
-            speed=(float(data["speed"]) if data.get("speed") is not None else None),
+            speed=_decimal(data.get("speed"), "speed"),
             music=music,
             provider=_str(data, "provider") or None,
         )
@@ -663,8 +730,11 @@ def _voice_transcribe(handler: Any) -> None:
         }).encode(), "application/json")
         return
     ctype = (handler.headers.get("Content-Type") or "").lower()
-    length = int(handler.headers.get("Content-Length", "0"))
-    if length == 0:
+    try:
+        length = int(handler.headers.get("Content-Length", "0") or 0)
+    except (TypeError, ValueError):
+        length = -1
+    if length <= 0:
         handler._send(400, b'{"error":"empty body"}', "application/json")
         return
     body = handler.rfile.read(length)
@@ -739,7 +809,10 @@ def _voice_transcribe(handler: Any) -> None:
         handler._send(200, json.dumps(result, ensure_ascii=False).encode("utf-8"),
                       "application/json")
     except Exception as e:
-        handler._send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}).encode("utf-8"),
+        # The engine failed: the client is told, and the traceback of the
+        # server stays in the log.
+        handler._send(502, json.dumps({"error": "transcription_failed",
+                                       "message": str(e)}).encode("utf-8"),
                       "application/json")
 
 
