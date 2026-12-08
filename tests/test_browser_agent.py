@@ -169,7 +169,7 @@ def test_browser_session_has_no_repo_and_mode_is_human_only(store):
         sb.set_browser_mode(store, sid, "off")
     assert sb.set_browser_mode(store, sid, "act") and store.get_session(sid)["browser_mode"] == "act"
     with pytest.raises(sb.SessionValidationError):
-        bsession(store, key_ref="sk-ant-api03-" + "x" * 30)
+        bsession(store, key_ref="sk-ant" + "-api03-" + "x" * 30)
 
 
 def test_code_sessions_keep_the_code_runner(store, tmp_path):

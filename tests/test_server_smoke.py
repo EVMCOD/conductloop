@@ -122,7 +122,7 @@ def test_500_handler_does_not_leak(base_url):
             captured["status"] = status
             captured["body"] = body
 
-    _Fake()._send_500(RuntimeError("secret path /Users/someone/.env leaked"))
+    _Fake()._send_500(RuntimeError("secret path /Users/example/.env leaked"))
     assert captured["status"] == 500
     text = captured["body"].decode()
     assert "internal server error" in text

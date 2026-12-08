@@ -24,7 +24,7 @@ from ops_dashboard.sessions.paths import PathConflictError
 
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
            "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_NOSYSTEM": "1"}
-FAKE_KEY = "sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE0123456789"
+FAKE_KEY = "sk-ant" + "-api03-FAKEFAKEFAKEFAKEFAKEFAKE0123456789"
 BACKEND = sandbox.detect_backend()
 # CI installs bubblewrap and sets CONDUCTLOOP_REQUIRE_SANDBOX=1: there the
 # isolation test must run (it fails, never skips, if the sandbox is missing).

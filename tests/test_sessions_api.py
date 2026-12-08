@@ -22,7 +22,7 @@ from ops_dashboard import brain, routes_sessions
 from ops_dashboard.sessions import providers
 from ops_dashboard.sessions import worktrees as W
 
-FAKE = "sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE0123456789"
+FAKE = "sk-ant" + "-api03-FAKEFAKEFAKEFAKEFAKEFAKE0123456789"
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
            "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_NOSYSTEM": "1"}
 SEEN: list[bytes] = []          # every response body, checked for secrets

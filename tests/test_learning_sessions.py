@@ -86,11 +86,11 @@ def test_the_reasons_of_the_runner_become_signatures(tmpdb):
 def test_an_observation_counts_the_patterns(tmpdb):
     from ops_dashboard.learning import observations
     observations.record("blocked", "dry-merge conflict with base", session_id=1, task_id=1,
-                        repo_path="/Users/ana/repo")
+                        repo_path="/Users/alex/repo")
     observations.record("blocked", "dry-merge conflict with base", session_id=2, task_id=2,
-                        repo_path="/Users/ana/repo")
+                        repo_path="/Users/alex/repo")
     observations.record("blocked", "worktree: boom", session_id=3, task_id=3,
-                        repo_path="/Users/ana/repo")
+                        repo_path="/Users/alex/repo")
     out = observations.recent_lessons()
     assert out["total"] == 3
     assert out["patterns"] == 2
@@ -111,7 +111,7 @@ def test_an_observation_keeps_no_path_and_no_secret(tmpdb):
     assert item["repo"] == observations.repo_hash("/Users/alex/repo")
     assert "alex" not in item["repo"]
     assert observations.repo_hash("/Users/alex/repo") != \
-        observations.repo_hash("/Users/otro/repo")
+        observations.repo_hash("/Users/bob/repo")
 
 
 def test_only_a_blocked_or_failed_task_is_observed(tmpdb):

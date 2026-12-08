@@ -118,7 +118,7 @@ def test_schema_checks_are_a_last_line_of_defence(fresh_db):
         (-1, 60, None, "EUR"),                         # budget >= 0
         (100, 0, None, "EUR"),                         # at least 1 iteration
         (100, 60, None, "USD"),                        # EUR only
-        (100, 60, "sk-ant-api03-abcdefghijklmnopqrstuvwxyz", "EUR"),  # a key value
+        (100, 60, "sk-ant" + "-api03-abcdefghijklmnopqrstuvwxyz", "EUR"),  # a key value
         (100, 60, "byok.openai.default; DROP", "EUR"),
     ]
     for row in bad:

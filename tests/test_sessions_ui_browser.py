@@ -34,7 +34,7 @@ CHROME = (os.environ.get("CHROME_BIN") or shutil.which("google-chrome") or shuti
           or shutil.which("chromium-browser"))
 pytestmark = pytest.mark.skipif(not CHROME, reason="no Chrome/Chromium binary")
 
-FAKE = "sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE0123456789"
+FAKE = "sk-ant" + "-api03-FAKEFAKEFAKEFAKEFAKEFAKE0123456789"
 XSS = '<img src=x onerror="window.__xss=1"><script>window.__xss=2</script>'
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
            "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_NOSYSTEM": "1"}

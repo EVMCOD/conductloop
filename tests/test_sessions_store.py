@@ -16,7 +16,7 @@ from ops_dashboard.sessions import (
 )
 from ops_dashboard.sessions import paths as P
 
-FAKE_KEY = "sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE0123456789"
+FAKE_KEY = "sk-ant" + "-api03-FAKEFAKEFAKEFAKEFAKEFAKE0123456789"
 
 
 class Clock:

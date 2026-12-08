@@ -140,7 +140,7 @@ def kc(tmp_path, monkeypatch):
 
 
 SPECIALS = [
-    "sk-ant-api03-plain_VALUE-123",
+    "sk-ant" + "-api03-plain_VALUE-123",
     'quote"double',
     "quote'single",
     "back\\slash\\\\n",
