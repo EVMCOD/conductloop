@@ -31,18 +31,30 @@ POST   /api/slack/webhook                     the Slack Events API webhook
 
 Bot tokens go in through Credentials (``channel.telegram.bot_token``,
 ``channel.discord.bot_token``).
+
+No answer of the group is a 500 of the server:
+
+* a body that is not an object, a peer id that is not an id and a name that
+  is not a name are the 400 and the 404 of their own;
+* a failure nobody expected (a database that cannot be read, a bridge that
+  broke) stays in the log: the client gets a clean answer and the traceback
+  of the server never leaves the machine.
 """
 from __future__ import annotations
 
+import functools
 import json
+import logging
+from collections.abc import Callable
 
 from .channels import discord, store, telegram
 from .routes_learning import PAGE_CSP, _serve_web
 from .routing import router
 
-router.add("GET", "/channels", _serve_web("channels.html", "text/html; charset=utf-8",
-                                          {"Content-Security-Policy": PAGE_CSP}))
-router.add("GET", "/channels.css", _serve_web("channels.css", "text/css; charset=utf-8"))
+log = logging.getLogger(__name__)
+
+# The largest integer SQLite holds: a row id above it cannot be a row.
+_MAX_ROW_ID = 2 ** 63 - 1
 
 
 def _send(handler, code: int, obj: dict) -> None:
@@ -53,7 +65,38 @@ def _err(handler, code: int, error: str, message: str) -> None:
     _send(handler, code, {"ok": False, "error": error, "message": message})
 
 
+def _guarded(fn: Callable) -> Callable:
+    """A failure nobody expected is not a 500 of the server.
+
+    The reason stays in the log of the server (with its traceback) and the
+    client gets a clean answer: the Channels page asks these answers on
+    every visit, and a traceback in one of them is a broken page.
+    """
+    @functools.wraps(fn)
+    def wrapper(handler, *args, **kwargs):
+        try:
+            return fn(handler, *args, **kwargs)
+        except (BrokenPipeError, ConnectionResetError):
+            raise              # the client went away: there is nobody to answer
+        except Exception as e:
+            log.warning("the channel route %s failed: %s: %s",
+                        getattr(handler, "path", "?"), type(e).__name__, e, exc_info=True)
+            _err(handler, 503, "unavailable", "the channels could not answer")
+    return wrapper
+
+
+router.add("GET", "/channels", _guarded(_serve_web("channels.html", "text/html; charset=utf-8",
+                                                   {"Content-Security-Policy": PAGE_CSP})))
+router.add("GET", "/channels.css", _guarded(_serve_web("channels.css", "text/css; charset=utf-8")))
+
+
 def _body(handler) -> dict:
+    """The body of the request, as an object (empty when it is not one).
+
+    A body that is a JSON array (or any other JSON that is not an object)
+    used to raise here and the server answered 500. It is an empty body now:
+    the route answers with its own 400, never with a failure of the server.
+    """
     try:
         data = handler._read_json()
     except Exception:
@@ -61,7 +104,34 @@ def _body(handler) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+class _BadPeerId(Exception):
+    """The path segment is not the id of a paired chat."""
+
+    def __init__(self, status: int, error: str, message: str):
+        super().__init__(message)
+        self.status = status
+        self.error = error
+        self.message = message
+
+
+def _peer_row_id(raw: str) -> int:
+    """The id of a paired chat — or a clean refusal.
+
+    A path segment carries whatever the client sends: a name is not an id,
+    and a number too big for the database cannot be a row (SQLite would
+    answer with an overflow). Neither of them is a failure of the server.
+    """
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        raise _BadPeerId(400, "bad_request", "peer id must be a number") from None
+    if abs(value) > _MAX_ROW_ID:
+        raise _BadPeerId(404, "not_found", "no such paired chat") from None
+    return value
+
+
 @router.get("/api/channels")
+@_guarded
 def channels_status(handler) -> None:
     agents = [{"id": a["id"], "name": a.get("name") or str(a["id"]), "role": a.get("role") or ""}
               for a in telegram._agents()]
@@ -73,6 +143,7 @@ def channels_status(handler) -> None:
 
 
 @router.post("/api/channels/telegram/enable")
+@_guarded
 def telegram_enable(handler) -> None:
     out = telegram.enable()
     if not out.get("ok"):
@@ -82,11 +153,13 @@ def telegram_enable(handler) -> None:
 
 
 @router.post("/api/channels/telegram/disable")
+@_guarded
 def telegram_disable(handler) -> None:
     _send(handler, 200, telegram.disable())
 
 
 @router.post("/api/channels/telegram/pairing")
+@_guarded
 def telegram_pairing(handler) -> None:
     if not store.settings(telegram.CHANNEL).get("enabled"):
         _err(handler, 409, "disabled", "Turn the Telegram channel on first.")
@@ -99,6 +172,7 @@ def telegram_pairing(handler) -> None:
 
 
 @router.post("/api/channels/telegram/default-agent")
+@_guarded
 def telegram_default_agent(handler) -> None:
     raw = _body(handler).get("agent_id")
     agent_id = None
@@ -115,11 +189,12 @@ def telegram_default_agent(handler) -> None:
 
 
 @router.delete("/api/channels/telegram/peers/<peer_row>")
+@_guarded
 def telegram_unpair(handler, peer_row: str) -> None:
     try:
-        row_id = int(peer_row)
-    except ValueError:
-        _err(handler, 400, "bad_request", "peer id must be a number")
+        row_id = _peer_row_id(peer_row)
+    except _BadPeerId as e:
+        _err(handler, e.status, e.error, e.message)
         return
     if not store.unpair(telegram.CHANNEL, row_id):
         _err(handler, 404, "not_found", "no such paired chat")
@@ -130,9 +205,9 @@ def telegram_unpair(handler, peer_row: str) -> None:
 def _group(handler, peer_row: str) -> dict | None:
     """The paired group with that row id, or None after sending the error."""
     try:
-        row_id = int(peer_row)
-    except ValueError:
-        _err(handler, 400, "bad_request", "peer id must be a number")
+        row_id = _peer_row_id(peer_row)
+    except _BadPeerId as e:
+        _err(handler, e.status, e.error, e.message)
         return None
     peer = store.peer_by_row(telegram.CHANNEL, row_id)
     if peer is None:
@@ -145,6 +220,7 @@ def _group(handler, peer_row: str) -> dict | None:
 
 
 @router.post("/api/channels/telegram/peers/<peer_row>/members")
+@_guarded
 def telegram_allow_member(handler, peer_row: str) -> None:
     peer = _group(handler, peer_row)
     if peer is None:
@@ -161,6 +237,7 @@ def telegram_allow_member(handler, peer_row: str) -> None:
 
 
 @router.delete("/api/channels/telegram/peers/<peer_row>/members/<user_id>")
+@_guarded
 def telegram_remove_member(handler, peer_row: str, user_id: str) -> None:
     peer = _group(handler, peer_row)
     if peer is None:
@@ -174,6 +251,7 @@ def telegram_remove_member(handler, peer_row: str, user_id: str) -> None:
 # ── Discord (same shape as Telegram; inbound Gateway is step 2) ───────────
 
 @router.post("/api/channels/discord/enable")
+@_guarded
 def discord_enable(handler) -> None:
     out = discord.enable()
     if not out.get("ok"):
@@ -183,11 +261,13 @@ def discord_enable(handler) -> None:
 
 
 @router.post("/api/channels/discord/disable")
+@_guarded
 def discord_disable(handler) -> None:
     _send(handler, 200, discord.disable())
 
 
 @router.post("/api/channels/discord/pairing")
+@_guarded
 def discord_pairing(handler) -> None:
     if not store.settings(discord.CHANNEL).get("enabled"):
         _err(handler, 409, "disabled", "Turn the Discord channel on first.")
@@ -200,6 +280,7 @@ def discord_pairing(handler) -> None:
 
 
 @router.post("/api/channels/discord/default-agent")
+@_guarded
 def discord_default_agent(handler) -> None:
     raw = _body(handler).get("agent_id")
     agent_id = None
@@ -216,11 +297,12 @@ def discord_default_agent(handler) -> None:
 
 
 @router.delete("/api/channels/discord/peers/<peer_row>")
+@_guarded
 def discord_unpair(handler, peer_row: str) -> None:
     try:
-        row_id = int(peer_row)
-    except ValueError:
-        _err(handler, 400, "bad_request", "peer id must be a number")
+        row_id = _peer_row_id(peer_row)
+    except _BadPeerId as e:
+        _err(handler, e.status, e.error, e.message)
         return
     if not store.unpair(discord.CHANNEL, row_id):
         _err(handler, 404, "not_found", "no such paired chat")
@@ -230,9 +312,9 @@ def discord_unpair(handler, peer_row: str) -> None:
 
 def _discord_group(handler, peer_row: str) -> dict | None:
     try:
-        row_id = int(peer_row)
-    except ValueError:
-        _err(handler, 400, "bad_request", "peer id must be a number")
+        row_id = _peer_row_id(peer_row)
+    except _BadPeerId as e:
+        _err(handler, e.status, e.error, e.message)
         return None
     peer = store.peer_by_row(discord.CHANNEL, row_id)
     if peer is None:
@@ -245,6 +327,7 @@ def _discord_group(handler, peer_row: str) -> dict | None:
 
 
 @router.post("/api/channels/discord/peers/<peer_row>/members")
+@_guarded
 def discord_allow_member(handler, peer_row: str) -> None:
     peer = _discord_group(handler, peer_row)
     if peer is None:
@@ -261,6 +344,7 @@ def discord_allow_member(handler, peer_row: str) -> None:
 
 
 @router.delete("/api/channels/discord/peers/<peer_row>/members/<user_id>")
+@_guarded
 def discord_remove_member(handler, peer_row: str, user_id: str) -> None:
     peer = _discord_group(handler, peer_row)
     if peer is None:
@@ -278,20 +362,8 @@ def discord_remove_member(handler, peer_row: str, user_id: str) -> None:
 # after the origin guard, exactly where the chain did).
 
 
-def _raw_body(handler) -> dict:
-    """The body, read the way the chain read it.
-
-    The chain read the JSON and used it as a dict without checking its type:
-    a body that is a JSON array raised, and the server answered 500. That is
-    kept here, so the move does not change a single answer.
-    """
-    try:
-        return handler._read_json()
-    except Exception:
-        return {}
-
-
 @router.get("/api/discord/status")
+@_guarded
 def discord_bridge_status(handler) -> None:
     """GET /api/discord/status — the Discord bridge of the Holding CEO."""
     from . import discord_bridge
@@ -300,6 +372,7 @@ def discord_bridge_status(handler) -> None:
 
 
 @router.get("/api/slack/status")
+@_guarded
 def slack_bridge_status(handler) -> None:
     """GET /api/slack/status — the Slack bridge of the Holding CEO."""
     from . import slack_bridge
@@ -308,10 +381,11 @@ def slack_bridge_status(handler) -> None:
 
 
 @router.post("/api/slack/test_send")
+@_guarded
 def slack_test_send(handler) -> None:
     """POST /api/slack/test_send — a test message through the Slack bridge."""
     from . import slack_bridge
-    payload = _raw_body(handler)
+    payload = _body(handler)
     target_id = (payload.get("channel_id") or payload.get("target_id") or "").strip()
     text = (payload.get("text") or "👋 test from ConductLoop").strip()
     if not target_id:
@@ -322,6 +396,7 @@ def slack_test_send(handler) -> None:
 
 
 @router.post("/api/slack/webhook")
+@_guarded
 def slack_webhook(handler) -> None:
     """POST /api/slack/webhook — the Slack Events API webhook.
 
@@ -364,10 +439,11 @@ def slack_webhook(handler) -> None:
 
 
 @router.post("/api/discord/test_send")
+@_guarded
 def discord_test_send(handler) -> None:
     """POST /api/discord/test_send — a test message through the Discord bridge."""
     from . import discord_bridge
-    payload = _raw_body(handler)
+    payload = _body(handler)
     content = (payload.get("content") or "👋 Holding CEO bridge online (test).").strip()
     username = (payload.get("username") or "ConductLoop Holding CEO").strip()
     out = discord_bridge.send_message(content, username=username)
@@ -375,6 +451,7 @@ def discord_test_send(handler) -> None:
 
 
 @router.post("/api/discord/webhook")
+@_guarded
 def discord_webhook(handler) -> None:
     """POST /api/discord/webhook — the inbound webhook of the Discord bridge.
 
@@ -393,18 +470,21 @@ def discord_webhook(handler) -> None:
     except Exception as e:
         handler._send(400, json.dumps({"error": f"bad json: {e}"}).encode(), "application/json")
         return
-    try:
-        result = discord_bridge.handle_update(update)
-        handler._send(200, json.dumps(result, default=str).encode(), "application/json")
-    except Exception as e:
-        handler._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
+    if not isinstance(update, dict):
+        # A body that is not an object is not an update: the bridge says so
+        # instead of the server failing on it.
+        handler._send(400, b'{"error":"update must be an object"}', "application/json")
+        return
+    result = discord_bridge.handle_update(update)
+    handler._send(200, json.dumps(result, default=str).encode(), "application/json")
 
 
 @router.post("/api/discord/broadcast")
+@_guarded
 def discord_broadcast(handler) -> None:
     """POST /api/discord/broadcast — a message to the Discord bridge."""
     from . import discord_bridge
-    payload = _raw_body(handler)
+    payload = _body(handler)
     content = (payload.get("content") or "").strip()
     if not content:
         handler._send(400, b'{"error":"content required"}', "application/json")
