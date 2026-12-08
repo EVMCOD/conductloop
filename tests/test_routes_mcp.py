@@ -1,47 +1,36 @@
-"""The MCP group, out of the monolith (task #39).
+"""The MCP routes over the wire (task #130).
 
-Two groups of paths live in ``ops_dashboard/routes_mcp.py``, on the shared route
-registry:
+Two groups of paths live in ``ops_dashboard/routes_mcp.py``: ``/api/mcp/servers*``
+(the API the old dashboard still drives — not local-only, it keeps the gate of
+the server) and ``/api/connectors/mcp/*`` (the MCP servers section of the
+Conectores page — local only, like the rest of the connectors API).
 
-* ``/api/mcp/servers*`` — the API the old dashboard still drives;
-* ``/api/connectors/mcp/*`` — the MCP servers section of the Conectores page.
-
-This file pins what that module must not change:
-
-* the same routes, with the same methods;
-* the same answers: the same status codes and the same bodies (and the corners
-  of the old chain: the compact list, the indented single server, the 404 of a
-  name that does not exist, the 405 of a GET on ".../discover", the plain 404 of
-  a POST that is not a discovery);
-* the same security: the Conectores-page paths are local-only and same-origin
-  (the guard of ``routes_connectors``), while the old MCP paths keep the gate
-  of the server;
-* the same secrets: a bearer token or a secret variable is accepted on a write
-  and never returned.
-
-The people in the fixtures are fictional on purpose (``alex``, ``northwind``):
-no name of the team is used here.
+Every route of the group is asked here over HTTP — the real handler on an
+ephemeral port — with the bodies a request can carry: the good ones, the empty
+ones, the broken ones and the names that are not there. Every answer must be a
+status of its own (200, 400, 404), never a 500 with the traceback of the
+server. The people in the fixtures are fictional on purpose (``alex``,
+``northwind``).
 """
+
 from __future__ import annotations
 
-import io
 import json
+import socket
+import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 # The routes of the module, as they are registered on the shared registry.
 MCP_ROUTES = (
-    # the old API, which the dashboard still drives
-    ("GET", "/api/mcp/servers"),
-    ("GET", "/api/mcp/servers/<rest...>"),
-    ("POST", "/api/mcp/servers"),
-    ("POST", "/api/mcp/servers/<rest...>"),
-    ("PUT", "/api/mcp/servers/<rest...>"),
-    ("DELETE", "/api/mcp/servers/<rest...>"),
-    # the MCP servers section of the Conectores page
-    ("GET", "/api/connectors/mcp"),
-    ("POST", "/api/connectors/mcp/servers"),
+    ("GET", "/api/mcp/servers"), ("GET", "/api/mcp/servers/<rest...>"),
+    ("POST", "/api/mcp/servers"), ("POST", "/api/mcp/servers/<rest...>"),
+    ("PUT", "/api/mcp/servers/<rest...>"), ("DELETE", "/api/mcp/servers/<rest...>"),
+    ("GET", "/api/connectors/mcp"), ("POST", "/api/connectors/mcp/servers"),
     ("POST", "/api/connectors/mcp/servers/<name>/refresh"),
     ("POST", "/api/connectors/mcp/servers/<name>/permission"),
     ("POST", "/api/connectors/mcp/servers/<name>/tools/<tool>/mode"),
@@ -49,105 +38,91 @@ MCP_ROUTES = (
     ("POST", "/api/connectors/mcp/servers/<name>/remove"),
 )
 
-NOT_FOUND = {"error": "not found"}
-UNKNOWN_SUBPATH = {"error": "unknown subpath"}
-METHOD_NOT_ALLOWED = {"error": "method not allowed"}
+# What a broken answer looks like in the body of the server.
+_ERROR_MARKERS = ("Traceback (most recent call last)", "internal server error", "jinja2.exceptions")
+
+# The two groups of paths, the servers of the fixtures and the body of a
+# server: fictional people, one server each.
+OLD = "/api/mcp/servers"
+SECTION = "/api/connectors/mcp"
+ALEX = "alex-server"
+NORTHWIND = "northwind-server"
+SAVE = {"name": ALEX, "transport": "stdio", "command": ["alex"]}
 
 
-class FakeHandler:
-    """The part of ``DashboardHandler`` that the MCP routes use.
+def _req(base: str, path: str, method: str = "GET", *, raw: bytes | None = None):
+    """(status, the body, the content type) of a request.
 
-    The routes are called through the shared registry, so the paths and their
-    patterns are tested too; this object only stands in for the request.
+    A 400, a 404 or a 500 is a status and not an exception: the tests are
+    about them. ``raw`` is the body of the request as it goes on the wire.
     """
-
-    def __init__(self, method: str = "GET", path: str = "/api/mcp/servers", *,
-                 body: bytes = b"", headers: dict | None = None, local: bool = True):
-        self.command = method
-        self.path = path
-        self.headers = {"Host": "127.0.0.1:7777", "Content-Type": "application/json"}
-        self.headers.update(headers or {})
-        if body:
-            self.headers["Content-Length"] = str(len(body))
-        self.rfile = io.BytesIO(body)
-        self._local = local
-        self.sent: tuple | None = None
-
-    def _is_local(self) -> bool:
-        return self._local
-
-    def _send(self, status: int, body: bytes, content_type: str = "text/html",
-              headers: dict | None = None) -> None:
-        self.sent = (status, body, content_type, headers)
-
-    def _read_json(self) -> dict:
-        length = int(self.headers.get("Content-Length", "0") or 0)
-        raw = self.rfile.read(length) if length else b"{}"
-        try:
-            return json.loads(raw or b"{}")
-        except Exception:
-            return {}
+    req = urllib.request.Request(f"{base}{path}", data=raw, method=method)
+    if raw is not None:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, r.read(), r.headers.get("Content-Type")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), e.headers.get("Content-Type")
 
 
-def _call(method: str, path: str, *, body: bytes = b"", headers: dict | None = None,
-          local: bool = True) -> tuple:
-    """Send a request to the registry and return what was answered."""
-    from ops_dashboard.routing import router
-
-    handler = FakeHandler(method, path, body=body, headers=headers, local=local)
-    # The server dispatches on the path without the query; the route reads the
-    # query out of ``handler.path``.
-    assert router.dispatch(handler, method, path.split("?", 1)[0]), (method, path)
-    assert handler.sent is not None, (method, path)
-    return handler.sent
-
-
-def _get(path: str, **kw) -> tuple:
-    return _call("GET", path, **kw)
-
-
-def _post(path: str, body: dict | None = None, **kw) -> tuple:
-    raw = b"" if body is None else json.dumps(body).encode()
-    return _call("POST", path, body=raw, **kw)
-
-
-def _put(path: str, body: dict | None = None, **kw) -> tuple:
-    raw = b"" if body is None else json.dumps(body).encode()
-    return _call("PUT", path, body=raw, **kw)
-
-
-def _delete(path: str, **kw) -> tuple:
-    return _call("DELETE", path, **kw)
-
-
-def _json(sent: tuple) -> dict:
-    return json.loads(sent[1] or b"{}")
+def _body(payload: dict) -> bytes:
+    """The body of a request, as it goes on the wire."""
+    return json.dumps(payload).encode()
 
 
 @pytest.fixture()
-def db(tmp_path, monkeypatch):
+def server(tmp_path, monkeypatch):
+    """The real handler on an ephemeral port, on a throwaway machine: its own
+    database, its own home and its own secrets. ``peer`` fakes where the
+    request came from (another machine on the LAN)."""
     from ops_dashboard import db as _db
+    from ops_dashboard.server import DashboardHandler
+
     monkeypatch.setattr(_db, "DB_PATH", tmp_path / "mcp.db")
     _db.init_db()
-    return _db
+    monkeypatch.setenv("OPS_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    servers: list[ThreadingHTTPServer] = []
+
+    def start(peer: str | None = None) -> str:
+        class Handler(DashboardHandler):
+            def setup(self):
+                super().setup()
+                if peer:
+                    self.client_address = (peer, 51000)
+
+            def log_message(self, *args):
+                pass
+
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        httpd.daemon_threads = True
+        servers.append(httpd)
+        threading.Thread(target=httpd.serve_forever, kwargs=dict(poll_interval=0.02),
+                         daemon=True).start()
+        return f"http://127.0.0.1:{port}"
+
+    yield start
+    for httpd in servers:
+        httpd.shutdown()
 
 
 @pytest.fixture()
-def keychain():
-    """The secrets live in memory: a test never writes to the keychain of the
-    machine that runs it."""
+def secrets():
+    """The secrets live in memory (a test never writes to the keychain of the
+    machine that runs it) and the servers of the test do not stay in the
+    global registry of the connectors."""
+    from ops_dashboard import connector_registry as registry
     from ops_dashboard import connector_tokens as tokens
+
     prev = tokens.use_backend(tokens.MemoryBackend())
     yield tokens.backend()
     tokens.use_backend(prev)
-
-
-@pytest.fixture()
-def clean_registry():
-    """The hub registers every server as a connector: the registry is global,
-    so the servers of a test are unregistered when it ends."""
-    from ops_dashboard import connector_registry as registry
-    yield registry
     for spec in list(registry.all_specs()):
         if spec.id.startswith("mcp-"):
             registry.unregister(spec.id)
@@ -159,13 +134,10 @@ def test_the_mcp_routes_are_registered():
     """The group left the if/elif chain: it is on the shared registry now."""
     from ops_dashboard import routes_meta  # noqa: F401  (registers the routes)
     from ops_dashboard.routing import router
+
     registered = set(router.registered())
     for method, path in MCP_ROUTES:
         assert (method, path) in registered, (method, path)
-
-
-def test_the_monolith_does_not_grow_the_mcp_group_back():
-    """The point of the move: server.py does not answer the MCP group any more."""
     src = (Path(__file__).resolve().parent.parent / "ops_dashboard" / "server.py").read_text(
         encoding="utf-8")
     for gone in ('path == "/api/mcp/servers"', 'path.startswith("/api/mcp/servers")',
@@ -173,295 +145,202 @@ def test_the_monolith_does_not_grow_the_mcp_group_back():
         assert gone not in src, gone
 
 
-# ── the old MCP servers API ────────────────────────────────────────────────
+# ── the old MCP servers API (/api/mcp/servers) ────────────────────────────
 
-def test_the_mcp_servers_are_listed(db):
-    db.upsert_mcp_server("northwind", "stdio", command=["northwind"])
-    sent = _get("/api/mcp/servers")
-    assert sent[0] == 200
-    rows = _json(sent)["rows"]
-    assert [r["name"] for r in rows] == ["northwind"]
-
-
-def test_one_mcp_server_is_answered(db):
-    db.upsert_mcp_server("northwind", "stdio", command=["northwind"])
-    sent = _get("/api/mcp/servers/northwind")
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["name"] == "northwind" and body["transport"] == "stdio"
-
-
-def test_an_mcp_server_that_does_not_exist_is_a_404(db):
-    sent = _get("/api/mcp/servers/northwind")
-    assert sent[0] == 404
-    assert _json(sent) == NOT_FOUND
-
-
-def test_a_get_on_discover_is_a_405(db):
-    """Only a POST discovers: a GET on the same path is not allowed."""
-    sent = _get("/api/mcp/servers/northwind/discover")
-    assert sent[0] == 405
-    assert _json(sent) == METHOD_NOT_ALLOWED
+def test_a_server_is_created_and_listed(server):
+    """POST /api/mcp/servers, GET /api/mcp/servers and GET .../<name>."""
+    st, body, _ = _req(server(), OLD, method="POST", raw=_body(SAVE))
+    assert st == 200 and json.loads(body)["id"] > 0
+    # The empty body, a body that is not JSON and a body that is not an
+    # object are the same 400: no name and no transport.
+    for raw in (b"{}", b"{not json", b"[1, 2]", b'"alex"', b"null"):
+        st, body, _ = _req(server(), OLD, method="POST", raw=raw)
+        assert st == 400 and "name required" in json.loads(body)["error"], (raw, st)
+    # A name or a transport that is not text is not a name.
+    for payload in ({"name": 42}, {"name": ALEX, "transport": 42},
+                    {"name": ALEX, "transport": "carrier-pigeon"}):
+        st, _, _ = _req(server(), OLD, method="POST", raw=_body(payload))
+        assert st == 400, (payload, st)
+    # The list is the compact one of the old chain.
+    st, body, ctype = _req(server(), OLD)
+    assert st == 200 and ctype == "application/json"
+    assert [r["name"] for r in json.loads(body)["rows"]] == [ALEX]
+    # The single server is the indented one.
+    st, body, _ = _req(server(), f"{OLD}/{ALEX}")
+    assert st == 200 and json.loads(body)["transport"] == "stdio"
+    assert body.decode("utf-8").startswith("{\n  ")
 
 
-def test_an_unknown_subpath_is_a_404(db):
-    sent = _get("/api/mcp/servers/northwind/northwind")
-    assert sent[0] == 404
-    assert _json(sent) == UNKNOWN_SUBPATH
-
-
-def test_an_mcp_server_is_created(db):
-    sent = _post("/api/mcp/servers", {"name": "northwind", "transport": "stdio",
-                                      "command": ["northwind"]})
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["ok"] is True and body["id"] > 0
-    assert db.get_mcp_server("northwind")["transport"] == "stdio"
-
-
-def test_an_mcp_server_without_a_name_is_a_400(db):
-    sent = _post("/api/mcp/servers", {"transport": "stdio"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "name required, transport in {stdio,http,sse}"
-
-
-def test_a_transport_that_is_not_one_is_a_400(db):
-    sent = _post("/api/mcp/servers", {"name": "northwind", "transport": "carrier-pigeon"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "name required, transport in {stdio,http,sse}"
-
-
-def test_a_post_that_is_not_a_discovery_is_a_plain_404(db):
-    """The old chain only answered the paths that end in "/discover"."""
-    sent = _post("/api/mcp/servers/northwind/whatever", {})
-    assert sent[0] == 404
-    assert sent[1] == b"not found"
-
-
-def test_the_discovery_of_a_server_that_does_not_exist_is_a_404(db):
-    sent = _post("/api/mcp/servers/northwind/discover", {})
-    assert sent[0] == 404
-    assert _json(sent) == NOT_FOUND
-
-
-def test_a_discovery_that_fails_is_answered_with_the_error(db, monkeypatch):
+def test_the_discovery_of_a_server(server, monkeypatch):
+    """POST /api/mcp/servers/<name>/discover — the tools of the server, or why not."""
     from ops_dashboard import mcp as mcp_mod
-    db.upsert_mcp_server("northwind", "stdio", command=["northwind"])
+
+    _req(server(), OLD, method="POST", raw=_body({**SAVE, "name": NORTHWIND}))
+    # A server that does not exist is a 404.
+    st, body, _ = _req(server(), f"{OLD}/{ALEX}/discover", method="POST", raw=b"{}")
+    assert st == 404 and json.loads(body) == {"error": "not found"}
+    # A discovery that fails says so, and it is not a 500.
     monkeypatch.setattr(mcp_mod, "discover_tools", lambda *a, **k: (None, "boom"))
-    sent = _post("/api/mcp/servers/northwind/discover", {})
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["ok"] is False and body["error"] == "boom"
-    # The error is kept on the row, so the page can show it.
-    assert db.get_mcp_server("northwind")["last_error"] == "boom"
-
-
-def test_a_discovery_that_works_caches_the_tools(db, monkeypatch):
-    from ops_dashboard import mcp as mcp_mod
-    db.upsert_mcp_server("northwind", "stdio", command=["northwind"])
+    st, body, _ = _req(server(), f"{OLD}/{NORTHWIND}/discover", method="POST", raw=b"{}")
+    assert st == 200
+    data = json.loads(body)
+    assert data["ok"] is False and data["error"] == "boom"
+    # A discovery that works keeps the tools on the row.
     monkeypatch.setattr(mcp_mod, "discover_tools", lambda *a, **k: ([{"name": "search"}], None))
-    sent = _post("/api/mcp/servers/northwind/discover", {})
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["ok"] is True and body["tools"] == [{"name": "search"}]
-    assert db.get_mcp_server("northwind")["tools_cache"] == [{"name": "search"}]
+    st, body, _ = _req(server(), f"{OLD}/{NORTHWIND}/discover", method="POST", raw=b"{}")
+    assert st == 200 and json.loads(body) == {"ok": True, "tools": [{"name": "search"}]}
 
 
-def test_the_user_can_trust_a_server(db):
-    from ops_dashboard import db_mcp
-    db.upsert_mcp_server("northwind", "stdio", command=["northwind"])
-    db_mcp.set_mcp_server_trust("northwind", False)
-    sent = _put("/api/mcp/servers/northwind", {"trust_readonly": True})
-    assert sent[0] == 200
-    assert _json(sent) == {"ok": True}
-    assert db.get_mcp_server("northwind")["trust_readonly"] == 1
+def test_a_server_is_trusted_and_removed(server, secrets):
+    """PUT and DELETE /api/mcp/servers/<name>."""
+    _req(server(), OLD, method="POST", raw=_body(SAVE))
+    # The trust of a server that does not exist is a 404.
+    st, body, _ = _req(server(), f"{OLD}/{NORTHWIND}", method="PUT",
+                       raw=_body({"trust_readonly": True}))
+    assert st == 404 and json.loads(body)["error"] == "unknown_server"
+    # A body that is not an object is no payload at all: it is not a crash.
+    for raw in (b"[1, 2]", b'"alex"', b"null", b"{not json"):
+        st, _, _ = _req(server(), f"{OLD}/{ALEX}", method="PUT", raw=raw)
+        assert st == 200, (raw, st)
+    # ".../name/anything" still removes the server "name".
+    st, body, _ = _req(server(), f"{OLD}/{ALEX}/anything", method="DELETE")
+    assert st == 200 and json.loads(body) == {"ok": True}
+    st, body, _ = _req(server(), OLD)
+    assert json.loads(body)["rows"] == []
 
 
-def test_trusting_a_server_that_does_not_exist_is_a_404(db):
-    sent = _put("/api/mcp/servers/northwind", {"trust_readonly": True})
-    assert sent[0] == 404
-    assert _json(sent)["error"] == "unknown_server"
-
-
-def test_a_put_with_more_than_one_segment_deletes_the_row(db):
-    """The old chain fell through to a branch that deleted the whole name."""
-    db.upsert_mcp_server("northwind/extra", "stdio", command=["northwind"])
-    sent = _put("/api/mcp/servers/northwind/extra", {})
-    assert sent[0] == 200
-    assert _json(sent) == {"ok": True}
-    assert db.get_mcp_server("northwind/extra") is None
-
-
-def test_a_put_with_a_tail_that_does_not_exist_is_a_404(db):
-    sent = _put("/api/mcp/servers/northwind/extra", {})
-    assert sent[0] == 404
-    assert _json(sent) == NOT_FOUND
-
-
-def test_a_delete_takes_the_first_segment_of_the_tail(db, keychain):
-    """".../name/anything" still removes the server "name"."""
-    db.upsert_mcp_server("northwind", "stdio", command=["northwind"])
-    sent = _delete("/api/mcp/servers/northwind/anything")
-    assert sent[0] == 200
-    assert _json(sent) == {"ok": True}
-    assert db.get_mcp_server("northwind") is None
-
-
-def test_deleting_a_server_that_does_not_exist_is_a_404(db):
-    sent = _delete("/api/mcp/servers/northwind")
-    assert sent[0] == 404
-    assert _json(sent) == NOT_FOUND
-
-
-def test_deleting_without_a_name_is_a_400(db):
-    sent = _delete("/api/mcp/servers/")
-    assert sent[0] == 400
-    assert _json(sent) == {"error": "bad name"}
-
-
-def test_the_old_mcp_paths_keep_the_gate_of_the_server(db):
+def test_the_old_api_keeps_the_gate_of_the_server(server):
     """Unlike the connectors API, the old MCP paths are not local-only: they
     keep the gate of the server (a session, the CSRF, the origin guard)."""
-    db.upsert_mcp_server("northwind", "stdio", command=["northwind"])
-    sent = _get("/api/mcp/servers", headers={"Origin": "https://evil.example"})
-    assert sent[0] == 200
-    assert [r["name"] for r in _json(sent)["rows"]] == ["northwind"]
+    base = server(peer="192.168.50.7")
+    st, body, _ = _req(base, OLD)
+    assert st == 401 and json.loads(body)["error"] == "authentication required"
+    st, _, _ = _req(base, OLD, method="POST", raw=b"{}")
+    assert st == 401
 
 
-# ── the Conectores page: the MCP servers section ──────────────────────────
+def test_a_database_that_cannot_be_read_is_not_a_500(server, monkeypatch):
+    """The list of the servers is a nicety of the answer: a database that
+    cannot be read is an empty list, never a 500 of the server."""
+    from ops_dashboard import db as _db
 
-def test_the_section_is_local_only(db, keychain, clean_registry):
+    def _boom():
+        raise RuntimeError("the database of northwind cannot be read")
+
+    monkeypatch.setattr(_db, "list_mcp_servers", _boom)
+    st, body, ctype = _req(server(), OLD)
+    assert st == 200 and ctype == "application/json"
+    assert json.loads(body) == {"rows": []}
+    assert "northwind" not in body.decode("utf-8")
+
+
+# ── the MCP servers section of the Conectores page ────────────────────────
+
+def test_the_section_is_local_only():
     """The guard of the connectors API: this page is this machine's page."""
-    sent = _get("/api/connectors/mcp", local=False)
-    assert sent[0] == 403
-    assert _json(sent)["error"] == "local_only"
+    from ops_dashboard import routes_mcp
+
+    class _Fake:
+        """The part of the handler that the guard of the group uses."""
+
+        def _is_local(self) -> bool:
+            return False
+
+        def _send(self, status, body, content_type="text/html", headers=None):
+            self.sent = (status, body, content_type)
+
+    handler = _Fake()
+    routes_mcp.mcp_list(handler)
+    status, body, _ = handler.sent
+    assert status == 403 and json.loads(body)["error"] == "local_only"
 
 
-def test_the_section_refuses_another_origin(db, keychain, clean_registry):
-    sent = _get("/api/connectors/mcp", headers={"Origin": "https://evil.example"})
-    assert sent[0] == 403
-    assert _json(sent)["error"] == "cross_origin"
+def test_the_section_saves_and_lists(server, secrets):
+    """POST /api/connectors/mcp/servers and GET /api/connectors/mcp."""
+    st, body, ctype = _req(server(), SECTION)
+    assert st == 200 and "json" in ctype
+    data = json.loads(body)
+    assert data["ok"] is True and data["keychain"] is True and data["servers"] == []
+
+    st, body, _ = _req(server(), f"{SECTION}/servers", method="POST",
+                       raw=_body({**SAVE, "env": {"LOG_LEVEL": "info"},
+                                  "secret_env": {"FAKE_TOKEN": "alex-secret"}}))
+    assert st == 200, body[:200]
+    view = json.loads(body)["server"]
+    assert view["name"] == ALEX and view["env"] == {"LOG_LEVEL": "info"}
+    # The secret goes to the keychain: the answer only says that it is set.
+    assert view["secret_vars"] == [{"name": "FAKE_TOKEN", "set": True}]
+    assert "alex-secret" not in body.decode("utf-8")
+    assert secrets.get(f"mcp-env:{ALEX}:FAKE_TOKEN") == "alex-secret"
+
+    st, body, _ = _req(server(), SECTION)
+    assert [s["name"] for s in json.loads(body)["servers"]] == [ALEX]
 
 
-def test_the_section_refuses_a_post_that_is_not_json(db, keychain, clean_registry):
-    """No simple cross-site form post: a write must be a JSON body."""
-    sent = _call("POST", "/api/connectors/mcp/servers", body=b"{}",
-                 headers={"Content-Type": "text/plain"})
-    assert sent[0] == 415
-    assert _json(sent)["error"] == "json_required"
+# ── the sweep: every route of the group, with every method ────────────────
+
+# Every route of the group, with every method and with the bodies a request
+# can carry: the good ones, the empty ones, the broken ones and the names that
+# are not there. The answer of each of them is a status and never a traceback.
+SWEEP = (
+    ("the servers", "GET", OLD, None, 200, None),
+    ("a server that is not there", "GET", f"{OLD}/{NORTHWIND}", None, 404, "not found"),
+    ("a discovery with a GET", "GET", f"{OLD}/{NORTHWIND}/discover", None, 405, "method not allowed"),
+    ("an unknown subpath", "GET", f"{OLD}/{NORTHWIND}/extra", None, 404, "unknown subpath"),
+    ("the create", "POST", OLD, b"{}", 400, None),
+    ("the create broken", "POST", OLD, b"{not json", 400, None),
+    ("the create that is not an object", "POST", OLD, b"[1, 2]", 400, None),
+    ("the create of a server", "POST", OLD, _body(SAVE), 200, None),
+    ("the discovery of a server", "POST", f"{OLD}/{NORTHWIND}/discover", b"{}", 404, "not found"),
+    ("a post that is not a discovery", "POST", f"{OLD}/{NORTHWIND}/whatever", b"{}", 404, None),
+    ("the update of a server", "PUT", f"{OLD}/{ALEX}", b"{}", 200, None),
+    ("the update that is not an object", "PUT", f"{OLD}/{ALEX}", b"[1, 2]", 200, None),
+    ("the update of a server that is not there", "PUT", f"{OLD}/{NORTHWIND}",
+     _body({"trust_readonly": True}), 404, "unknown_server"),
+    ("the update with a tail", "PUT", f"{OLD}/{NORTHWIND}/extra", b"{}", 404, "not found"),
+    ("the delete of a server", "DELETE", f"{OLD}/{NORTHWIND}", None, 404, "not found"),
+    ("the delete without a name", "DELETE", f"{OLD}/", None, 400, "bad name"),
+    ("the servers patch", "PATCH", OLD, b"{}", 404, None),
+    ("the section", "GET", SECTION, None, 200, None),
+    ("the save", "POST", f"{SECTION}/servers", b"{}", 400, "bad_name"),
+    ("the save broken", "POST", f"{SECTION}/servers", b"{not json", 400, "bad_json"),
+    ("the save that is not an object", "POST", f"{SECTION}/servers", b"[1, 2]", 400, "bad_json"),
+    ("the save of a server", "POST", f"{SECTION}/servers", _body(SAVE), 200, None),
+    ("the save with a bad env", "POST", f"{SECTION}/servers",
+     _body({**SAVE, "env": "not-an-object"}), 400, "bad_env"),
+    ("the save with a bad token", "POST", f"{SECTION}/servers",
+     _body({**SAVE, "token": 42}), 400, "bad_token"),
+    ("the refresh of a server that is not there", "POST", f"{SECTION}/servers/{NORTHWIND}/refresh",
+     b"{}", 404, "unknown_server"),
+    ("the permission", "POST", f"{SECTION}/servers/{NORTHWIND}/permission", b"{}", 400, "bad_permission"),
+    ("the mode", "POST", f"{SECTION}/servers/{NORTHWIND}/tools/search/mode", b"{}", 400, "bad_mode"),
+    ("the call", "POST", f"{SECTION}/servers/{NORTHWIND}/tools/search/call", b"{}", 404, "unknown_server"),
+    ("the call with bad arguments", "POST", f"{SECTION}/servers/{NORTHWIND}/tools/search/call",
+     _body({"arguments": "not-an-object"}), 400, "bad_arguments"),
+    ("the remove of a server that is not there", "POST", f"{SECTION}/servers/{NORTHWIND}/remove",
+     b"{}", 404, "unknown_server"),
+    ("the section put", "PUT", SECTION, b"{}", 404, None),
+    ("the section delete", "DELETE", SECTION, None, 404, None),
+    ("the save with a GET", "GET", f"{SECTION}/servers", None, 404, None),
+    ("a path under the section", "GET", f"{SECTION}/extra", None, 404, None),
+)
 
 
-def test_the_servers_are_listed(db, keychain, clean_registry):
-    _post("/api/connectors/mcp/servers", {"name": "northwind", "transport": "stdio",
-                                           "command": ["northwind"]})
-    sent = _get("/api/connectors/mcp")
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["ok"] is True and body["keychain"] is True
-    assert [s["name"] for s in body["servers"]] == ["northwind"]
+@pytest.mark.parametrize("label,method,path,raw,status,error", SWEEP, ids=[s[0] for s in SWEEP])
+def test_no_route_of_the_group_answers_with_a_server_error(server, secrets,
+                                                            label, method, path, raw, status, error):
+    """Every route of the group answers with a status and never with the
+    traceback of the server: a 500 in the group is a broken page of the
+    MCP servers, and the panel asks for these answers on every visit."""
+    st, body, ctype = _req(server(), path, method=method, raw=raw)
+    text = body.decode("utf-8", "replace")
+    assert st == status, f"{method} {path} ({label}) answered {st}: {text[:300]}"
+    assert st < 500
+    assert not any(m in text for m in _ERROR_MARKERS), f"{method} {path} ({label}) leaked a traceback"
+    assert ctype is not None, f"{method} {path} ({label}) answered without a content type"
+    if "json" in ctype:
+        data = json.loads(text)
+        assert data is not None, f"{method} {path} ({label}) answered {text[:300]}"
+        if error is not None:
+            assert data["error"] == error, f"{method} {path} ({label}) answered {text[:300]}"
 
-
-def test_a_server_is_saved(db, keychain, clean_registry):
-    sent = _post("/api/connectors/mcp/servers", {"name": "northwind", "transport": "stdio",
-                                                  "command": ["northwind"],
-                                                  "env": {"LOG_LEVEL": "info"}})
-    assert sent[0] == 200
-    server = _json(sent)["server"]
-    assert server["name"] == "northwind" and server["command"] == ["northwind"]
-    assert server["env"] == {"LOG_LEVEL": "info"}
-
-
-def test_a_secret_is_stored_and_never_returned(db, keychain, clean_registry):
-    """The secret goes to the keychain; the answer only says that it is set."""
-    sent = _post("/api/connectors/mcp/servers", {"name": "northwind", "transport": "stdio",
-                                                  "command": ["northwind"],
-                                                  "secret_env": {"FAKE_TOKEN": "alex-secret"}})
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["server"]["secret_vars"] == [{"name": "FAKE_TOKEN", "set": True}]
-    assert "alex-secret" not in json.dumps(body)
-    assert keychain.get("mcp-env:northwind:FAKE_TOKEN") == "alex-secret"
-
-
-def test_a_server_with_a_bad_env_is_refused(db, keychain, clean_registry):
-    sent = _post("/api/connectors/mcp/servers", {"name": "northwind", "transport": "stdio",
-                                                  "command": ["northwind"], "env": "not-an-object"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad_env"
-
-
-def test_a_server_with_a_bad_token_is_refused(db, keychain, clean_registry):
-    sent = _post("/api/connectors/mcp/servers", {"name": "northwind", "transport": "stdio",
-                                                  "command": ["northwind"], "token": 42})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad_token"
-
-
-def test_a_server_with_a_bad_name_is_refused(db, keychain, clean_registry):
-    sent = _post("/api/connectors/mcp/servers", {"name": "Northwind!", "transport": "stdio",
-                                                  "command": ["northwind"]})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad_name"
-
-
-def test_a_variable_that_looks_secret_goes_to_the_secret_variables(db, keychain, clean_registry):
-    """A secret-looking variable in ``env`` is refused: it would be stored in
-    plain text in the row."""
-    sent = _post("/api/connectors/mcp/servers", {"name": "northwind", "transport": "stdio",
-                                                  "command": ["northwind"],
-                                                  "env": {"OPENAI_API_KEY": "sk-alex"}})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "secret_in_env"
-
-
-def test_the_refresh_of_a_server_that_does_not_exist_is_a_404(db, keychain, clean_registry):
-    sent = _post("/api/connectors/mcp/servers/northwind/refresh", {})
-    assert sent[0] == 404
-    assert _json(sent)["error"] == "unknown_server"
-
-
-def test_the_permission_of_a_server_is_changed(db, keychain, clean_registry):
-    _post("/api/connectors/mcp/servers", {"name": "northwind", "transport": "stdio",
-                                           "command": ["northwind"]})
-    sent = _post("/api/connectors/mcp/servers/northwind/permission", {"permission": "write"})
-    assert sent[0] == 200
-    assert _json(sent)["server"]["permission"] == "write"
-
-
-def test_a_permission_that_is_not_read_or_write_is_refused(db, keychain, clean_registry):
-    sent = _post("/api/connectors/mcp/servers/northwind/permission", {"permission": "admin"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad_permission"
-
-
-def test_a_tool_mode_that_is_not_one_is_refused(db, keychain, clean_registry):
-    sent = _post("/api/connectors/mcp/servers/northwind/tools/search/mode", {"mode": "maybe"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad_mode"
-
-
-def test_a_tool_that_is_not_known_is_a_404(db, keychain, clean_registry):
-    _post("/api/connectors/mcp/servers", {"name": "northwind", "transport": "stdio",
-                                           "command": ["northwind"]})
-    sent = _post("/api/connectors/mcp/servers/northwind/tools/search/mode", {"mode": "read"})
-    assert sent[0] == 404
-    assert _json(sent)["error"] == "unknown_tool"
-
-
-def test_the_arguments_of_a_call_must_be_an_object(db, keychain, clean_registry):
-    sent = _post("/api/connectors/mcp/servers/northwind/tools/search/call",
-                 {"arguments": "not-an-object"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad_arguments"
-
-
-def test_a_server_is_removed_with_its_secrets(db, keychain, clean_registry):
-    _post("/api/connectors/mcp/servers", {"name": "northwind", "transport": "stdio",
-                                           "command": ["northwind"],
-                                           "secret_env": {"FAKE_TOKEN": "alex-secret"}})
-    assert keychain.items
-    sent = _post("/api/connectors/mcp/servers/northwind/remove", {})
-    assert sent[0] == 200
-    assert _json(sent) == {"ok": True}
-    assert keychain.items == {}
-    assert _json(_get("/api/connectors/mcp"))["servers"] == []

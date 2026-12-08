@@ -15,20 +15,54 @@ Two groups of paths live here, and they are not the same thing:
 from __future__ import annotations
 
 import json
+import logging
+from collections.abc import Callable
 from typing import Any
 
+from . import connector_actions as actions
 from . import connector_tokens as tokens
 from . import db
 from . import mcp_hub as hub
 from .routes_connectors import _body, _guarded, _send_json
 from .routing import router
 
+log = logging.getLogger(__name__)
+
+
+def _hub(handler: Any, fn: Callable[..., Any], *args: Any, **kw: Any) -> Any:
+    """Call the hub and answer a clean error when it breaks.
+
+    The hub has its own codes: a ``HubError`` is an ``ActionError``, and the
+    guard of the group turns it into a status of its own. A hub that breaks
+    for another reason — a database that cannot be read, a keychain that is
+    not there — is not a 500 of the server: the answer says that the servers
+    are not available, and the text of the failure stays in the log.
+    """
+    try:
+        return fn(*args, **kw)
+    except actions.ActionError:
+        raise          # the guard of the group answers it with its own code
+    except Exception as e:
+        log.warning("the MCP hub could not answer: %s", e)
+        _send_json(handler, 503, {"ok": False, "error": "unavailable",
+                                   "message": "the MCP servers are not available"})
+        return None
+
 
 @router.get("/api/connectors/mcp")
 @_guarded
 def mcp_list(handler: Any) -> None:
-    hub.ensure_registered()
-    _send_json(handler, 200, {"ok": True, "keychain": tokens.available(), "servers": hub.list_servers()})
+    try:
+        hub.ensure_registered()
+        servers = hub.list_servers()
+    except actions.ActionError:
+        raise
+    except Exception as e:
+        # A list that cannot be read is an empty list: the page of the
+        # Connectors shows nothing, and it is not a 500 of the server.
+        log.warning("the MCP servers could not be listed: %s", e)
+        servers = []
+    _send_json(handler, 200, {"ok": True, "keychain": tokens.available(), "servers": servers})
 
 
 @router.post("/api/connectors/mcp/servers")
@@ -41,8 +75,11 @@ def mcp_save(handler: Any) -> None:
     token = d.get("token")
     if token is not None and not isinstance(token, str):
         raise hub.HubError("bad_token", "token must be a string")
-    view = hub.save_server(str(d.get("name") or ""), str(d.get("transport") or ""), command=d.get("command"),
-                           url=d.get("url"), env=d.get("env"), secret_env=d.get("secret_env"), token=token)
+    view = _hub(handler, hub.save_server, str(d.get("name") or ""), str(d.get("transport") or ""),
+                command=d.get("command"), url=d.get("url"), env=d.get("env"),
+                secret_env=d.get("secret_env"), token=token)
+    if view is None:
+        return
     _send_json(handler, 200, {"ok": True, "server": view})
 
 
@@ -50,21 +87,30 @@ def mcp_save(handler: Any) -> None:
 @_guarded
 def mcp_refresh(handler: Any, name: str) -> None:
     _body(handler)
-    _send_json(handler, 200, {"ok": True, "server": hub.refresh(name)})
+    server = _hub(handler, hub.refresh, name)
+    if server is None:
+        return
+    _send_json(handler, 200, {"ok": True, "server": server})
 
 
 @router.post("/api/connectors/mcp/servers/<name>/permission")
 @_guarded
 def mcp_permission(handler: Any, name: str) -> None:
     d = _body(handler)
-    _send_json(handler, 200, {"ok": True, "server": hub.set_permission(name, str(d.get("permission") or ""))})
+    server = _hub(handler, hub.set_permission, name, str(d.get("permission") or ""))
+    if server is None:
+        return
+    _send_json(handler, 200, {"ok": True, "server": server})
 
 
 @router.post("/api/connectors/mcp/servers/<name>/tools/<tool>/mode")
 @_guarded
 def mcp_tool_mode(handler: Any, name: str, tool: str) -> None:
     d = _body(handler)
-    _send_json(handler, 200, {"ok": True, "server": hub.set_tool_mode(name, tool, str(d.get("mode") or ""))})
+    server = _hub(handler, hub.set_tool_mode, name, tool, str(d.get("mode") or ""))
+    if server is None:
+        return
+    _send_json(handler, 200, {"ok": True, "server": server})
 
 
 @router.post("/api/connectors/mcp/servers/<name>/tools/<tool>/call")
@@ -76,14 +122,25 @@ def mcp_tool_call(handler: Any, name: str, tool: str) -> None:
     args = d.get("arguments") or {}
     if not isinstance(args, dict):
         raise hub.HubError("bad_arguments", "arguments must be an object")
-    _send_json(handler, 200, hub.invoke(name, tool, args))
+    result = _hub(handler, hub.invoke, name, tool, args)
+    if result is None:
+        return
+    _send_json(handler, 200, result)
 
 
 @router.post("/api/connectors/mcp/servers/<name>/remove")
 @_guarded
 def mcp_remove(handler: Any, name: str) -> None:
     _body(handler)
-    hub.remove_server(name)
+    try:
+        hub.remove_server(name)
+    except actions.ActionError:
+        raise
+    except Exception as e:
+        log.warning("the MCP server %s could not be removed: %s", name, e)
+        _send_json(handler, 503, {"ok": False, "error": "unavailable",
+                                   "message": "the server could not be removed"})
+        return
     _send_json(handler, 200, {"ok": True})
 
 
@@ -111,6 +168,10 @@ def mcp_remove(handler: Any, name: str) -> None:
 # * a DELETE takes the first segment of the tail, so ".../name/anything" still
 #   removes the server "name" — and through the hub, so its secrets, its
 #   policies and its pending actions go too.
+#
+# A body that is not an object (a list, a string, null) is no payload at all:
+# the answer is the one of the empty body — a 400 on a create, an "ok" on an
+# update — and never a crash of the server.
 
 
 def _json(obj: Any) -> str:
@@ -118,10 +179,48 @@ def _json(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False, default=str, indent=2)
 
 
+def _payload(handler: Any) -> dict:
+    """The body of a request, as an object.
+
+    A body that is not JSON, or JSON that is not an object, is no payload at
+    all: the answer of a route is decided by what the body carries, never by
+    a crash of the server.
+    """
+    try:
+        data = handler._read_json()
+    except Exception:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _text(value: Any) -> str:
+    """A field of the body as text: a number or a list is not a name."""
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _server(name: str) -> dict | None:
+    """The row of a server — or nothing.
+
+    A database that cannot be read is a server that is not there: the answer
+    is a clean 404, never a 500 of the server.
+    """
+    try:
+        return db.get_mcp_server(name)
+    except Exception as e:
+        log.warning("the MCP server %s could not be read: %s", name, e)
+        return None
+
+
 @router.get("/api/mcp/servers")
 def mcp_servers_list(handler: Any) -> None:
     """GET /api/mcp/servers — the servers the old dashboard lists."""
-    rows = db.list_mcp_servers()
+    try:
+        rows = db.list_mcp_servers()
+    except Exception as e:
+        # A database that cannot be read is an empty list: the page shows
+        # nothing, and it is not a 500 of the server.
+        log.warning("the MCP servers could not be read: %s", e)
+        rows = []
     handler._send(200, json.dumps({"rows": rows}).encode(), "application/json")
 
 
@@ -131,7 +230,7 @@ def mcp_servers_get(handler: Any, rest: str) -> None:
     parts = rest.split("/")
     name = parts[0]
     if len(parts) == 1:
-        s = db.get_mcp_server(name)
+        s = _server(name)
         if not s:
             handler._send(404, b'{"error":"not found"}', "application/json")
             return
@@ -148,12 +247,12 @@ def mcp_servers_get(handler: Any, rest: str) -> None:
 @router.post("/api/mcp/servers")
 def mcp_servers_create(handler: Any) -> None:
     """POST /api/mcp/servers — add (or replace) a server."""
-    try:
-        data = handler._read_json()
-    except Exception:
-        data = {}
-    name = (data.get("name") or "").strip()
-    transport = (data.get("transport") or "stdio").strip()
+    data = _payload(handler)
+    name = _text(data.get("name"))
+    raw_transport = data.get("transport")
+    # A transport that is not text is not a transport: it is refused, like a
+    # transport that is not one of the three of the old chain.
+    transport = "stdio" if raw_transport in (None, "") else _text(raw_transport)
     if not name or transport not in ("stdio", "http", "sse"):
         handler._send(400, b'{"error":"name required, transport in {stdio,http,sse}"}', "application/json")
         return
@@ -178,7 +277,7 @@ def mcp_servers_discover(handler: Any, rest: str) -> None:
         handler._send(404, b"not found")
         return
     name = rest[:-len("/discover")].rstrip("/")
-    s = db.get_mcp_server(name)
+    s = _server(name)
     if not s:
         handler._send(404, b'{"error":"not found"}', "application/json")
         return
@@ -192,10 +291,16 @@ def mcp_servers_discover(handler: Any, rest: str) -> None:
         error = f"discover exception: {type(e).__name__}: {e}"
         tools = None
     if error:
-        db.set_mcp_server_error(name, error)
+        try:
+            db.set_mcp_server_error(name, error)
+        except Exception as e:
+            log.warning("the error of the MCP server %s could not be kept: %s", name, e)
         handler._send(200, json.dumps({"ok": False, "error": error}).encode(), "application/json")
         return
-    db.cache_mcp_tools(name, tools or [])
+    try:
+        db.cache_mcp_tools(name, tools or [])
+    except Exception as e:
+        log.warning("the tools of the MCP server %s could not be kept: %s", name, e)
     handler._send(200, json.dumps({"ok": True, "tools": tools or []}).encode(), "application/json")
 
 
@@ -206,10 +311,7 @@ def mcp_servers_update(handler: Any, rest: str) -> None:
         # The old chain counted the slashes of the whole path: only a path
         # with a single segment after the prefix was taken here.
         name = rest
-        try:
-            payload = handler._read_json()
-        except Exception:
-            payload = {}
+        payload = _payload(handler)
         # The user can decide to trust this server's own read-only
         # annotations; until then every auto tool needs approval.
         if "trust_readonly" in payload:
@@ -221,6 +323,12 @@ def mcp_servers_update(handler: Any, rest: str) -> None:
                               _json({"error": e.code, "message": str(e)}).encode(),
                               "application/json")
                 return
+            except Exception as e:
+                log.warning("the trust of the MCP server %s could not be set: %s", name, e)
+                handler._send(503, _json({"error": "unavailable",
+                                          "message": "the server could not be updated"}).encode(),
+                              "application/json")
+                return
         command = payload.get("command") or []
         if isinstance(command, str):
             command = command.split()
@@ -228,14 +336,26 @@ def mcp_servers_update(handler: Any, rest: str) -> None:
         # carries one: a trust-only update must not wipe the command, url or
         # env (2026-10-23).
         if any(k in payload for k in ("command", "url", "env", "transport")):
-            db.upsert_mcp_server(name, payload.get("transport", "stdio"),
-                                 command=command, url=payload.get("url"),
-                                 env=payload.get("env"))
+            transport = payload.get("transport", "stdio")
+            if not isinstance(transport, str):
+                transport = "stdio"
+            try:
+                db.upsert_mcp_server(name, transport, command=command, url=payload.get("url"),
+                                     env=payload.get("env"))
+            except Exception as e:
+                log.warning("the MCP server %s could not be saved: %s", name, e)
+                handler._send(400, b'{"error":"the server could not be saved"}', "application/json")
+                return
         handler._send(200, b'{"ok":true}', "application/json")
         return
     # The rest of the tails fell through to a branch of the old chain that
     # deleted the row with that whole name.
-    ok = db.delete_mcp_server(rest)
+    try:
+        ok = db.delete_mcp_server(rest)
+    except Exception as e:
+        log.warning("the MCP server %s could not be removed: %s", rest, e)
+        handler._send(503, b'{"error":"unavailable"}', "application/json")
+        return
     if not ok:
         handler._send(404, b'{"error":"not found"}', "application/json")
         return
@@ -258,5 +378,11 @@ def mcp_servers_delete(handler: Any, rest: str) -> None:
         if e.status == 404:
             handler._send(404, b'{"error":"not found"}', "application/json")
             return
-        raise
+        handler._send(e.status, _json({"error": e.code, "message": str(e)}).encode(),
+                      "application/json")
+        return
+    except Exception as e:
+        log.warning("the MCP server %s could not be removed: %s", name, e)
+        handler._send(503, b'{"error":"unavailable"}', "application/json")
+        return
     handler._send(200, b'{"ok":true}', "application/json")
