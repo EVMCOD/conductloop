@@ -13,10 +13,21 @@ still open), so this module carries its own guard instead of relying on them:
 
 Confirming a queued write additionally needs the payload hash shown on the
 confirmation card, so a stale or tampered request cannot run another payload.
+
+No answer of the group is a 500 of the server:
+
+* a body that is not an object, an id that is not an id and a name that is
+  not a name are the 400 and the 404 of their own;
+* a local database that cannot be read is an empty list, not a failure of
+  the server — the page shows what it can and keeps working;
+* a failure nobody expected (a keychain that broke, a provider that
+  answered with nonsense) stays in the log: the client gets a clean answer
+  and the traceback of the server never leaves the machine.
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from collections.abc import Callable
@@ -30,6 +41,8 @@ from . import connector_store as store
 from . import connector_tokens as tokens
 from .routing import router
 
+log = logging.getLogger(__name__)
+
 _WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 PAGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
             "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; "
@@ -37,6 +50,8 @@ PAGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 's
 MAX_BODY = 128 * 1024
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 _CLIENT_ID_RE = re.compile(r"^[\x21-\x7e]{1,256}$")
+# The largest integer SQLite holds: an action id above it cannot be a row.
+_MAX_ACTION_ID = 2 ** 63 - 1
 
 
 def _send_json(handler: Any, status: int, obj: dict) -> None:
@@ -88,6 +103,16 @@ def _guarded(fn: Callable) -> Callable:
             _err(handler, 503, "keychain_unavailable", str(e))
         except registry.RegistryError as e:
             _err(handler, 400, "bad_request", str(e))
+        except (BrokenPipeError, ConnectionResetError):
+            raise          # the client went away: there is nobody to answer
+        except Exception as e:
+            # A failure nobody expected is not a 500 of the server: the reason
+            # stays in the log (with its traceback) and the client gets a
+            # clean answer. A page of the dashboard asks these answers on
+            # every visit, and a traceback in one of them is a broken page.
+            log.warning("the connector route %s failed: %s: %s",
+                        getattr(handler, "path", "?"), type(e).__name__, e, exc_info=True)
+            _err(handler, 503, "unavailable", "the connectors could not answer")
     wrapper.__name__ = fn.__name__
     wrapper.__doc__ = fn.__doc__
     return wrapper
@@ -117,8 +142,30 @@ def _spec(connector_id: str) -> registry.ConnectorSpec:
     return spec
 
 
+def _action_id(raw: str) -> int:
+    """The id of a pending action — or a clean 404.
+
+    A path segment carries whatever the client sends: a number too big for
+    the database, a digit of another alphabet, a superscript. The action of
+    an id that cannot exist is a 404, never an overflow of SQLite.
+    """
+    if not raw.isdigit() or not raw.isascii():
+        raise actions.ActionError("unknown_action_id", raw, 404)
+    value = int(raw)
+    if value > _MAX_ACTION_ID:
+        raise actions.ActionError("unknown_action_id", raw, 404)
+    return value
+
+
 def connector_view(spec: registry.ConnectorSpec) -> dict[str, Any]:
-    acc = store.get_account(spec.id)
+    try:
+        acc = store.get_account(spec.id)
+    except Exception as e:
+        # A local database that cannot be read is a card that says nothing is
+        # connected: the page shows what it can, and it is not a 500.
+        log.warning("the account of %s could not be read: %s", spec.id, e)
+        acc = {"status": "disconnected", "permission": "read", "granted_scopes": [],
+               "account_label": None, "client_id": None, "last_error": None, "connected_at": None}
     # The credential's expiry, so the card can tell the truth instead of
     # failing later. "Connect once" is only true for a personal token; an
     # OAuth credential has a date, and the user should see it.
@@ -161,9 +208,21 @@ def connectors_list(handler: Any) -> None:
         legacy = len(db.list_connections())
     except Exception:
         legacy = 0
+    try:
+        cards = [connector_view(s) for s in registry.all_specs() if s.auth != "mcp"]
+    except Exception as e:
+        # A list that cannot be read is an empty list: the page shows nothing
+        # and it is not a 500 of the server.
+        log.warning("the connectors could not be listed: %s", e)
+        cards = []
+    try:
+        pending = len(actions.list_actions("pending"))
+    except Exception as e:
+        log.warning("the pending actions could not be listed: %s", e)
+        pending = 0
     _send_json(handler, 200, {"ok": True, "keychain": tokens.available(),
-                              "connectors": [connector_view(s) for s in registry.all_specs() if s.auth != "mcp"],
-                              "pending": len(actions.list_actions("pending")),
+                              "connectors": cards,
+                              "pending": pending,
                               "legacy_token_connections": legacy})
 
 
@@ -290,25 +349,28 @@ def connector_actions_list(handler: Any) -> None:
     status = (qs.get("status") or ["pending"])[0]
     if status not in ("pending", "done", "failed", "rejected", "expired", "all"):
         raise actions.ActionError("bad_status", status)
-    _send_json(handler, 200, {"ok": True, "actions": actions.list_actions(None if status == "all" else status)})
+    try:
+        rows = actions.list_actions(None if status == "all" else status)
+    except Exception as e:
+        # A list that cannot be read is an empty list: the panel of the
+        # pending writes shows nothing, and it is not a 500 of the server.
+        log.warning("the actions could not be listed: %s", e)
+        rows = []
+    _send_json(handler, 200, {"ok": True, "actions": rows})
 
 
 @router.post("/api/connectors/actions/<action_id>/confirm")
 @_guarded
 def connector_action_confirm(handler: Any, action_id: str) -> None:
     data = _body(handler)
-    if not action_id.isdigit():
-        raise actions.ActionError("unknown_action_id", action_id, 404)
-    _send_json(handler, 200, actions.confirm(int(action_id), str(data.get("payload_hash") or "")))
+    _send_json(handler, 200, actions.confirm(_action_id(action_id), str(data.get("payload_hash") or "")))
 
 
 @router.post("/api/connectors/actions/<action_id>/reject")
 @_guarded
 def connector_action_reject(handler: Any, action_id: str) -> None:
     _body(handler)
-    if not action_id.isdigit():
-        raise actions.ActionError("unknown_action_id", action_id, 404)
-    _send_json(handler, 200, actions.reject(int(action_id)))
+    _send_json(handler, 200, actions.reject(_action_id(action_id)))
 
 
 @router.get("/api/connectors/expiring")
@@ -330,7 +392,33 @@ def connector_audit(handler: Any) -> None:
         limit = int((qs.get("limit") or ["100"])[0])
     except ValueError:
         limit = 100
-    _send_json(handler, 200, {"ok": True, "events": store.list_audit(limit)})
+    try:
+        events = store.list_audit(limit)
+    except Exception as e:
+        # The audit that cannot be read is an empty audit: the page shows
+        # nothing, and it is not a 500 of the server.
+        log.warning("the audit could not be read: %s", e)
+        events = []
+    _send_json(handler, 200, {"ok": True, "events": events})
+
+
+# ── the methods the group does not serve ──────────────────────────────────
+
+@router.put("/api/connectors")
+@router.put("/api/connectors/<rest...>")
+@router.patch("/api/connectors")
+@router.patch("/api/connectors/<rest...>")
+@router.delete("/api/connectors")
+@router.delete("/api/connectors/<rest...>")
+@_guarded
+def connector_no_such_method(handler: Any, rest: str = "") -> None:
+    """The group is configured, not replaced: a PUT, a PATCH or a DELETE on
+    its paths is a path that does not exist.
+
+    The answer is a clean 404 in JSON, like every other answer of the group,
+    instead of the plain text of the generic 404 of the server.
+    """
+    _err(handler, 404, "not_found", "there is no such path")
 
 
 # Native connectors (Google, Slack, Notion, Microsoft…): each one registers itself

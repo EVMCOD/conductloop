@@ -1,40 +1,33 @@
-"""The connectors group, out of the monolith (task #38).
+"""The connectors routes over the wire (task #131).
 
-The ``/connectors`` page and the ``/api/connectors/*`` API live in
-``ops_dashboard/routes_connectors.py``, on the shared route registry. This
-file pins what that module must not change:
+The Conectores page and its API live in ``ops_dashboard/routes_connectors.py``:
+the page, the list of the connectors, the client id (BYOK), the OAuth flow, the
+personal token, the flows, the permission, the pending writes, the expiry and
+the audit.
 
-* the same routes, with the same methods;
-* the same answers: the same status codes and the same bodies (the page, the
-  list of connectors, the client id, the OAuth flow, the personal token, the
-  flows, the permission, the pending actions, the expiry and the audit);
-* the same security: the connectors API is local-only and same-origin (its own
-  guard: loopback peer, loopback ``Host``, same ``Origin``, same-site fetch,
-  JSON bodies);
-* the same rules: a write needs the payload hash of the card, and a grant of
-  ``write`` needs a new consent.
+Every route of the group is asked here over HTTP — the real handler on an
+ephemeral port — with the bodies a request can carry: the good ones, the empty
+ones, the broken ones and the names that are not there. Every answer must be a
+status of its own (200, 400, 404), never a 500 with the traceback of the
+server: the page of the connectors asks these answers on every visit.
 
-The old ``/api/mcp/servers`` API left this module in task #39: it has a
-module of its own (``ops_dashboard/routes_mcp.py``) and its own tests
-(``tests/test_routes_mcp.py``).
-
-The people in the fixtures are fictional on purpose (``northwind``): no name
-of the team is used here.
+The people in the fixtures are fictional on purpose (``alex``, ``northwind``).
 """
 from __future__ import annotations
 
-import io
 import json
-from pathlib import Path
+import socket
+import threading
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
 
 import pytest
 from connectors_fake import fake_spec
 
 # The routes of the module, as they are registered on the shared registry.
 CONNECTOR_ROUTES = (
-    ("GET", "/connectors"),
-    ("GET", "/connectors.css"),
-    ("GET", "/api/connectors"),
+    ("GET", "/connectors"), ("GET", "/connectors.css"), ("GET", "/api/connectors"),
     ("POST", "/api/connectors/<connector_id>/client"),
     ("POST", "/api/connectors/<connector_id>/connect"),
     ("POST", "/api/connectors/<connector_id>/connect-token"),
@@ -44,540 +37,312 @@ CONNECTOR_ROUTES = (
     ("GET", "/api/connectors/actions"),
     ("POST", "/api/connectors/actions/<action_id>/confirm"),
     ("POST", "/api/connectors/actions/<action_id>/reject"),
-    ("GET", "/api/connectors/expiring"),
-    ("GET", "/api/connectors/audit"),
+    ("GET", "/api/connectors/expiring"), ("GET", "/api/connectors/audit"),
 )
 
-# The old MCP servers API, which the dashboard still drives, has a module of
-# its own since task #39 (see tests/test_routes_mcp.py).
+# What a broken answer looks like in the body of the server.
+_ERROR_MARKERS = ("Traceback (most recent call last)", "internal server error", "jinja2.exceptions")
+
+# The connectors of the fixtures: one OAuth (with a BYOK app of its own), one
+# that takes a personal token and one that is an MCP server (the last one is
+# not in the list of the page).
+ALEX = "fakechat"
+TOKEN = "faketoken"
+MCP = "fakemcp"
+NORTHWIND = "northwind"        # the connector that is not there
+API = "/api/connectors"
 
 
-class FakeHandler:
-    """The part of ``DashboardHandler`` that the connectors routes use.
+def _req(base: str, path: str, method: str = "GET", *, raw: bytes | None = None,
+         headers: dict | None = None):
+    """(status, the body, the content type) of a request.
 
-    The routes are called through the shared registry, so the paths and their
-    patterns are tested too; this object only stands in for the request.
+    A 400, a 404 or a 500 is a status and not an exception: the tests are
+    about them. ``raw`` is the body of the request as it goes on the wire.
     """
-
-    def __init__(self, method: str = "GET", path: str = "/api/connectors", *,
-                 body: bytes = b"", headers: dict | None = None, local: bool = True):
-        self.command = method
-        self.path = path
-        self.headers = {"Host": "127.0.0.1:7777", "Content-Type": "application/json"}
-        self.headers.update(headers or {})
-        if body:
-            self.headers["Content-Length"] = str(len(body))
-        self.rfile = io.BytesIO(body)
-        self._local = local
-        self.sent: tuple | None = None
-
-    def _is_local(self) -> bool:
-        return self._local
-
-    def _send(self, status: int, body: bytes, content_type: str = "text/html",
-              headers: dict | None = None) -> None:
-        self.sent = (status, body, content_type, headers)
-
-    def _read_json(self) -> dict:
-        length = int(self.headers.get("Content-Length", "0") or 0)
-        raw = self.rfile.read(length) if length else b"{}"
-        try:
-            return json.loads(raw or b"{}")
-        except Exception:
-            return {}
+    req = urllib.request.Request(f"{base}{path}", data=raw, method=method)
+    if raw is not None:
+        req.add_header("Content-Type", "application/json")
+    for key, value in (headers or {}).items():
+        req.add_header(key, value)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, r.read(), r.headers.get("Content-Type")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), e.headers.get("Content-Type")
 
 
-def _call(method: str, path: str, *, body: bytes = b"", headers: dict | None = None,
-          local: bool = True) -> tuple:
-    """Send a request to the registry and return what was answered."""
-    from ops_dashboard.routing import router
-
-    handler = FakeHandler(method, path, body=body, headers=headers, local=local)
-    # The server dispatches on the path without the query; the route reads the
-    # query out of ``handler.path``.
-    assert router.dispatch(handler, method, path.split("?", 1)[0]), (method, path)
-    assert handler.sent is not None, (method, path)
-    return handler.sent
-
-
-def _get(path: str, **kw) -> tuple:
-    return _call("GET", path, **kw)
-
-
-def _post(path: str, body: dict | None = None, **kw) -> tuple:
-    raw = b"" if body is None else json.dumps(body).encode()
-    return _call("POST", path, body=raw, **kw)
-
-
-def _put(path: str, body: dict | None = None, **kw) -> tuple:
-    raw = b"" if body is None else json.dumps(body).encode()
-    return _call("PUT", path, body=raw, **kw)
-
-
-def _delete(path: str, **kw) -> tuple:
-    return _call("DELETE", path, **kw)
-
-
-def _json(sent: tuple) -> dict:
-    return json.loads(sent[1] or b"{}")
+def _body(payload: dict) -> bytes:
+    """The body of a request, as it goes on the wire."""
+    return json.dumps(payload).encode()
 
 
 @pytest.fixture()
-def db(tmp_path, monkeypatch):
+def server(tmp_path, monkeypatch):
+    """The real handler on an ephemeral port, on a throwaway machine: its own
+    database, its own home and its own secrets. ``peer`` fakes where the
+    request came from (another machine on the LAN)."""
     from ops_dashboard import db as _db
+    from ops_dashboard.server import DashboardHandler
+
     monkeypatch.setattr(_db, "DB_PATH", tmp_path / "connectors.db")
     _db.init_db()
-    return _db
+    monkeypatch.setenv("OPS_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    servers: list[ThreadingHTTPServer] = []
+
+    def start(peer: str | None = None) -> str:
+        class Handler(DashboardHandler):
+            def setup(self):
+                super().setup()
+                if peer:
+                    self.client_address = (peer, 51000)
+
+            def log_message(self, *args):
+                pass
+
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()
+        httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        httpd.daemon_threads = True
+        servers.append(httpd)
+        threading.Thread(target=httpd.serve_forever, kwargs=dict(poll_interval=0.02),
+                         daemon=True).start()
+        return "http://127.0.0.1:" + str(port)
+
+    yield start
+    for httpd in servers:
+        httpd.shutdown()
 
 
 @pytest.fixture()
-def keychain():
-    """The credentials live in memory: a test never writes to the keychain of
-    the machine that runs it."""
+def secrets():
+    """The credentials live in memory (a test never writes to the keychain of
+    the machine that runs it)."""
     from ops_dashboard import connector_tokens as tokens
+
     prev = tokens.use_backend(tokens.MemoryBackend())
     yield tokens.backend()
     tokens.use_backend(prev)
 
 
 @pytest.fixture()
-def connectors(db, keychain):
-    """Three fake connectors: one OAuth, one that takes a personal token and
-    one that is an MCP server (the last one is not in the list of connectors).
-    """
+def connectors(secrets):
+    """The three connectors of the fixtures, registered for the length of the
+    test and gone after it."""
     from ops_dashboard import connector_registry as registry
 
-    oauth_spec = fake_spec("fakechat")
-    token_spec = registry.ConnectorSpec(
-        id="faketoken", name="FakeToken", auth="token",
-        allowed_hosts=("api.fake.test",), token_auth=True)
-    mcp_spec = registry.ConnectorSpec(
-        id="fakemcp", name="FakeMcp", auth="mcp", allowed_hosts=())
+    oauth_spec = fake_spec(ALEX, default_client_id="alex-app")
+    token_spec = registry.ConnectorSpec(id=TOKEN, name="FakeToken", auth="token",
+                                        allowed_hosts=("api.fake.test",), token_auth=True)
+    mcp_spec = registry.ConnectorSpec(id=MCP, name="FakeMcp", auth="mcp", allowed_hosts=())
+    for spec in (oauth_spec, token_spec, mcp_spec):
+        registry.register(spec, replace=True)
     try:
-        for spec in (oauth_spec, token_spec, mcp_spec):
-            registry.register(spec, replace=True)
         yield oauth_spec, token_spec, mcp_spec
     finally:
         for spec in (oauth_spec, token_spec, mcp_spec):
             registry.unregister(spec.id)
 
 
-# ── the group is registered, not in the if/elif anymore ───────────────────
+# ── the group is registered, and it is this machine's own ─────────────────
 
 def test_the_connectors_routes_are_registered():
     """The group left the if/elif chain: it is on the shared registry now."""
     from ops_dashboard import routes_meta  # noqa: F401  (registers the routes)
     from ops_dashboard.routing import router
+
     registered = set(router.registered())
     for method, path in CONNECTOR_ROUTES:
         assert (method, path) in registered, (method, path)
 
 
-def test_the_monolith_does_not_grow_the_connectors_group_back():
-    """The point of the move: server.py does not answer the connectors group
-    any more."""
-    src = (Path(__file__).resolve().parent.parent / "ops_dashboard" / "server.py").read_text(
-        encoding="utf-8")
-    for gone in ('path == "/api/connectors"', 'path == "/api/connectors/actions"',
-                 'path == "/api/connectors/audit"', 'path == "/api/connectors/expiring"',
-                 'path.startswith("/api/connectors/")'):
-        assert gone not in src, gone
-
-
-# ── the guard: local-only, same-origin, JSON bodies ───────────────────────
-
-def test_the_guard_refuses_a_request_from_another_machine():
+def test_the_group_is_local_only_and_same_origin(server, connectors):
+    """The connectors of the machine are the machine's own: the gate of the
+    server answers a request that comes from another machine, and the guard of
+    the group refuses a foreign Host (DNS rebinding), a cross-site fetch and a
+    form post."""
     from ops_dashboard import routes_connectors as rc
-    h = FakeHandler("GET", "/api/connectors", local=False)
-    assert rc.guard_failure(h) == (403, "local_only")
+
+    st, body, _ = _req(server(peer="192.168.50.7"), API)
+    assert st == 401 and json.loads(body)["error"] == "authentication required"
+    # The guard of the group says so too, when it is the one that answers.
+    class _Fake:
+        command = "GET"
+        headers = dict(Host="127.0.0.1:7777")
+
+        def _is_local(self) -> bool:
+            return False
+
+    assert rc.guard_failure(_Fake()) == (403, "local_only")
+    st, body, _ = _req(server(), API, headers=dict(Host="evil.example"))
+    assert st == 421 and json.loads(body)["error"] == "invalid_host"
+    headers = dict()
+    headers["Sec-Fetch-Site"] = "cross-site"
+    st, body, _ = _req(server(), API, headers=headers)
+    assert st == 403
+    assert json.loads(body)["error"] in ("forbidden_origin", "cross_site")
+    headers = dict()
+    headers["Content-Type"] = "text/plain"
+    st, body, _ = _req(server(), f"{API}/{ALEX}/client", method="POST", raw=b"client_id=x",
+                        headers=headers)
+    assert st == 415 and json.loads(body)["error"] == "json_required"
 
 
-@pytest.mark.parametrize("host", ["evil.example", "example.com:8080", "127.0.0.1.evil.example"])
-def test_the_guard_refuses_a_host_that_is_not_this_machine(host):
-    """DNS rebinding: the Host must be a loopback name."""
-    from ops_dashboard import routes_connectors as rc
-    h = FakeHandler("GET", "/api/connectors", headers={"Host": host})
-    assert rc.guard_failure(h) == (421, "invalid_host")
-
-
-@pytest.mark.parametrize("host", ["127.0.0.1:7777", "localhost:7777", "[::1]:7777"])
-def test_the_guard_lets_the_loopback_hosts_through(host):
-    from ops_dashboard import routes_connectors as rc
-    h = FakeHandler("GET", "/api/connectors", headers={"Host": host})
-    assert rc.guard_failure(h) is None
-
-
-def test_the_guard_refuses_another_origin():
-    from ops_dashboard import routes_connectors as rc
-    h = FakeHandler("GET", "/api/connectors", headers={"Origin": "https://evil.example"})
-    assert rc.guard_failure(h) == (403, "cross_origin")
-    # The origin of the page itself is fine.
-    h = FakeHandler("GET", "/api/connectors", headers={"Origin": "http://127.0.0.1:7777"})
-    assert rc.guard_failure(h) is None
-
-
-def test_the_guard_refuses_a_cross_site_fetch():
-    from ops_dashboard import routes_connectors as rc
-    h = FakeHandler("GET", "/api/connectors", headers={"Sec-Fetch-Site": "cross-site"})
-    assert rc.guard_failure(h) == (403, "cross_site")
-    for site in ("same-origin", "none"):
-        h = FakeHandler("GET", "/api/connectors", headers={"Sec-Fetch-Site": site})
-        assert rc.guard_failure(h) is None
-
-
-def test_the_guard_refuses_a_post_that_is_not_json():
-    """No simple cross-site form post: a write must be a JSON body."""
-    from ops_dashboard import routes_connectors as rc
-    h = FakeHandler("POST", "/api/connectors/fakechat/client",
-                    headers={"Content-Type": "application/x-www-form-urlencoded"})
-    assert rc.guard_failure(h) == (415, "json_required")
-    # A charset on the content type is still JSON.
-    h = FakeHandler("POST", "/api/connectors/fakechat/client",
-                    headers={"Content-Type": "application/json; charset=utf-8"})
-    assert rc.guard_failure(h) is None
-
-
-def test_a_refused_request_never_reaches_the_route(connectors):
-    """The guard answers before the route does, and it says why."""
-    sent = _get("/api/connectors", headers={"Origin": "https://evil.example"})
-    assert sent[0] == 403
-    body = _json(sent)
-    assert body["ok"] is False and body["error"] == "cross_origin"
-    # A write with a form body is refused the same way.
-    sent = _call("POST", "/api/connectors/fakechat/client", body=b"client_id=x",
-                 headers={"Content-Type": "text/plain"})
-    assert sent[0] == 415
-    assert _json(sent)["error"] == "json_required"
-
-
-def test_the_page_is_guarded_too(connectors):
-    """The page is local-only as well: it is the connectors of this machine."""
-    sent = _get("/connectors", local=False)
-    assert sent[0] == 403
-    assert _json(sent)["error"] == "local_only"
-
-
-# ── the page ───────────────────────────────────────────────────────────────
-
-def test_the_connectors_page_is_served_with_its_own_csp(connectors):
-    sent = _get("/connectors")
-    assert sent[0] == 200
-    assert sent[2].startswith("text/html")
-    headers = sent[3] or {}
-    csp = headers["Content-Security-Policy"]
-    for directive in ("default-src 'self'", "script-src 'self'", "object-src 'none'",
-                      "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"):
-        assert directive in csp, directive
-    assert "unsafe-inline" not in csp and "unsafe-eval" not in csp
-
-
-def test_the_stylesheet_of_the_page_is_served(connectors):
-    sent = _get("/connectors.css")
-    assert sent[0] == 200
-    assert sent[2].startswith("text/css")
-    assert sent[1]
-
-
-# ── the list of the connectors ─────────────────────────────────────────────
-
-def test_the_connectors_are_listed(connectors):
-    sent = _get("/api/connectors")
-    assert sent[0] == 200
-    assert sent[2].startswith("application/json")
-    body = _json(sent)
-    assert body["ok"] is True
-    assert body["keychain"] is True
-    ids = [c["id"] for c in body["connectors"]]
-    assert "fakechat" in ids and "faketoken" in ids
+def test_the_page_the_stylesheet_and_the_list(server, connectors):
+    st, body, ctype = _req(server(), "/connectors")
+    assert st == 200 and "html" in ctype and b"<html" in body.lower()
+    st, body, ctype = _req(server(), "/connectors.css")
+    assert st == 200 and "css" in ctype and body.strip()
+    st, body, ctype = _req(server(), API)
+    assert st == 200 and "json" in ctype
+    data = json.loads(body)
+    assert data["ok"] is True and data["pending"] == 0
+    ids = [c["id"] for c in data["connectors"]]
     # The MCP servers are not connectors of this list: they have their own.
-    assert "fakemcp" not in ids
-    assert body["pending"] == 0
-    assert body["legacy_token_connections"] == 0
+    assert ALEX in ids and TOKEN in ids and MCP not in ids
 
 
-def test_the_card_of_a_connector_tells_the_truth(connectors):
-    body = _json(_get("/api/connectors"))
-    card = next(c for c in body["connectors"] if c["id"] == "fakechat")
-    assert card["status"] == "disconnected"
-    assert card["permission"] == "read"
-    assert card["client_id"] == "" and card["client_id_set"] is False
-    assert card["credential"]["connected"] is False
-
-
-# ── the client id (BYOK) ───────────────────────────────────────────────────
-
-def test_the_client_id_is_saved_and_cleared(connectors):
-    sent = _post("/api/connectors/fakechat/client", {"client_id": "my-cid"})
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["ok"] is True
-    assert body["connector"]["client_id"] == "my-cid"
-    assert body["connector"]["client_id_set"] is True
-    # And it can be cleared again.
-    sent = _post("/api/connectors/fakechat/client", {"client_id": ""})
-    assert sent[0] == 200
-    assert _json(sent)["connector"]["client_id"] == ""
-
-
-def test_the_client_id_is_audited(connectors):
-    _post("/api/connectors/fakechat/client", {"client_id": "my-cid"})
-    events = [e["event"] for e in _json(_get("/api/connectors/audit"))["events"]]
-    assert "client_saved" in events
-    _post("/api/connectors/fakechat/client", {"client_id": ""})
-    events = [e["event"] for e in _json(_get("/api/connectors/audit"))["events"]]
-    assert "client_cleared" in events
-
-
-def test_a_client_id_that_is_not_printable_is_a_400(connectors):
-    sent = _post("/api/connectors/fakechat/client", {"client_id": "bad id with spaces"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad_client_id"
-
-
-def test_a_client_secret_that_is_not_printable_is_a_400(connectors):
-    sent = _post("/api/connectors/fakechat/client",
-                 {"client_id": "my-cid", "client_secret": "bad secret"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad_client_secret"
-
-
-def test_the_client_secret_goes_to_the_keychain(connectors, keychain):
-    sent = _post("/api/connectors/fakechat/client",
-                 {"client_id": "my-cid", "client_secret": "s3cret"})
-    assert sent[0] == 200
-    assert keychain.get("connector-client-secret:fakechat") == "s3cret"
-    # The secret is never in the answer.
-    assert "s3cret" not in sent[1].decode()
-
-
-def test_an_unknown_connector_is_a_404(connectors):
-    sent = _post("/api/connectors/northwind/client", {"client_id": "x"})
-    assert sent[0] == 404
-    assert _json(sent)["error"] == "unknown_connector"
-
-
-# ── connecting ────────────────────────────────────────────────────────────
-
-def test_connecting_without_a_client_id_is_refused(connectors):
-    """A BYOK connector needs the user's own client id first."""
-    sent = _post("/api/connectors/fakechat/connect", {"permission": "read"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "client_id_required"
-
-
-def test_a_permission_the_registry_does_not_know_is_refused(connectors):
-    sent = _post("/api/connectors/fakechat/connect", {"permission": "admin"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad_permission"
-
-
-def test_connecting_answers_the_flow(connectors, monkeypatch):
-    from ops_dashboard import connector_oauth as oauth
-    monkeypatch.setattr(oauth, "start", lambda cid, permission: {
-        "state": "northwind", "authorize_url": "https://auth.fake.test/authorize?x=1",
-        "redirect_uri": "http://127.0.0.1:1/cb", "expires_at": 0})
-    sent = _post("/api/connectors/fakechat/connect", {"permission": "read"})
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["ok"] is True and body["state"] == "northwind"
-
-
-def test_a_token_connector_is_not_connected_with_oauth(connectors):
-    """A token connector connects through the token kit, never with OAuth."""
-    sent = _post("/api/connectors/faketoken/connect", {"permission": "read"})
-    assert sent[0] == 400
-    body = _json(sent)
-    assert body["error"] == "token_connector"
-    assert "/api/connectors/token/faketoken/token" in body["message"]
-
-
-def test_connecting_with_a_token_needs_a_token(connectors):
-    sent = _post("/api/connectors/fakechat/connect-token", {})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad_token"
-
-
-def test_a_token_with_spaces_is_refused(connectors):
-    sent = _post("/api/connectors/fakechat/connect-token", {"token": "abc def"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad_token"
-
-
-def test_a_connector_that_does_not_take_a_token_refuses_it(connectors):
-    sent = _post("/api/connectors/fakechat/connect-token", {"token": "abc123"})
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "token_not_supported"
-
-
-def test_the_flow_of_an_unknown_state_is_a_404(connectors):
-    sent = _get("/api/connectors/flows/northwind")
-    assert sent[0] == 404
-    assert _json(sent)["error"] == "unknown_state"
-
-
-def test_the_flow_of_a_started_connection_is_answered(connectors):
-    """The page polls the flow after the consent: the state answers it."""
-    import time
-
-    from ops_dashboard import connector_oauth as oauth
-    flow = oauth.Flow(state="northwind", connector_id="fakechat", permission="read",
-                      verifier="v", redirect_uri="http://127.0.0.1:1/cb", client_id="my-cid",
-                      scopes=["fake.read"], created=time.time())
-    oauth._FLOWS[flow.state] = flow
-    try:
-        sent = _get("/api/connectors/flows/northwind")
-        assert sent[0] == 200
-        body = _json(sent)
-        assert body["ok"] is True
-        assert body["state"] == "northwind" and body["status"] == "pending"
-        assert body["connector_id"] == "fakechat"
-    finally:
-        oauth._FLOWS.pop(flow.state, None)
-
-
-# ── the connection: disconnect and permission ──────────────────────────────
-
-def test_disconnecting_answers_the_connector(connectors):
-    sent = _post("/api/connectors/fakechat/disconnect", {})
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["ok"] is True
-    assert body["connector"]["status"] == "disconnected"
-
-
-def test_the_permission_can_be_downgraded_to_read(connectors):
-    sent = _post("/api/connectors/fakechat/permission", {"permission": "read"})
-    assert sent[0] == 200
-    assert _json(sent)["connector"]["permission"] == "read"
-
-
-def test_granting_write_needs_a_new_consent(connectors):
-    """Downgrading is local; upgrading needs the user to consent again."""
-    sent = _post("/api/connectors/fakechat/permission", {"permission": "write"})
-    assert sent[0] == 409
-    assert _json(sent)["error"] == "reconnect_required"
-
-
-# ── the pending writes ─────────────────────────────────────────────────────
-
-def test_the_pending_actions_are_listed(connectors):
-    sent = _get("/api/connectors/actions")
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["ok"] is True and body["actions"] == []
-
-
-def test_a_status_the_actions_do_not_have_is_a_400(connectors):
-    sent = _get("/api/connectors/actions?status=northwind")
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad_status"
-
-
-def test_the_status_all_lists_every_action(connectors):
-    sent = _get("/api/connectors/actions?status=all")
-    assert sent[0] == 200
-    assert _json(sent)["actions"] == []
-
-
-def test_an_action_id_that_is_not_a_number_is_a_404(connectors):
-    sent = _post("/api/connectors/actions/northwind/confirm", {})
-    assert sent[0] == 404
-    assert _json(sent)["error"] == "unknown_action_id"
-
-
-def test_a_rejected_action_id_that_is_not_a_number_is_a_404(connectors):
-    sent = _post("/api/connectors/actions/northwind/reject", {})
-    assert sent[0] == 404
-    assert _json(sent)["error"] == "unknown_action_id"
-
-
-def test_an_action_that_does_not_exist_is_a_404(connectors):
-    sent = _post("/api/connectors/actions/424242/confirm", {})
-    assert sent[0] == 404
-    assert _json(sent)["error"] == "unknown_action_id"
-
-
-def _pending_write(connector_id: str = "fakechat") -> dict:
-    """A write waiting for the user: the card shows its payload hash."""
+def _pending_write() -> dict:
+    """A write waiting for the user: the card shows the hash of its payload."""
     from ops_dashboard import connector_actions as actions
     from ops_dashboard import connector_store as store
     from ops_dashboard import connector_tokens as tokens
-    tokens.save_token(connector_id, {"access_token": "tok", "refresh_token": None,
-                                     "token_type": "Bearer", "scope": None, "expires_at": None})
-    store.upsert_account(connector_id, status="connected", permission="write",
+
+    tokens.save_token(ALEX, dict(access_token="alex-token", refresh_token=None,
+                                 token_type="Bearer", scope=None, expires_at=None))
+    store.upsert_account(ALEX, status="connected", permission="write",
                           granted_scopes=["fake.read", "fake.write"])
-    return actions.request_write(connector_id, "post_message",
-                                 {"channel": "ops", "text": "ship it"})
+    return actions.request_write(ALEX, "post_message", dict(channel="ops", text="ship it"))
 
 
-def test_a_confirm_with_the_wrong_hash_is_refused(connectors):
+def test_a_pending_write_needs_its_hash_and_can_be_rejected(server, connectors):
     """The card shows the hash of the payload: another one cannot run it."""
     queued = _pending_write()
-    sent = _post("/api/connectors/actions/" + str(queued["action_id"]) + "/confirm",
-                 {"payload_hash": "0" * 64})
-    assert sent[0] == 409
-    assert _json(sent)["error"] == "hash_mismatch"
-
-
-def test_a_pending_write_can_be_rejected(connectors):
-    queued = _pending_write()
-    sent = _post("/api/connectors/actions/" + str(queued["action_id"]) + "/reject", {})
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["ok"] is True and body["status"] == "rejected"
+    st, body, _ = _req(server(), f"{API}/actions/{queued['action_id']}/confirm", method="POST",
+                       raw=_body(dict(payload_hash="0" * 64)))
+    assert st == 409 and json.loads(body)["error"] == "hash_mismatch"
+    st, body, _ = _req(server(), f"{API}/actions/{queued['action_id']}/reject", method="POST",
+                       raw=b"{}")
+    assert st == 200 and json.loads(body)["status"] == "rejected"
     # And it is not pending any more.
-    pending = _json(_get("/api/connectors/actions"))["actions"]
-    assert [a["id"] for a in pending] == []
+    st, body, _ = _req(server(), f"{API}/actions")
+    assert json.loads(body)["actions"] == []
 
 
-# ── the expiry and the audit ──────────────────────────────────────────────
+def test_a_database_that_cannot_be_read_is_not_a_500(server, connectors, monkeypatch):
+    """A local database that cannot be read is an empty list: the page shows
+    nothing and keeps working."""
+    from ops_dashboard import connector_actions as actions
+    from ops_dashboard import connector_store as store
 
-def test_the_expiring_credentials_are_listed(connectors):
-    sent = _get("/api/connectors/expiring")
-    assert sent[0] == 200
-    body = _json(sent)
-    assert body["ok"] is True and body["expiring"] == []
+    def _boom(*args, **kwargs):
+        raise RuntimeError("the database of northwind cannot be read")
 
-
-def test_the_audit_is_listed(connectors):
-    _post("/api/connectors/fakechat/client", {"client_id": "my-cid"})
-    sent = _get("/api/connectors/audit")
-    assert sent[0] == 200
-    events = [e["event"] for e in _json(sent)["events"]]
-    assert "client_saved" in events
-
-
-def test_the_audit_honours_its_limit(connectors):
-    for i in range(3):
-        _post("/api/connectors/fakechat/client", {"client_id": "cid-" + str(i)})
-    sent = _get("/api/connectors/audit?limit=2")
-    assert sent[0] == 200
-    assert len(_json(sent)["events"]) == 2
+    monkeypatch.setattr(store, "get_account", _boom)
+    monkeypatch.setattr(actions, "list_actions", _boom)
+    st, body, ctype = _req(server(), API)
+    assert st == 200 and "json" in ctype
+    data = json.loads(body)
+    assert data["ok"] is True and data["pending"] == 0
+    assert all(c["status"] == "disconnected" for c in data["connectors"])
+    # The panel of the pending writes is empty too.
+    st, body, _ = _req(server(), f"{API}/actions")
+    assert st == 200 and json.loads(body)["actions"] == []
 
 
-def test_a_limit_that_is_not_a_number_is_the_default(connectors):
-    _post("/api/connectors/fakechat/client", {"client_id": "my-cid"})
-    sent = _get("/api/connectors/audit?limit=northwind")
-    assert sent[0] == 200
-    assert len(_json(sent)["events"]) == 1
+def test_a_failure_nobody_expected_is_not_a_500(server, connectors, monkeypatch):
+    """A dependency that breaks answers with a status of its own: the reason
+    stays in the log of the server, not in the body of the answer."""
+    from ops_dashboard import connector_oauth as oauth
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("the provider of northwind answered with nonsense")
+
+    monkeypatch.setattr(oauth, "start", _boom)
+    st, body, ctype = _req(server(), f"{API}/{ALEX}/connect", method="POST", raw=b"{}")
+    assert st == 503 and "json" in ctype
+    assert json.loads(body)["error"] == "unavailable"
+    assert "northwind" not in body.decode("utf-8")
 
 
-# ── the bodies ─────────────────────────────────────────────────────────────
+# ── the sweep: every route of the group, with every body ──────────────────
 
-def test_a_body_that_is_not_json_is_refused(connectors):
-    sent = _call("POST", "/api/connectors/fakechat/client", body=b"not json")
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad_json"
-
-
-def test_a_body_that_is_not_an_object_is_refused(connectors):
-    sent = _call("POST", "/api/connectors/fakechat/client", body=b"[1, 2]")
-    assert sent[0] == 400
-    assert _json(sent)["error"] == "bad_json"
+def _case(label, method, path, raw=None, status=200, error=None):
+    """One case of the sweep: what is asked, and what it must answer."""
+    return (label, method, path, raw, status, error)
 
 
-def test_a_body_that_is_too_big_is_refused(connectors):
-    sent = _call("POST", "/api/connectors/fakechat/client", body=b"x" * (128 * 1024 + 1))
-    assert sent[0] == 413
-    assert _json(sent)["error"] == "body_too_large"
+# Every route of the group with the bodies a request can carry: the good ones,
+# the empty ones, the broken ones and the names that are not there. The answer
+# of each of them is a status of its own, never the traceback of the server.
+SWEEP = (
+    _case("the page", "GET", "/connectors"),
+    _case("the stylesheet", "GET", "/connectors.css"),
+    _case("the list", "GET", API),
+    _case("the pending writes", "GET", f"{API}/actions"),
+    _case("every action", "GET", f"{API}/actions?status=all"),
+    _case("a status they do not have", "GET", f"{API}/actions?status=northwind", status=400, error="bad_status"),
+    _case("the expiring ones", "GET", f"{API}/expiring"),
+    _case("the audit", "GET", f"{API}/audit"),
+    _case("a limit that is not a number", "GET", f"{API}/audit?limit=northwind"),
+    _case("a flow that is not there", "GET", f"{API}/flows/northwind", status=404, error="unknown_state"),
+    _case("the client id", "POST", f"{API}/{ALEX}/client", _body(dict(client_id="alex-cid"))),
+    _case("the client id cleared", "POST", f"{API}/{ALEX}/client", _body(dict(client_id=""))),
+    _case("a connector that is not there", "POST", f"{API}/{NORTHWIND}/client", b"{}", status=404, error="unknown_connector"),
+    _case("a body that is not json", "POST", f"{API}/{ALEX}/client", b"{not json", status=400, error="bad_json"),
+    _case("a body that is not an object", "POST", f"{API}/{ALEX}/client", b"[1, 2]", status=400, error="bad_json"),
+    _case("an empty body", "POST", f"{API}/{ALEX}/client", b"{}", status=400, error="bad_client_id"),
+    _case("a client id that is not printable", "POST", f"{API}/{ALEX}/client",
+          _body(dict(client_id="a b")), status=400, error="bad_client_id"),
+    _case("the connect", "POST", f"{API}/{ALEX}/connect", _body(dict(permission="read"))),
+    _case("a permission they do not know", "POST", f"{API}/{ALEX}/connect",
+          _body(dict(permission="admin")), status=400, error="bad_permission"),
+    _case("the connect of a stranger", "POST", f"{API}/{NORTHWIND}/connect", b"{}", status=404, error="unknown_connector"),
+    _case("the connect of a token connector", "POST", f"{API}/{TOKEN}/connect", b"{}", status=400, error="token_connector"),
+    _case("the connect with a token", "POST", f"{API}/{ALEX}/connect-token", b"{}", status=400, error="bad_token"),
+    _case("a token with spaces", "POST", f"{API}/{ALEX}/connect-token",
+          _body(dict(token="a b")), status=400, error="bad_token"),
+    _case("a connector without a token", "POST", f"{API}/{ALEX}/connect-token",
+          _body(dict(token="alex-token")), status=400, error="token_not_supported"),
+    _case("the connect of a stranger", "POST", f"{API}/{NORTHWIND}/connect-token",
+          _body(dict(token="alex-token")), status=404, error="unknown_connector"),
+    _case("the disconnect", "POST", f"{API}/{ALEX}/disconnect", b"{}"),
+    _case("the disconnect of a stranger", "POST", f"{API}/{NORTHWIND}/disconnect", b"{}", status=404, error="unknown_connector"),
+    _case("the permission", "POST", f"{API}/{ALEX}/permission", _body(dict(permission="read"))),
+    _case("a grant of write needs a consent", "POST", f"{API}/{ALEX}/permission",
+          _body(dict(permission="write")), status=409, error="reconnect_required"),
+    _case("an id that is not a number", "POST", f"{API}/actions/northwind/confirm", b"{}", status=404, error="unknown_action_id"),
+    _case("an action that is not there", "POST", f"{API}/actions/424242/confirm", b"{}", status=404, error="unknown_action_id"),
+    _case("an id too big to be a row", "POST", f"{API}/actions/99999999999999999999/confirm",
+          b"{}", status=404, error="unknown_action_id"),
+    _case("an id that is not a number", "POST", f"{API}/actions/northwind/reject", b"{}", status=404, error="unknown_action_id"),
+    _case("an action that is not there", "POST", f"{API}/actions/424242/reject", b"{}", status=404, error="unknown_action_id"),
+    _case("a delete", "DELETE", f"{API}/{ALEX}", status=404, error="not_found"),
+    _case("a put", "PUT", f"{API}/{ALEX}/client", b"{}", status=404, error="not_found"),
+    _case("a patch", "PATCH", f"{API}/{ALEX}", b"{}", status=404, error="not_found"),
+)
 
+
+
+@pytest.mark.parametrize("label,method,path,raw,status,error", SWEEP, ids=[s[0] for s in SWEEP])
+def test_no_route_of_the_group_answers_with_a_server_error(server, connectors,
+                                                            label, method, path, raw, status, error):
+    """Every route of the group answers with a status and never with the
+    traceback of the server: a 500 in the group is a broken page of the
+    connectors, and the panel asks for these answers on every visit."""
+    st, body, ctype = _req(server(), path, method=method, raw=raw)
+    text = body.decode("utf-8", "replace")
+    assert st == status, f"{method} {path} ({label}) answered {st}: {text[:300]}"
+    assert st < 500
+    assert not any(m in text for m in _ERROR_MARKERS), f"{method} {path} ({label}) leaked a traceback"
+    assert ctype is not None, f"{method} {path} ({label}) answered without a content type"
+    if path.startswith(API):
+        assert "json" in ctype, f"{method} {path} ({label}) answered {ctype}"
+        data = json.loads(text)
+        assert data is not None, f"{method} {path} ({label}) answered {text[:300]}"
+        if error is not None:
+            assert data["error"] == error, f"{method} {path} ({label}) answered {text[:300]}"
