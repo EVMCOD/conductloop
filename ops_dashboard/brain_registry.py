@@ -112,6 +112,9 @@ _PROVIDER_KEY_FIELD = {
     "gateway": "gateway_api_key",
 }
 
+# The providers the app knows, in the order the status page shows them.
+_PROVIDER_NAMES = ("anthropic", "openai", "minimax", "gateway", "ollama", "mock")
+
 
 def _config_path() -> Path:
     """Where the config file is — the brain's, when a caller moved it."""
@@ -331,6 +334,25 @@ class ProviderUnavailableError(ProviderError):
         }
 
 
+class UnknownProviderError(ProviderError, ValueError):
+    """The name of a provider that nobody knows.
+
+    A ``ProviderError`` first: the routes answer a provider problem with a
+    friendly message and a stable code, and a provider that does not exist
+    is one of them. A ``ValueError`` as well: the callers that always caught
+    a ``ValueError`` here keep catching it.
+    """
+
+    def __init__(self, name: str):
+        super().__init__(
+            "unknown_provider",
+            f"unknown provider: {name}. The providers are: "
+            + ", ".join(_PROVIDER_NAMES),
+            400,
+        )
+        self.provider = name
+
+
 # ---------- the providers themselves ----------
 
 def _provider_class(name: str) -> Any:
@@ -354,7 +376,7 @@ def _provider_class(name: str) -> Any:
 def list_providers_status() -> list[dict]:
     cfg = _config()
     out = []
-    for name in ("anthropic", "openai", "minimax", "gateway", "ollama", "mock"):
+    for name in _PROVIDER_NAMES:
         cls = _provider_class(name)
         if name == "anthropic":
             p = cls(api_key=byok_keys.get_api_key("anthropic", cfg))
@@ -477,7 +499,7 @@ def resolve_provider(name: str | None = None, *, model: str | None = None,
         )
     if name == "mock":
         return MockProvider(model=model)
-    raise ValueError(f"unknown provider: {name}")
+    raise UnknownProviderError(name)
 
 
 def _resolve(name: str, *, strict: bool) -> Provider:

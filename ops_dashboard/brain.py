@@ -131,6 +131,7 @@ from .brain_registry import DEFAULT_MODELS as DEFAULT_MODELS
 from .brain_registry import RECOMMENDED_BASE_URLS as RECOMMENDED_BASE_URLS
 from .brain_registry import ProviderError as ProviderError
 from .brain_registry import ProviderUnavailableError as ProviderUnavailableError
+from .brain_registry import UnknownProviderError as UnknownProviderError
 from .brain_registry import _auto_order as _auto_order
 from .brain_registry import _clear_provider_failure as _clear_provider_failure
 from .brain_registry import _load_config as _load_config
@@ -238,6 +239,11 @@ def _classify_provider_error(e: Exception, provider_name: str) -> ProviderError:
     so the UI gets a clean message instead of an SDK traceback.
     """
     raw = str(e)
+    # An error that is already one of ours keeps its code: the provider
+    # layer raises them itself (no key, an answer that is not a chat
+    # answer) and classifying them again would lose the reason.
+    if isinstance(e, ProviderError):
+        return e
     # openai SDK uses status 401 / 402 / 429 / 5xx
     s = getattr(e, "status_code", None) or getattr(e, "status", None)
     # A bug on our side (bad SDK arguments...) never reached the provider:
@@ -245,7 +251,7 @@ def _classify_provider_error(e: Exception, provider_name: str) -> ProviderError:
     if s is None and isinstance(e, (TypeError, AttributeError)):
         return ProviderError(
             "internal",
-            f"ConductLoop hit an internal error calling '{provider_name}' (it never reached the provider): {type(e).__name__}: {raw[:160]}",
+            f"ConductLoop hit an internal error calling '{provider_name}' (it never reached the provider): {type(e).__name__}: {_redact_secrets(raw[:160])}",
             500,
         )
     # also look inside the message
@@ -253,6 +259,17 @@ def _classify_provider_error(e: Exception, provider_name: str) -> ProviderError:
         if f"{code}" in raw or f"'http_code': '{code}'" in raw:
             s = s or code
             break
+    # A timeout or a refused connection is not a provider that answered
+    # with an error: it is the way to the provider that failed. It is
+    # looked at before the status codes, because an exception without a
+    # status would otherwise be counted as a 500 of the provider — and one
+    # slow answer would put the provider in a cooldown of ten minutes.
+    if s is None and _is_unreachable(e, raw):
+        return ProviderError(
+            "unreachable",
+            f"Cannot reach the provider '{provider_name}'. Check the network, or that the service is up.",
+            None,
+        )
     s = s or 500
     if s == 404 or "not_found_error" in raw or "no longer available" in raw or "model_not_found" in raw:
         m = re.search(r"model[\s'\"]+([A-Za-z0-9._:/-]+)[\s'\"]+(?:is no longer|does not exist|not found)", raw)
@@ -313,9 +330,44 @@ def _classify_provider_error(e: Exception, provider_name: str) -> ProviderError:
     log.warning("unclassified provider error (provider=%s): %s", provider_name, raw[:300])
     return ProviderError(
         "unknown",
-        f"Unexpected error from the provider '{provider_name}': {raw[:200]}",
+        f"Unexpected error from the provider '{provider_name}': {_redact_secrets(raw[:200])}",
         500,
     )
+
+
+# ── the helpers of the classification ───────────────────────────────────────
+
+# A key that reaches a message is a key that reaches the user: the errors
+# of a provider are shown, and a provider (or a proxy in front of one) may
+# echo the key it was given in the body of its answer. The patterns are
+# written so that this file never carries a key that works on an account.
+_SECRET_RE = re.compile(
+    r"(?i)\b(?:sk-[A-Za-z0-9_\-]{12,}"
+    r"|gh[pousr]_[A-Za-z0-9]{16,}"
+    r"|AKIA[0-9A-Z]{12,}"
+    r"|xox[abprs]-[A-Za-z0-9\-]{10,}"
+    r"|bearer\s+[A-Za-z0-9._\-]{12,})\b"
+)
+
+
+def _redact_secrets(text: str) -> str:
+    """The text of an error, without the keys that may be in it."""
+    if not text:
+        return text
+    return _SECRET_RE.sub("***", text)
+
+
+def _is_unreachable(e: Exception, raw: str) -> bool:
+    """Is this failure about the way to the provider, not about its answer?
+
+    A timeout, a refused connection, a reset: the provider never got the
+    question, so it is not the one that failed.
+    """
+    name = type(e).__name__.lower()
+    text = raw.lower()
+    return ("timeout" in name or "timeout" in text
+            or "connection" in name or "connect" in text
+            or "reset" in text)
 
 # MiniMax's monthly Coding Plan is served on its Anthropic-compatible API, not
 # on the pay-as-you-go balance (api.minimaxi.chat/v1).
@@ -394,6 +446,64 @@ def anthropic_tools(tools: list[dict]) -> list[dict]:
     return out
 
 
+# ── reading an answer that is not one ──────────────────────────────────────
+
+def _invalid_response(provider_name: str, what: str = "not a chat answer") -> ProviderError:
+    """The error of a provider that answered with something else.
+
+    A proxy that answers with its own HTML error page, an empty body, a JSON
+    without choices: the provider did answer, it just did not answer with a
+    chat answer. The caller gets a clean error and the raw body never
+    reaches the user.
+    """
+    return ProviderError(
+        "invalid_response",
+        f"The provider '{provider_name}' answered with {what}. Try again, or use another provider.",
+        502,
+    )
+
+
+def _openai_message(resp, provider_name: str):
+    """The message of an OpenAI-compatible answer — or a clean error."""
+    choices = getattr(resp, "choices", None)
+    if not choices:
+        raise _invalid_response(provider_name)
+    try:
+        return choices[0].message
+    except Exception as e:
+        raise _invalid_response(provider_name) from e
+
+
+def _openai_text(resp, provider_name: str) -> str:
+    """The text of an OpenAI-compatible answer."""
+    content = getattr(_openai_message(resp, provider_name), "content", None)
+    return (content or "").strip() or "(empty response)"
+
+
+def _anthropic_blocks(msg, provider_name: str) -> list:
+    """The content blocks of an Anthropic answer — or a clean error."""
+    blocks = getattr(msg, "content", None)
+    if blocks is None:
+        raise _invalid_response(provider_name)
+    return blocks
+
+
+def _require_key(provider_name: str, api_key: str | None, *, base_url: str | None = None) -> None:
+    """No key, no call — with a message that says what to do about it.
+
+    A local server (an OpenAI-compatible one on this machine) needs no key;
+    the cloud providers do.
+    """
+    if api_key or base_url:
+        return
+    raise ProviderError(
+        "missing_api_key",
+        f"No API key for '{provider_name}'. Add one in Credentials (or set the "
+        "provider's environment variable), then try again.",
+        401,
+    )
+
+
 class AnthropicProvider(Provider):
     name = "anthropic"
 
@@ -410,6 +520,7 @@ class AnthropicProvider(Provider):
     # Messages.create/stream (current Claude models reject them), so passing
     # it raised TypeError before any request left the Mac.
     def _client(self):
+        _require_key(self.name, self.api_key)
         import anthropic
         if self.base_url:
             return anthropic.Anthropic(api_key=self.api_key, base_url=self.base_url, **_sdk_retry_kwargs())
@@ -442,7 +553,7 @@ class AnthropicProvider(Provider):
         msg = self._create(client, system, out, max_tokens=kwargs.get("max_tokens", 1500))
         self.last_usage = _resp_usage(msg)
         parts = []
-        for block in msg.content:
+        for block in _anthropic_blocks(msg, self.name):
             if getattr(block, "type", None) == "text":
                 parts.append(block.text)
         return "\n".join(parts).strip() or "(empty response)"
@@ -499,7 +610,7 @@ class AnthropicProvider(Provider):
         self.last_usage = _resp_usage(msg)
         text: list[str] = []
         calls: list[dict] = []
-        for block in msg.content:
+        for block in _anthropic_blocks(msg, self.name):
             kind = getattr(block, "type", None)
             if kind == "text":
                 text.append(block.text)
@@ -526,12 +637,13 @@ class AnthropicProvider(Provider):
                 max_tokens=kwargs.get("max_tokens", 1500),
                 )
             # Collect tool_use blocks
-            tool_blocks = [b for b in msg.content if getattr(b, "type", None) == "tool_use"]
-            text_blocks = [b for b in msg.content if getattr(b, "type", None) == "text"]
+            blocks = _anthropic_blocks(msg, self.name)
+            tool_blocks = [b for b in blocks if getattr(b, "type", None) == "tool_use"]
+            text_blocks = [b for b in blocks if getattr(b, "type", None) == "text"]
             if not tool_blocks:
                 return "\n".join(b.text for b in text_blocks).strip() or "(empty response)"
             # Append assistant message
-            out.append({"role": "assistant", "content": [b.model_dump() for b in msg.content]})
+            out.append({"role": "assistant", "content": [b.model_dump() for b in blocks]})
             # Execute each tool and append tool_result
             tool_results = []
             for tb in tool_blocks:
@@ -614,6 +726,9 @@ class OpenAIProvider(Provider):
             import openai
         except ImportError as e:
             raise RuntimeError("the openai package is required for the OpenAI-compatible provider") from e
+        # A local server needs no key; a hosted one does — and saying so is
+        # better than the SDK complaining about a missing key.
+        _require_key(self.name, self.api_key, base_url=self.base_url)
         # The SDK insists on a key; a local server ignores it.
         return openai.OpenAI(api_key=self.api_key or "local", base_url=self.base_url or None,
                              **_sdk_retry_kwargs())
@@ -630,7 +745,7 @@ class OpenAIProvider(Provider):
             temperature=kwargs.get("temperature", 0.3),
         )
         self.last_usage = _resp_usage(resp)
-        return (resp.choices[0].message.content or "").strip() or "(empty response)"
+        return _openai_text(resp, self.name)
 
     def stream(self, system: str, messages: list[dict], **kwargs):
         client = self._client()
@@ -662,7 +777,7 @@ class OpenAIProvider(Provider):
             temperature=kwargs.get("temperature", 0.3),
         )
         self.last_usage = _resp_usage(resp)
-        msg = resp.choices[0].message
+        msg = _openai_message(resp, self.name)
         calls: list[dict] = []
         for tc in (getattr(msg, "tool_calls", None) or []):
             fn = tc.function
@@ -696,7 +811,7 @@ class OpenAIProvider(Provider):
                 max_tokens=kwargs.get("max_tokens", 1500),
                 temperature=kwargs.get("temperature", 0.3),
             )
-            msg = resp.choices[0].message
+            msg = _openai_message(resp, self.name)
             tool_calls = msg.tool_calls or []
             if not tool_calls:
                 return (msg.content or "").strip() or "(empty response)"
@@ -753,9 +868,10 @@ class MiniMaxProvider(Provider):
     def _client(self):
         try:
             import openai
-            return openai.OpenAI(api_key=self.api_key, base_url=self.base_url, **_sdk_retry_kwargs())
         except ImportError as e:
             raise RuntimeError("openai package required for MiniMax provider") from e
+        _require_key(self.name, self.api_key)
+        return openai.OpenAI(api_key=self.api_key, base_url=self.base_url, **_sdk_retry_kwargs())
 
     @_retry_transient
     def ask(self, system: str, messages: list[dict], **kwargs) -> str:
@@ -774,7 +890,7 @@ class MiniMaxProvider(Provider):
             temperature=kwargs.get("temperature", 0.3),
         )
         self.last_usage = _resp_usage(resp)
-        return (resp.choices[0].message.content or "").strip() or "(empty response)"
+        return _openai_text(resp, self.name)
 
     def stream(self, system: str, messages: list[dict], **kwargs):
         if (a := self._anthropic()) is not None:
@@ -822,7 +938,7 @@ class MiniMaxProvider(Provider):
             temperature=kwargs.get("temperature", 0.3),
         )
         self.last_usage = _resp_usage(resp)
-        msg = resp.choices[0].message
+        msg = _openai_message(resp, self.name)
         calls: list[dict] = []
         for tc in (getattr(msg, "tool_calls", None) or []):
             fn = tc.function
@@ -851,7 +967,7 @@ class MiniMaxProvider(Provider):
                 max_tokens=kwargs.get("max_tokens", 1500),
                 temperature=kwargs.get("temperature", 0.3),
             )
-            msg = resp.choices[0].message
+            msg = _openai_message(resp, self.name)
             tool_calls = msg.tool_calls or []
             if not tool_calls:
                 return (msg.content or "").strip() or "(empty response)"
@@ -911,7 +1027,7 @@ class GatewayProvider(MiniMaxProvider):
         )
         self._meter(resp)
         self.last_usage = _resp_usage(resp)
-        return (resp.choices[0].message.content or "").strip() or "(empty response)"
+        return _openai_text(resp, self.name)
 
 
 # ---------- ask ----------
