@@ -40,17 +40,27 @@ still ask for them:
 
 * a question that is not there is a 400 "question required", and a body
   that is not JSON is a 400 "bad json";
-* an id that is not a number (the conversation) is the generic 500 of the
-  server — the old chain read the number without a guard;
+* an id that is not a number (the conversation) is a 400 "bad id" — the old
+  chain read the number without a guard, and a bad id was the generic 500
+  of the server;
 * a stream without a question is a 400 with the plain body "missing
   question" (not the JSON one of the other routes);
 * a provider that is not there answers the same 503 of before, and a
   failure that arrives *after* the stream has started is an SSE ``error``
   event, not a broken response.
+
+On top of that (task #137), the group never answers with the 500 of the
+server: a body that is not JSON (or that is JSON but not an object), a
+field that carries a number where a name belongs, an id that is not a
+number and a failure nobody expected (a database that cannot be read) are
+a 400 and a 503 "unavailable". The reason stays in the log of the server
+and the client never sees a traceback.
 """
 from __future__ import annotations
 
+import functools
 import json
+import logging
 import time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -58,6 +68,13 @@ from urllib.parse import parse_qs, urlparse
 from . import db
 from . import provider_errors as _pe
 from .routing import router
+
+log = logging.getLogger(__name__)
+
+# The biggest body the group reads: a question and its fields are small.
+MAX_BODY = 1024 * 1024
+# The biggest number SQLite can hold: an id above it is a bad id, not a row.
+_MAX_ID = 2 ** 63 - 1
 
 
 def _json(obj) -> str:
@@ -70,10 +87,117 @@ def _qs(handler) -> dict:
     return parse_qs(urlparse(handler.path).query)
 
 
+def _guarded(fn):
+    """A failure nobody expected is not a 500 of the server.
+
+    The reason stays in the log of the server (with its traceback) and the
+    client gets a clean answer: the brain is asked on every visit of the
+    dashboard, and a traceback in one of its answers is a broken page.
+    """
+    @functools.wraps(fn)
+    def wrapper(handler, *args, **kwargs):
+        try:
+            return fn(handler, *args, **kwargs)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            raise              # the client went away: there is nobody to answer
+        except Exception as e:
+            log.warning("the brain route %s failed: %s: %s",
+                        getattr(handler, "path", "?"), type(e).__name__, e, exc_info=True)
+            handler._send(503, _error_body("unavailable"), "application/json")
+    return wrapper
+
+
+def _error_body(message: str) -> bytes:
+    """The body of an error of the group: the same shape as before."""
+    return json.dumps({"error": message}, separators=(",", ":")).encode()
+
+
+def _bad_request(handler, message: str) -> None:
+    """The 400 of the group: the client sent something the route cannot read."""
+    handler._send(400, _error_body(message), "application/json")
+
+
+def _body(handler) -> tuple[dict | None, str]:
+    """The body of the request, as a JSON object.
+
+    Returns ``(data, error)``: the fields of the body when it is a JSON
+    object, and the reason why it cannot be used otherwise. A body that is
+    not JSON at all is the old 400 "bad json"; a body that is JSON but not
+    an object (a list, a number, a string) is a body the route cannot read
+    — the routes read the fields of an object, and a list has no fields.
+    """
+    try:
+        length = int(handler.headers.get("Content-Length", "0") or 0)
+    except (TypeError, ValueError):
+        return None, "bad json"
+    if length <= 0:
+        return {}, ""
+    if length > MAX_BODY:
+        return None, "body too large"
+    try:
+        raw = handler.rfile.read(length).decode("utf-8")
+    except Exception:
+        return None, "bad json"
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return None, "bad json"
+    if not isinstance(data, dict):
+        return None, "body must be a JSON object"
+    return data, ""
+
+
+def _text(value) -> str:
+    """A string the client sent, trimmed (an empty string when it is not one).
+
+    A JSON body can carry a list or a number where a name belongs: that is
+    a body the route cannot read, not a crash of the server.
+    """
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _id_of(raw) -> int | None:
+    """The id of a row, or None when it is not a number no row can ever have.
+
+    A number that does not fit in the database (and a number that is not a
+    number at all) is a bad id, not a missing row: the two answers are
+    different, and neither of them is a crash of the server.
+    """
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        value = raw
+    elif isinstance(raw, str):
+        raw = raw.strip()
+        if not raw.lstrip("-").isdigit():
+            return None
+        value = int(raw)
+    else:
+        return None
+    if value < -_MAX_ID or value > _MAX_ID:
+        return None
+    return value
+
+
+def _provider_status(err) -> int:
+    """The status of a failure of a provider.
+
+    The provider is the one that is down, not the server of the app: a 5xx
+    of the provider is a 502 here, so the dashboard never reads the answer
+    of the brain as a crash of its own server. Only our own bug (the code
+    "internal") keeps its 500.
+    """
+    status = err.status or 502
+    if status >= 500 and err.code != "internal":
+        return 502
+    return status
+
+
 # ── asking the brain ──────────────────────────────────────────────────────
 
 @router.get("/api/brain/ask")
 @router.post("/api/brain/ask")
+@_guarded
 def brain_ask(handler) -> None:
     """GET/POST /api/brain/ask — the question, and the answer of the brain.
 
@@ -83,22 +207,24 @@ def brain_ask(handler) -> None:
     the conversation the turn was saved in.
     """
     from . import brain
-    length = int(handler.headers.get("Content-Length", "0"))
-    body = handler.rfile.read(length).decode("utf-8") if length else "{}"
-    try:
-        data = json.loads(body)
-    except Exception:
-        handler._send(400, b'{"error":"bad json"}', "application/json")
+    data, error = _body(handler)
+    if error:
+        _bad_request(handler, error)
         return
-    q = (data.get("question") or "").strip()
+    q = _text(data.get("question"))
     if not q:
-        handler._send(400, b'{"error":"question required"}', "application/json")
+        _bad_request(handler, "question required")
         return
     conv_id = data.get("conversation_id")
-    provider = data.get("provider")
+    if conv_id is not None:
+        conv_id = _id_of(conv_id)
+        if conv_id is None:
+            _bad_request(handler, "bad conversation_id")
+            return
+    provider = _text(data.get("provider")) or None
     # Optional: scope the question to one business, so the RAG cannot
     # answer it with another business's files (2026-10-23).
-    scope = (data.get("project_key") or data.get("project") or "").strip() or None
+    scope = _text(data.get("project_key")) or _text(data.get("project")) or None
     try:
         ans = brain.ask(q, conversation_id=conv_id, provider_name=provider,
                         project_key=scope)
@@ -107,7 +233,7 @@ def brain_ask(handler) -> None:
     except brain.ProviderError as e:
         # User-actionable provider failure — friendly message + stable code (Fix #1)
         handler._send(
-            e.status or 502,
+            _provider_status(e),
             json.dumps({
                 "error": e.message,
                 "code": e.code,
@@ -116,9 +242,6 @@ def brain_ask(handler) -> None:
             }, ensure_ascii=False).encode(),
             "application/json; charset=utf-8",
         )
-        return
-    except Exception as e:
-        handler._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
         return
     if not conv_id:
         conv_id = db.save_conversation_turn(
@@ -139,6 +262,7 @@ def brain_ask(handler) -> None:
 
 @router.get("/api/brain/ask-tools")
 @router.post("/api/brain/ask-tools")
+@_guarded
 def brain_ask_tools(handler) -> None:
     """GET/POST /api/brain/ask-tools — the question, answered with the tools
     of the app at hand (the connectors, the browser).
@@ -148,22 +272,19 @@ def brain_ask_tools(handler) -> None:
     """
     from . import brain
     from . import tools as brain_tools
-    length = int(handler.headers.get("Content-Length", "0"))
-    body = handler.rfile.read(length).decode("utf-8") if length else "{}"
-    try:
-        data = json.loads(body)
-    except Exception:
-        handler._send(400, b'{"error":"bad json"}', "application/json")
+    data, error = _body(handler)
+    if error:
+        _bad_request(handler, error)
         return
-    q = (data.get("question") or "").strip()
+    q = _text(data.get("question"))
     if not q:
-        handler._send(400, b'{"error":"question required"}', "application/json")
+        _bad_request(handler, "question required")
         return
-    provider_name = data.get("provider")
+    provider_name = _text(data.get("provider")) or None
     try:
         provider = brain.resolve_provider(provider_name)
         if not provider.supports_tools():
-            handler._send(400, b'{"error":"provider does not support tools"}', "application/json")
+            _bad_request(handler, "provider does not support tools")
             return
         project_key = brain._detect_project(q)
         today = time.strftime("%Y-%m-%d")
@@ -187,15 +308,15 @@ def brain_ask_tools(handler) -> None:
         except Exception as e:
             perr = brain._translate_provider_error(e, provider.name)
             # The old chain sent this body with _json(..., ensure_ascii=False)
-            # and _json takes one argument: the call raises a TypeError, so
-            # the answer of a provider that fails is the generic 500 of the
-            # server (and the message of that error). Moved as it was, on
-            # purpose: fixing it would change the answer of this route, and
-            # a move does not change answers.
-            handler._send(perr.status or 502, _json({  # type: ignore[call-arg]
+            # and _json takes one argument: the call raised a TypeError, so
+            # the answer of a provider that fails was the generic 500 of the
+            # server (and the message of that error). The body is the same as
+            # before — the friendly message and the stable code of the
+            # provider — but it is a 502/503 of the provider, never a 500.
+            handler._send(_provider_status(perr), _json({
                 "error": perr.message, "code": perr.code,
                 "provider": provider.name, "recoverable": perr.code in ("rate_limited", "provider_down", "unreachable", "provider_overloaded"),
-            }, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+            }).encode(), "application/json; charset=utf-8")
             return
         conv_id = db.save_conversation_turn(
             title=q[:80], user_content=q, assistant_content=answer,
@@ -211,8 +332,6 @@ def brain_ask_tools(handler) -> None:
         }).encode(), "application/json")
     except _pe.ProviderUnavailableError as e:
         _pe.send(handler, e)
-    except Exception as e:
-        handler._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
 
 
 @router.get("/api/brain/stream")
@@ -246,17 +365,12 @@ def brain_stream(handler) -> None:
     except _pe.ProviderUnavailableError as e:
         _pe.send(handler, e); return
     except Exception as _e:
-        import sys as _sys
-        import traceback as _tb
-        _sys.stderr.write(f"[_brain_stream setup] EXC: {type(_e).__name__}: {_e}\n")
-        _tb.print_exc(file=_sys.stderr)
-        _sys.stderr.flush()
+        # The stream has not started yet: the client still gets a clean
+        # answer (the reason stays in the log of the server).
+        log.warning("the brain stream %s failed: %s: %s",
+                    getattr(handler, "path", "?"), type(_e).__name__, _e, exc_info=True)
         try:
-            handler.send_response(500)
-            handler.send_header("Content-Type", "text/plain")
-            handler.send_header("Content-Length", str(len(str(_e).encode())))
-            handler.end_headers()
-            handler.wfile.write(str(_e).encode())
+            handler._send(503, _error_body("unavailable"), "application/json")
         except Exception:
             pass
         return
@@ -329,6 +443,7 @@ def brain_stream(handler) -> None:
 # ── the conversations ─────────────────────────────────────────────────────
 
 @router.get("/api/brain/conversations")
+@_guarded
 def brain_conversations(handler) -> None:
     """GET /api/brain/conversations — the conversations, the newest first.
 
@@ -336,9 +451,8 @@ def brain_conversations(handler) -> None:
     agent only.
     """
     qs = _qs(handler)
-    try:
-        limit = int((qs.get("limit") or ["50"])[0])
-    except Exception:
+    limit = _id_of((qs.get("limit") or ["50"])[0])
+    if limit is None:
         limit = 50
     member_id = (qs.get("member_id") or [None])[0]
     agent_key = f"m:{member_id}" if member_id else None
@@ -347,27 +461,35 @@ def brain_conversations(handler) -> None:
 
 
 @router.get("/api/brain/conversation")
+@_guarded
 def brain_conversation(handler) -> None:
     """GET /api/brain/conversation?id= — one conversation and its turns."""
-    conv_id = int((_qs(handler).get("id") or ["0"])[0])
+    conv_id = _id_of((_qs(handler).get("id") or [None])[0])
+    if conv_id is None:
+        _bad_request(handler, "bad id")
+        return
     data = db.get_conversation(conv_id)
     if not data:
-        handler._send(404, b'{"error":"not found"}', "application/json")
+        handler._send(404, _error_body("not found"), "application/json")
         return
     handler._send(200, _json(data).encode(), "application/json")
 
 
 @router.get("/api/brain/conversation/export")
+@_guarded
 def brain_conversation_export(handler) -> None:
     """GET /api/brain/conversation/export?id= — the chat as a Markdown file.
 
     An attachment, so the page can save it with ``<a download>``: the
     desktop window has no tab to open it in (window.open did nothing).
     """
-    conv_id = int((_qs(handler).get("id") or ["0"])[0])
+    conv_id = _id_of((_qs(handler).get("id") or [None])[0])
+    if conv_id is None:
+        _bad_request(handler, "bad id")
+        return
     md = db.export_conversation_markdown(conv_id)
     if not md:
-        handler._send(404, b'{"error":"not found"}', "application/json")
+        handler._send(404, _error_body("not found"), "application/json")
         return
     handler._send(200, md.encode("utf-8"), "text/markdown; charset=utf-8", headers={
         "Content-Disposition": f'attachment; filename="conversation-{conv_id}.md"',
@@ -377,6 +499,7 @@ def brain_conversation_export(handler) -> None:
 # ── what the brain knows about itself ─────────────────────────────────────
 
 @router.get("/api/brain/briefing")
+@_guarded
 def brain_briefing(handler) -> None:
     """GET /api/brain/briefing — the standing brief of the day."""
     from . import brain
@@ -384,6 +507,7 @@ def brain_briefing(handler) -> None:
 
 
 @router.get("/api/brain/providers")
+@_guarded
 def brain_providers(handler) -> None:
     """GET /api/brain/providers — which provider answers, and whether it has
     a key. Never the key itself."""
@@ -392,6 +516,7 @@ def brain_providers(handler) -> None:
 
 
 @router.get("/api/brain/templates")
+@_guarded
 def brain_templates(handler) -> None:
     """GET /api/brain/templates — the prompts to start a question from."""
     from . import templates
@@ -399,28 +524,27 @@ def brain_templates(handler) -> None:
 
 
 @router.get("/api/brain/memory")
+@_guarded
 def brain_memory(handler) -> None:
     """GET /api/brain/memory — the preferences the person wrote down."""
     handler._send(200, _json(db.memory_list()).encode(), "application/json")
 
 
 @router.post("/api/brain/memory")
+@_guarded
 def brain_memory_set(handler) -> None:
     """POST /api/brain/memory — set one of the preferences.
 
     The body is ``{"key": ..., "value": ...}``.
     """
-    length = int(handler.headers.get("Content-Length", "0"))
-    body = handler.rfile.read(length).decode("utf-8") if length else "{}"
-    try:
-        data = json.loads(body)
-    except Exception:
-        handler._send(400, b'{"error":"bad json"}', "application/json")
+    data, error = _body(handler)
+    if error:
+        _bad_request(handler, error)
         return
-    key = (data.get("key") or "").strip()
-    value = (data.get("value") or "").strip()
+    key = _text(data.get("key"))
+    value = _text(data.get("value"))
     if not key or not value:
-        handler._send(400, b'{"error":"key and value required"}', "application/json")
+        _bad_request(handler, "key and value required")
         return
     db.memory_set(key, value)
     handler._send(200, b'{"ok":true}', "application/json")
@@ -429,12 +553,14 @@ def brain_memory_set(handler) -> None:
 # ── the map of the brain, and the search over the conversations ───────────
 
 @router.get("/api/brain/grafo")
+@_guarded
 def brain_grafo(handler) -> None:
     """GET /api/brain/grafo — the radial graph of what the brain holds."""
     handler._send(200, _json(_brain_grafo()).encode(), "application/json")
 
 
 @router.get("/api/brain/search")
+@_guarded
 def brain_search(handler) -> None:
     """GET /api/brain/search?q= — the conversations that mention the words.
 
@@ -442,7 +568,7 @@ def brain_search(handler) -> None:
     the conversations; at most fifty rows are answered.
     """
     qs = _qs(handler)
-    q = (qs.get("q") or [""])[0].strip()
+    q = _text((qs.get("q") or [""])[0])
     # The same read with and without a question, as the old chain did.
     rows = db.list_brain_conversations_text(limit=500)
     # simple filter
@@ -455,6 +581,7 @@ def brain_search(handler) -> None:
 # ── the key of a provider (BYOK) ──────────────────────────────────────────
 
 @router.post("/api/brain/providers/key")
+@_guarded
 def brain_provider_set_key(handler) -> None:
     """POST /api/brain/providers/key — BYOK: store a provider API key. LOCAL ONLY.
 
@@ -462,24 +589,33 @@ def brain_provider_set_key(handler) -> None:
     """
     if not handler._is_local():
         handler._send(403, b'{"error":"local only"}', "application/json"); return
-    try:
-        data = handler._read_json()
-    except Exception:
-        data = {}
+    data, error = _body(handler)
+    if error:
+        _bad_request(handler, error)
+        return
+    provider = _text(data.get("provider"))
+    if not provider:
+        _bad_request(handler, "provider required")
+        return
     from . import brain
     try:
         status = brain.set_provider_key(
-            data.get("provider", ""),
-            api_key=data.get("api_key"),
-            model=data.get("model"),
-            base_url=data.get("base_url"),
+            provider,
+            api_key=_optional_text(data.get("api_key")),
+            model=_optional_text(data.get("model")),
+            base_url=_optional_text(data.get("base_url")),
             make_default=bool(data.get("make_default")),
         )
         handler._send(200, _json({"ok": True, "providers": status}).encode(), "application/json")
     except ValueError as e:
-        handler._send(400, _json({"error": str(e)}).encode(), "application/json")
-    except Exception as e:
-        handler._send(500, _json({"error": str(e)}).encode(), "application/json")
+        _bad_request(handler, str(e))
+
+
+def _optional_text(value) -> str | None:
+    """A field of the body that may be there or not — but that is a string
+    when it is there (None when it is not a string at all: a key that is a
+    number is not a key, and the route does not guess)."""
+    return value if isinstance(value, str) else None
 
 
 # ── the graph of the brain ────────────────────────────────────────────────
@@ -522,7 +658,7 @@ def _brain_grafo() -> dict:
             "SELECT id, source, path, title, mtime FROM documents ORDER BY mtime DESC LIMIT 20"
         ).fetchall()
     for d in docs:
-        title = (d["title"] or d["path"].split("/")[-1] or "(untitled)")[:50]
+        title = (d["title"] or (d["path"] or "").split("/")[-1] or "(untitled)")[:50]
         doc_id = f"doc:{d['id']}"
         add(doc_id, title, d["source"] or "doc", "Recent", 0)
         edges.append({"from": "center", "to": doc_id})
@@ -538,7 +674,7 @@ def _brain_grafo() -> dict:
         ).fetchall()
     for t in list(tasks) + [dict(r) for r in done_recent]:
         t_id = f"task:{t['id']}"
-        add(t_id, t["title"][:50], "task", "Tasks", 0)
+        add(t_id, (t["title"] or "")[:50], "task", "Tasks", 0)
         edges.append({"from": "center", "to": t_id})
 
     # Section 4: URLs (live)
@@ -548,8 +684,8 @@ def _brain_grafo() -> dict:
         url_snap = []
     for u in url_snap:
         ok = u.get("ok", False)
-        u_id = f"url:{u['name']}"
-        add(u_id, u["name"], "url_" + ("ok" if ok else "down"), "URLs", 0)
+        u_id = f"url:{u.get('name') or '(unnamed)'}"
+        add(u_id, u.get("name") or "(unnamed)", "url_" + ("ok" if ok else "down"), "URLs", 0)
         edges.append({"from": "center", "to": u_id})
 
     # Section 5: Open user todos
@@ -559,7 +695,7 @@ def _brain_grafo() -> dict:
         ).fetchall()
     for t in todos:
         t_id = f"todo:{t['id']}"
-        add(t_id, t["content"][:50], "todo", "To do", 0)
+        add(t_id, (t["content"] or "")[:50], "todo", "To do", 0)
         edges.append({"from": "center", "to": t_id})
 
     # Section 6: People (top active team members)
@@ -569,7 +705,7 @@ def _brain_grafo() -> dict:
         ).fetchall()
     for p in people:
         p_id = f"person:{p['id']}"
-        add(p_id, p["name"], p["type"] or "person", "People", 0)
+        add(p_id, p["name"] or "(unnamed)", p["type"] or "person", "People", 0)
         edges.append({"from": "center", "to": p_id})
 
     # Cross-links: project -> recent docs that mention it
@@ -588,7 +724,7 @@ def _brain_grafo() -> dict:
     # Cross-links: project -> its URLs (by name match)
     for u in url_snap:
         for p in proj_registry.PROJECTS:
-            if any(a.lower() in u.get("name", "").lower() for a in getattr(p, "aliases", []) or [p.key.lower()]):
-                edges.append({"from": f"proj:{p.key}", "to": f"url:{u['name']}"})
+            if any(a.lower() in (u.get("name") or "").lower() for a in getattr(p, "aliases", []) or [p.key.lower()]):
+                edges.append({"from": f"proj:{p.key}", "to": f"url:{u.get('name') or '(unnamed)'}"})
 
     return {"center": {"id": "center", "label": "Brain", "type": "center"}, "nodes": nodes, "edges": edges}
