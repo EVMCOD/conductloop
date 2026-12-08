@@ -14,7 +14,6 @@ import sys
 import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 import typer
 from rich.console import Console
@@ -28,70 +27,31 @@ from .indexers import live_urls
 from .logging_setup import get_logger
 from .routing import router as _router
 
+# The rules of the static assets (the MIME types, the paths a request may
+# read, the security headers) live in their own module now: they are rules,
+# not plumbing, and they were buried in the middle of the request router.
+# The policy of the pages and the headers of the answers are re-exported
+# here: the callers (the tests, the routes) import them from this module.
+from .server_static import (
+    LEGACY_PAGE_CSP,
+    SECURITY_HEADERS,  # noqa: F401  (re-exported)
+    STATIC_DIR,
+    STATIC_PAGES,
+    content_type_for,
+    send_security_headers,
+    static_file_for,
+    static_page_for,
+)
+
 _log = get_logger(__name__)
 
 
 app = typer.Typer(help="Run the local web dashboard.")
 console = Console()
 
-STATIC_DIR = Path(__file__).resolve().parent / "web"
-
-# The pages that are a file of the web directory, served as they are: the
-# path the browser asks for -> the file that answers it.
-# "/settings" is the same page as "/setup": the nav calls that group
-# "Settings", so the name people type has to work too.
-_STATIC_PAGES = {
-    "/ai": "ai.html",
-    "/runs": "runs.html",
-    "/setup": "setup.html",
-    "/settings": "setup.html",
-    "/brain": "brain.html",
-    "/servers": "servers.html",
-    "/credentials": "credentials.html",
-}
-
-# Content-Security-Policy of the dashboard pages that are not on the strict policy
-# yet. The desktop window loads the UI from this server (http://localhost:7777),
-# so `app.security.csp` in tauri.conf.json does NOT apply to it (Tauri only adds
-# that policy to the assets it serves itself, i.e. the loading page): this
-# header is the policy that governs the real UI. See docs/CSP.md.
-#
-# 'unsafe-inline' stays in script-src and style-src ONLY because these pages
-# still have inline <script> blocks, onclick= handlers and style= attributes
-# (tests/test_csp_static.py counts them and fails if a page gets more). The
-# settings page (/setup) ships no inline code of its own, but it stays here:
-# its folder picker calls the Tauri IPC (window.__TAURI_INTERNALS__.invoke),
-# and the strict policy allows no ipc: in connect-src. Nothing
-# else is open: no external origins, no eval, no frames, no plugins. `ipc:` and
-# `http://ipc.localhost` are the Tauri IPC transports used by the in-app
-# browser tab bar (window.__TAURI_INTERNALS__.invoke).
-LEGACY_PAGE_CSP = "; ".join((
-    "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
-    "media-src 'self' blob:",
-    "font-src 'self'",
-    "connect-src 'self' ipc: http://ipc.localhost",
-    "manifest-src 'self'",
-    "frame-src 'none'",
-    "object-src 'none'",
-    "base-uri 'none'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-))
-
-# The security headers of every answer of the server (audit 2026-07-16).
-# They are written down once, so every answer carries the same ones:
-# - X-Content-Type-Options: nosniff prevents MIME-type sniffing attacks.
-# - X-Frame-Options: DENY prevents clickjacking via iframes.
-# - Referrer-Policy: no-referrer stops the Referer header leaking paths
-#   (which often contain tokens or project slugs) to third-party assets.
-SECURITY_HEADERS: dict[str, str] = {
-    "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",
-}
+# The old private name of the pages of the dashboard, kept so that nothing
+# that used it breaks.
+_STATIC_PAGES = STATIC_PAGES
 
 # In-memory rate limiter for login attempts (audit 2026-06-23).
 # Maps client IP → list of recent failure timestamps (sliding 5-min window).
@@ -147,8 +107,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         of the events) carry them too, so the policy of the server is the
         same on every answer it sends.
         """
-        for name, value in SECURITY_HEADERS.items():
-            self.send_header(name, value)
+        send_security_headers(self.send_header)
 
     def do_OPTIONS(self) -> None:
         """Handle CORS preflight (audit 2026-06-23).
@@ -265,11 +224,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
         def _serve_boardroom_html(name: str):
             """Serve a boardroom HTML page by filename. Returns 404 if file missing
             (so 'not yet built' becomes a clean 404, not a 500 traceback)."""
-            p = STATIC_DIR / name
-            try:
-                self._send(200, p.read_bytes(), "text/html; charset=utf-8")
-            except FileNotFoundError:
+            page = static_file_for(name)
+            if page is None:
                 self._send(404, f"boardroom page '{name}' not built yet".encode(), "text/plain")
+                return
+            self._send(200, page.read_bytes(), content_type_for(page))
 
         if path == "/boardroom" or path == "/boardroom/" or path == "/boardroom/inbox" or path == "/boardroom/index.html":
             _serve_boardroom_html("boardroom.html"); return
@@ -296,19 +255,21 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
             self._send(200, html.encode())
-        elif path.endswith(".js") and (STATIC_DIR / path.lstrip("/")).exists():
-            content = (STATIC_DIR / path.lstrip("/")).read_text(encoding="utf-8")
-            self._send(200, content.encode(), "application/javascript; charset=utf-8")
-        elif path.startswith("/i18n/") and path.endswith(".json") and (STATIC_DIR / path.lstrip("/")).exists():
-            content = (STATIC_DIR / path.lstrip("/")).read_text(encoding="utf-8")
-            self._send(200, content.encode(), "application/json; charset=utf-8",
+        elif path.endswith(".js") and (asset := static_file_for(path)) is not None:
+            # The path may only read inside the static folder: a path that
+            # climbs out of it ("../") is not a file of the dashboard.
+            content = asset.read_text(encoding="utf-8")
+            self._send(200, content.encode(), content_type_for(asset))
+        elif path.startswith("/i18n/") and path.endswith(".json") and (asset := static_file_for(path)) is not None:
+            content = asset.read_text(encoding="utf-8")
+            self._send(200, content.encode(), content_type_for(asset),
                        headers={"Cache-Control": "public, max-age=300"})
         elif path == "/manifest.json":
             mp = (STATIC_DIR / "manifest.json").read_text(encoding="utf-8")
             self._send(200, mp.encode(), "application/manifest+json")
         elif path == "/sw.js":
             sw = (STATIC_DIR / "sw.js").read_text(encoding="utf-8")
-            self._send(200, sw.encode(), "application/javascript; charset=utf-8")
+            self._send(200, sw.encode(), content_type_for("sw.js"))
         elif path == "/tour" or path == "/welcome":
             tp = STATIC_DIR / "tour.html"
             if tp.exists():
@@ -335,12 +296,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path.startswith("/icons/"):
             # Serve inline SVG icons
             self._send(404, b"not found")
-        elif path in _STATIC_PAGES:
+        elif (page_name := static_page_for(path)) is not None:
             # /agents is not here: it is served by routes_agents.py with the
             # strict policy (the page ships no inline code).
-            page = STATIC_DIR / _STATIC_PAGES[path]
-            if page.exists():
-                self._send(200, page.read_bytes(), "text/html; charset=utf-8")
+            page = static_file_for(page_name)
+            if page is not None:
+                self._send(200, page.read_bytes(), content_type_for(page))
             else:
                 self._send(404, b"not found", "text/plain")
         elif path == "/api/playbook":
@@ -2620,8 +2581,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         """
         # api_path looks like '/api/i18n/en.json' -> strip '/api' to get '/i18n/en.json'
         rel = api_path[len("/api"):]
-        full = STATIC_DIR / rel.lstrip("/")
-        if not full.exists():
+        # The path may only read inside the static folder: one that climbs out
+        # of it ("../") is refused like a locale that does not exist.
+        full = static_file_for(rel)
+        if full is None:
             self._send(404, b'{"error":"locale not found"}', "application/json"); return
         try:
             body = full.read_bytes()

@@ -6,7 +6,7 @@ miss because the desktop app shows one window.
 | Policy | Where it lives | What it governs |
 |---|---|---|
 | `app.security.csp` | `desktop/src-tauri/tauri.conf.json` | The assets Tauri serves itself: `desktop/src-tauri/loading/index.html`, the page shown while the sidecar starts. |
-| `LEGACY_PAGE_CSP` and the strict `PAGE_CSP` | `ops_dashboard/server.py`, `routes_sessions.py`, `routes_connectors.py`, `routes_learning.py`, `routes_agents.py`, `routes_leads.py`, `routes_workflows.py` | The dashboard itself. After start-up the window navigates to `http://localhost:7777` (the bundled Python server), so the WebView applies **the server's `Content-Security-Policy` header**, not the one in `tauri.conf.json`. |
+| `LEGACY_PAGE_CSP` and the strict `PAGE_CSP` | `ops_dashboard/server_static.py` (the policy of the legacy pages, re-exported by `ops_dashboard/server.py`), `routes_sessions.py`, `routes_connectors.py`, `routes_learning.py`, `routes_agents.py`, `routes_leads.py`, `routes_workflows.py` | The dashboard itself. After start-up the window navigates to `http://localhost:7777` (the bundled Python server), so the WebView applies **the server's `Content-Security-Policy` header**, not the one in `tauri.conf.json`. |
 
 Until now `tauri.conf.json` had `"csp": null` and the server sent only
 `object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`

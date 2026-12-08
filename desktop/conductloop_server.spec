@@ -230,6 +230,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.secrets_store",
     "ops_dashboard.seed_agents",
     "ops_dashboard.server",
+    "ops_dashboard.server_static",
     "ops_dashboard.servers",
     "ops_dashboard.site_credentials",
     "ops_dashboard.skills_url_import",
