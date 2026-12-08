@@ -78,16 +78,19 @@ def test_gateway_usage_and_metering_still_work(monkeypatch):
 
 
 def test_ollama_usage(monkeypatch):
-    import httpx
+    import urllib.request
 
     class R:
-        def raise_for_status(self):
-            pass
+        def read(self):
+            return json.dumps(OLLAMA_JSON).encode("utf-8")
 
-        def json(self):
-            return OLLAMA_JSON
+        def __enter__(self):
+            return self
 
-    monkeypatch.setattr(httpx, "post", lambda *a, **k: R())
+        def __exit__(self, *_exc):
+            return False
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: R())
     p = brain.OllamaProvider(model="llama3.2")
     assert p.ask("s", [{"role": "user", "content": "x"}]) == "yo"
     assert p.last_usage == {"input_tokens": 26, "output_tokens": 298,

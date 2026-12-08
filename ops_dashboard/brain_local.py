@@ -28,6 +28,8 @@ import json
 import logging
 import os
 import re
+import urllib.error
+import urllib.request
 
 log = logging.getLogger(__name__)
 
@@ -240,12 +242,19 @@ def is_transient_error(e: BaseException) -> bool:
     "Overloaded" (HTTP 529) is on the list: it is the provider saying it is
     busy, not that the request was wrong, and it is what killed a whole
     session the first time a mini batch of turns hit it.
+
+    A urllib error says the same thing in its own words ("timed out",
+    "Connection refused"), and hides the real reason in ``reason``.
     """
     name = type(e).__name__.lower()
     raw = str(e).lower()
+    reason = getattr(e, "reason", None)
+    why = str(reason).lower() if reason is not None else ""
     return (
-        "timeout" in name or "timeout" in raw
+        "timeout" in name or "timeout" in raw or "timed out" in raw
+        or "timeout" in why or "timed out" in why
         or "connection" in name or "connect" in raw
+        or "connection" in why or "refused" in raw or "refused" in why
         or "reset" in raw
         or "server_error" in name or "internal server" in raw
         or "overloaded" in name or "overloaded" in raw
@@ -502,6 +511,184 @@ def _matching_lines(system: str, question: str, *, docs: int = 3, per_doc: int =
     return out
 
 
+# ---------- the HTTP of the local server ----------
+
+# The local server is spoken to with urllib, the way the rest of the app
+# speaks to a server it has no SDK for: Ollama runs on this machine, it
+# needs no key, and a call to it must not depend on a package that may not
+# be installed.
+#
+# Every way such a call can fail is turned into a ProviderError whose
+# message says what to do: the server is not running, it did not answer in
+# time, it does not have the model, or it answered with something that is
+# not JSON. No urllib exception and no JSON error ever leaves this module.
+
+# A call that answers with a chat answer waits for the model to write it.
+LOCAL_TIMEOUT = 120.0
+# A call that only asks whether the server is there waits for nothing.
+LOCAL_PROBE_TIMEOUT = 2.0
+
+
+def _local_error(code: str, message: str, status: int | None = None):
+    """A ProviderError of the app.
+
+    The class lives in the registry (which imports this module), so it is
+    imported here, when it is needed, and not at the top of the file.
+    """
+    from .brain_registry import ProviderError
+
+    return ProviderError(code, message, status)
+
+
+def _not_running(url: str):
+    """The server is not there (nothing answered on the port)."""
+    return _local_error(
+        "unreachable",
+        f"The local Ollama is not running — nothing answered at {url}. "
+        "Start Ollama and try again.",
+    )
+
+
+def _timed_out(url: str, timeout: float):
+    """The server is there but did not answer in time."""
+    return _local_error(
+        "unreachable",
+        f"The local Ollama did not answer in time (timeout after {timeout:.0f}s). "
+        "It may be busy loading the model — try again, or pick a smaller model.",
+    )
+
+
+def _model_missing(url: str, model: str | None):
+    """The server answered 404: the model was never pulled."""
+    if model:
+        return _local_error(
+            "model_unavailable",
+            f"The local Ollama does not have the model «{model}». "
+            f"Pull it first (ollama pull {model}) or pick another model.",
+            404,
+        )
+    return _local_error(
+        "model_unavailable",
+        f"The local Ollama answered 404 for {url} — the model it was asked for "
+        "was never pulled. Pull it first, or pick another model.",
+        404,
+    )
+
+
+def _not_json(url: str):
+    """The server answered with something that is not a JSON answer."""
+    return _local_error(
+        "invalid_response",
+        f"The local Ollama answered with something that is not JSON. "
+        f"Check that {url} points at an Ollama server.",
+        502,
+    )
+
+
+def _http_failed(url: str, status: int, model: str | None):
+    """The server answered with an error status."""
+    if status == 404:
+        return _model_missing(url, model)
+    if status >= 500:
+        return _local_error(
+            "provider_down",
+            f"The local Ollama answered {status}. It may be busy — try again in a moment.",
+            502,
+        )
+    return _local_error(
+        "provider_error",
+        f"The local Ollama answered {status} for {url}. Check the model and the "
+        "address of the local server.",
+        status,
+    )
+
+
+def _local_request(url: str, *, method: str = "GET", payload: dict | None = None,
+                   timeout: float = LOCAL_TIMEOUT, model: str | None = None) -> dict:
+    """One call to the local Ollama, read as a JSON object.
+
+    Raises a ProviderError — never a urllib exception and never a JSON
+    error — when the server is not there, does not answer in time, does not
+    have the model, or answers with something that is not JSON.
+    """
+    body = None
+    head: dict[str, str] = {}
+    if payload is not None:
+        body = json.dumps(payload).encode("utf-8")
+        head["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=body, headers=head, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as e:
+        raise _http_failed(url, int(getattr(e, "code", 0) or 0), model) from e
+    except urllib.error.URLError as e:
+        if isinstance(getattr(e, "reason", None), TimeoutError):
+            raise _timed_out(url, timeout) from e
+        raise _not_running(url) from e
+    except TimeoutError as e:
+        raise _timed_out(url, timeout) from e
+    except OSError as e:
+        # A refused connection: the server is not there.
+        raise _not_running(url) from e
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as e:
+        raise _not_json(url) from e
+    if not isinstance(data, dict):
+        raise _not_json(url)
+    return data
+
+
+def _local_stream(url: str, payload: dict, *, timeout: float = LOCAL_TIMEOUT,
+                  model: str | None = None):
+    """The chunks of a streaming answer of the local server.
+
+    A line that is not JSON is skipped: a server that mixes a warning into
+    its stream must not break the answer that follows it.
+    """
+    body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=body,
+                                 headers={"Content-Type": "application/json"},
+                                 method="POST")
+    try:
+        resp = urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        raise _http_failed(url, int(getattr(e, "code", 0) or 0), model) from e
+    except urllib.error.URLError as e:
+        if isinstance(getattr(e, "reason", None), TimeoutError):
+            raise _timed_out(url, timeout) from e
+        raise _not_running(url) from e
+    except TimeoutError as e:
+        raise _timed_out(url, timeout) from e
+    except OSError as e:
+        raise _not_running(url) from e
+    with resp:
+        for raw_line in resp:
+            if isinstance(raw_line, (bytes, bytearray)):
+                line = raw_line.decode("utf-8", "replace").strip()
+            else:
+                line = str(raw_line).strip()
+            if not line:
+                continue
+            try:
+                chunk = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(chunk, dict):
+                yield chunk
+
+
+def _message_of(data: dict) -> dict:
+    """The message of an answer of the local server — or an empty one.
+
+    A server that answers with something else (a string, a list) must not
+    crash the caller that reads its message.
+    """
+    msg = data.get("message") if isinstance(data, dict) else None
+    return msg if isinstance(msg, dict) else {}
+
+
 # ---------- the provider that runs on this machine ----------
 
 class OllamaProvider(Provider):
@@ -516,88 +703,84 @@ class OllamaProvider(Provider):
         if model:
             self.model = model
         else:
-            self.model = self._pick_best_local_model() or DEFAULT_OLLAMA_MODEL
+            # The models are asked of the server this provider talks to —
+            # not of the default one, which may be another machine.
+            self.model = self._pick_best_local_model(self.base_url) or DEFAULT_OLLAMA_MODEL
 
     def available(self) -> bool:
         try:
-            import httpx
-            r = httpx.get(f"{self.base_url}/api/tags", timeout=2.0)
-            return r.status_code == 200
+            self._tags()
+            return True
         except Exception:
             return False
+
+    def _tags(self) -> dict:
+        """What the local server has (the models it can answer with)."""
+        return _local_request(f"{self.base_url}/api/tags", timeout=LOCAL_PROBE_TIMEOUT)
+
+    def _chat(self, payload: dict) -> dict:
+        """One chat turn of the local server."""
+        return _local_request(f"{self.base_url}/api/chat", method="POST", payload=payload,
+                              model=self.model)
 
     @staticmethod
     def _pick_best_local_model(base_url: str = DEFAULT_OLLAMA_BASE_URL) -> str | None:
         try:
-            import httpx
-            r = httpx.get(f"{base_url.rstrip('/')}/api/tags", timeout=2.0)
-            r.raise_for_status()
-            data = r.json()
-            models = data.get("models", [])
-            # chat-capable families; sorted desc by size
-            chat_fams = {"llama", "qwen2", "qwen", "mistral", "mixtral", "command-r", "phi3", "gemma2"}
-            cands = [
-                m for m in models
-                if (m.get("details", {}).get("family", "").lower() in chat_fams)
-                and not m.get("name", "").endswith(":embed")
-            ]
-            if not cands:
-                return None
-            cands.sort(key=lambda m: m.get("size", 0), reverse=True)
-            return cands[0]["name"]
+            data = _local_request(f"{base_url.rstrip('/')}/api/tags",
+                                  timeout=LOCAL_PROBE_TIMEOUT)
         except Exception:
             return None
+        models = [m for m in (data.get("models") or []) if isinstance(m, dict)]
+        # chat-capable families; sorted desc by size
+        chat_fams = {"llama", "qwen2", "qwen", "mistral", "mixtral", "command-r", "phi3", "gemma2"}
+        cands = [
+            m for m in models
+            if (str((m.get("details") or {}).get("family", "")).lower() in chat_fams)
+            and not str(m.get("name", "")).endswith(":embed")
+        ]
+        if not cands:
+            return None
+        cands.sort(key=lambda m: m.get("size", 0), reverse=True)
+        return cands[0].get("name")
 
     @_retry_transient
     def ask(self, system: str, messages: list[dict], **kwargs) -> str:
-        import httpx
         msgs = [{"role": "system", "content": system}] + messages
         payload = {"model": self.model, "messages": msgs, "stream": False}
         self.last_usage = None
-        r = httpx.post(f"{self.base_url}/api/chat", json=payload, timeout=120.0)
-        r.raise_for_status()
-        data = r.json()
-        self.last_usage = extract_usage(data) if isinstance(data, dict) else None
-        return (data.get("message", {}).get("content") or "").strip() or "(empty response)"
+        data = self._chat(payload)
+        self.last_usage = extract_usage(data)
+        return (_message_of(data).get("content") or "").strip() or "(empty response)"
 
     def stream(self, system: str, messages: list[dict], **kwargs):
-        import httpx
         msgs = [{"role": "system", "content": system}] + messages
         payload = {"model": self.model, "messages": msgs, "stream": True}
-        with httpx.stream("POST", f"{self.base_url}/api/chat", json=payload, timeout=120.0) as r:
-            for line in r.iter_lines():
-                if not line:
-                    continue
-                try:
-                    import json as _json
-                    chunk = _json.loads(line)
-                except Exception:
-                    continue
-                delta = chunk.get("message", {}).get("content", "")
-                if delta:
-                    yield delta
-                if chunk.get("done"):
-                    break
+        for chunk in _local_stream(f"{self.base_url}/api/chat", payload, model=self.model):
+            delta = _message_of(chunk).get("content") or ""
+            if delta:
+                yield delta
+            if chunk.get("done"):
+                break
 
     def supports_tools(self) -> bool:
         return True  # modern Ollama supports it
 
     def ask_step(self, system: str, messages: list[dict], tools: list[dict], **kwargs) -> dict:
         """One turn, with the tool calls of the model."""
-        import httpx
-
         msgs = [{"role": "system", "content": system}] + _openai_messages(messages)
         payload = {"model": self.model, "messages": msgs, "tools": _openai_tools(tools),
                    "stream": False}
         self.last_usage = None
-        r = httpx.post(f"{self.base_url}/api/chat", json=payload, timeout=120.0)
-        r.raise_for_status()
-        data = r.json()
-        self.last_usage = extract_usage(data) if isinstance(data, dict) else None
-        msg = data.get("message", {}) if isinstance(data, dict) else {}
+        data = self._chat(payload)
+        self.last_usage = extract_usage(data)
+        msg = _message_of(data)
         calls: list[dict] = []
         for tc in (msg.get("tool_calls") or []):
+            if not isinstance(tc, dict):
+                continue
             fn = tc.get("function") or {}
+            if not isinstance(fn, dict):
+                fn = {}
             args = fn.get("arguments") or {}
             if isinstance(args, str):
                 try:
@@ -609,16 +792,12 @@ class OllamaProvider(Provider):
         return {"text": (msg.get("content") or "").strip(), "tool_calls": calls}
 
     def ask_with_tools(self, system: str, messages: list[dict], tools: list[dict], on_tool_call=None, **kwargs) -> str:
-        import httpx
-
         from . import tools as brain_tools
         msgs = [{"role": "system", "content": system}] + messages
         for _ in range(6):
             payload = {"model": self.model, "messages": msgs, "tools": tools, "stream": False}
-            r = httpx.post(f"{self.base_url}/api/chat", json=payload, timeout=120.0)
-            r.raise_for_status()
-            data = r.json()
-            msg = data.get("message", {})
+            data = self._chat(payload)
+            msg = _message_of(data)
             tool_calls = msg.get("tool_calls") or []
             content = msg.get("content", "")
             if not tool_calls:
@@ -627,7 +806,9 @@ class OllamaProvider(Provider):
             msgs.append(msg)
             # Execute each tool
             for tc in tool_calls:
-                fn = tc.get("function", {})
+                fn = tc.get("function") or {}
+                if not isinstance(fn, dict):
+                    fn = {}
                 tname = fn.get("name")
                 targs = fn.get("arguments", {})
                 if isinstance(targs, str):
@@ -662,14 +843,11 @@ def ollama_models(base_url: str | None = None) -> list[str]:
     """
     url = (base_url or ollama_base_url()).rstrip("/")
     try:
-        import httpx
-
-        r = httpx.get(f"{url}/api/tags", timeout=2.0)
-        r.raise_for_status()
-        data = r.json()
-        return [str(m.get("name")) for m in (data.get("models") or []) if m.get("name")]
+        data = _local_request(f"{url}/api/tags", timeout=LOCAL_PROBE_TIMEOUT)
     except Exception:
         return []
+    models = [m for m in (data.get("models") or []) if isinstance(m, dict)]
+    return [str(m.get("name")) for m in models if m.get("name")]
 
 
 def ollama_pick(base_url: str | None = None) -> str:

@@ -244,6 +244,11 @@ def _classify_provider_error(e: Exception, provider_name: str) -> ProviderError:
     # answer) and classifying them again would lose the reason.
     if isinstance(e, ProviderError):
         return e
+    # An answer that is not JSON is not a provider that is down: the
+    # provider answered, with something else (the HTML error page of a
+    # proxy, a truncated body).
+    if isinstance(e, (json.JSONDecodeError, UnicodeDecodeError)):
+        return _invalid_response(provider_name)
     # openai SDK uses status 401 / 402 / 429 / 5xx
     s = getattr(e, "status_code", None) or getattr(e, "status", None)
     # A bug on our side (bad SDK arguments...) never reached the provider:
@@ -255,7 +260,7 @@ def _classify_provider_error(e: Exception, provider_name: str) -> ProviderError:
             500,
         )
     # also look inside the message
-    for code in (402, 401, 429, 500, 502, 503, 504):
+    for code in (402, 401, 404, 429, 500, 502, 503, 504):
         if f"{code}" in raw or f"'http_code': '{code}'" in raw:
             s = s or code
             break
@@ -362,11 +367,18 @@ def _is_unreachable(e: Exception, raw: str) -> bool:
 
     A timeout, a refused connection, a reset: the provider never got the
     question, so it is not the one that failed.
+
+    A urllib error says it in its own words ("timed out", "Connection
+    refused") and keeps the real reason in ``reason``.
     """
     name = type(e).__name__.lower()
     text = raw.lower()
-    return ("timeout" in name or "timeout" in text
+    reason = getattr(e, "reason", None)
+    why = str(reason).lower() if reason is not None else ""
+    return ("timeout" in name or "timeout" in text or "timed out" in text
+            or "timeout" in why or "timed out" in why
             or "connection" in name or "connect" in text
+            or "connection" in why or "refused" in why
             or "reset" in text)
 
 # MiniMax's monthly Coding Plan is served on its Anthropic-compatible API, not

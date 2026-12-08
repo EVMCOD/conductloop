@@ -23,6 +23,9 @@ called northwind-1, a person called alex, and no path of anybody's disk.
 """
 from __future__ import annotations
 
+import json
+import urllib.request
+
 import pytest
 
 from ops_dashboard import brain, brain_local, i18n
@@ -38,16 +41,26 @@ def isolated_config(tmp_path, monkeypatch):
 
 
 class _Response:
-    """The answer of a server: what it has."""
+    """The answer of the local server, as the mocked urllib returns it."""
 
     def __init__(self, payload: dict):
         self._payload = payload
 
-    def raise_for_status(self) -> None:
-        return None
+    def read(self) -> bytes:
+        return json.dumps(self._payload).encode("utf-8")
 
-    def json(self) -> dict:
-        return self._payload
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+
+def _urlopen(payload: dict):
+    """A mocked urllib.request.urlopen that answers with a payload."""
+    def _mock(request, timeout=None):
+        return _Response(payload)
+    return _mock
 
 
 def _system(*lines: str, title: str = "northwind") -> str:
@@ -367,36 +380,30 @@ def test_the_local_provider_falls_back_to_its_default_model(monkeypatch):
 
 
 def test_the_local_provider_picks_the_biggest_model_it_has(monkeypatch):
-    import httpx
-
     models = [
         {"name": "northwind:1b", "size": 1000, "details": {"family": "llama"}},
         {"name": "northwind:14b", "size": 9000, "details": {"family": "llama"}},
         {"name": "northwind:embed", "size": 9000, "details": {"family": "llama"}},
         {"name": "other:7b", "size": 5000, "details": {"family": "gpt2"}},
     ]
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: _Response({"models": models}))
+    monkeypatch.setattr(urllib.request, "urlopen", _urlopen({"models": models}))
     # The biggest chat-capable one: not the embedding model, not the one of a
     # family the brain cannot talk to.
     assert brain_local.OllamaProvider._pick_best_local_model() == "northwind:14b"
 
 
 def test_the_models_of_a_local_server_that_is_not_there(monkeypatch):
-    import httpx
+    def _refused(request, timeout=None):
+        raise ConnectionRefusedError("connection refused")
 
-    def _refused(*a, **k):
-        raise RuntimeError("connection refused")
-
-    monkeypatch.setattr(httpx, "get", _refused)
+    monkeypatch.setattr(urllib.request, "urlopen", _refused)
     # Ollama not being there is an answer, not an error.
     assert brain_local.ollama_models() == []
     assert brain_local.ollama_pick() == ""
 
 
 def test_the_models_of_a_local_server(monkeypatch):
-    import httpx
-
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: _Response(
+    monkeypatch.setattr(urllib.request, "urlopen", _urlopen(
         {"models": [{"name": "northwind-1"}, {"name": ""}]}))
     assert brain_local.ollama_models() == ["northwind-1"]
 
@@ -409,13 +416,9 @@ def test_where_the_local_server_listens(monkeypatch):
 
 
 def test_the_local_provider_answers_with_the_numbers_of_the_call(monkeypatch):
-    import httpx
-
-    def _post(url, json=None, timeout=None):
-        return _Response({"message": {"content": "the answer"},
-                          "prompt_eval_count": 11, "eval_count": 4})
-
-    monkeypatch.setattr(httpx, "post", _post)
+    monkeypatch.setattr(urllib.request, "urlopen", _urlopen(
+        {"message": {"content": "the answer"},
+         "prompt_eval_count": 11, "eval_count": 4}))
     provider = brain_local.OllamaProvider(model="northwind-1")
     assert provider.ask("sys", [{"role": "user", "content": "hi"}]) == "the answer"
     assert provider.last_usage == {"input_tokens": 11, "output_tokens": 4,
