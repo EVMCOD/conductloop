@@ -91,13 +91,17 @@ Measured on the live database on 11 Dec 2026:
 | Number | Value |
 |---|---|
 | tasks run | 155 (154 commits on `main`) |
-| tasks with a verdict | 117 `done` |
-| tasks still waiting for a review | 4 (their branch is not in `main`) |
-| tasks blocked | 25 |
+| tasks with a verdict | 125 `done` |
+| tasks still waiting for a review | 0 |
+| tasks blocked | 23 (the failures are learned from) |
+| tasks cancelled | 2 (no objective; the in-app browser does not exist in this build) |
+| tasks free in the queue | 5 |
 | failures learned from | 5 observations (12 usage-limit, 5 malformed answer, 5 timeout, 2 other, 1 browser unavailable) |
 | active rules | 5 (3 global, 2 of this repository) |
 | outcomes measured | 0 — no task has started with the rules yet; the first one will |
 | evals | 48/48, 100.00, equal to the baseline |
+| sessions holding a slot | 0 of 156 |
+| files locked by a dead session | 0 |
 | checks that could merge | the CI of `main` was red from 8 to 11 Dec (the mypy ratchet), so no branch could be merged with green checks |
 
 The loop ran for two months and learned nothing: the failures were never
@@ -105,6 +109,23 @@ written down, the verdicts were never recorded, the queue drifted into
 whatever was cheapest to do (a test per route), and the gate that was
 supposed to stop a bad merge had been closed for days. The table above is
 the starting point, not the goal.
+
+## Merging a branch that is not in `main`
+
+A branch that is not an ancestor of `main` is not a branch to merge: it is a
+branch to read. Before it is applied:
+
+1. **Compare the files, not the branch.** The work of 4 of the 121 tasks was
+   already in `main` (the same tests, written by another task), and their
+   branches carried only scratch files (`probe_tmp.py`, `routes_browser_fixed.bak`).
+2. **Never merge an old snapshot.** Those branches were older than `main`:
+   merging them would have removed 554 lines of `server.py` and 61 of
+   `agents.css`. Their verdict was "the work is in main", and the branch was
+   left alone.
+3. **What is left over is a decision, not a cleanup.** A task whose work is
+   in `main` is `done`; a task that cannot succeed in this build is
+   `cancelled`, with the reason; a task that failed is `blocked`, and its
+   failure is learned from.
 
 ## Reading the loop's own numbers
 
