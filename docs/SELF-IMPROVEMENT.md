@@ -149,15 +149,15 @@ objective (coding):
 
 | Number | Value |
 |---|---|
-| tasks run | 157 (156 commits on `main`) |
-| tasks with a verdict | 127 `done` |
+| tasks run | 158 (157 commits on `main`) |
+| tasks with a verdict | 128 `done` |
 | tasks still waiting for a review | 0 |
 | tasks blocked | 23 (the failures are learned from) |
 | tasks cancelled | 2 (no objective; the in-app browser does not exist in this build) |
 | tasks free in the queue | 5 |
 | failures learned from | 5 observations of 27 failures (12 usage-limit, 5 malformed answer, 5 timeout, 4 other, 1 browser unavailable) |
 | active rules | 5 (3 global, 2 of this repository) |
-| outcomes measured | 10 — the 5 rules of the first 2 tasks that started with them, all of them `helpful` |
+| outcomes measured | 15 — the 5 rules of the 3 tasks that started with them, all of them `helpful` |
 | evals | 55/55, 100.00, equal to the baseline (the `coding` suite is 7 of the 55) |
 | sessions holding a slot | 0 of 158 |
 | files locked by a dead session | 0 |
