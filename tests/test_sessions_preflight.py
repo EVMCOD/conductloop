@@ -126,7 +126,7 @@ def test_the_bridge_decides_whether_the_browser_is_there(env, monkeypatch):
     sid = sb.create_browser_session(store, name="b", role="browser", provider="openai",
                                     model="m", budget_cost_cents=10_000)
     prov = Scripted()
-    tid = store.enqueue_task(title="look", prompt="look at the page", assigned_session_id=sid)
+    store.enqueue_task(title="look", prompt="look at the page", assigned_session_id=sid)
     task = store.claim_task(sid)
     runner = BrowserRunner(store, sid, provider_factory=lambda s: prov, bridge=FakeBridge())
     out = runner.run_task(task)
