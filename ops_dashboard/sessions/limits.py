@@ -20,6 +20,17 @@ DEFAULT_MAX_TOKENS_OUT = 32000
 MIN_MAX_TOKENS_OUT = 2000
 HARD_MAX_TOKENS_OUT = 64000
 MAX_TOKENS_OUT_ENV = "CONDUCTLOOP_SESSIONS_MAX_TOKENS_OUT"
+# How long the CLI of a code session may say nothing before the session calls
+# it idle (task #161). A CLI that is quiet because it is running the test
+# suite is working, not idle: the quiet time is never shorter than the time a
+# full test run needs (the suite of this repository takes about 15 minutes on
+# this machine), and the default leaves a margin over it.
+DEFAULT_QUIET_S = 20 * 60
+MIN_QUIET_S = 15 * 60
+HARD_MAX_QUIET_S = 6 * 60 * 60
+QUIET_ENV = "CONDUCTLOOP_SESSIONS_QUIET_S"
+# The same setting in the config of the app (config.json).
+QUIET_CONFIG_KEY = "code_agent_quiet_s"
 BUDGET_CURRENCY = "EUR"           # D4: budget is mandatory and in EUR.
 
 SESSION_STATUSES = ("created", "provisioning", "idle", "running", "waiting_human",
@@ -162,3 +173,30 @@ def resolve_max_tokens_out(value: int | None = None) -> int:
 
 def redact(text: str) -> str:
     return SECRET_PATTERNS.sub(REDACTED, text)
+
+
+def resolve_quiet_s(value: object = None) -> int:
+    """How long a session waits for a CLI that says nothing, in seconds.
+
+    The value comes from the setting (``code_agent_quiet_s`` in the config of
+    the app, or the environment variable ``CONDUCTLOOP_SESSIONS_QUIET_S``);
+    without it the default is 20 minutes.
+
+    It is never shorter than ``MIN_QUIET_S``: a CLI that is quiet because it
+    is running the test suite of the repository is working, not idle, and a
+    session that cuts it off loses the run of the tests. It is never longer
+    than ``HARD_MAX_QUIET_S``: a session must come back to the person.
+    """
+    if value is None:
+        value = os.environ.get(QUIET_ENV, "").strip() or None
+    if value is None or value == "":
+        return DEFAULT_QUIET_S
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise SessionValidationError("quiet_s", "must be a number of seconds")
+    try:
+        seconds = int(value)
+    except ValueError:
+        raise SessionValidationError("quiet_s", "must be a number of seconds") from None
+    if seconds < 1:
+        raise SessionValidationError("quiet_s", "must be at least one second")
+    return max(MIN_QUIET_S, min(seconds, HARD_MAX_QUIET_S))
