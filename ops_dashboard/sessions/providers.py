@@ -18,6 +18,11 @@ session row into a ``brain.Provider``:
 Also here: one global semaphore per LOCAL provider (Ollama runs one request
 at a time across all sessions) and a small per-key_ref cooldown so a key
 that just failed with auth/balance/rate errors isn't hammered by every session.
+
+And the quota of the provider: when it answers "usage limit reached" (429)
+that is not a failure of the task, it is the answer "do not start now". The
+sessions that follow wait instead of starting tasks that will fail the same
+way (task #157).
 """
 from __future__ import annotations
 
@@ -206,3 +211,56 @@ def cooldown_remaining(session: dict, now: float | None = None) -> int:
 def reset_cooldowns() -> None:
     with _COOLDOWN_LOCK:
         _COOLDOWN.clear()
+
+
+# ── the quota of the provider (task #157) ───────────────────────────────────
+
+# What the provider says when its quota is spent. A plan with a usage window
+# (MiniMax's Coding Plan has a five-hour window per model) answers with a 429
+# and these words: it is not a failure of the task, it is "do not start now".
+QUOTA_MARKERS = (
+    "usage limit",
+    "quota exceeded",
+    "quota exhausted",
+    "exceeded your quota",
+    "exceeded your current quota",
+    "insufficient_quota",
+)
+# How long the sessions wait when the provider says its quota is spent. The
+# window of a plan is longer than this, but nobody is told to wait for hours
+# without trying: after this the sessions try again and the provider answers
+# if the window is open again.
+QUOTA_SECONDS = 30 * 60
+
+_QUOTA: dict[str, float] = {}
+_QUOTA_LOCK = threading.Lock()
+
+
+def is_quota_answer(text: str) -> bool:
+    """Whether the provider answered "do not start now" (its quota is spent)."""
+    low = (text or "").lower()
+    return any(marker in low for marker in QUOTA_MARKERS)
+
+
+def mark_quota_exhausted(session: dict, *, retry_after: int | None = None,
+                         now: float | None = None) -> int:
+    """Remember that the quota of this provider (or key) is spent.
+
+    The wait is per key, like the cooldown: a session with another key of the
+    same provider may still work. Returns the seconds to wait."""
+    secs = max(QUOTA_SECONDS, int(retry_after or 0))
+    with _QUOTA_LOCK:
+        _QUOTA[cooldown_key(session)] = (now or time.time()) + secs
+    return secs
+
+
+def quota_remaining(session: dict, now: float | None = None) -> int:
+    """The seconds the sessions of this provider (or key) have to wait."""
+    with _QUOTA_LOCK:
+        until = _QUOTA.get(cooldown_key(session), 0.0)
+    return max(0, int(until - (now or time.time())))
+
+
+def reset_quotas() -> None:
+    with _QUOTA_LOCK:
+        _QUOTA.clear()
