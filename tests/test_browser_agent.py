@@ -339,12 +339,17 @@ def test_runner_stops_when_user_closes_tab(store):
     assert out.session_status == "waiting_human" and "closed the agent tab" in out.reason
 
 
-def test_runner_without_bridge_blocks_with_a_clear_reason(store):
+def test_runner_without_bridge_waits_for_a_human_with_a_clear_reason(store):
+    """No browser in this build: the task waits, it is not blocked (task #157)."""
     sid = bsession(store)
     br = FakeBridge()
     br.available = False  # type: ignore[misc]
     out, task = run(store, sid, Scripted([]), br)
-    assert out.task_status == "blocked" and "not available" in out.reason
+    assert out.task_status is None and "not available" in out.reason
+    assert task["status"] == "running"          # in flight: it can be resumed
+    assert store.get_session(sid)["status"] == "waiting_human"
+    kinds = [e["kind"] for e in store.list_events(sid)]
+    assert "environment.browser_unavailable" in kinds
 
 
 def test_supervisor_starts_browser_sessions_without_worktree(store, monkeypatch):

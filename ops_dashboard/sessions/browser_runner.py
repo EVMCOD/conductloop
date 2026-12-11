@@ -25,8 +25,8 @@ import json
 import threading
 from typing import Any
 
-from .. import platform_caps, web_ask
-from . import providers
+from .. import web_ask
+from . import preflight, providers
 from .browser import BrowserBridge, BrowserDenied, BrowserTools, BrowserUnavailable, allowed_tools
 from .runner import (
     BUDGET_WARN_RATIO,
@@ -109,6 +109,19 @@ class BrowserRunner(SessionRunner):
                          tools_kwargs=tools_kwargs)
         self.bridge = bridge or _factory()
 
+    def _browser_capability(self) -> tuple[bool, str]:
+        """Whether the in-app browser is there for this session, and why not.
+
+        The desktop bridge is the only way to it: without the app running
+        (or on a platform that has no web view) the browser does not exist
+        here, and the task waits instead of failing half-way (task #157)."""
+        ok, reason = super()._browser_capability()
+        if not ok:
+            return ok, reason
+        if not self.bridge.available:
+            return False, preflight.BROWSER_MISSING
+        return True, ""
+
     def _browser_tool(self, tools: BrowserTools, name: str, args: dict) -> dict:
         try:
             if name == "open":
@@ -161,15 +174,16 @@ class BrowserRunner(SessionRunner):
         self.store.set_task_status(tid, self.session_id, "running")
         self.store.set_session_status(self.session_id, "running")
         self._event("task.started", {"title": task["title"]}, task_id=tid)
+        # The environment first (task #157): a browser session whose browser
+        # is not there waits for a human. It is not blocked: the task is
+        # still there when the desktop app comes back.
+        reason = self._environment(task)
+        if reason:
+            return self._stop(task, session_status="waiting_human", reason=reason,
+                              task_status=None, iterations=0)
         tools = BrowserTools(self.store, self.session_id, bridge=self.bridge, cancel=self.cancel,
                              on_wait=lambda: self.store.heartbeat(self.session_id))
         tools.seed_sites(f"{task['title']}\n{task['prompt']}")   # sites the user named
-        if not self.bridge.available:
-            return self._stop(task, session_status="waiting_human", task_status="blocked",
-                              reason=("the in-app browser is not available (desktop app, macOS 14+)"
-                                      if platform_caps.browser_supported()
-                                      else platform_caps.browser_message()),
-                              iterations=0)
         nonce = web_ask.new_nonce()
         messages: list[dict] = [{"role": "user", "content":
                                  f"Task #{tid}: {task['title']}\n\n{task['prompt']}"}]
@@ -237,6 +251,14 @@ class BrowserRunner(SessionRunner):
                                   task_status=None, iterations=n)
             except Exception as e:
                 code = getattr(e, "code", type(e).__name__)
+                if providers.is_quota_answer(str(e)):
+                    # "Do not start now": the next sessions wait too (task #157).
+                    wait = providers.mark_quota_exhausted(s)
+                    self._event(preflight.QUOTA_EVENT,
+                                {"provider": s["provider"], "retry_after": wait}, task_id=tid)
+                    return self._stop(task, session_status="waiting_human",
+                                      reason=preflight.quota_reason(s, wait), task_status=None,
+                                      iterations=n)
                 secs = providers.mark_failure(s, str(code))
                 self._event("provider.error", {"code": str(code), "cooldown_s": secs}, task_id=tid)
                 return self._stop(task, session_status="waiting_human",

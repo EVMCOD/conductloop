@@ -31,6 +31,15 @@ A run that ends announcing its next step ("Now let me write…") instead of
 taking it is resumed with a plain "continue", twice at most: some models end
 their turn there. Without ``claude``, or with another provider, or with
 ``code_agent: builtin`` in the configuration, sessions use the built-in runner.
+
+The environment is checked before the run starts (task #157): the quota of
+the provider ("do not start now") and the in-app browser this build may not
+have. A task that cannot run waits for a human with the reason in the
+timeline; it is not blocked and no budget is spent.
+
+A run that reaches the 45 minutes it was given is not a dead task either: it
+has work already done. That work stays in the worktree, the task stays in
+flight, and the next run of the session picks it up from there.
 """
 from __future__ import annotations
 
@@ -46,12 +55,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from . import plans, worktrees
+from . import plans, preflight, providers, worktrees
 from .runner import RunOutcome, SessionRunner
 
 # How long one task may run, and how often a resumed run may be asked to go on.
 RUN_TIMEOUT_S = 45 * 60
 MAX_RESUMES = 2
+# How often the watchdog looks at the clock (and at the cancel flag).
+WATCHDOG_S = 5
 
 # Claude Code does not know MiniMax-M3 and gives it a small output budget: the
 # model wrote "Now let me write the test" and ended its turn, twice, until the
@@ -170,6 +181,13 @@ class AgentCliRunner(SessionRunner):
         if not self._price_ok(s, task):
             return self._stop(task, session_status="waiting_human", reason="no price for this model",
                               task_status=None, iterations=0)
+        # The environment first (task #157): a task that cannot run in this
+        # build waits for a human instead of burning the budget on a task
+        # that cannot finish.
+        reason = self._environment(task)
+        if reason:
+            return self._stop(task, session_status="waiting_human", reason=reason,
+                              task_status=None, iterations=0)
         binary = find_claude()
         base = _base_url(str(s["provider"]).lower())
         if binary is None or base is False:
@@ -186,8 +204,13 @@ class AgentCliRunner(SessionRunner):
                               reason="no key for this provider", iterations=0)
         model = s["model"] or getattr(provider, "model", "") or ""
         hints = json.loads(task.get("paths_hint") or "[]")
+        # A task that is resumed (it ran out of time, or it waited for the
+        # quota) keeps its work in the worktree: the agent starts with it.
+        resumed = task["status"] == "running"
         task_text = (f"Task #{tid}: {task['title']}\n\n{task['prompt']}"
-                     + (f"\n\nExpected paths: {', '.join(hints)}" if hints else ""))
+                     + (f"\n\nExpected paths: {', '.join(hints)}" if hints else "")
+                     + ("\n\n(Resumed: an earlier run of this task stopped. What it did is "
+                        "already in the worktree; start with git diff.)" if resumed else ""))
         # What the previous sessions learned (task #18): the same block the
         # built-in runner puts in its first prompt, so both runners start
         # knowing what the last ones learned.
@@ -252,6 +275,16 @@ class AgentCliRunner(SessionRunner):
         finally:
             shutil.rmtree(private, ignore_errors=True)
 
+        # The provider answered "do not start now": its quota is spent. The
+        # next sessions wait instead of starting tasks that will fail the
+        # same way (task #157).
+        if providers.is_quota_answer(report):
+            secs = providers.mark_quota_exhausted(s)
+            self._event(preflight.QUOTA_EVENT,
+                        {"provider": s["provider"], "retry_after": secs}, task_id=tid)
+            return self._stop(task, session_status="waiting_human", task_status=None,
+                              reason=preflight.quota_reason(s, secs), iterations=turns)
+
         try:
             info = worktrees.inspect(s["repo_path"], s["worktree_path"], s["base_ref"])
         except worktrees.WorktreeError as e:
@@ -266,6 +299,18 @@ class AgentCliRunner(SessionRunner):
                             report or "done", turns)
 
     # ── one run of the CLI ───────────────────────────────────────────────
+    def _changed_files(self, cwd: str) -> list[str]:
+        """What the agent changed in the worktree (for the timeline).
+
+        It never raises: the worktree may be gone, and the timeline must
+        show the timeout even then."""
+        try:
+            s = self._session()
+            info = worktrees.inspect(s["repo_path"], cwd, s["base_ref"])
+            return sorted(str(p) for p in info.changed)[:50]
+        except Exception:
+            return []
+
     def _run(self, cmd: list[str], cwd: str, env: dict, task: dict) -> dict:
         tid = task["id"]
         try:
@@ -281,7 +326,7 @@ class AgentCliRunner(SessionRunner):
         stop = threading.Event()
 
         def watchdog() -> None:
-            while not stop.wait(5):
+            while not stop.wait(WATCHDOG_S):
                 self.store.heartbeat(self.session_id)
                 if self.cancel.is_set() or time.monotonic() > deadline:
                     _kill(proc)
@@ -301,8 +346,18 @@ class AgentCliRunner(SessionRunner):
             out["stopped"] = self._stop(task, session_status="idle", reason="cancelled",
                                         task_status="queued", iterations=int(out.get("turns") or 0))
         elif time.monotonic() > deadline:
-            out["stopped"] = self._stop(task, session_status="waiting_human", task_status="blocked",
-                                        reason=f"Claude Code ran for more than {RUN_TIMEOUT_S // 60} min",
+            # A task that runs out of the time it was given is not a dead
+            # task: it has work already done. It stays in flight, with that
+            # work in the worktree, so the next run picks it up (the session
+            # runner knows how to resume) instead of losing it (task #157).
+            self._event(preflight.TIMEOUT_EVENT,
+                        {"limit_s": RUN_TIMEOUT_S, "turns": int(out.get("turns") or 0),
+                         "changed": self._changed_files(cwd)},
+                        task_id=tid)
+            out["stopped"] = self._stop(task, session_status="waiting_human", task_status=None,
+                                        reason=(f"Claude Code ran for more than "
+                                                f"{RUN_TIMEOUT_S // 60} min; the work is kept "
+                                                f"and the task can be resumed"),
                                         iterations=int(out.get("turns") or 0))
         elif proc.returncode not in (0, None) and not out.get("report"):
             out["stopped"] = self._stop(task, session_status="waiting_human", task_status="blocked",
