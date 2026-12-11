@@ -114,10 +114,14 @@ class BrowserRunner(SessionRunner):
 
         The desktop bridge is the only way to it: without the app running
         (or on a platform that has no web view) the browser does not exist
-        here, and the task waits instead of failing half-way (task #157)."""
-        ok, reason = super()._browser_capability()
-        if not ok:
-            return ok, reason
+        here, and the task waits instead of failing half-way (task #157).
+
+        The bridge is the truth, not the platform: the bridge is what makes
+        the browser reachable, and the suite of the browser runs against a
+        bridge of its own (it must run on any platform, and the CI runs it
+        on Linux). Asking the platform here refused every browser task of
+        the suite, and the CI caught it.
+        """
         if not self.bridge.available:
             return False, preflight.BROWSER_MISSING
         return True, ""

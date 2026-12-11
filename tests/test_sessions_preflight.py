@@ -112,9 +112,15 @@ def _events(store, sid):
 
 # ── 1. the in-app browser ────────────────────────────────────────────────────
 
-def test_a_browser_task_waits_for_a_human_when_this_platform_has_no_browser(env, monkeypatch):
-    """The browser is not here: the task waits, it is not blocked, and the
-    model is never asked anything (task #157)."""
+def test_the_bridge_decides_whether_the_browser_is_there(env, monkeypatch):
+    """The bridge is the truth, not the platform.
+
+    The bridge is what makes the in-app browser reachable, and the suite of
+    the browser runs against a bridge of its own: it must run on any
+    platform, and the CI runs it on Linux, where the in-app browser does
+    not exist. Asking the platform refused every browser task of the suite,
+    and the CI caught it (task #157).
+    """
     store = env["store"]
     monkeypatch.setattr(platform_caps, "browser_supported", lambda: False)
     sid = sb.create_browser_session(store, name="b", role="browser", provider="openai",
@@ -124,12 +130,10 @@ def test_a_browser_task_waits_for_a_human_when_this_platform_has_no_browser(env,
     task = store.claim_task(sid)
     runner = BrowserRunner(store, sid, provider_factory=lambda s: prov, bridge=FakeBridge())
     out = runner.run_task(task)
-    assert out.task_status is None                     # not blocked
-    assert out.session_status == "waiting_human"
-    assert "browser is not available" in out.reason
-    assert prov.calls == []                            # no provider call
-    assert store.get_task(tid)["status"] == "running"   # in flight: it can be resumed
-    assert "environment.browser_unavailable" in _events(store, sid)
+    # The bridge is there: the task runs, and the model is asked.
+    assert out.task_status == "needs_review"
+    assert prov.calls
+    assert "environment.browser_unavailable" not in _events(store, sid)
 
 
 def test_a_browser_task_waits_for_a_human_when_the_desktop_app_is_not_there(env):
