@@ -122,7 +122,9 @@ def test_route(fresh_db):
 
 
 def test_page_has_clip_button_wired_to_extract():
-    html = (ROOT / "ops_dashboard" / "web" / "browser.html").read_text()
+    web = ROOT / "ops_dashboard" / "web"
+    # The code of the page lives in its script; the markup in the .html.
+    html = (web / "browser.html").read_text() + (web / "browser.js").read_text()
     assert 'id="clip"' in html and 'inv("browser_extract"' in html and '"/api/web/clip"' in html
 
 
