@@ -49,6 +49,7 @@ import logging
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 from . import db
 from .routing import router
@@ -112,16 +113,18 @@ def health(handler) -> None:
     with version + schema migration version for observability."""
     db_ok = True
     schema_version = None
+    migrations_module: Any = None
     try:
-        from . import migrations
+        from . import migrations as _migrations
+        migrations_module = _migrations
     except Exception:  # pragma: no cover - the module ships with the app
-        migrations = None
+        pass
     try:
         with db.get_connection() as conn:
             conn.execute("SELECT 1")
-            if migrations is not None:
+            if migrations_module is not None:
                 try:
-                    schema_version = migrations.current_version(conn)
+                    schema_version = migrations_module.current_version(conn)
                 except Exception as e:
                     # The database is alive; only the version of the schema
                     # could not be read. That is not a dead database: the

@@ -77,11 +77,11 @@ def _doc_id(handler, raw: str) -> int | None:
     return doc
 
 
-def _body(handler) -> tuple[dict | None, bytes | None]:
+def _body(handler) -> tuple[dict, bytes | None]:
     """The body of the request, as an object.
 
     Returns ``(data, None)`` when the body is a JSON object, and
-    ``(None, error)`` when it is not: a body that is not JSON at all, or a
+    ``(empty, error)`` when it is not: a body that is not JSON at all, or a
     JSON that is not an object (``null``, a list, a string), is a 400 and
     never an exception. The body is read here and not with
     ``handler._read_json()`` because that one cannot tell a broken body
@@ -98,9 +98,9 @@ def _body(handler) -> tuple[dict | None, bytes | None]:
     try:
         data = json.loads(raw.decode("utf-8", "replace"))
     except Exception:
-        return None, b'{"error":"bad json"}'
+        return {}, b'{"error":"bad json"}'
     if not isinstance(data, dict):
-        return None, b'{"error":"body must be a JSON object"}'
+        return {}, b'{"error":"body must be a JSON object"}'
     return data, None
 
 

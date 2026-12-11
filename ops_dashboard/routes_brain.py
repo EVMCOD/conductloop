@@ -117,11 +117,11 @@ def _bad_request(handler, message: str) -> None:
     handler._send(400, _error_body(message), "application/json")
 
 
-def _body(handler) -> tuple[dict | None, str]:
+def _body(handler) -> tuple[dict, str]:
     """The body of the request, as a JSON object.
 
-    Returns ``(data, error)``: the fields of the body when it is a JSON
-    object, and the reason why it cannot be used otherwise. A body that is
+    Returns ``(data, error)``: the fields of the body (empty when it cannot
+    be used) and the reason why it cannot be used otherwise. A body that is
     not JSON at all is the old 400 "bad json"; a body that is JSON but not
     an object (a list, a number, a string) is a body the route cannot read
     — the routes read the fields of an object, and a list has no fields.
@@ -129,21 +129,21 @@ def _body(handler) -> tuple[dict | None, str]:
     try:
         length = int(handler.headers.get("Content-Length", "0") or 0)
     except (TypeError, ValueError):
-        return None, "bad json"
+        return {}, "bad json"
     if length <= 0:
         return {}, ""
     if length > MAX_BODY:
-        return None, "body too large"
+        return {}, "body too large"
     try:
         raw = handler.rfile.read(length).decode("utf-8")
     except Exception:
-        return None, "bad json"
+        return {}, "bad json"
     try:
         data = json.loads(raw)
     except Exception:
-        return None, "bad json"
+        return {}, "bad json"
     if not isinstance(data, dict):
-        return None, "body must be a JSON object"
+        return {}, "body must be a JSON object"
     return data, ""
 
 

@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
 
 from . import db_media, media
 from .routing import router
@@ -95,6 +95,14 @@ def _str(data: dict, key: str, default: str = "") -> str:
     return default
 
 
+@overload
+def _number(value: Any, key: str, default: int) -> int: ...
+
+
+@overload
+def _number(value: Any, key: str, default: None = None) -> int | None: ...
+
+
 def _number(value: Any, key: str, default: int | None = None) -> int | None:
     """A number the client sent, or a clean 400.
 
@@ -102,6 +110,8 @@ def _number(value: Any, key: str, default: int | None = None) -> int | None:
     A body that is not a number is a bad request, never a crash of the
     server — the media page sends these fields from a form, and a form
     that was filled by a machine must not take the page down.
+
+    With a default, the answer is always a number: the caller asked for one.
     """
     if value is None or value == "":
         return default
