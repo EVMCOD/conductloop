@@ -92,6 +92,51 @@ def test_the_length_of_a_body_that_is_not_a_number_is_zero():
     assert server_http.body_length({"Content-Length": "12"}) == 12
 
 
+# ── the guard of the request layer (task #159) ─────────────────────────────
+
+def test_a_body_that_is_json_but_not_an_object_is_refused():
+    """The shape of a body is the rule of the wire format, not of a route.
+
+    A body that is a list, a string, a number or null is refused here, in
+    the request layer, so that every route answers 400 without knowing
+    anything about it.
+    """
+    for raw in (b"[1, 2]", b'"northwind"', b"5", b"null", b"true"):
+        with pytest.raises(server_http.BodyNotAnObject) as exc:
+            server_http.parse_json_object(raw)
+        assert "JSON object" in str(exc.value)
+    # An object (and an empty body, which is an empty object) goes through.
+    assert server_http.parse_json_object(b'{"name": "alpha"}') == {"name": "alpha"}
+    assert server_http.parse_json_object(b"") == {}
+    # A body that is not JSON at all is refused the way it always was.
+    with pytest.raises(server_http.InvalidJsonBody):
+        server_http.parse_json_object(b"{not-valid-json")
+
+
+def test_the_body_of_a_request_is_read_as_an_object():
+    """The same rule, on the body of a request."""
+    body = json.dumps({"ok": True}).encode()
+    stream = _Body(body)
+    assert server_http.read_json_object(stream, {"Content-Length": str(len(body))}) == {"ok": True}
+    assert stream.read_bytes == len(body)
+    # A body that is not an object is refused before a route reads it.
+    body = b"[1, 2]"
+    stream = _Body(body)
+    with pytest.raises(server_http.BodyNotAnObject):
+        server_http.read_json_object(stream, {"Content-Length": str(len(body))})
+    # A request without a body has no body: nothing is read, nothing refused.
+    stream = _Body(b"")
+    assert server_http.read_json_object(stream, {}) == {}
+    assert stream.read_bytes == 0
+
+
+def test_the_refusal_of_a_body_that_is_not_an_object_is_a_bad_request():
+    """It is a bad request, and it is not a failure of the program."""
+    assert issubclass(server_http.BodyNotAnObject, server_http.BodyError)
+    assert issubclass(server_http.BodyNotAnObject, ValueError)
+    assert server_http.BodyNotAnObject("body must be a JSON object").code == "bad_body"
+
+
 # ── the answers of the server ──────────────────────────────────────────────
 
 def test_the_json_of_an_answer_is_readable():

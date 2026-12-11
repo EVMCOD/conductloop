@@ -363,8 +363,7 @@ def test_an_unknown_alert_is_a_clean_404(server, db, method, path):
 # ── the bodies a request can carry ────────────────────────────────────────
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
-@pytest.mark.parametrize("raw", [b"{}", b'{"severity": "high"}', b"{not json",
-                                 b"[1, 2]", b"null", b'"high"', b"", b"\xff\xfe"])
+@pytest.mark.parametrize("raw", [b"{}", b'{"severity": "high"}', b"{not json", b"", b"\xff\xfe"])
 def test_a_body_the_group_does_not_read_is_refused_the_same_way(server, db, method, raw):
     """The group reads no body: a write is a 404 with any body at all.
 
@@ -375,6 +374,23 @@ def test_a_body_the_group_does_not_read_is_refused_the_same_way(server, db, meth
     assert st == 404, (method, raw, st, body[:200])
     assert ctype == "application/json", (method, raw, ctype)
     assert json.loads(body) == {"error": "not found"}
+    assert not _looks_like_a_server_error(body.decode("utf-8", "replace"))
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+@pytest.mark.parametrize("raw", [b"[1, 2]", b"null", b'"high"', b"5"])
+def test_a_body_that_is_not_an_object_is_refused_by_the_guard(server, db, method, raw):
+    """A body that is JSON but not an object is refused before the group runs.
+
+    The shape of the body is the rule of the wire format, and the guard of
+    the request layer says it once for every route (task #159): a 400 that
+    says what is wrong, never the answer of a route that does not read the
+    body at all.
+    """
+    st, body, ctype = _req(server(), "/api/alerts", method=method, raw=raw)
+    assert st == 400, (method, raw, st, body[:200])
+    assert ctype == "application/json", (method, raw, ctype)
+    assert json.loads(body)["error"] == "body must be a JSON object"
     assert not _looks_like_a_server_error(body.decode("utf-8", "replace"))
 
 

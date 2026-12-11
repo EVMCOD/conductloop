@@ -169,9 +169,11 @@ def mcp_remove(handler: Any, name: str) -> None:
 #   removes the server "name" — and through the hub, so its secrets, its
 #   policies and its pending actions go too.
 #
-# A body that is not an object (a list, a string, null) is no payload at all:
-# the answer is the one of the empty body — a 400 on a create, an "ok" on an
-# update — and never a crash of the server.
+# A body that is not an object (a list, a string, a number, null) is refused
+# by the guard of the request layer (the server), before this group runs: a
+# 400 that says what is wrong, and never a crash of the server. These routes
+# do not check the shape of the body: the shape is the rule of the wire
+# format, and it is said once, in one place.
 
 
 def _json(obj: Any) -> str:
@@ -182,15 +184,15 @@ def _json(obj: Any) -> str:
 def _payload(handler: Any) -> dict:
     """The body of a request, as an object.
 
-    A body that is not JSON, or JSON that is not an object, is no payload at
-    all: the answer of a route is decided by what the body carries, never by
-    a crash of the server.
+    The guard of the request layer (the server) refused a body that is not
+    an object before this route ran: what arrives here is an object, or
+    nothing at all (a body that is not JSON, which the route answers as it
+    always did).
     """
     try:
-        data = handler._read_json()
+        return handler._read_json()
     except Exception:
         return {}
-    return data if isinstance(data, dict) else {}
 
 
 def _text(value: Any) -> str:

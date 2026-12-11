@@ -346,7 +346,7 @@ SWEEP = (
     ("the run of a job empty", "POST", "/api/system-jobs/backup/run", b"", 200, None),
     ("the run of a job broken", "POST", "/api/system-jobs/backup/run", b"{not json", 400, "bad_json"),
     ("the run of a job that is not an object", "POST", "/api/system-jobs/backup/run", b"[1, 2]",
-     400, "bad_json"),
+     400, "body must be a JSON object"),
     ("the run of a job that is not there", "POST", "/api/system-jobs/northwind/run", b"{}",
      404, "unknown_job"),
     ("the run of a job with an empty name", "POST", "/api/system-jobs//run", b"{}", 404, "not found"),

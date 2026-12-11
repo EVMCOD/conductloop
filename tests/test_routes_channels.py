@@ -288,12 +288,16 @@ def test_a_member_is_added_to_a_group_and_removed_from_it(server):
 
 
 def test_a_member_with_a_body_that_is_not_an_object_is_refused(server):
-    """A body that is not an object is not a member: the route says so."""
+    """A body that is not an object is not a member.
+
+    The guard of the request layer refuses it before the route runs (task
+    #159): a 400 that says what is wrong.
+    """
     row_id = _pair_a_peer("telegram", "42", "group")
     st, body, _ = _req(server(), f"{API}/telegram/peers/{row_id}/members", method="POST",
                        raw=b"[1, 2]")
     assert st == 400
-    assert json.loads(body)["error"] == "bad_user_id"
+    assert json.loads(body)["error"] == "body must be a JSON object"
 
 
 def test_a_private_chat_has_no_list_of_members(server):
@@ -379,7 +383,7 @@ SWEEP = (
     _case("the telegram default agent", "POST", f"{API}/telegram/default-agent", b"{}"),
     _case("the telegram default agent of a stranger", "POST", f"{API}/telegram/default-agent", _body(dict(agent_id=NORTHWIND)), status=400, error="bad_agent"),
     _case("the telegram default agent with a broken body", "POST", f"{API}/telegram/default-agent", b"{not json"),
-    _case("the telegram default agent with a body that is not an object", "POST", f"{API}/telegram/default-agent", b"[1, 2]"),
+    _case("the telegram default agent with a body that is not an object", "POST", f"{API}/telegram/default-agent", b"[1, 2]", status=400, error="body must be a JSON object"),
     _case("the telegram peer that is not a number", "DELETE", f"{API}/telegram/peers/{NORTHWIND}", status=400, error="bad_request"),
     _case("the telegram peer that is not there", "DELETE", f"{API}/telegram/peers/999999", status=404, error="not_found"),
     _case("the telegram peer that is too big to be a row", "DELETE", f"{API}/telegram/peers/99999999999999999999", status=404, error="not_found"),
@@ -387,7 +391,7 @@ SWEEP = (
     _case("the telegram member of a group that is not there", "POST", f"{API}/telegram/peers/{NORTHWIND}/members", _body(dict(user_id=7)), status=400, error="bad_request"),
     _case("the telegram member without an id", "POST", f"{API}/telegram/peers/1/members", b"{}", status=404, error="not_found"),
     _case("the telegram member with a broken body", "POST", f"{API}/telegram/peers/1/members", b"{not json", status=404, error="not_found"),
-    _case("the telegram member with a body that is not an object", "POST", f"{API}/telegram/peers/1/members", b"[1, 2]", status=404, error="not_found"),
+    _case("the telegram member with a body that is not an object", "POST", f"{API}/telegram/peers/1/members", b"[1, 2]", status=400, error="body must be a JSON object"),
     _case("the telegram member that is not on the list", "DELETE", f"{API}/telegram/peers/1/members/7", status=404, error="not_found"),
     _case("the discord switch on", "POST", f"{API}/discord/enable", status=400, error="no_token"),
     _case("the discord switch off", "POST", f"{API}/discord/disable"),
@@ -402,15 +406,15 @@ SWEEP = (
     _case("the discord bridge status", "GET", "/api/discord/status"),
     _case("the discord test message", "POST", "/api/discord/test_send", b"{}"),
     _case("the discord test message with a broken body", "POST", "/api/discord/test_send", b"{not json"),
-    _case("the discord test message with a body that is not an object", "POST", "/api/discord/test_send", b"[1, 2]"),
+    _case("the discord test message with a body that is not an object", "POST", "/api/discord/test_send", b"[1, 2]", status=400, error="body must be a JSON object"),
     _case("the discord webhook", "POST", "/api/discord/webhook", b"{}"),
     _case("the discord webhook with a broken body", "POST", "/api/discord/webhook", b"{not json", status=400),
-    _case("the discord webhook with a body that is not an object", "POST", "/api/discord/webhook", b"[1, 2]", status=400),
+    _case("the discord webhook with a body that is not an object", "POST", "/api/discord/webhook", b"[1, 2]", status=400, error="body must be a JSON object"),
     _case("the discord broadcast without content", "POST", "/api/discord/broadcast", b"{}", status=400, error="content required"),
-    _case("the discord broadcast with a body that is not an object", "POST", "/api/discord/broadcast", b"[1, 2]", status=400, error="content required"),
+    _case("the discord broadcast with a body that is not an object", "POST", "/api/discord/broadcast", b"[1, 2]", status=400, error="body must be a JSON object"),
     _case("the slack bridge status", "GET", "/api/slack/status"),
     _case("the slack test message without a channel", "POST", "/api/slack/test_send", b"{}", status=400, error="channel_id required"),
-    _case("the slack test message with a body that is not an object", "POST", "/api/slack/test_send", b"[1, 2]", status=400, error="channel_id required"),
+    _case("the slack test message with a body that is not an object", "POST", "/api/slack/test_send", b"[1, 2]", status=400, error="body must be a JSON object"),
     _case("the slack webhook", "POST", "/api/slack/webhook", b"{}", status=503, error="signing_secret_not_configured"),
 )
 

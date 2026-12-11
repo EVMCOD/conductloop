@@ -111,7 +111,10 @@ SWEEP = (
     ("skill proposals", "GET", "/api/learning/skills/proposals", None, 200, None),
     # ---- the observations: the two clicks ----
     ("approve, broken body", "POST", "/api/learning/observations/approve", b"{not json", 400, "bad_json"),
-    ("approve, body that is not an object", "POST", "/api/learning/observations/approve", b"[1, 2]", 400, "bad_json"),
+    # A body that is JSON but not an object is refused by the guard of the
+    # request layer, before the route runs (task #159).
+    ("approve, body that is not an object", "POST", "/api/learning/observations/approve", b"[1, 2]",
+     400, "body must be a JSON object"),
     ("approve, no id", "POST", "/api/learning/observations/approve", _b(), 400, "bad_id"),
     ("approve, id is a name", "POST", "/api/learning/observations/approve", _b(id=NORTHWIND), 400, "bad_id"),
     ("approve, id is a bool", "POST", "/api/learning/observations/approve", _b(id=True), 400, "bad_id"),

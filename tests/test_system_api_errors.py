@@ -134,7 +134,8 @@ SWEEP = (
     # ---- the system group ----
     ("the status of the code on disk", "GET", "/api/system/update-status", None, 200, None),
     ("the restart with a broken body", "POST", "/api/system/reload", b"not json", 200, None),
-    ("the restart with a body that is not an object", "POST", "/api/system/reload", b"[1, 2]", 200, None),
+    ("the restart with a body that is not an object", "POST", "/api/system/reload", b"[1, 2]", 400,
+     "body must be a JSON object"),
     ("the restart with an empty body", "POST", "/api/system/reload", _b(), 200, None),
     ("the restart with keys nobody asked for", "POST", "/api/system/reload", _b(unknown=NORTHWIND), 200, None),
     # ---- the account ----

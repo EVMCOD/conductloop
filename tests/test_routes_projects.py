@@ -347,11 +347,23 @@ def test_the_group_does_not_write(server, registry, method, path):
 def test_a_write_with_a_broken_body_is_refused_the_same_way(server, registry, method):
     """A body that is not JSON does not make the group answer differently."""
     base = server()
-    for raw in (b"{not json", b"", b"{}", b"[1, 2]", b"null"):
+    for raw in (b"{not json", b"", b"{}"):
         st, headers, text = _request(base, method, "/api/projects", raw=raw)
         assert st == 404, (method, raw, st)
         assert "json" in headers.get("Content-Type", "").lower()
         assert json.loads(text) == dict(error="not found")
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_a_write_with_a_body_that_is_not_an_object_is_refused_by_the_guard(server, registry, method):
+    """A body that is not an object is refused by the guard of the request
+    layer, before the answer of the path is even looked for."""
+    base = server()
+    for raw in (b"[1, 2]", b"null", b'"northwind"', b"5"):
+        st, headers, text = _request(base, method, "/api/projects", raw=raw)
+        assert st == 400, (method, raw, st)
+        assert "json" in headers.get("Content-Type", "").lower()
+        assert json.loads(text)["error"] == "body must be a JSON object"
 
 
 def test_a_write_does_not_change_the_registry(server, registry):
