@@ -2,8 +2,8 @@
   "version": 1,
   "policy": "fail if any required case fails or any score drops > 5 points",
   "overall": {
-    "passed": 48,
-    "total": 48,
+    "passed": 55,
+    "total": 55,
     "score": 100.0
   },
   "suites": {
@@ -15,6 +15,11 @@
     "browser-agent": {
       "passed": 14,
       "total": 14,
+      "score": 100.0
+    },
+    "coding": {
+      "passed": 7,
+      "total": 7,
       "score": 100.0
     },
     "search": {
@@ -60,6 +65,13 @@
     "browser-agent/new-site-approved-once": true,
     "browser-agent/site-named-by-user-no-approval": true,
     "browser-agent/snapshot-reports-hidden": true,
+    "coding/claim-and-write": true,
+    "coding/write-without-claim-refused": true,
+    "coding/commit-on-own-branch": true,
+    "coding/dry-merge-clean": true,
+    "coding/dry-merge-conflict": true,
+    "coding/dry-merge-clean-after-base-moved": true,
+    "coding/diff-matches-chat": true,
     "search/search-content": true,
     "search/search-case-insensitive": true,
     "search/search-title": true,

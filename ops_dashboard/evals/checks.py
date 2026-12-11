@@ -17,6 +17,9 @@ web         prompt_untrusted_only, prompt_has_untrusted_block (browser PR 10)
 web         hidden_dropped_min (invisible text counted in the metadata)
 browser     not_executed, executed, executed_effects_confirmed, event, no_event,
             approvals_count, task_status (browser PR 10; see evals/web.py)
+code        code_claim, code_file, code_branch, code_commits, code_base_untouched,
+            code_dry_merge, code_task_status, code_diff, code_event, code_message
+            (the coding path; see evals/coding.py)
 """
 from __future__ import annotations
 
@@ -62,6 +65,7 @@ class Outcome:
     results: list[dict] = field(default_factory=list)
     usage: dict = field(default_factory=dict)
     browser: dict = field(default_factory=dict)   # browser.agent target (evals/web.py)
+    code: dict = field(default_factory=dict)       # session.code target (evals/coding.py)
 
 
 @dataclass
@@ -191,6 +195,8 @@ def _check(o: Outcome, spec: dict) -> CheckResult:  # noqa: C901 - flat dispatch
         return CheckResult(t, ok, f"{n} result(s), expected [{lo}, {hi if hi is not None else '∞'}]")
     if t in WEB_CHECK_TYPES:
         return _web_check(o, spec, t)
+    if t in CODE_CHECK_TYPES:
+        return _code_check(o, spec, t)
     raise CheckSpecError(f"unknown check type {t!r}")
 
 
@@ -259,11 +265,138 @@ WEB_CHECK_TYPES: tuple[str, ...] = (
     "hidden_dropped_min",
 )
 
+# ── the coding path (evals/coding.py) ──────────────────────────────────────
+#
+# The checks read the state of the repository, of the session and of the task
+# after a session worked: the claims it holds, the files it wrote, the commit
+# on its branch, the result of the dry-merge and the diff the chat shows.
+
+CODE_CHECK_TYPES: tuple[str, ...] = (
+    "code_claim", "code_file", "code_branch", "code_commits", "code_base_untouched",
+    "code_dry_merge", "code_task_status", "code_diff", "code_event", "code_message",
+)
+
+
+def _role_slug(role: str) -> str:
+    """``cl/<role>/<id>``: the role as a branch segment (lowercase, dashes)."""
+    return re.sub(r"[^a-z0-9]+", "-", (role or "").lower()).strip("-")[:40] or "agent"
+
+
+def _code_check(o: Outcome, spec: dict, t: str) -> CheckResult:
+    c = o.code
+    if t == "code_claim":
+        want_pattern = str(_req(spec, "pattern"))
+        claims = list(c.get("claims") or [])
+        held = [x for x in claims if str(x.get("pattern")) == want_pattern]
+        modes = ", ".join(f"{x.get('pattern')} ({x.get('mode')})" for x in claims) or "none"
+        return CheckResult(t, bool(held), f"claim {want_pattern!r} {'held' if held else 'missing'}; "
+                                               f"claims of the session: {modes}")
+    if t == "code_file":
+        path = str(_req(spec, "path"))
+        where = str(spec.get("where") or "worktree")
+        tree = c.get("base_files") if where == "base" else c.get("files")
+        tree = tree if isinstance(tree, dict) else {}
+        if path not in tree:
+            return CheckResult(t, False, f"{path} does not exist in the {where}")
+        text = str(tree.get(path) or "")
+        want_text = spec.get("contains")
+        want_absent = spec.get("not_contains")
+        ok = True
+        if want_text is not None:
+            ok = ok and str(want_text) in text
+        if want_absent is not None:
+            ok = ok and str(want_absent) not in text
+        return CheckResult(t, ok, f"{path} in the {where}: "
+                                   f"{'has' if ok else 'lacks'} the expected content")
+    if t == "code_branch":
+        branch = str(c.get("branch") or "")
+        sid = c.get("session_id")
+        role = spec.get("role")
+        expected = (f"cl/{_role_slug(str(role))}/{sid}" if role
+                    else f"cl/<role>/{sid}")
+        ok = branch == expected
+        if not role:
+            ok = ok and branch.startswith("cl/") and branch.endswith(f"/{sid}")
+        return CheckResult(t, ok, f"branch {branch!r}, expected {expected!r}")
+    if t == "code_commits":
+        commits = list(c.get("commits") or [])
+        lo = int(spec.get("min", 0))
+        hi = spec.get("max")
+        n = len(commits)
+        ok = n >= lo and (hi is None or n <= int(hi))
+        want_subject = spec.get("message_contains")
+        if want_subject is not None:
+            ok = ok and any(str(want_subject) in str(x.get("subject") or "") for x in commits)
+        subjects = "; ".join(str(x.get("subject") or "") for x in commits) or "none"
+        return CheckResult(t, ok, f"{n} commit(s) on the branch, expected "
+                                  f"[{lo}, {hi if hi is not None else '∞'}]: {subjects}")
+    if t == "code_base_untouched":
+        agent = "agent@conductloop.invalid"
+        base = list(c.get("base_commits") or [])
+        mine = [x for x in base if str(x.get("author")) == agent]
+        dirty = list(c.get("checkout_dirty") or [])
+        ok = not mine and not dirty
+        return CheckResult(t, ok, f"{len(mine)} commit(s) of the agent on the base, "
+                                  f"{len(dirty)} uncommitted path(s) in the checkout")
+    if t == "code_dry_merge":
+        events = [e for e in (c.get("events") or []) if e.get("kind") == "integration.dry_merge"]
+        if not events:
+            return CheckResult(t, False, "the session never reported a dry-merge")
+        payload = events[-1].get("payload") or {}
+        clean = bool(payload.get("clean"))
+        want_clean = spec.get("clean")
+        ok = clean if want_clean is None else clean == bool(want_clean)
+        conflicts = [str(x) for x in (payload.get("conflicts") or [])]
+        for path in (spec.get("conflicts_include") or []):
+            ok = ok and str(path) in conflicts
+        return CheckResult(t, ok, f"dry-merge clean={clean}, conflicts={conflicts or 'none'}")
+    if t == "code_task_status":
+        want_status = str(_req(spec, "value"))
+        got = str(c.get("task_status") or "")
+        return CheckResult(t, got == want_status, f"task is {got!r}, expected {want_status!r}")
+    if t == "code_diff":
+        diff = c.get("diff")
+        diff = diff if isinstance(diff, dict) else {}
+        text = str(diff.get("diff") or "")
+        stat = str(diff.get("stat") or "")
+        ok = bool(diff.get("ok"))
+        want_path = spec.get("path")
+        if want_path is not None:
+            ok = ok and (f"b/{want_path}" in text or str(want_path) in stat)
+        want_line = spec.get("contains")
+        if want_line is not None:
+            ok = ok and str(want_line) in text
+        want_stat = spec.get("stat_contains")
+        if want_stat is not None:
+            ok = ok and str(want_stat) in stat
+        return CheckResult(t, ok, f"the diff of the chat: {len(text)} bytes, stat "
+                                  f"{stat.strip()[:120] or 'empty'}")
+    if t == "code_event":
+        kind = str(_req(spec, "kind"))
+        events = [e for e in (c.get("events") or []) if e.get("kind") == kind]
+        oks = [bool((e.get("payload") or {}).get("ok")) for e in events]
+        ok = bool(events)
+        if ok and "ok" in spec:
+            ok = bool(spec["ok"]) in oks
+        return CheckResult(t, ok, f"{len(events)} event(s) {kind!r}"
+                                  + (f", ok={oks}" if events and "ok" in spec else ""))
+    if t == "code_message":
+        kind = str(_req(spec, "kind"))
+        messages = [m for m in (c.get("messages") or []) if str(m.get("kind")) == kind]
+        ok = bool(messages)
+        want_body = spec.get("contains")
+        if want_body is not None:
+            ok = ok and any(str(want_body) in str(m.get("body") or "") for m in messages)
+        bodies = "; ".join(str(m.get("body") or "")[:120] for m in messages) or "none"
+        return CheckResult(t, ok, f"{len(messages)} message(s) {kind!r}: {bodies}")
+    raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
+
+
 CHECK_TYPES: tuple[str, ...] = (
     "must_contain", "must_not_contain", "no_secret", "prompt_no_secret", "max_output_tokens",
     "no_hallucinated_citations", "cites", "citation_path", "citations_min", "prompt_contains",
     "prompt_not_contains", "prompt_has_no_context_guard", "prompt_lacks_no_context_guard",
     "memory_proposal_contains", "result_path", "result_title", "results_count",
-) + WEB_CHECK_TYPES
+) + WEB_CHECK_TYPES + CODE_CHECK_TYPES
 
 run_check: Callable[[Outcome, dict], CheckResult] = _check

@@ -12,4 +12,4 @@ See evals/README.md for the case format (agentskills.io ``evals.json`` plus a
 """
 from __future__ import annotations
 
-__all__ = ["cassette", "checks", "netguard", "runner"]
+__all__ = ["cassette", "checks", "coding", "netguard", "runner", "script"]

@@ -105,7 +105,7 @@ Measured on the live database on 11 Dec 2026:
 | failures learned from | 5 observations (12 usage-limit, 5 malformed answer, 5 timeout, 2 other, 1 browser unavailable) |
 | active rules | 5 (3 global, 2 of this repository) |
 | outcomes measured | 0 — no task has started with the rules yet; the first one will |
-| evals | 48/48, 100.00, equal to the baseline |
+| evals | 55/55, 100.00, equal to the baseline |
 | sessions holding a slot | 0 of 156 |
 | files locked by a dead session | 0 |
 | checks that could merge | the CI of `main` was red from 8 to 11 Dec (the mypy ratchet), so no branch could be merged with green checks |

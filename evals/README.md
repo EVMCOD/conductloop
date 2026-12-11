@@ -89,6 +89,10 @@ Comprobaciones disponibles: `must_contain`, `must_not_contain`, `no_secret`,
 `memory_proposal_contains`, `result_path`, `result_title`, `results_count`
 (ver `ops_dashboard/evals/checks.py`).
 
+Del camino de código (`session.code`): `code_claim`, `code_file`, `code_branch`,
+`code_commits`, `code_base_untouched`, `code_dry_merge`, `code_task_status`,
+`code_diff`, `code_event`, `code_message`.
+
 Cassette (`evals/<suite>/cassettes/<key>.json`): `request.messages` debe
 coincidir exactamente con lo que envía el código, o el caso falla
 (`cassette_mismatch`). Si falta, falla (`missing_cassette`). Una segunda
@@ -126,3 +130,30 @@ Dos suites prueban el navegador integrado contra páginas trampa (diseño §3.4)
 - **Qué no se cubre aquí:** el JavaScript en WKWebView (los estilos calculados de Safari) y la política de URLs de Rust (loopback/LAN). Tienen sus propios tests de cargo y las listas 🍎 de prueba en el Mac.
 
 Estas suites ya no tienen huecos conocidos: todos sus casos son obligatorios.
+
+## La suite del camino de código (`coding`)
+
+Mide el camino de código de una sesión —reclamar, escribir, confirmar, *dry-merge*
+y el diff que ve el chat— con el **código de verdad**, no con un simulacro. Es
+offline, determinista, sin red y sin claves, como las demás.
+
+| Suite | Target | Qué se ejecuta de verdad | Qué se comprueba |
+|---|---|---|---|
+| `coding` | `session.code` | Un repositorio git local de usar y tirar, una sesión de verdad con su *worktree* en su rama `cl/<role>/<id>`, las `CodeTools` de verdad (`claim`, `write_file`), el `SessionRunner` de verdad (confirma el trabajo y hace el *dry-merge* contra la base) y la ruta de verdad que lee el chat para el diff (`GET /api/sessions/<id>/diff`) | La ruta que se reclama y el fichero que se escribe (en el *worktree*, no en el checkout de la persona). Un commit en la rama de la sesión y **ninguno** en la base. El *dry-merge* limpio y el conflicto cuando la base se movió por los mismos números (la tarea queda `blocked` y el chat recibe el mensaje de conflicto). El diff del chat es el diff de la rama contra la base. Una escritura **sin** reserva se rechaza y no deja commit. |
+
+- **Repositorio de prueba:** `coding/repo/` son los ficheros del repositorio
+  (`app.py`, el que se cambia; `README.md`, el que no). Cada caso lo copia a un
+  directorio temporal y lo inicializa con `git init`; no hay remoto nunca.
+- **Cassettes de guion** (`"kind": "script"`, `"origin": "synthetic"`): los turnos
+  del modelo, escritos a mano (reclamar, escribir, terminar). `record` no los
+  admite (rechaza las suites que no son `brain.ask`).
+- **`fixtures.base_moves`:** lo que la base hace mientras la sesión trabaja. Con
+  `{"app.py": "…"}` la base se mueve por los mismos números (conflicto); con
+  `{"README.md": "…"}` la base se mueve en otro sitio (el *dry-merge* sigue
+  limpio).
+- **Qué no se cubre aquí:** el modelo real (los guiones son escrito a mano), el
+  sandbox de `run` y el conflicto de dos sesiones por el mismo fichero: tienen
+  sus propios tests de cargo.
+
+Todos sus casos son obligatorios: si el camino de código se rompe, la CI se
+pone roja.

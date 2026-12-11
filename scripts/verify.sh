@@ -47,6 +47,7 @@ STEPS=(
   'advisory|Type check (mypy) — advisory (whole tree)|mypy ops_dashboard'
   'blocking|Type check (mypy) — blocking (typed-module ratchet)|mypy --follow-imports=silent $(cat scripts/mypy-ratchet.txt)'
   'blocking|Evals (offline) — blocking|python -m ops_dashboard.evals run --report evals-report.json'
+  'blocking|Evals (offline, coding path) — blocking|python -m ops_dashboard.evals run --suite coding --report evals-report-coding.json'
   'blocking|Dependency vulnerability scan (pip-audit) — blocking|pip-audit --strict'
   'blocking|Package builds (pip install .)|pip wheel . --no-deps --wheel-dir "$VERIFY_TMP/wheel"'
   'blocking|Test (pytest + coverage)|pytest -m "not live" --cov=ops_dashboard --cov-report=term-missing:skip-covered --cov-fail-under=60'
