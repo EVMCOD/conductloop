@@ -144,23 +144,24 @@ know why.
 
 ## The state of the loop
 
-Measured on the live database on 11 Dec 2026:
+Measured on the live database on 11 Dec 2026, after the first batch of the
+objective (coding):
 
 | Number | Value |
 |---|---|
-| tasks run | 155 (154 commits on `main`) |
-| tasks with a verdict | 125 `done` |
+| tasks run | 157 (156 commits on `main`) |
+| tasks with a verdict | 127 `done` |
 | tasks still waiting for a review | 0 |
 | tasks blocked | 23 (the failures are learned from) |
 | tasks cancelled | 2 (no objective; the in-app browser does not exist in this build) |
 | tasks free in the queue | 5 |
-| failures learned from | 5 observations (12 usage-limit, 5 malformed answer, 5 timeout, 2 other, 1 browser unavailable) |
+| failures learned from | 5 observations of 27 failures (12 usage-limit, 5 malformed answer, 5 timeout, 4 other, 1 browser unavailable) |
 | active rules | 5 (3 global, 2 of this repository) |
-| outcomes measured | 0 — no task has started with the rules yet; the first one will |
-| evals | 55/55, 100.00, equal to the baseline |
-| sessions holding a slot | 0 of 156 |
+| outcomes measured | 10 — the 5 rules of the first 2 tasks that started with them, all of them `helpful` |
+| evals | 55/55, 100.00, equal to the baseline (the `coding` suite is 7 of the 55) |
+| sessions holding a slot | 0 of 158 |
 | files locked by a dead session | 0 |
-| checks that could merge | the CI of `main` was red from 8 to 11 Dec (the mypy ratchet), so no branch could be merged with green checks |
+| checks that could merge | green since 11 Dec (the CI of `main` had been red from 8 to 11 Dec: the mypy ratchet, and eight tests that had been broken on `main`) |
 
 The loop ran for two months and learned nothing: the failures were never
 written down, the verdicts were never recorded, the queue drifted into

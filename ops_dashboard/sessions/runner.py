@@ -13,6 +13,9 @@ no sandbox…) are returned to the model as ``{"ok": false, "error": …}``; the
 never crash the loop.
 
 Stops, always with an event and a visible status (never silently):
+  * the environment, before the first turn (task #157): the in-app browser this
+    build does not have, the quota the provider has spent → the task waits
+    (``waiting_human``, never ``blocked``), with the reason in the timeline;
   * iteration cap (sessions/limits.py; 60 by default) → task ``blocked``,
     session ``waiting_human``;
   * budget (EUR, mandatory): warning event at 80 %; at 100 % — or when the
@@ -38,8 +41,8 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from .. import brain
-from . import commits, limits, objective, plans, providers, sandbox, worktrees
+from .. import brain, platform_caps
+from . import commits, limits, objective, plans, preflight, providers, sandbox, worktrees
 from .code_tools import CodeTools, ToolDenied, ToolError
 from .paths import PathConflictError
 from .store import SessionStore
@@ -637,6 +640,41 @@ class SessionRunner:
         return (prompt_tokens * float(price.get("in_cents_per_mtok", 0))
                 + PROJECTED_OUTPUT_TOKENS * float(price.get("out_cents_per_mtok", 0))) / 1_000_000
 
+    # ── the environment, before the first turn (task #157) ──────────────
+    def _browser_capability(self) -> tuple[bool, str]:
+        """Whether this session can drive the in-app browser, and why not.
+
+        A code session has no browser tools: it never needs the browser. The
+        browser runner answers for itself (the desktop bridge is the only way
+        to the in-app browser)."""
+        if not platform_caps.browser_supported():
+            return False, platform_caps.browser_message()
+        return True, ""
+
+    def _environment(self, task: dict) -> str:
+        """The reason this task cannot run right now ('' when it can).
+
+        The two things that can be known before the first turn: the in-app
+        browser this build may not have, and the quota the provider may have
+        spent. The reason goes in the timeline of the session (an event), so
+        the person sees why the task did not start.
+
+        A task that cannot run yet is not a dead task: it waits (``None`` as
+        the task status keeps it in flight), and no budget is spent.
+        """
+        s = self._session()
+        tid = task["id"]
+        ok, reason = self._browser_capability()
+        if not ok and preflight.needs_browser(s, task):
+            self._event(preflight.BROWSER_EVENT, {"reason": reason}, task_id=tid)
+            return reason
+        wait = providers.quota_remaining(s)
+        if wait:
+            self._event(preflight.QUOTA_EVENT,
+                        {"provider": s["provider"], "retry_after": wait}, task_id=tid)
+            return preflight.quota_reason(s, wait)
+        return ""
+
     def _tool(self, tools: CodeTools, name: str, args: dict) -> dict:
         # The connector tools live outside the worktree: they reach the user's
         # own accounts. They have their own dispatcher, which fences the
@@ -738,6 +776,13 @@ class SessionRunner:
         self.store.set_task_status(tid, self.session_id, "running")
         self.store.set_session_status(self.session_id, "running")
         self._event("task.started", {"title": task["title"]}, task_id=tid)
+        # The environment first: a task that cannot run in this build waits
+        # for a human instead of burning the budget on a task that cannot
+        # finish (task #157).
+        reason = self._environment(task)
+        if reason:
+            return self._stop(task, session_status="waiting_human", reason=reason,
+                              task_status=None, iterations=0)
         s = self._session()
         try:
             tools = CodeTools(self.store, self.session_id, tid, **self.tools_kwargs)
@@ -800,6 +845,15 @@ class SessionRunner:
                 return self._stop(task, session_status="waiting_human",
                                   reason=f"key in cooldown for {wait}s", task_status=None,
                                   iterations=n)
+            # The quota of the provider may have been spent by another session
+            # while this one was working (task #157).
+            wait = providers.quota_remaining(s)
+            if wait:
+                self._event(preflight.QUOTA_EVENT,
+                            {"provider": s["provider"], "retry_after": wait}, task_id=tid)
+                return self._stop(task, session_status="waiting_human",
+                                  reason=preflight.quota_reason(s, wait), task_status=None,
+                                  iterations=n)
             inbox = self.store.list_messages(self.session_id, unread_only=True)
             if inbox:
                 self.store.mark_read(m["id"] for m in inbox)
@@ -859,7 +913,22 @@ class SessionRunner:
             except Exception as e:  # provider SDK errors: classified, never retried here
                 code = getattr(e, "code", type(e).__name__)
                 perr = brain._classify_provider_error(e, str(s.get("provider") or "provider"))
+                if providers.is_quota_answer(str(e)):
+                    # "Do not start now": the quota of the provider is spent.
+                    # The next sessions wait too, instead of starting tasks
+                    # that will fail the same way (task #157).
+                    wait = providers.mark_quota_exhausted(s)
+                    self._event(preflight.QUOTA_EVENT,
+                                {"provider": s["provider"], "retry_after": wait}, task_id=tid)
+                    return self._stop(task, session_status="waiting_human",
+                                      reason=preflight.quota_reason(s, wait), task_status=None,
+                                      iterations=n)
                 secs = providers.mark_failure(s, str(code))
+                if not secs:
+                    # The SDK's own code is not the vocabulary of the cooldown
+                    # (a 429 arrives as "RateLimitError"): the classified one
+                    # is what the cooldown knows.
+                    secs = providers.mark_failure(s, str(perr.code))
                 self._event("provider.error", {"code": str(code), "cooldown_s": secs,
                                               "classified": perr.code}, task_id=tid)
                 return self._stop(task, session_status="waiting_human",

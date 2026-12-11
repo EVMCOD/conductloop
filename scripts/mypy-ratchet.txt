@@ -8,6 +8,7 @@ ops_dashboard/sessions/__init__.py
 ops_dashboard/sessions/limits.py
 ops_dashboard/sessions/commits.py
 ops_dashboard/sessions/paths.py
+ops_dashboard/sessions/preflight.py
 ops_dashboard/sessions/store.py
 ops_dashboard/sessions/worktrees.py
 ops_dashboard/sessions/sandbox.py
