@@ -50,22 +50,30 @@ A task that moves no number is not an improvement: it is a cost.
 coding path of the product: the sessions that write code, their worktrees,
 their commits, their diffs and the way they reach a PR.
 
-**The number of this batch:** *coding tasks that end in a verdict instead of
-blocking on something that could have been checked before the first turn.*
-Today: 23 of the 155 tasks that ran ended blocked, and 18 of those blocks
-were about the environment (12 by the usage limit of the provider, 5 by the
-45-minute limit, 1 by the in-app browser that this build does not have).
+**The number of this batch:** *the routes the owner uses do not answer 500.*
+
+The evidence (the service log of 8 Dec 2026, 19 errors logged as a 500):
+
+| What really happened | How many | Is it alive today? |
+|---|---|---|
+| A body that was not a JSON object reached the route | 8 | no: the three routes that broke answer 400 now, but the family is still open (each one was fixed by hand, in each route) |
+| The client hung up before the answer was written | 6 | no: the routes are fine, but the log counts them as 500 and the real ones hide among them |
+| A query parameter that is not a number, and a metric that is not a column | 3 | no: they answer 400 now |
+| The process ran out of file descriptors | 1 | unknown: the media route opens descriptors and one request was enough to run out of them |
 
 The three tasks of the batch, each with the number it moves:
 
 | Task | The number it moves |
 |---|---|
-| An offline evals suite for the coding path | the suite `coding` exists and the CI runs it as a blocking step (today no suite measures the coding path) |
-| The environment is checked before the first turn | 0 coding tasks blocked by an environment that could have been checked first (today: 18) |
-| A coding task says which number it moves | 100% of the new coding tasks carry their number (today: 0 of the last 40) |
+| A body that is not a JSON object never reaches a route | 0 routes that answer 500 to a body that is not an object (today: the three of December were fixed one by one, and the next route reopens the family) |
+| A broken pipe is not a 500 | 0 `[500]` lines in the log that are not a failure of the server (today: 6 of the 19) |
+| The media route leaks file descriptors | 0 descriptors leaked per request (today: one request was enough to run out of them) |
 
-The first one builds the measurement; the other two remove what the
-measurement would catch. None of them can be checked until the suite exists.
+The batch before this one was the same coding path with another number: *the
+tasks that end in a verdict instead of blocking on the environment*. It
+landed the suite of evals that measures the coding path (the gate now
+measures coding: 55/55), the preflight that checks the environment before
+the first turn, and the rule that a task says which number it moves.
 
 ## The rules that go into every task
 
