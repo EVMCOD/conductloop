@@ -72,6 +72,13 @@ jobs:
         # maintainer-only and refuses to run here (D9).
         run: python -m ops_dashboard.evals run --report evals-report.json
 
+      - name: Evals (offline, coding path) — blocking
+        # The coding path of a session (claim, write, commit, dry-merge and
+        # the diff the chat shows) has a suite of its own: it runs the real
+        # code against a throwaway local repository, with no network and no
+        # keys. It fails when a required case fails, like the run above.
+        run: python -m ops_dashboard.evals run --suite coding --report evals-report-coding.json
+
       - name: Dependency vulnerability scan (pip-audit) — blocking
         # Audits the environment installed above (runtime + dev deps) against
         # the PyPI advisory database. --strict also fails if a package cannot be

@@ -1,0 +1,30 @@
+{
+  "cassette_version": 1,
+  "case_id": "commit-on-own-branch",
+  "kind": "script",
+  "origin": "synthetic",
+  "provider": "synthetic",
+  "model": "synthetic",
+  "note": "The session claims the file, writes it and finishes: the runner commits the work on its own branch.",
+  "turns": [
+    {
+      "tool": "claim",
+      "args": {
+        "patterns": ["app.py"]
+      }
+    },
+    {
+      "tool": "write_file",
+      "args": {
+        "path": "app.py",
+        "content": "VALUE = 2\n\n\ndef greet(name):\n    return \"hello \" + name\n\n\ndef shout(name):\n    return greet(name).upper()\n"
+      }
+    },
+    {
+      "final": "app.py updated: VALUE = 2 and a shout() helper."
+    }
+  ],
+  "response": {
+    "text": ""
+  }
+}

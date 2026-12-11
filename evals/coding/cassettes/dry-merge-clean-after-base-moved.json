@@ -1,0 +1,30 @@
+{
+  "cassette_version": 1,
+  "case_id": "dry-merge-clean-after-base-moved",
+  "kind": "script",
+  "origin": "synthetic",
+  "provider": "synthetic",
+  "model": "synthetic",
+  "note": "The base moves on another file: the dry-merge must still be clean.",
+  "turns": [
+    {
+      "tool": "claim",
+      "args": {
+        "patterns": ["app.py"]
+      }
+    },
+    {
+      "tool": "write_file",
+      "args": {
+        "path": "app.py",
+        "content": "VALUE = 2\n\n\ndef greet(name):\n    return \"hello \" + name\n\n\ndef shout(name):\n    return greet(name).upper()\n"
+      }
+    },
+    {
+      "final": "app.py updated: VALUE = 2 and a shout() helper."
+    }
+  ],
+  "response": {
+    "text": ""
+  }
+}

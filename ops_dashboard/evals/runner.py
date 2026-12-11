@@ -34,7 +34,11 @@ from . import netguard as _netguard
 
 MAX_DROP_POINTS = 5.0
 REPORT_VERSION = 1
-TARGETS = ("brain.ask", "db.search", "web.ask_page", "browser.agent", "agent.ask")  # web.*: browser PR 10
+# The targets the offline suites may run. ``session.code`` is the coding path
+# of a session (claim, write, commit, dry-merge, diff); ``web.*`` came with
+# the browser PR 10.
+TARGETS = ("brain.ask", "db.search", "web.ask_page", "browser.agent", "agent.ask",
+           "session.code")
 EMBEDDERS = ("stub", "unavailable")
 
 
@@ -325,6 +329,14 @@ def _run_target(suite: Suite, case: Case, provider_factory: Callable[[Suite, Cas
                 patches: _Patches | None = None) -> tuple[_checks.Outcome, Any]:
     from .. import brain, db
 
+    if suite.target == "session.code":
+        from . import coding as _coding
+        from . import script as _script
+
+        provider = (provider_factory(suite, case) if provider_factory
+                    else _script.ScriptProvider(cassette_path(suite, case)))
+        return _coding.run_code_session(suite, case, provider, patches or _Patches()), provider
+
     if suite.target in ("web.ask_page", "browser.agent"):
         from . import web as _web
 
@@ -438,7 +450,7 @@ def run_case(suite: Suite, case: Case, *, guard: Any = None,
                 outcome, provider = _run_target(suite, case, provider_factory, patches)
             results = [_checks.run_check(outcome, c).as_dict() for c in case.checks]
             perr0 = getattr(provider, "error", None)
-            if suite.target == "browser.agent" and isinstance(perr0, _cassette.CassetteError):
+            if suite.target in ("browser.agent", "session.code") and isinstance(perr0, _cassette.CassetteError):
                 error = f"{perr0.code}: {perr0}"  # the runner swallows provider errors
         except _checks.CheckSpecError:
             raise

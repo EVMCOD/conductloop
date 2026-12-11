@@ -1,0 +1,24 @@
+{
+  "cassette_version": 1,
+  "case_id": "write-without-claim-refused",
+  "kind": "script",
+  "origin": "synthetic",
+  "provider": "synthetic",
+  "model": "synthetic",
+  "note": "The session writes without claiming: the write must be refused and nothing must reach the branch.",
+  "turns": [
+    {
+      "tool": "write_file",
+      "args": {
+        "path": "app.py",
+        "content": "VALUE = 3\n"
+      }
+    },
+    {
+      "final": "the write was refused: there was no reservation for app.py"
+    }
+  ],
+  "response": {
+    "text": ""
+  }
+}

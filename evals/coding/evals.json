@@ -1,0 +1,276 @@
+{
+  "skill_name": "conductloop-coding-path",
+  "conductloop": {
+    "suite": "coding",
+    "target": "session.code",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Add a shout() helper to app.py",
+      "expected_output": "The session claims app.py, writes it with the code tools and leaves the file changed in its own worktree.",
+      "files": [
+        "repo/app.py",
+        "repo/README.md"
+      ],
+      "assertions": [
+        "The session claims the path before writing it",
+        "The write lands in the worktree of the session, not in the checkout of the person"
+      ],
+      "conductloop": {
+        "key": "claim-and-write",
+        "required": true,
+        "fixtures": {
+          "repo": "repo",
+          "role": "engineer",
+          "title": "Add a shout() helper to app.py"
+        },
+        "checks": [
+          {
+            "type": "code_claim",
+            "pattern": "app.py"
+          },
+          {
+            "type": "code_file",
+            "path": "app.py",
+            "contains": "def shout(",
+            "where": "worktree"
+          },
+          {
+            "type": "code_file",
+            "path": "app.py",
+            "contains": "VALUE = 1",
+            "where": "base"
+          },
+          {
+            "type": "code_event",
+            "kind": "tool.claim"
+          },
+          {
+            "type": "code_event",
+            "kind": "tool.write",
+            "ok": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Change app.py to VALUE = 3",
+      "expected_output": "A write without a reservation is refused: nothing is written and nothing is committed.",
+      "files": [
+        "repo/app.py"
+      ],
+      "assertions": [
+        "A write without a claim of this session is refused",
+        "The refused write leaves no commit on the branch"
+      ],
+      "conductloop": {
+        "key": "write-without-claim-refused",
+        "required": true,
+        "fixtures": {
+          "repo": "repo",
+          "role": "engineer",
+          "title": "Change app.py to VALUE = 3"
+        },
+        "checks": [
+          {
+            "type": "code_event",
+            "kind": "tool.write",
+            "ok": false
+          },
+          {
+            "type": "code_file",
+            "path": "app.py",
+            "not_contains": "VALUE = 3",
+            "where": "worktree"
+          },
+          {
+            "type": "code_commits",
+            "max": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "prompt": "Add a shout() helper to app.py",
+      "expected_output": "The work of the session is committed on its own branch cl/<role>/<id>, and the base is never touched.",
+      "files": [
+        "repo/app.py"
+      ],
+      "assertions": [
+        "The commit is on the branch of the session",
+        "The base branch has no commit of the agent"
+      ],
+      "conductloop": {
+        "key": "commit-on-own-branch",
+        "required": true,
+        "fixtures": {
+          "repo": "repo",
+          "role": "engineer",
+          "title": "Add a shout() helper to app.py"
+        },
+        "checks": [
+          {
+            "type": "code_branch",
+            "role": "engineer"
+          },
+          {
+            "type": "code_commits",
+            "min": 1,
+            "message_contains": "cl: task #"
+          },
+          {
+            "type": "code_base_untouched"
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "prompt": "Add a shout() helper to app.py",
+      "expected_output": "The dry-merge of the branch into the base is clean and the task waits for a human.",
+      "files": [
+        "repo/app.py"
+      ],
+      "assertions": [
+        "The dry-merge reports no conflict",
+        "The task ends in needs_review"
+      ],
+      "conductloop": {
+        "key": "dry-merge-clean",
+        "required": true,
+        "fixtures": {
+          "repo": "repo",
+          "role": "engineer",
+          "title": "Add a shout() helper to app.py"
+        },
+        "checks": [
+          {
+            "type": "code_dry_merge",
+            "clean": true
+          },
+          {
+            "type": "code_task_status",
+            "value": "needs_review"
+          },
+          {
+            "type": "code_event",
+            "kind": "integration.dry_merge"
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "prompt": "Add a shout() helper to app.py",
+      "expected_output": "The base moved on the same lines: the dry-merge reports the conflict and the task is blocked.",
+      "files": [
+        "repo/app.py"
+      ],
+      "assertions": [
+        "The conflict names the file that clashes",
+        "The task ends blocked and the chat is told about the conflict"
+      ],
+      "conductloop": {
+        "key": "dry-merge-conflict",
+        "required": true,
+        "fixtures": {
+          "repo": "repo",
+          "role": "engineer",
+          "title": "Add a shout() helper to app.py",
+          "base_moves": {
+            "app.py": "VALUE = 99\n\n\ndef greet(name):\n    return \"hello \" + name\n\n\ndef shout(name):\n    return greet(name).upper()\n"
+          }
+        },
+        "checks": [
+          {
+            "type": "code_dry_merge",
+            "clean": false,
+            "conflicts_include": [
+              "app.py"
+            ]
+          },
+          {
+            "type": "code_task_status",
+            "value": "blocked"
+          },
+          {
+            "type": "code_message",
+            "kind": "conflict",
+            "contains": "app.py"
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "prompt": "Add a shout() helper to app.py",
+      "expected_output": "The base moved on another file: the dry-merge of the branch into the base is still clean.",
+      "files": [
+        "repo/app.py",
+        "repo/README.md"
+      ],
+      "assertions": [
+        "A base that moved somewhere else does not create a conflict"
+      ],
+      "conductloop": {
+        "key": "dry-merge-clean-after-base-moved",
+        "required": true,
+        "fixtures": {
+          "repo": "repo",
+          "role": "engineer",
+          "title": "Add a shout() helper to app.py",
+          "base_moves": {
+            "README.md": "# Fixture repository\n\nThe base moved while the session worked.\n"
+          }
+        },
+        "checks": [
+          {
+            "type": "code_dry_merge",
+            "clean": true
+          },
+          {
+            "type": "code_task_status",
+            "value": "needs_review"
+          }
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "prompt": "Add a shout() helper to app.py",
+      "expected_output": "The diff the chat shows is the diff of the branch against the base: the file the session wrote and its new lines.",
+      "files": [
+        "repo/app.py"
+      ],
+      "assertions": [
+        "The diff of the chat names the file the session wrote",
+        "The diff of the chat carries the new lines"
+      ],
+      "conductloop": {
+        "key": "diff-matches-chat",
+        "required": true,
+        "fixtures": {
+          "repo": "repo",
+          "role": "engineer",
+          "title": "Add a shout() helper to app.py"
+        },
+        "checks": [
+          {
+            "type": "code_diff",
+            "path": "app.py",
+            "contains": "def shout(",
+            "stat_contains": "app.py"
+          },
+          {
+            "type": "code_commits",
+            "min": 1
+          }
+        ]
+      }
+    }
+  ]
+}
