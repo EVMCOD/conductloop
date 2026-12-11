@@ -3,7 +3,7 @@
 The loop of the learning system has two ends, and this file pins both.
 
 * The **injection**: the rules the owner approved go into the *first* prompt
-  of a task — at most three of them, in a compact block — and the event
+  of a task — at most five of them, in a compact block — and the event
   ``learning.lessons_injected`` says what went in.
 * The **measurement**: when a task that had rules injected ends, the result
   is written down (``helpful`` when it came through, ``neutral`` when it
@@ -115,16 +115,21 @@ def test_only_the_rules_the_owner_approved_are_selected(tmpdb):
     assert all(i["kind"] == "lesson" for i in items)
 
 
-def test_the_block_holds_at_most_three_rules(tmpdb):
-    """The block goes into the first prompt of a task: it has to stay small."""
+def test_the_block_holds_at_most_five_rules(tmpdb):
+    """The block goes into the first prompt of a task: it has to stay small.
+
+    Five, not three: the rules this repository learned on its own and the
+    standing rules of whoever directs the loop have to fit in the same block,
+    and with three slots one of the two was left out on most tasks.
+    """
     from ops_dashboard.learning import observations
-    for n in range(5):
+    for n in range(7):
         _manual_lesson(f"Rule number {n} of the repository.")
     items = observations.select_for_session("do the thing", "/Users/alex/repo")
-    assert len(items) == 3
-    assert observations.MAX_INJECT == 3
+    assert len(items) == 5
+    assert observations.MAX_INJECT == 5
     # A caller may ask for more, but never for an unbounded block.
-    assert len(observations.select_for_session("do the thing", "/Users/alex/repo", limit=10)) == 5
+    assert len(observations.select_for_session("do the thing", "/Users/alex/repo", limit=10)) == 7
 
 
 def test_the_observations_of_the_repository_come_first(tmpdb):
@@ -137,6 +142,48 @@ def test_the_observations_of_the_repository_come_first(tmpdb):
     assert len(items) == 3
     assert [i["kind"] for i in items] == ["observation", "observation", "lesson"]
     assert items[0]["id"] != items[1]["id"]
+
+
+def test_the_failures_of_this_repository_have_a_signature_each(tmpdb):
+    """The four ways these sessions really failed are four different rules.
+
+    Before task #155 every one of them was the same signature ("other") and
+    every one of them became the same useless sentence: "this repository
+    failed the same way N times". A rule has to say what to do differently.
+    """
+    from ops_dashboard.learning import observations
+    cases = {
+        "Claude Code ran for more than 45 min": "timeout",
+        "API Error: Request rejected (429) · Token Plan usage limit reached": "token_limit",
+        "API Error: API returned an empty or malformed response": "malformed_response",
+        "the in-app browser is not available (desktop app, macOS 14+)": "browser_unavailable",
+        "the agent changed nothing": "empty_diff",
+    }
+    for reason, signature in cases.items():
+        assert observations.classify(reason) == signature, reason
+        # Every signature has an advice: the rule says what to do next time.
+        assert observations.advice(signature), signature
+    # The signatures that were already there keep their meaning.
+    assert observations.classify("dry-merge conflict with base") == "dry_merge_conflict"
+    assert observations.classify("iteration limit (60) reached") == "iteration_limit"
+
+
+def test_a_rule_that_is_too_long_is_cut_at_a_word(tmpdb):
+    """A rule cut in the middle of a word is a rule that may not be followed."""
+    from ops_dashboard.learning import observations
+    long_text = ("One task, one objective, one number: say which number of the product the task moves "
+                 "(an eval score, the share of routes that answer 500, or a time). If the task names "
+                 "no number at all, do not start the work: ask for the number first, and write it "
+                 "down in the task title so the next session sees it too.")
+    line = observations._compact(long_text)
+    assert len(line) <= observations.MAX_LINE
+    assert line.endswith("…")
+    # The cut is at a word: what came before the mark is the start of the
+    # text, and the character right after it is a space.
+    assert long_text.startswith(line[:-1])
+    assert long_text[len(line[:-1])] == " "
+    # A rule that fits is not touched.
+    assert observations._compact("Short rule.") == "Short rule."
 
 
 def test_the_block_says_lessons_from_previous_sessions(tmpdb):
@@ -443,6 +490,33 @@ def test_the_report_says_which_rules_helped(tmpdb):
     assert [i["id"] for i in report["items"]] == [good["id"], bad["id"]]
     assert report["items"][0]["rate"] == 100.0
     assert report["items"][1]["rate"] == 0.0
+
+
+def test_the_verdict_of_the_owner_is_written_down_even_if_the_session_did_not_report(env):
+    """The owner kept the work: that verdict measures the rules too.
+
+    The session that ran the task may never have said how it ended (it
+    crashed, it was resumed by another process, its branch was merged by
+    hand). The verdict of the owner is the authoritative one, so it is
+    written even when nothing else was (task #155).
+    """
+    from ops_dashboard import db
+    from ops_dashboard.learning import impact
+    _manual_lesson("Rebase before writing.")
+    sid = _session_with_task(env)
+    _run_task(env, sid, Scripted(_writes_and_finishes()))
+    task = env["store"].list_tasks(session_id=sid)[0]
+    assert task["status"] == "needs_review"
+    # The session never reported the end of the task: no verdict is written.
+    with db.db() as conn:
+        conn.execute("DELETE FROM learning_outcomes")
+    assert impact.report()["total"] == 0
+    # The owner keeps the work: the verdict is written now.
+    assert env["store"].review_task(task["id"], accept=True, note="good")
+    report = impact.report()
+    assert report["total"] == 1
+    assert report["helpful"] == 1
+    assert report["neutral"] == 0
 
 
 def test_the_verdict_of_a_task_replaces_the_one_it_had(env):

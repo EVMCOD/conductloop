@@ -562,7 +562,14 @@ class SessionStore:
             c.execute("UPDATE path_claims SET released_at = ? WHERE task_id = ? "
                       "AND released_at IS NULL", (now, task_id))
             self._reconcile_dependencies(c, now)
-        if not accept:
+        if accept:
+            # The owner kept the work: the rules that went into it helped
+            # (task #155). The verdict of the owner is written down even when
+            # the session that ran the task never got to say how it ended,
+            # so the loop is measured from the verdicts and not only from the
+            # sessions that happened to report.
+            self.observe_lesson_outcome(task_id, status="done", session_id=owner)
+        else:
             # The owner cleared the task: it is a lesson too (task #16).
             self.observe_failure("failed", f"rejected by the owner: {note}" if note
                                  else "rejected by the owner",

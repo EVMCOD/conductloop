@@ -1,0 +1,112 @@
+# Self-improvement: how this repository improves itself
+
+This is the directive. It says what "better" means here, what the loop is
+allowed to do on its own, what has to be measured, and who decides what.
+
+It is not a wish list: every rule below is either a number the app keeps or a
+rule that the sessions read before they start.
+
+## The loop
+
+```
+task queued → session claims it → agent works in its own worktree
+            → commits on cl/<role>/<id> → dry-merge check
+            → needs_review → the owner applies the branch → done
+```
+
+Two ends of it, both measurable:
+
+| End | Where it is written | What it says |
+|---|---|---|
+| What the loop learned | `learning_observations` → `lessons` | the failures of this repository, and the rule that came out of each one |
+| What the rules were worth | `learning_outcomes` | for every rule that went into a task: did it help? |
+
+The rules that are approved go into the **first prompt** of every task (the
+event `learning.lessons_injected`), at most five of them. That block is the
+only channel the director has into a session that is already running: a rule
+is a directive that the agent reads before it starts.
+
+The same lessons reach the chat (`<lessons>` in the system prompt), so the
+directive is the same in both places.
+
+## What counts as an improvement
+
+A change is an improvement only when it moves a number the product keeps:
+
+1. **The evals move.** `python -m ops_dashboard.evals run` is offline,
+   deterministic and needs no keys. The CI fails if a required case fails or
+   if any suite drops more than 5 points against `evals/baseline.json`
+   (policy D9/D10).
+2. **The app answers.** No route answers 500. The zero-500 test of every
+   `routes_*.py` is the floor, not the goal.
+3. **The task closes.** A task ends in `done` with a verdict, not waiting for
+   ever in `needs_review`.
+
+A task that moves no number is not an improvement: it is a cost.
+
+## The rules that go into every task
+
+These are the lessons the director keeps active. They are in the first
+prompt of every task and every chat, and they are the only thing the director
+can say to a session that is already running.
+
+1. **One task, one objective, one number.** Say which number the task moves
+   (an eval score, the share of 500s, a time). If the task names no number,
+   do not start: ask for it.
+2. **The deliverable is the change, not the test of the change.** A task that
+   only adds tests to code that does not change moves no number.
+3. **Report what you ran.** Run the offline evals and the tests of the files
+   you touched before finishing, and say exactly what you ran. A branch is
+   merged only with its checks in green. Never claim a test passed that you
+   did not run.
+
+The repository adds its own two, learned from its own failures: the task did
+not finish in the time it was given, and the provider's usage limit was
+reached. Both say the same thing: smaller steps.
+
+## What the director does
+
+- **Decides the objective of the queue, one objective at a time.** A queue with
+  no objective fills itself with whatever is cheapest to do.
+- **Merges.** A branch is merged only when its checks are green and its task
+  says which number it moves.
+- **Seeds the learning system.** The failures that repeat become active rules
+  of this repository; the rest stay as observations waiting for a click.
+- **Closes the loop.** Every task ends with a verdict, and the verdict is
+  measured: the owner's acceptance is written down as `helpful`, a rejection
+  as `neutral`.
+
+## What the director does not do
+
+- Approve its own work. The verdict is the owner's.
+- Accept a task with no number.
+- Merge a branch whose evals fell.
+
+## The state of the loop
+
+Measured on the live database on 11 Dec 2026:
+
+| Number | Value |
+|---|---|
+| tasks run | 155 (154 commits on `main`) |
+| tasks with a verdict | 117 `done` |
+| tasks still waiting for a review | 4 (their branch is not in `main`) |
+| tasks blocked | 25 |
+| failures learned from | 5 observations (12 usage-limit, 5 malformed answer, 5 timeout, 2 other, 1 browser unavailable) |
+| active rules | 5 (3 global, 2 of this repository) |
+| outcomes measured | 0 — no task has started with the rules yet; the first one will |
+| evals | 48/48, 100.00, equal to the baseline |
+
+The loop ran for two months and learned nothing: the failures were never
+written down, the verdicts were never recorded, and the queue drifted into
+whatever was cheapest to do (a test per route). The table above is the
+starting point, not the goal.
+
+## Reading the loop's own numbers
+
+| Question | Where |
+|---|---|
+| Which tasks are still waiting for a verdict? | `session_tasks` by status |
+| Which failures keep coming back? | `/api/learning/observations` |
+| Which rules are worth keeping? | `/api/learning/impact` |
+| Did the product get better? | `python -m ops_dashboard.evals run` |

@@ -880,6 +880,9 @@ def apply_local(handler, sid):
         note = f"applied locally: {res.commit[:7]}"
         st.set_task_status(task["id"], s["id"], "done",
                            result_summary=(summary + "\n\n" + note) if summary else note)
+        # The work was integrated: the rules that went into it helped
+        # (task #155). The verdict of the owner is the authoritative one.
+        st.observe_lesson_outcome(task["id"], status="done", session_id=s["id"])
     # The session is closed: its work is integrated, so it must not keep a
     # concurrency slot while it waits for a review that is not coming.
     st.set_session_status(s["id"], "closed")

@@ -45,9 +45,11 @@ RECENT_LIMIT = 5
 # A failure that happened once is an accident; the same one twice is a
 # pattern, and a pattern is worth telling the next session about.
 MIN_PATTERN_OCCURRENCES = 2
-# How many lessons go into the first prompt of a task (task #18). Three is
-# what fits in a compact block without drowning the task itself.
-MAX_INJECT = 3
+# How many lessons go into the first prompt of a task (task #18). The block
+# has to stay small, but it has to carry two things at once: the rules this
+# repository learned on its own and the standing rules of whoever directs
+# the loop. With three slots one of the two was left out on most tasks.
+MAX_INJECT = 5
 # How long one injected line may be: the block is a rule, not a paragraph.
 MAX_LINE = 240
 
@@ -63,6 +65,16 @@ _SIGNATURES: tuple[tuple[str, str], ...] = (
     ("worktree", "worktree_error"),
     ("iteration limit", "iteration_limit"),
     ("token budget exhausted", "token_budget_exhausted"),
+    # The four ways the sessions really failed in this repository (task #155):
+    # the run out of time, the provider out of quota, the provider out of
+    # words, and the browser that is not there. Before these, all of them
+    # were the same signature ("other") and all of them became the same
+    # useless rule.
+    ("usage limit reached", "token_limit"),
+    ("ran for more than", "timeout"),
+    ("empty or malformed", "malformed_response"),
+    ("browser is not available", "browser_unavailable"),
+    ("changed nothing", "empty_diff"),
     ("budget exhausted", "budget_exhausted"),
     ("no price configured", "price_missing"),
     ("cooldown", "provider_cooldown"),
@@ -86,6 +98,11 @@ _ADVICE: dict[str, str] = {
     "worktree_error": "The worktree could not be used: check it before writing.",
     "iteration_limit": "The task ran out of iterations: split it into smaller steps.",
     "token_budget_exhausted": "The task ran out of tokens: work in smaller steps.",
+    "token_limit": "The provider's usage limit was reached: split the work into smaller turns and finish what fits.",
+    "timeout": "The task did not finish in the time it was given: split it into smaller steps that each finish on their own.",
+    "malformed_response": "The provider answered with an empty or malformed body: repeat the step and keep the change small.",
+    "browser_unavailable": "The in-app browser is not available in this build: do not plan browser work, ask instead.",
+    "empty_diff": "The task ended without a change: make the task smaller and more concrete before running it.",
     "budget_exhausted": "The task ran out of budget: keep the change small.",
     "price_missing": "The model has no price configured: set it before running a session.",
     "provider_cooldown": "The provider was in cooldown: wait before running the task.",
@@ -315,8 +332,17 @@ def _mark(observation_id: int, *, dismissed: bool = False, lesson_id: int | None
 # ── the injection (task #18) ───────────────────────────────────────────────
 
 def _compact(text: Any, limit: int = MAX_LINE) -> str:
-    """One short line: the text goes into the prompt of a task."""
-    return " ".join(str(text or "").split())[:limit]
+    """One short line: the text goes into the prompt of a task.
+
+    A rule that is too long is cut at a word, never in the middle of one: a
+    rule the agent reads as "...ask for the number inst" is a rule it may not
+    follow (task #155).
+    """
+    line = " ".join(str(text or "").split())
+    if len(line) <= limit:
+        return line
+    cut = line[:limit].rsplit(" ", 1)[0].rstrip(" ,;:.-")
+    return (cut + "…") if cut else line[:limit]
 
 
 def _repo_scope(repo_path: str | None) -> str:
