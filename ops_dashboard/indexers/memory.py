@@ -16,7 +16,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from .. import db
+from .. import db, relpaths
 
 # Kept for callers that read it; run() asks library.memory_workspace() each
 # time, so the folder set in the app (config.json) applies without a restart.
@@ -46,7 +46,7 @@ def _index_file(path: Path, *, source: str = "memory", metadata_extra: dict | No
     title = path.stem
     # A workspace outside the home folder (set in the app) must not abort the run.
     rel = path.relative_to(Path.home()) if path.is_relative_to(Path.home()) else path
-    metadata = {"rel": str(rel)}
+    metadata = {"rel": relpaths.posix(rel)}
     if metadata_extra:
         metadata.update(metadata_extra)
 

@@ -20,6 +20,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from . import relpaths
+
 # A wikilink: [[target]] or [[target|alias]]. The alias is the reader's
 # convenience, not the name of the note.
 WIKILINK_RE = re.compile(r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]")
@@ -199,7 +201,10 @@ def read_notes(roots: list[Path]) -> list[dict[str, Any]]:
                 continue
             fm = frontmatter(text)
             try:
-                rel = str(path.relative_to(root))
+                # The paths of the vault are the same on every platform: the
+                # separator is always "/", so a note of the vault is the same
+                # note everywhere (Windows would write "projects\alex\x.md").
+                rel = relpaths.relative(path, root)
             except ValueError:
                 rel = path.name
             out.append({

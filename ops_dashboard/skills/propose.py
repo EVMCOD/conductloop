@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .. import db
+from .. import db, relpaths
 from . import lint as LINT
 from . import store
 from .catalog import SkillError, vault_dir
@@ -473,7 +473,9 @@ def _folder_text(ref: str) -> tuple[str, str]:
         if f.suffix.lower() not in (".md", ".txt") or f.stat().st_size > 256 * 1024:
             continue
         t = f.read_text(encoding="utf-8", errors="replace")
-        chunks.append(f"# {rel}\n{t}")
+        # The path of the file is the same on every platform: the separator
+        # is always "/", so the model reads the name the skill wrote.
+        chunks.append(f"# {relpaths.posix(rel)}\n{t}")
         total += len(t)
     if not chunks:
         raise SkillError("empty_source", "no .md/.txt files found in that folder")

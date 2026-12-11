@@ -29,6 +29,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .. import relpaths
+
 PROTECTED_BRANCHES = ("main", "master")
 BRANCH_PREFIX = "cl/"
 WORKTREES_ENV = "CONDUCTLOOP_WORKTREES_DIR"
@@ -210,6 +212,17 @@ def _registered(repo: Path) -> list[dict[str, str]]:
     return items
 
 
+def _same_path(one: Path, other: Path) -> bool:
+    """Two paths are the same path, however the platform spells them.
+
+    Windows spells a path with backslashes and does not care about the case
+    of its letters, so ``C:\\Users\\Ana\\repo`` and ``c:/users/ana/repo`` are
+    the same directory there. ``os.path.normcase`` is the way the platform
+    says it; on macOS and Linux it changes nothing.
+    """
+    return os.path.normcase(str(one)) == os.path.normcase(str(other))
+
+
 def _registration(repo: Path, path: Path) -> dict[str, str] | None:
     """The ``git worktree list`` entry of ``path`` (None when there is none).
 
@@ -217,14 +230,14 @@ def _registration(repo: Path, path: Path) -> dict[str, str] | None:
     tree, not one of ours.
     """
     for wt in _registered(repo)[1:]:
-        if Path(wt.get("worktree", "")).resolve() == path:
+        if _same_path(Path(wt.get("worktree", "")).resolve(), path):
             return wt
     return None
 
 
 def _is_main_checkout(repo: Path, path: Path) -> bool:
     reg = _registered(repo)
-    return bool(reg) and Path(reg[0].get("worktree", "")).resolve() == path
+    return bool(reg) and _same_path(Path(reg[0].get("worktree", "")).resolve(), path)
 
 
 def _ours(repo: Path, path: str | Path, root: str | Path | None) -> tuple[Path, dict[str, str]]:
@@ -393,7 +406,10 @@ def inspect(repo_path: str | Path, path: str | Path, base_ref: str, *,
     ahead = int(_git(p, "rev-list", "--count", f"{base_ref}..HEAD").stdout.strip() or 0)
     files = [f for f in _git(p, "diff", "--name-only", "-z", f"{base_ref}...HEAD")
              .stdout.split("\0") if f]
-    return WorktreeInfo(path=str(p), branch=branch, base_ref=base_ref,
+    # The path of the worktree is the same on every platform: the separator
+    # is always "/", so the session, the database and the page that shows it
+    # say the same thing everywhere.
+    return WorktreeInfo(path=relpaths.posix(p), branch=branch, base_ref=base_ref,
                         head=wt.get("HEAD", ""), dirty=bool(changed), changed=changed,
                         ahead=ahead, files_vs_base=files)
 
@@ -464,7 +480,7 @@ def _prune_gone_dir(repo: Path, path: Path, wt: dict[str, str], branch: str,
     stale registration of the worktree goes with it.
     """
     ahead = _branch_ahead(repo, base_ref, branch)
-    info = WorktreeInfo(path=str(path), branch=branch, base_ref=base_ref,
+    info = WorktreeInfo(path=relpaths.posix(path), branch=branch, base_ref=base_ref,
                         head=wt.get("HEAD", ""), dirty=False, changed=[],
                         ahead=ahead, files_vs_base=[])
     if ahead:
@@ -505,7 +521,7 @@ def list_session_worktrees(repo_path: str | Path, *,
     for wt in _registered(repo)[1:]:
         p = Path(wt.get("worktree", "")).resolve()
         if base in p.parents and wt.get("branch", "").removeprefix("refs/heads/").startswith(BRANCH_PREFIX):
-            out.append({"path": str(p), "branch": wt["branch"].removeprefix("refs/heads/"),
+            out.append({"path": relpaths.posix(p), "branch": wt["branch"].removeprefix("refs/heads/"),
                         "head": wt.get("HEAD", "")})
     return out
 

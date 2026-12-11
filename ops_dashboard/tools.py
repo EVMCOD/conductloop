@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path as _Path
 from typing import Any
 
-from . import db, projects
+from . import db, projects, relpaths
 from .indexers import live_urls
 
 log = logging.getLogger(__name__)
@@ -329,7 +329,13 @@ def _impl_write_artifact(args: dict) -> dict:
 
     # Index into the documents table
     _vault = db.vault_root()
-    rel_path = str(path.relative_to(_vault)) if str(path).startswith(str(_vault)) else str(path)
+    # The path of a note of the vault is the same on every platform: the
+    # separator is always "/", so the row of a note is the same row
+    # everywhere (Windows would write "projects\alex\architecture.md").
+    try:
+        rel_path = relpaths.relative(path, _vault)
+    except ValueError:
+        rel_path = relpaths.posix(path)
     try:
         with db.db() as conn:
             # Remove any old doc at the same path (re-write)

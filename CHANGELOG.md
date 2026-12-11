@@ -2,6 +2,15 @@
 
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
+## 1.2.39 — 2026-12-11 — The Windows build passes its own CI
+
+### The Windows job of the pipeline is green
+
+- **The job "Windows (compile and tests)" reports 0 failures.** It had been red for weeks with 44 failures that nobody was reading, because the two required checks (gitleaks and test) were green and the loop kept merging. The failures came in three families, and all three are closed: the refusal of the platform, the separators of the paths, and the sessions with their worktrees.
+- **One rule for the paths of the product, on every platform.** A note of the vault is `projects/alex/architecture.md` on macOS, on Linux and on Windows alike. Windows used to write `projects\alex\architecture.md` whenever a path was built with `str()`, and that string is not the path of the vault: it did not match the links of the notes, the names of the projects or the rows of the index. The rule now lives in one place (`ops_dashboard/relpaths.py`), and every path that is read or written goes through it: the notes of the vault, the index of the documents, the resources of a skill, the memory of the agent and the worktrees of the sessions.
+- **The refusal of the platform is a refusal, never a crash.** Where the platform cannot run the code of the agent sessions (Windows has no OS sandbox for it yet), the API answers a clean `409 platform_unsupported` that says what is wrong, and it never answers a 500. The tests of the API accept that answer on the platform that refuses, and still demand a 4xx of their own list everywhere else.
+- **The tests that cannot run on Windows say so in their own name.** The tests of the code sessions, of their worktrees and of the chat that opens them are listed with the reason in `tests/windows_skips.py`: the code of the sessions is turned off there, and the list says so.
+
 ## 1.2.38 — 2026-12-08 — MiniMax-M3.1-Flash default, zero-500 API hardening & theme/mobile polish
 
 ### Stability & zero-500 backend hardening
