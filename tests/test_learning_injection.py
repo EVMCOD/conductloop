@@ -492,6 +492,28 @@ def test_the_report_says_which_rules_helped(tmpdb):
     assert report["items"][1]["rate"] == 0.0
 
 
+def test_a_blocked_task_leaves_an_observation(env):
+    """The task failed: the repository learns from it.
+
+    This is the guarantee the loop did not have for two months: 25 tasks
+    ended ``blocked`` and not one of them left a trace (task #155).
+    """
+    from ops_dashboard.learning import observations
+    sid = _session_with_task(env)
+    repo = env["repo"]
+    # The base branch moves on the same file: the merge conflicts.
+    (repo / "src" / "app.py").write_text("x = 3\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "other change")
+    out = _run_task(env, sid, Scripted(_writes_and_finishes()))
+    assert out.task_status == "blocked"
+    items = observations.recent_lessons()["items"]
+    assert items, "a blocked task left no observation"
+    assert items[0]["signature"] == "dry_merge_conflict"
+    # And the rule that comes out of it says what to do next time.
+    assert observations.advice(items[0]["signature"])
+
+
 def test_the_verdict_of_the_owner_is_written_down_even_if_the_session_did_not_report(env):
     """The owner kept the work: that verdict measures the rules too.
 
