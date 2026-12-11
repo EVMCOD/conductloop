@@ -38,7 +38,11 @@ jobs:
     # permission bits) are skipped with an explicit reason: see
     # tests/windows_skips.py, which tests/conftest.py applies on win32 only.
     runs-on: windows-latest
-    timeout-minutes: 45
+    # The suite of Windows is much slower than the one of Linux (45 minutes
+    # and counting on a runner of GitHub): with the timeout of 45 the job
+    # was cancelled in the middle of the tests, and a cancelled job says
+    # nothing about the product. The room it needs is 90 minutes.
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
