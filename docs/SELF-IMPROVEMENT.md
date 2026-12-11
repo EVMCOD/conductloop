@@ -44,6 +44,29 @@ A change is an improvement only when it moves a number the product keeps:
 
 A task that moves no number is not an improvement: it is a cost.
 
+## The current objective
+
+**Coding.** While this is the objective, every task of the queue is about the
+coding path of the product: the sessions that write code, their worktrees,
+their commits, their diffs and the way they reach a PR.
+
+**The number of this batch:** *coding tasks that end in a verdict instead of
+blocking on something that could have been checked before the first turn.*
+Today: 23 of the 155 tasks that ran ended blocked, and 18 of those blocks
+were about the environment (12 by the usage limit of the provider, 5 by the
+45-minute limit, 1 by the in-app browser that this build does not have).
+
+The three tasks of the batch, each with the number it moves:
+
+| Task | The number it moves |
+|---|---|
+| An offline evals suite for the coding path | the suite `coding` exists and the CI runs it as a blocking step (today no suite measures the coding path) |
+| The environment is checked before the first turn | 0 coding tasks blocked by an environment that could have been checked first (today: 18) |
+| A coding task says which number it moves | 100% of the new coding tasks carry their number (today: 0 of the last 40) |
+
+The first one builds the measurement; the other two remove what the
+measurement would catch. None of them can be checked until the suite exists.
+
 ## The rules that go into every task
 
 These are the lessons the director keeps active. They are in the first
