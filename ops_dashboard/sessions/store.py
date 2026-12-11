@@ -76,6 +76,16 @@ def _scrub(value: Any) -> Any:
     return value
 
 
+def _metric_text(value: Any) -> str | None:
+    """The number a task moves, as it is stored: one line, not a paragraph."""
+    from . import objective
+
+    text = " ".join(str(value or "").split())
+    if not text:
+        return None
+    return text[:objective.MAX_METRIC_CHARS]
+
+
 class SessionStore:
     def __init__(self, connect: Callable[[], sqlite3.Connection] | None = None,
                  clock: Callable[[], float] = time.time,
@@ -482,7 +492,8 @@ class SessionStore:
     def enqueue_task(self, *, title: str, prompt: str, assigned_session_id: int | None = None,
                      paths_hint: Iterable[str] = (), role_hint: str | None = None,
                      priority: int = 0, depends_on: Iterable[int] = (),
-                     created_by: str = "user", legacy_task_id: int | None = None) -> int:
+                     created_by: str = "user", legacy_task_id: int | None = None,
+                     metric: str | None = None) -> int:
         if not isinstance(title, str) or not title.strip():
             raise SessionValidationError("title", "required")
         hints = json.dumps([paths.normalize(p) for p in paths_hint])
@@ -492,14 +503,56 @@ class SessionStore:
             for dep in json.loads(deps):
                 if c.execute("SELECT 1 FROM session_tasks WHERE id = ?", (dep,)).fetchone() is None:
                     raise SessionValidationError("depends_on", f"unknown task {dep!r}")
+            # A database that has not reached migration 51 yet (an old copy of
+            # the app) has no ``metric`` column: the task is queued without
+            # it, and the number is written when the migration runs.
+            cols = [r[1] for r in c.execute("PRAGMA table_info(session_tasks)")]
+            names = ["title", "prompt", "role_hint", "paths_hint", "assigned_session_id",
+                     "priority", "depends_on", "legacy_task_id", "created_by"]
+            values: list[Any] = [title.strip(), prompt or "", role_hint, hints,
+                                  assigned_session_id, int(priority), deps, legacy_task_id,
+                                  created_by]
+            if "metric" in cols:
+                names.append("metric")
+                values.append(_metric_text(metric))
+            names += ["created_at", "updated_at"]
+            values += [now, now]
             cur = c.execute(
-                "INSERT INTO session_tasks (title, prompt, role_hint, paths_hint, "
-                "assigned_session_id, priority, depends_on, legacy_task_id, created_by, "
-                "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (title.strip(), prompt or "", role_hint, hints, assigned_session_id, int(priority),
-                 deps, legacy_task_id, created_by, now, now))
+                "INSERT INTO session_tasks (" + ", ".join(names) + ") VALUES ("
+                + ", ".join("?" * len(names)) + ")", values)
             self._reconcile_dependencies(c, now)
             return int(cur.lastrowid or 0)
+
+    def set_task_metric(self, task_id: int, metric: str) -> bool:
+        """The number of the product the task moves (task #158).
+
+        What the person answered when the session asked for it. Only a task
+        that is not finished takes it: a task that is done moved its number
+        already. A task that was waiting for the number stops waiting: the
+        reason it carried is the marker the chat finds it by.
+        """
+        from . import objective
+
+        text = _metric_text(metric)
+        if not text:
+            raise SessionValidationError("metric", "required")
+        now = self._now()
+        with self._tx() as c:
+            cols = [r[1] for r in c.execute("PRAGMA table_info(session_tasks)")]
+            if "metric" not in cols:
+                # An old copy of the app: the column comes with migration 51.
+                return False
+            row = c.execute("SELECT result_summary FROM session_tasks WHERE id = ?",
+                            (task_id,)).fetchone()
+            if row is None:
+                return False
+            summary = str(row[0] or "")
+            waiting = objective.MISSING_REASON in summary
+            cur = c.execute(
+                "UPDATE session_tasks SET metric = ?, result_summary = ?, updated_at = ? "
+                "WHERE id = ? AND status NOT IN ('done', 'cancelled')",
+                (text, None if waiting else summary, now, task_id))
+            return cur.rowcount == 1
 
     def assign_task(self, task_id: int, session_id: int | None) -> bool:
         """User (re)assigns a not-yet-claimed task."""

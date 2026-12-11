@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .. import brain
-from . import commits, limits, plans, providers, sandbox, worktrees
+from . import commits, limits, objective, plans, providers, sandbox, worktrees
 from .code_tools import CodeTools, ToolDenied, ToolError
 from .paths import PathConflictError
 from .store import SessionStore
@@ -559,6 +559,23 @@ class SessionRunner:
         }, task_id=task.get("id"))
         return observations.prompt_block(items)
 
+    def _ask_for_metric(self, task: dict) -> RunOutcome:
+        """The task names no number of the product: ask for it and stop.
+
+        The session does not start the work: a task that moves no number is a
+        cost (docs/SELF-IMPROVEMENT.md). The question goes to the human — the
+        inbox of the sessions and the card of the chat — and the task goes
+        back to the queue, still assigned to this session, so the answer
+        resumes this very task and not another one.
+        """
+        q = objective.question()
+        self.store.post_message(kind="request", to_session=None, from_session=self.session_id,
+                                task_id=task["id"], body=q)
+        self._event("task.metric_missing", {"question": q, "title": task["title"]},
+                    task_id=task["id"])
+        return self._stop(task, session_status="waiting_human", reason=objective.MISSING_REASON,
+                          task_status="queued", iterations=0)
+
     def _stop(self, task: dict, *, session_status: str, reason: str, task_status: str | None,
               iterations: int, summary: str | None = None, **extra: Any) -> RunOutcome:
         # The session stops BEFORE the task is announced as finished. Whoever
@@ -705,6 +722,19 @@ class SessionRunner:
         self._written: set[str] = set()
         tid = task["id"]
         resumed = task["status"] == "running"
+        # The number of the product this task moves (task #158). A task of
+        # the loop that names none is not started: the session asks for it in
+        # its first turn and the task goes back to the queue.
+        metric = objective.from_task(task)
+        if not metric and objective.gate_applies(task):
+            return self._ask_for_metric(task)
+        if metric and not str(task.get("metric") or "").strip():
+            # The number came from the title or the prompt: it is written in
+            # the task now, so the card of the chat shows it too.
+            self.store.set_task_metric(tid, metric)
+            task = dict(task, metric=metric)
+        if metric:
+            self._event("task.metric", {"metric": metric}, task_id=tid)
         self.store.set_task_status(tid, self.session_id, "running")
         self.store.set_session_status(self.session_id, "running")
         self._event("task.started", {"title": task["title"]}, task_id=tid)
@@ -726,7 +756,12 @@ class SessionRunner:
         system_json = SYSTEM_PROMPT + skills + connectors
         system_native = NATIVE_SYSTEM_PROMPT + skills + connectors
         hints = json.loads(task.get("paths_hint") or "[]")
+        # The number the task moves goes in the prompt: it is what the agent
+        # has to move, and it is the only thing that tells a change from a
+        # change that moves nothing (task #158).
+        number = (f"\n\nThe number this task moves: {metric}" if metric else "")
         task_text = (f"Task #{tid}: {task['title']}\n\n{task['prompt']}"
+                     + number
                      + (f"\n\nExpected paths: {', '.join(hints)}" if hints else "")
                      + ("\n\n(Resumed after a pause: earlier work is already in the "
                         "worktree; start with diff.)" if resumed else ""))

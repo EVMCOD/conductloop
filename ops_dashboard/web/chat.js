@@ -756,13 +756,26 @@
       case 'tool.search': return t('chat.code_step_search');
       case 'tool.run': return t('chat.code_step_run', { cmd: (p.argv || []).join(' '), code: n(p.exit_code) });
       case 'integration.dry_merge': return t('chat.code_step_commit', { sha: n(p.commit).slice(0, 7) });
+      case 'task.metric_missing': return t('chat.code_step_metric_question', { question: String(p.question || '') });
       default: return null;
     }
+  }
+  function setMetricBox(node, value) {
+    // The number of the product the task moves (task #158): the card says
+    // it, so nobody has to guess what the session is working for.
+    var box = node.querySelector('.code-metric');
+    var v = String(value || '').trim();
+    if (!v) { box.hidden = true; return; }
+    box.querySelector('.code-metric-label').textContent = t('chat.code_metric_label');
+    box.querySelector('.code-metric-value').textContent = v;
+    box.hidden = false;
   }
   function showCodeSession(block, info) {
     if (!info || !info.session_id) return;
     var node = el('<div class="code-card"><div class="code-head"><span class="code-title"></span>' +
       '<span class="code-state"></span></div>' +
+      '<div class="code-metric" hidden><span class="code-metric-label"></span>' +
+      '<span class="code-metric-value"></span></div>' +
       '<div class="code-progress" hidden><div class="code-progress-top">' +
       '<span class="code-progress-count"></span><span class="code-progress-time"></span></div>' +
       '<div class="code-progress-bar"><span class="code-progress-fill"></span></div>' +
@@ -779,6 +792,9 @@
       '<pre class="code-diff"></pre></div></div>');
     node.querySelector('.code-title').textContent = t('chat.code_title',
       { id: info.session_id, repo: n(info.repo_name), branch: n(info.branch) });
+    // The number the task moves (task #158): the card says it, so nobody
+    // has to guess what the session is working for.
+    setMetricBox(node, info.metric);
     node.querySelector('.code-diff-btn').textContent = t('chat.code_view_changes');
     node.querySelector('.code-apply-btn').textContent = t('chat.code_apply_local');
     node.querySelector('.code-publish-btn').textContent = t('chat.code_publish');
@@ -937,6 +953,9 @@
         var s = d.session || {};
         var tl = await sessionsApi('GET', '/api/sessions/tasks?session_id=' + sid);
         var task = (tl.items || []).filter(function (x) { return x.id === info.task_id; })[0] || d.task || {};
+        // The number the task moves: the answer of the person may have set
+        // it after the card was drawn.
+        setMetricBox(node, (task && task.metric) || info.metric || '');
         var ev = await sessionsApi('GET', '/api/sessions/' + sid + '/events?after_id=' + after + '&limit=200');
         after = ev.next_after_id || after;
         (ev.items || []).forEach(function (e) {
@@ -973,6 +992,12 @@
         if (!sess.ts) sess.ts = s.updated_at || s.created_at || 0;
         renderAgents();
         renderProgress();
+        // The session asked which number the task moves and the task went
+        // back to the queue: it is not working, it is waiting for the answer.
+        if (task && task.needs_metric) {
+          stateEl.textContent = t('chat.code_state_needs_metric');
+          return;
+        }
         var done = CODE_TASK_DONE[task.status];
         if (done) {
           stateEl.textContent = t(done);

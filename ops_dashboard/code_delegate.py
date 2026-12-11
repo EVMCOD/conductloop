@@ -26,6 +26,8 @@ import os
 import re
 from typing import Any
 
+from .sessions import objective
+
 log = logging.getLogger("conductloop.code_delegate")
 
 CLASSIFY_DEADLINE_SECONDS = 30.0
@@ -218,7 +220,7 @@ def start(message: str) -> dict:
         return {"ok": False, "error": "session_refused",
                 "message": getattr(e, "message", None) or str(e)}
     tid = store.enqueue_task(title=_title(message), prompt=message, assigned_session_id=sid,
-                             created_by="chat")
+                             created_by="chat", metric=objective.extract(message))
     session = store.get_session(sid) or {}
     try:
         rs._preflight_provider(session)
@@ -230,4 +232,46 @@ def start(message: str) -> dict:
     return {"ok": True, "session_id": sid, "task_id": tid, "repo": repo_path,
             "repo_name": os.path.basename(repo_path.rstrip("/")), "branch": session.get("branch"),
             "base_ref": base, "provider": session.get("provider"), "model": session.get("model"),
-            "flat_rate": providers.flat_rate(session.get("provider"))}
+            "flat_rate": providers.flat_rate(session.get("provider")),
+            # The number of the product this task moves (task #158). It is
+            # empty when the message names none: the session asks for it in
+            # its first turn and the task goes back to the queue.
+            "metric": objective.extract(message)}
+
+
+def set_metric(task_id: int, metric: str, *, resume: bool = True) -> dict:
+    """The number a task moves, when the person answers the question.
+
+    The session asked for it in its first turn and the task went back to the
+    queue; this is the answer. The number is written in the task itself, so
+    the card of the chat shows it and the session reads it from there, and
+    the session that asked starts again with that very task.
+
+    Returns a dict with ``ok`` and, when it worked, the task, the metric and
+    whether the session started again.
+    """
+    from . import routes_sessions as rs
+
+    text = objective.answer_metric(str(metric or ""))
+    if not text:
+        return dict(ok=False, error="no_metric",
+                    message="that does not name a number of the product")
+    store = rs._store()
+    task = store.get_task(int(task_id)) or {}
+    if not task:
+        return dict(ok=False, error="no_task", message="there is no such task")
+    if not store.set_task_metric(int(task_id), text):
+        return dict(ok=False, error="invalid_state",
+                    message=f"the task is {task.get('status')}")
+    out = dict(ok=True, task_id=int(task_id), metric=text, resumed=False)
+    sid = task.get("assigned_session_id") or task.get("owner_session_id")
+    if resume and sid:
+        try:
+            rs.supervisor().resume(int(sid))
+            out["resumed"] = True
+        except Exception as e:
+            # The number is written; the session could not start again (it
+            # needs a price, a budget or an answer of the owner). The person
+            # resumes it by hand, and the task waits in the queue meanwhile.
+            out["message"] = getattr(e, "message", None) or str(e)
+    return out

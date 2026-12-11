@@ -38,7 +38,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import platform_caps
 from .routing import router
-from .sessions import limits, providers, worktrees
+from .sessions import limits, objective, providers, worktrees
 from .sessions.limits import SessionLimitError, SessionValidationError
 from .sessions.paths import PathConflictError
 from .sessions.store import SessionStore
@@ -322,6 +322,9 @@ def _public_task(t: dict) -> dict:
             out[k] = json.loads(out.get(k) or "[]")
         except ValueError:
             pass
+    # The task is waiting for the number it moves (task #158): the card of
+    # the chat says so, and the person answers there.
+    out["needs_metric"] = objective.MISSING_REASON in str(t.get("result_summary") or "")
     return out
 
 
@@ -527,8 +530,32 @@ def create_task(handler):
                                 prompt=_str(data, "prompt", required=False, max_len=20_000) or "",
                                 assigned_session_id=sid, paths_hint=hints, depends_on=deps,
                                 priority=_int(data.get("priority"), "priority", minimum=-100,
-                                              maximum=100, default=0))
+                                              maximum=100, default=0),
+                                metric=_str(data, "metric", required=False, max_len=500) or None)
     return 201, {"ok": True, "task": _public_task(_store().get_task(tid) or {})}
+
+
+@route("POST", "/api/sessions/tasks/<tid>/metric")
+def set_task_metric(handler, tid):
+    """The number of the product the task moves (task #158).
+
+    What the person answered when the session asked for it in its first turn.
+    The number is written in the task itself, so the card of the chat shows
+    it and the session reads it from there, and the session that asked starts
+    again with that very task.
+    """
+    from . import code_delegate
+
+    t = _task_or_404(tid)
+    data = _body(handler)
+    metric = _str(data, "metric", max_len=500)
+    out = code_delegate.set_metric(t["id"], metric)
+    if not out.get("ok"):
+        raise ApiError(409 if out.get("error") == "invalid_state" else 400,
+                       out.get("error") or "validation_error",
+                       out.get("message") or "the number could not be set")
+    return 200, {"ok": True, "task": _public_task(_store().get_task(t["id"]) or {}),
+                 "metric": out.get("metric"), "resumed": bool(out.get("resumed"))}
 
 
 @route("POST", "/api/sessions/tasks/<tid>/cancel")

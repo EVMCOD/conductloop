@@ -322,6 +322,13 @@ _CODE_WORDS: dict[str, dict[str, str]] = {
                                 "in Connect AI first."),
         "refused_platform_unsupported": ("This is a change to the code, and code sessions are not "
                                          "available on Windows yet."),
+        "metric": ("It moves **{metric}** — that is the number the session has to move."),
+        "metric_asked": ("It names no number of the product yet, so the session will ask you which "
+                         "one it moves before it starts working."),
+        "metric_set": "The task now moves **{metric}**. The session starts again with it.",
+        "metric_again": ("That does not name a number of the product yet. Tell me which one it "
+                         "moves (an eval score, the share of routes that answer 500, a time) and "
+                         "the session starts."),
     },
     "es": {
         "started": ("Esto es un cambio en el código, así que he abierto una sesión de código en "
@@ -337,6 +344,13 @@ _CODE_WORDS: dict[str, dict[str, str]] = {
                                 "configurada: añade antes una clave en Conectar IA."),
         "refused_platform_unsupported": ("Esto es un cambio en el código, y en Windows todavía no "
                                          "hay sesiones de código."),
+        "metric": "Mueve **{metric}**: ese es el número que la sesión tiene que mover.",
+        "metric_asked": ("Todavía no dice qué número del producto mueve, así que la sesión te "
+                         "preguntará cuál es antes de empezar a trabajar."),
+        "metric_set": "La tarea ya mueve **{metric}**. La sesión vuelve a arrancar con ella.",
+        "metric_again": ("Eso todavía no dice qué número del producto mueve. Dime cuál mueve "
+                         "(una puntuación de las evals, la proporción de rutas que responden 500, "
+                         "un tiempo) y la sesión arranca."),
     },
 }
 
@@ -560,6 +574,40 @@ def _history(thread_id: int) -> list[dict]:
     return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
 
 
+def _pending_metric_task(thread_id: int) -> dict | None:
+    """The task of this conversation that waits for the number it moves.
+
+    The session asked for it in its first turn and the task went back to the
+    queue; the marker is the reason the task carries (task #158). The next
+    message of the person is the answer.
+    """
+    from .sessions import objective
+    from .sessions.store import SessionStore
+
+    try:
+        with db.db() as conn:
+            rows = conn.execute(
+                "SELECT content FROM messages WHERE conversation_id = ? AND role = 'code_session' "
+                "ORDER BY id DESC LIMIT 5", (thread_id,)).fetchall()
+    except Exception:
+        return None
+    for row in rows:
+        try:
+            card = json.loads(row["content"] or "{}")
+        except ValueError:
+            continue
+        tid = card.get("task_id")
+        if not tid:
+            continue
+        try:
+            task = SessionStore().get_task(int(tid)) or {}
+        except Exception:
+            continue
+        if objective.MISSING_REASON in str(task.get("result_summary") or ""):
+            return task
+    return None
+
+
 # ---------- prompts ----------
 
 def _context(message: str) -> tuple[str, list[dict], str]:
@@ -749,14 +797,42 @@ class ChatTurn:
         result = code_delegate.start(self.message)
         if result.get("ok"):
             card = {k: result.get(k) for k in ("session_id", "task_id", "repo_name", "branch",
-                                               "base_ref", "provider", "model", "flat_rate")}
+                                               "base_ref", "provider", "model", "flat_rate",
+                                               "metric")}
             _save(self.thread_id, "code_session", json.dumps(card, ensure_ascii=False))
             yield {"type": "code_session", **card}
             text = words["started"].format(repo=card["repo_name"], branch=card["branch"],
                                            model=card["model"] or card["provider"])
+            # The number the task moves (task #158): the card shows it, and
+            # the session reads it. A task that names none is not started:
+            # the session asks for it in its first turn.
+            if card.get("metric"):
+                text += " " + words["metric"].format(metric=card["metric"])
+            else:
+                text += " " + words["metric_asked"]
         else:
             reason = words.get(f"refused_{result.get('error')}")
             text = reason or words["refused"].format(reason=result.get("message") or result.get("error"))
+        yield {"type": "delta", "content": text}
+        _save(self.thread_id, "assistant", text, self.provider.name)
+
+    def _metric_answer(self, task: dict) -> Iterator[dict]:
+        """The person answered the question of the session (task #158).
+
+        The number is written in the task itself and the session that asked
+        starts again with that very task.
+        """
+        from . import code_delegate
+        from .sessions import objective
+
+        words = _code_words()
+        found = objective.answer_metric(self.message)
+        if not found:
+            text = words["metric_again"]
+        else:
+            result = code_delegate.set_metric(task["id"], found)
+            text = (words["metric_set"].format(metric=found) if result.get("ok")
+                    else words["metric_again"])
         yield {"type": "delta", "content": text}
         _save(self.thread_id, "assistant", text, self.provider.name)
 
@@ -770,6 +846,14 @@ class ChatTurn:
         _save(self.thread_id, "user", self.message)
         yield {"type": "start", "thread_id": self.thread_id, "agent": self.agent["key"], "mode": self.mode,
                "provider": self.provider.name, "model": getattr(self.provider, "model", None)}
+        # A task of this conversation that waits for the number it moves
+        # takes this message as the answer (task #158). It comes before the
+        # classifier on purpose: the answer is not a new task.
+        pending = _pending_metric_task(self.thread_id)
+        if pending is not None:
+            yield from self._metric_answer(pending)
+            yield {"type": "done", "thread_id": self.thread_id}
+            return
         # A request to change code in a repository goes to a code session: the
         # team cannot see the repository, and answering it in words is how a
         # pasted task ended in "(max tool iterations reached)".

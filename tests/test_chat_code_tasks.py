@@ -151,11 +151,14 @@ def test_from_the_chat_message_to_a_pushed_branch(api, tmp_path, monkeypatch):  
         J(final="wrote notes.txt"),
     ])
 
-    started = code_delegate.start("add a notes.txt file and commit")
+    # A task of the chat says which number of the product it moves (task #158).
+    started = code_delegate.start("add a notes.txt file and commit so the evals score "
+                                  "goes from 48/48 to 49/49")
     assert started["ok"], started
     assert started["provider"] == "minimax" and started["flat_rate"] is True
     sid, tid = started["session_id"], started["task_id"]
-    assert _task(api, tid)["prompt"] == "add a notes.txt file and commit"
+    assert _task(api, tid)["prompt"].startswith("add a notes.txt file and commit")
+    assert _task(api, tid)["metric"] == "the evals score goes from 48/48 to 49/49"
     _until(lambda: _task(api, tid)["status"] == "needs_review")
 
     st, r = call("POST", f"/api/sessions/{sid}/publish")
@@ -174,7 +177,8 @@ def test_nothing_to_publish_is_said(api, tmp_path, monkeypatch):  # noqa: F811
     call = api["call"]
     call("POST", "/api/sessions/repos", {"path": str(api["repo"])})
     api["default"]["p"] = Mock([J(final="nothing to change")])
-    started = code_delegate.start("look at app.py and fix nothing")
+    started = code_delegate.start("look at app.py and fix nothing so the evals score "
+                                  "stays at 48/48")
     _until(lambda: _task(api, started["task_id"])["status"] == "needs_review")
     st, r = call("POST", f"/api/sessions/{started['session_id']}/publish")
     assert st == 409 and r["error"] == "nothing_to_publish"

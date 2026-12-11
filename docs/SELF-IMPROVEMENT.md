@@ -87,6 +87,35 @@ The repository adds its own two, learned from its own failures: the task did
 not finish in the time it was given, and the provider's usage limit was
 reached. Both say the same thing: smaller steps.
 
+## Where the number of a task lives
+
+The first rule is not a sentence in a prompt: it is a door in the code
+(task #158).
+
+| Where | What |
+|---|---|
+| `session_tasks.metric` | the number the task moves, written in the task itself |
+| `ops_dashboard/sessions/objective.py` | the one that reads a text and says whether it names a number |
+| the first prompt of the session | the line `The number this task moves: …` |
+| the card of the chat | the same number, under the title of the session |
+
+A coding task born in the chat that names no number is **not started**. In
+its first turn the session asks the person — "which number of the product
+does this task move?" — and the task goes back to the queue, waiting for the
+answer. The answer is the next message of the chat (or
+`POST /api/sessions/tasks/<id>/metric`): the number is written in the task
+and the session that asked starts again with that very task.
+
+The number can also be written in the task before it starts: in its title
+("Raise the evals score to 52/52") or in its `metric` field. The session
+reads it from there, and writes it back into the task, so the card of the
+chat shows it too.
+
+The gate is on the tasks the loop creates on its own — the ones born in the
+chat, which is where the queue of cheap work came from. A task the owner
+writes by hand in the sessions page is their own call: they wrote it, they
+know why.
+
 ## What the director does
 
 - **Decides the objective of the queue, one objective at a time.** A queue with

@@ -320,6 +320,10 @@ select { background: var(--panel); border: 1px solid var(--border-strong); borde
 .code-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .code-title { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
 .code-state { font-size: 12px; color: var(--muted); margin-left: auto; }
+/* The number of the product the task moves: it says what the session is working for. */
+.code-metric { margin-top: 6px; font-size: 12.5px; color: var(--ink-soft, var(--muted)); overflow-wrap: anywhere; }
+.code-metric-label { font-weight: 600; color: var(--ink); margin-right: 6px; }
+.code-metric-value { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .code-steps { list-style: none; margin: 8px 0 0; padding: 0; font-size: 12px; color: var(--muted); }
 .code-steps li { padding: 2px 0; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .code-report { margin-top: 10px; }
