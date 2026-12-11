@@ -36,12 +36,14 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 __all__ = [
+    "BODY_LIMIT_BY_PATH",
     "BodyError",
     "BodyTooLarge",
     "InvalidContentLength",
     "InvalidJsonBody",
     "JSON_CONTENT_TYPE",
     "MAX_BODY_BYTES",
+    "MAX_CLIP_BODY",
     "TRUE_VALUES",
     "body_length",
     "check_body_length",
@@ -66,6 +68,21 @@ JSON_CONTENT_TYPE = "application/json"
 
 # The largest body the server reads when the caller does not say otherwise.
 MAX_BODY_BYTES = 1024 * 1024
+
+# A clip of a page is the HTML of the page: it is bigger than a JSON body,
+# and the endpoint that takes it says how big a clip it takes. The limit
+# lives here so that the guard of the server and the route that answers
+# agree on it (the route used to promise 4 MiB while the server refused at
+# 1 MiB, so its own answer was dead code).
+MAX_CLIP_BODY = 4 * 1024 * 1024
+
+# The guard lets a little more than the endpoint accepts, so that the
+# endpoint is the one that answers ("bad_size") and not the guard: the
+# guard only promises not to hold what nobody wants.
+MAX_CLIP_BODY_GUARD = MAX_CLIP_BODY + 64 * 1024
+
+# The paths whose body may be bigger than the body of the others.
+BODY_LIMIT_BY_PATH = {"/api/web/clip": MAX_CLIP_BODY_GUARD}
 
 # The values of a flag of the query that mean "yes". The others mean "no".
 TRUE_VALUES = ("1", "true", "yes")

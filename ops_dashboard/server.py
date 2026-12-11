@@ -63,6 +63,7 @@ from .server_boot import (
 # now: they are the rules of the wire format, not plumbing, and they were
 # buried in the middle of the request router.
 from .server_http import (
+    BODY_LIMIT_BY_PATH,
     MAX_BODY_BYTES,
     BodyError,
     BodyTooLarge,
@@ -274,7 +275,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
         once, and the answer says why.
         """
         try:
-            check_body_length(self.headers, max_bytes=MAX_BODY_BYTES)
+            # A path that says it takes a bigger body (a clip of a page) is
+            # held to its own limit: the route and the guard agree, and the
+            # route can answer with its own error.
+            limit = BODY_LIMIT_BY_PATH.get(path_of(self.path), MAX_BODY_BYTES)
+            check_body_length(self.headers, max_bytes=limit)
         except InvalidContentLength as exc:
             self._send(400, error_body(str(exc)), "application/json")
             return False
