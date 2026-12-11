@@ -87,6 +87,35 @@ The repository adds its own two, learned from its own failures: the task did
 not finish in the time it was given, and the provider's usage limit was
 reached. Both say the same thing: smaller steps.
 
+## Where the number of a task lives
+
+The first rule is not a sentence in a prompt: it is a door in the code
+(task #158).
+
+| Where | What |
+|---|---|
+| `session_tasks.metric` | the number the task moves, written in the task itself |
+| `ops_dashboard/sessions/objective.py` | the one that reads a text and says whether it names a number |
+| the first prompt of the session | the line `The number this task moves: …` |
+| the card of the chat | the same number, under the title of the session |
+
+A coding task born in the chat that names no number is **not started**. In
+its first turn the session asks the person — "which number of the product
+does this task move?" — and the task goes back to the queue, waiting for the
+answer. The answer is the next message of the chat (or
+`POST /api/sessions/tasks/<id>/metric`): the number is written in the task
+and the session that asked starts again with that very task.
+
+The number can also be written in the task before it starts: in its title
+("Raise the evals score to 52/52") or in its `metric` field. The session
+reads it from there, and writes it back into the task, so the card of the
+chat shows it too.
+
+The gate is on the tasks the loop creates on its own — the ones born in the
+chat, which is where the queue of cheap work came from. A task the owner
+writes by hand in the sessions page is their own call: they wrote it, they
+know why.
+
 ## What the director does
 
 - **Decides the objective of the queue, one objective at a time.** A queue with
@@ -120,15 +149,15 @@ objective (coding):
 
 | Number | Value |
 |---|---|
-| tasks run | 157 (156 commits on `main`) |
-| tasks with a verdict | 127 `done` |
+| tasks run | 158 (157 commits on `main`) |
+| tasks with a verdict | 128 `done` |
 | tasks still waiting for a review | 0 |
 | tasks blocked | 23 (the failures are learned from) |
 | tasks cancelled | 2 (no objective; the in-app browser does not exist in this build) |
 | tasks free in the queue | 5 |
 | failures learned from | 5 observations of 27 failures (12 usage-limit, 5 malformed answer, 5 timeout, 4 other, 1 browser unavailable) |
 | active rules | 5 (3 global, 2 of this repository) |
-| outcomes measured | 10 — the 5 rules of the first 2 tasks that started with them, all of them `helpful` |
+| outcomes measured | 15 — the 5 rules of the 3 tasks that started with them, all of them `helpful` |
 | evals | 55/55, 100.00, equal to the baseline (the `coding` suite is 7 of the 55) |
 | sessions holding a slot | 0 of 158 |
 | files locked by a dead session | 0 |

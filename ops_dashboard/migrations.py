@@ -1676,3 +1676,29 @@ def _mig_50_email(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((50, "email_settings/email_sends: the email account and the daily limit",
                     _mig_50_email))
+
+
+# ── 51: the number a task moves (task #158) ─────────────────────────────
+def _mig_51_task_metric(conn: sqlite3.Connection) -> None:
+    """``session_tasks.metric`` — the number of the product the task moves.
+
+    The queue of this repository filled itself with work that moved no number
+    (forty tasks in a row were "add tests to route X"), because nothing asked
+    for one. The task now carries the number it moves: an eval score, the
+    share of routes that answer 500, a time. A task that names none is not
+    started — the session asks for it and the task goes back to the queue.
+
+    Additive: the column is empty on every task that existed before it, and
+    a task with an empty metric is a task that has not been answered yet.
+    """
+    row = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
+                       "AND name = 'session_tasks'").fetchone()
+    if row is None:
+        return   # no sessions tables in this DB (partial install): nothing to do
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(session_tasks)")]
+    if "metric" not in cols:
+        conn.execute("ALTER TABLE session_tasks ADD COLUMN metric TEXT")
+
+
+MIGRATIONS.append((51, "session_tasks.metric: the number of the product the task moves",
+                    _mig_51_task_metric))

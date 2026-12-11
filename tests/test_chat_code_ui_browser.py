@@ -25,7 +25,8 @@ from ops_dashboard.sessions import worktrees as W  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not CHROME, reason="no Chrome/Chromium binary")
 
-TASK = "Add a notes.txt file that says hello, with a test in tests/test_notes.py, and commit."
+TASK = ("Add a notes.txt file that says hello, with a test in tests/test_notes.py, and commit. "
+        "The evals score goes from 55/55 to 55/55: the new test is part of them.")
 
 
 class _Chat(brain.Provider):
