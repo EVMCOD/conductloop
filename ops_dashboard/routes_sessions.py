@@ -30,6 +30,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import threading
 from collections.abc import Callable
@@ -648,7 +649,23 @@ def _close_one(st: SessionStore, s: dict, *, event: dict | None = None) -> dict:
                 worktree_kept = None
         except Exception as e:
             pruned = f"kept: {e}"
-    return {"worktree_kept": worktree_kept, "worktree_prune": pruned}
+    # The transcripts of Claude Code of the session go with it: the session is
+    # closed and its task is back in the queue, so nothing can be continued
+    # with them (task #161).
+    claude_home_kept = None
+    try:
+        # A relative import of "..sessions" from here is beyond the top level
+        # package, and it raised ImportError (the same bug the worktree
+        # pruning above had).
+        from .sessions import agent_cli
+        home = agent_cli.claude_home_path(s["id"])
+        if home.is_dir():
+            shutil.rmtree(home, ignore_errors=True)
+        claude_home_kept = str(home) if home.is_dir() else None
+    except Exception:
+        claude_home_kept = None
+    return {"worktree_kept": worktree_kept, "worktree_prune": pruned,
+            "claude_home_kept": claude_home_kept}
 
 
 # The sessions that are waiting for a human: they hold nothing and work on

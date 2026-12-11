@@ -124,6 +124,37 @@ chat, which is where the queue of cheap work came from. A task the owner
 writes by hand in the sessions page is their own call: they wrote it, they
 know why.
 
+## When the CLI of a session says nothing
+
+A code session runs its task with Claude Code, a subprocess whose output the
+runner reads. When it has produced nothing for a while and the session has
+nothing else to do, the session is idle, not working — and a session that
+waits for nothing burns the wall clock of the session and the budget of its
+iterations with it. On 11 Dec 2026 three of the five coding tasks of the
+batch ended that way: the agent had finished its work, ran the suite of the
+repository in the background and polled it, and the session reached its 45
+minutes with the work done.
+
+**The number it moves:** 0 minutes of a session spent with the CLI quiet
+(today: up to 45 minutes per task, 3 of the 5 tasks of the batch).
+
+So the runner watches how long the CLI has been quiet.
+
+| Where | What |
+|---|---|
+| `code_agent_quiet_s` in `config.json`, or `CONDUCTLOOP_SESSIONS_QUIET_S` | the quiet time: 20 minutes by default, never shorter than 15 (a full run of the tests needs it), never longer than 6 hours |
+| `ops_dashboard/sessions/limits.py` (`resolve_quiet_s`) | the floor and the ceiling of the setting |
+| the event `agent.idle` | why the session stopped, with the quiet time it measured |
+| the event `agent.cli_session` | the Claude Code session a task can be continued with |
+
+When the quiet time passes, the runner stops the CLI, leaves the task in
+flight (it is not blocked and it is not failed) and says why in the timeline.
+What the agent wrote stays in its worktree, and the next run of the task
+continues with the context it had: the CLI is resumed with `--resume`.
+
+A session the person cancelled is a different thing, and the two answers are
+never confused: the task goes back to the queue.
+
 ## What the director does
 
 - **Decides the objective of the queue, one objective at a time.** A queue with

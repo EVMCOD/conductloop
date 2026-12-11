@@ -52,10 +52,11 @@ do, the session is idle, not working.
 So the runner watches how long the CLI has been quiet. When it passes the
 quiet time (a setting, 20 minutes by default, never shorter than the time a
 full test run needs), the runner stops the CLI, leaves the task in flight and
-says why in the timeline, with the quiet time it measured. The work the agent
-wrote stays in the worktree, and the next run of the task continues with the
-context it had: the CLI is resumed with ``--resume`` and the transcript of
-the session is kept for it.
+says why in the timeline, with the quiet time it measured (the event
+``agent.idle``). The work the agent wrote stays in the worktree, and the next
+run of the task continues with the context it had: the CLI is resumed with
+``--resume`` and the transcript of the session is kept for it (the event
+``agent.cli_session`` says which session).
 
 A session cancelled by the person is a different thing: it is not confused
 with an idle CLI, and the task goes back to the queue.
@@ -64,9 +65,11 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -81,6 +84,10 @@ RUN_TIMEOUT_S = 45 * 60
 MAX_RESUMES = 2
 # How often the watchdog looks at the clock (and at the cancel flag).
 WATCHDOG_S = 5
+# How long the runner waits for the last words of a CLI that has already
+# exited: a CLI that leaves a command of its own running (the test suite in
+# the background) keeps the pipe open, and the session must not wait for it.
+EXIT_GRACE_S = 2.0
 # How long the CLI may say nothing before the session calls it idle (task
 # #161). The setting (``code_agent_quiet_s``) wins; it is never shorter than
 # the time a full test run needs (``limits.MIN_QUIET_S``), because a CLI that
@@ -196,6 +203,23 @@ def _rel(path: str, root: str) -> str:
         return path
 
 
+def _span(seconds: int) -> str:
+    """How long, in words: ``42 s`` or ``20 min``."""
+    if seconds < 60:
+        return f"{int(seconds)} s"
+    return f"{int(seconds) // 60} min"
+
+
+def _turns(out: dict) -> int:
+    """How many turns of the model the run took.
+
+    The CLI says how many turns it took when it ends with a report; when it
+    was cut off (it said nothing for too long) the turns it announced are
+    the ones that happened.
+    """
+    return int(out.get("turns") or out.get("assistant_turns") or 0)
+
+
 def _quiet_s() -> int:
     """How long this session waits for a CLI that says nothing, in seconds.
 
@@ -213,6 +237,17 @@ def _quiet_s() -> int:
         return QUIET_S
 
 
+def claude_home_path(session_id: int) -> Path:
+    """Where the private folder of Claude Code of this session is.
+
+    It is not created: the caller may only want to know where it is (to
+    remove it when the session is closed).
+    """
+    from .. import db
+
+    return Path(db.DB_PATH).parent / "claude" / f"session-{int(session_id)}"
+
+
 def _claude_home(session_id: int) -> Path:
     """The private folder of Claude Code for this session.
 
@@ -221,9 +256,7 @@ def _claude_home(session_id: int) -> Path:
     resumed with ``--resume``). The key of the provider never stays there: it
     is written for the run and removed when the run ends.
     """
-    from .. import db
-
-    home = Path(db._DB_DIR) / "claude" / f"session-{int(session_id)}"
+    home = claude_home_path(session_id)
     try:
         home.mkdir(parents=True, exist_ok=True)
         os.chmod(home, 0o700)
@@ -289,28 +322,49 @@ class AgentCliRunner(SessionRunner):
                 f.write(key)
             settings = Path(private) / "settings.json"
             settings.write_text(json.dumps({"apiKeyHelper": f"cat {key_file}"}))
-            env = _env(base or None, model, s["repo_path"], str(Path(private) / "config"))
+            # The folder of Claude Code is the same for every run of the
+            # session: the transcript of the CLI lives there, and a task that
+            # is resumed continues with the context it had (--resume).
+            env = _env(base or None, model, s["repo_path"], str(_claude_home(self.session_id)))
             os.makedirs(env["CLAUDE_CONFIG_DIR"], mode=0o700, exist_ok=True)
             base_cmd = [binary, "--bare", "--model", model, "--output-format", "stream-json",
                         "--verbose", "--permission-mode", "acceptEdits", "--settings", str(settings),
                         "--allowedTools", *ALLOWED_TOOLS]
-            report, turns, agent_session = "", 0, None
+            report, turns = "", 0
+            # The Claude Code session of a task that was left in flight: the
+            # next run of the task continues with it, with the context it
+            # had (task #161).
+            agent_session = self._cli_session(tid) if resumed else None
+            retried_fresh = False
             transient_delays = (15, 45, 90)
             transient_retries = 0
             attempt = 0
             while attempt <= MAX_RESUMES:
                 cmd = list(base_cmd)
-                if attempt == 0 and not agent_session:
-                    cmd += ["-p", prompt]
+                if agent_session:
+                    cmd += ["--resume", agent_session, "-p", CONTINUE]
+                    self._event("agent.resumed", {"attempt": attempt, "session_id": agent_session},
+                                task_id=tid)
                 else:
-                    cmd += ["--resume", agent_session or "", "-p", CONTINUE]
-                    self._event("agent.resumed", {"attempt": attempt}, task_id=tid)
+                    cmd += ["-p", prompt]
                 result = self._run(cmd, s["worktree_path"], env, task)
                 if result.get("stopped"):
                     return result["stopped"]
                 last_report = result.get("report") or ""
                 report = last_report or report
                 turns += int(result.get("turns") or 0)
+                if result.get("failed"):
+                    if agent_session and not retried_fresh:
+                        # The CLI could not continue the session it had (the
+                        # transcript was not there): the task starts again with
+                        # its prompt. What the agent wrote is still in the
+                        # worktree.
+                        retried_fresh = True
+                        agent_session = None
+                        continue
+                    return self._stop(task, session_status="waiting_human", task_status="blocked",
+                                      reason=f"Claude Code exited with {result.get('returncode')}",
+                                      iterations=turns)
                 agent_session = result.get("session_id") or agent_session
                 lower_rep = last_report.lower()
                 is_transient = (
@@ -374,7 +428,47 @@ class AgentCliRunner(SessionRunner):
         except Exception:
             return []
 
+    def _quiet_seconds(self) -> int:
+        """How long this session waits for a CLI that says nothing.
+
+        The setting wins (``code_agent_quiet_s`` in the config of the app, or
+        ``CONDUCTLOOP_SESSIONS_QUIET_S``); it is never shorter than the time a
+        full run of the tests needs, because a CLI that is quiet because it is
+        running them is working, not idle.
+        """
+        return _quiet_s()
+
+    def _cli_session(self, task_id: int) -> str | None:
+        """The Claude Code session a task was left with.
+
+        The runner writes it in the timeline when the CLI announces it, so a
+        task that was left in flight continues with the context it had: the
+        next run of the task calls the CLI with ``--resume`` and that id.
+        """
+        try:
+            ev = self.store.last_event(self.session_id, CLI_SESSION_EVENT, task_id=task_id)
+        except Exception:
+            return None
+        if not ev:
+            return None
+        payload = ev.get("payload")
+        if isinstance(payload, str):
+            try:
+                payload = json.loads(payload)
+            except ValueError:
+                return None
+        if not isinstance(payload, dict):
+            return None
+        sid = str(payload.get("session_id") or "").strip()
+        return sid or None
+
     def _run(self, cmd: list[str], cwd: str, env: dict, task: dict) -> dict:
+        """One run of the CLI.
+
+        It reads what the CLI says and stops it when the session has to stop:
+        the person cancelled, the run reached the time it was given, or the
+        CLI has said nothing for longer than the quiet time (task #161).
+        """
         tid = task["id"]
         try:
             proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
@@ -385,47 +479,127 @@ class AgentCliRunner(SessionRunner):
                                           reason=f"could not start Claude Code: {e}"[:300],
                                           iterations=0)}
         deadline = time.monotonic() + RUN_TIMEOUT_S
+        quiet_limit = self._quiet_seconds()
         out: dict[str, Any] = {}
         stop = threading.Event()
+        # When the CLI said something for the last time. A CLI that is quiet
+        # because it is running the test suite is working, not idle: the
+        # quiet time is never shorter than the time a full run of the tests
+        # needs (limits.MIN_QUIET_S).
+        state: dict[str, Any] = {"last": time.monotonic(), "idle": False, "quiet_s": 0.0}
+        beat = time.monotonic()
+        lines: queue.Queue[Any] = queue.Queue()
+        end = object()
+
+        def reader() -> None:
+            # The output of the CLI is read in a thread of its own: a CLI
+            # that leaves a command of its own running (the test suite in the
+            # background) keeps the pipe open, and the session must not wait
+            # for it forever.
+            try:
+                for line in proc.stdout:  # type: ignore[union-attr]
+                    state["last"] = time.monotonic()
+                    lines.put(line)
+            except Exception:
+                pass
+            finally:
+                lines.put(end)
 
         def watchdog() -> None:
-            while not stop.wait(WATCHDOG_S):
-                self.store.heartbeat(self.session_id)
-                if self.cancel.is_set() or time.monotonic() > deadline:
+            nonlocal beat
+            wait = min(WATCHDOG_S, max(0.2, quiet_limit / 4.0))
+            while not stop.wait(wait):
+                now = time.monotonic()
+                if now - beat >= WATCHDOG_S:
+                    beat = now
+                    self.store.heartbeat(self.session_id)
+                if self.cancel.is_set() or now > deadline:
+                    _kill(proc)
+                    return
+                quiet = now - state["last"]
+                if quiet >= quiet_limit:
+                    # The CLI has said nothing for longer than the quiet
+                    # time: the session is waiting for a CLI that is not
+                    # working, and it has nothing else to do (task #161).
+                    state["idle"] = True
+                    state["quiet_s"] = quiet
                     _kill(proc)
                     return
 
+        threading.Thread(target=reader, daemon=True, name=f"cl-agent-out-{self.session_id}").start()
         threading.Thread(target=watchdog, daemon=True, name=f"cl-agent-{self.session_id}").start()
+        grace = 0.0
         try:
-            for line in proc.stdout:  # type: ignore[union-attr]
+            while True:
+                try:
+                    line = lines.get(timeout=0.5)
+                except queue.Empty:
+                    if proc.poll() is not None:
+                        # The CLI has exited. What it left open (the test
+                        # suite it ran in the background) holds the pipe, but
+                        # the session does not wait for it: the work of the
+                        # agent is done and its report must not be lost.
+                        grace += 0.5
+                        if grace >= EXIT_GRACE_S:
+                            break
+                        continue
+                    if state["idle"] or self.cancel.is_set() or time.monotonic() > deadline:
+                        _kill(proc)     # the watchdog stops it too
+                        break
+                    continue
+                grace = 0.0
+                if line is end:
+                    break
                 self._consume(line, cwd, tid, out)
         finally:
             stop.set()
             try:
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                _kill(proc)
+                _kill(proc, hard=True)
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
         if self.cancel.is_set():
+            # The person cancelled the session: the task goes back to the
+            # queue. It is not the same thing as an idle CLI, and the two
+            # are never confused.
             out["stopped"] = self._stop(task, session_status="idle", reason="cancelled",
-                                        task_status="queued", iterations=int(out.get("turns") or 0))
+                                        task_status="queued", iterations=_turns(out))
+        elif state["idle"] and not out.get("report"):
+            # The CLI said nothing for longer than the quiet time: it is not
+            # working and the session has nothing else to do. The task is not
+            # dead: what the agent wrote stays in the worktree, the task
+            # stays in flight, and the next run continues with the context it
+            # had (the CLI is resumed with --resume).
+            quiet = int(state["quiet_s"])
+            self._event(IDLE_EVENT,
+                        {"quiet_s": quiet, "limit_s": quiet_limit,
+                         "changed": self._changed_files(cwd)},
+                        task_id=tid)
+            out["stopped"] = self._stop(task, session_status="waiting_human", task_status=None,
+                                        reason=(f"Claude Code said nothing for {_span(quiet)} "
+                                                f"(quiet time {_span(quiet_limit)}); the work is "
+                                                f"kept and the task can be resumed"),
+                                        iterations=_turns(out))
         elif time.monotonic() > deadline:
             # A task that runs out of the time it was given is not a dead
             # task: it has work already done. It stays in flight, with that
             # work in the worktree, so the next run picks it up (the session
             # runner knows how to resume) instead of losing it (task #157).
             self._event(preflight.TIMEOUT_EVENT,
-                        {"limit_s": RUN_TIMEOUT_S, "turns": int(out.get("turns") or 0),
+                        {"limit_s": RUN_TIMEOUT_S, "turns": _turns(out),
                          "changed": self._changed_files(cwd)},
                         task_id=tid)
             out["stopped"] = self._stop(task, session_status="waiting_human", task_status=None,
                                         reason=(f"Claude Code ran for more than "
                                                 f"{RUN_TIMEOUT_S // 60} min; the work is kept "
                                                 f"and the task can be resumed"),
-                                        iterations=int(out.get("turns") or 0))
+                                        iterations=_turns(out))
         elif proc.returncode not in (0, None) and not out.get("report"):
-            out["stopped"] = self._stop(task, session_status="waiting_human", task_status="blocked",
-                                        reason=f"Claude Code exited with {proc.returncode}",
-                                        iterations=int(out.get("turns") or 0))
+            out["failed"] = True
+            out["returncode"] = proc.returncode
         return out
 
     def _consume(self, line: str, root: str, tid: int, out: dict) -> None:
@@ -436,9 +610,18 @@ class AgentCliRunner(SessionRunner):
         kind = ev.get("type")
         if kind == "system" and ev.get("subtype") == "init":
             out["session_id"] = ev.get("session_id")
+            sid = str(ev.get("session_id") or "").strip()
+            if sid:
+                # The id of the Claude Code session: the task that is left in
+                # flight is continued with it (--resume), with the context it
+                # had (task #161).
+                self._event(CLI_SESSION_EVENT, {"session_id": sid}, task_id=tid)
         elif kind == "assistant":
             msg = ev.get("message") or {}
             usage = msg.get("usage") or {}
+            # The turns the CLI took while it was talking: a run that ends
+            # without a result (the CLI was cut off) still took some.
+            out["assistant_turns"] = int(out.get("assistant_turns") or 0) + 1
             s = self._session()
             self.store.record_event(
                 self.session_id, "llm.turn", {"agent": "claude-code"}, task_id=tid,
@@ -479,8 +662,10 @@ class AgentCliRunner(SessionRunner):
             self._event("agent.subtask", {"name": label[:120]}, task_id=tid)
 
 
-def _kill(proc: subprocess.Popen) -> None:
+def _kill(proc: subprocess.Popen, *, hard: bool = False) -> None:
+    """Stop the CLI and everything it started (the test suite in the
+    background, the shell it left open)."""
     try:
-        os.killpg(proc.pid, 15)
+        os.killpg(proc.pid, 9 if hard else 15)
     except (OSError, ProcessLookupError):
         pass

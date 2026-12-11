@@ -5,6 +5,11 @@ model solved the task inside Claude Code. These tests run the session with a
 stand-in ``claude`` that speaks the same stream-json: the session's events,
 its commit, the resume after a run that only announced its next step, and the
 key, which must never travel in the environment.
+
+And the session must not burn its budget waiting for the CLI (task #161): a
+CLI that says nothing for longer than the quiet time is stopped, the task stays
+in flight and the timeline says why; a CLI that takes its time and answers is
+left alone; and a session the person cancelled is not an idle CLI.
 """
 from __future__ import annotations
 
@@ -25,7 +30,7 @@ from ops_dashboard.sessions.runner import SessionRunner
 KEY = "sk-cp-test-" + "k" * 40
 
 FAKE = r'''#!PYTHON
-import json, os, sys
+import json, os, sys, time
 dump = os.environ.get("FAKE_DUMP") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "dump.json")
 args = sys.argv[1:]
 settings = json.load(open(args[args.index("--settings") + 1]))
@@ -48,6 +53,26 @@ if mode == "announce" and not resumed:
     emit({"type": "result", "subtype": "success", "result": "Now let me write the test first.",
           "num_turns": 1, "session_id": "agent-1"})
     sys.exit(0)
+if mode == "silent" and not resumed:
+    # It says nothing at all: the session has to stop it (task #161).
+    time.sleep(600)
+    sys.exit(0)
+if mode == "noresume":
+    # Its transcript is not there: it cannot continue the session it had.
+    if resumed:
+        sys.exit(1)
+    if len(runs) == 1:
+        time.sleep(600)
+        sys.exit(0)
+if mode == "slow":
+    # It takes its time and then answers: it is working, not idle.
+    time.sleep(3)
+if mode == "background":
+    # It finishes its work and leaves a command of its own running (the test
+    # suite in the background): the pipe stays open, but the session must not
+    # wait for it, and the report of the agent must not be lost.
+    import subprocess
+    subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"])
 if mode != "nothing":
     with open("notes.txt", "w") as f:
         f.write("hello from the agent\n")
@@ -76,7 +101,8 @@ def claude(tmp_path, monkeypatch):
     monkeypatch.setattr(brain, "_load_config", lambda: dict(cfg))
     return SimpleNamespace(dir=bindir, cfg=cfg, dump=bindir / "dump.json",
                            mode=lambda m: (bindir / "mode").write_text(m),
-                           runs=lambda: json.loads((bindir / "dump.json").read_text()))
+                           runs=lambda: (json.loads((bindir / "dump.json").read_text())
+                                         if (bindir / "dump.json").exists() else []))
 
 
 def _session(api):  # noqa: F811
@@ -93,6 +119,14 @@ def _session(api):  # noqa: F811
 
 def _events(api, sid):  # noqa: F811
     return api["call"]("GET", f"/api/sessions/{sid}/events?limit=500")[1]["items"]
+
+
+def _kinds(api, sid):  # noqa: F811
+    return [e["kind"] for e in _events(api, sid)]
+
+
+def _event(api, sid, kind):  # noqa: F811
+    return next((e for e in _events(api, sid) if e["kind"] == kind), None)
 
 
 def test_a_code_session_runs_its_task_with_claude_code(api, claude):  # noqa: F811
@@ -186,3 +220,140 @@ def test_the_built_in_runner_is_still_the_default_without_claude(api, monkeypatc
     call("POST", "/api/sessions/repos", {"path": str(api["repo"])})
     sid = call("POST", "/api/sessions", {"repo_path": str(api["repo"]), "base_ref": "main"})[1]["session"]["id"]
     assert runner_class_for(routes_sessions._store(), sid) is SessionRunner
+
+
+# ── the session must not burn its budget waiting for the CLI (task #161) ──
+
+def test_a_cli_that_says_nothing_is_stopped_and_the_task_stays_in_flight(api, claude, monkeypatch):  # noqa: F811
+    """The CLI of Claude Code is a subprocess whose output the runner reads.
+
+    When it has produced nothing for a while and the session has nothing else
+    to do, the session is idle, not working: the runner stops the CLI and
+    leaves the task in flight (it is not blocked and it is not failed).
+    """
+    claude.mode("silent")
+    monkeypatch.setattr(agent_cli.AgentCliRunner, "_quiet_seconds", lambda self: 1)
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _event(api, sid, "agent.idle"))
+    task = _task(api, tid)
+    assert task["status"] == "running"                  # in flight: not blocked, not failed
+    session = api["call"]("GET", f"/api/sessions/{sid}")[1]["session"]
+    assert session["status"] == "waiting_human"
+    # The timeline says why it stopped, with the quiet time it measured.
+    idle = _event(api, sid, "agent.idle")
+    assert idle["payload"]["quiet_s"] >= 1
+    assert idle["payload"]["limit_s"] == 1
+    assert "said nothing" in (session["last_error"] or "")
+    assert "kept" in (session["last_error"] or "")       # the work was kept, not lost
+    # The work of the task is never lost: the worktree is still there.
+    assert os.path.isdir(session["worktree_path"])
+
+
+def test_the_task_left_in_flight_is_resumed_with_the_context_it_had(api, claude, monkeypatch):  # noqa: F811
+    """The task that was left in flight continues with the CLI session it had.
+
+    The runner resumes a Claude Code session with ``--resume``: the next run
+    of the task does not start from zero.
+    """
+    claude.mode("silent")
+    monkeypatch.setattr(agent_cli.AgentCliRunner, "_quiet_seconds", lambda self: 1)
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _event(api, sid, "agent.idle"))
+    assert _task(api, tid)["status"] == "running"
+    st, r = api["call"]("POST", f"/api/sessions/{sid}/resume", {})
+    assert st == 200, r
+    _until(lambda: _task(api, tid)["status"] == "needs_review")
+    runs = claude.runs()
+    assert len(runs) == 2
+    assert runs[1]["resumed"] is True
+    assert runs[1]["args"][runs[1]["args"].index("--resume") + 1] == "agent-1"
+    assert "agent.resumed" in _kinds(api, sid)
+
+
+def test_a_cli_that_cannot_be_resumed_starts_the_task_again_with_its_prompt(api, claude, monkeypatch):  # noqa: F811
+    """The transcript of the CLI may be gone (the folder was cleaned, the CLI
+    was replaced). The task is not lost: it starts again with its prompt, and
+    what the agent wrote is still in the worktree."""
+    claude.mode("noresume")
+    monkeypatch.setattr(agent_cli.AgentCliRunner, "_quiet_seconds", lambda self: 1)
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _event(api, sid, "agent.idle"))
+    st, r = api["call"]("POST", f"/api/sessions/{sid}/resume", {})
+    assert st == 200, r
+    _until(lambda: _task(api, tid)["status"] == "needs_review")
+    runs = claude.runs()
+    assert len(runs) == 3
+    assert runs[1]["resumed"] is True        # it tried to continue the session it had
+    assert runs[2]["resumed"] is False       # and it started again with the prompt
+
+
+def test_a_cli_that_takes_its_time_and_answers_is_not_stopped(api, claude):  # noqa: F811
+    """A CLI that is quiet because it is working is not idle: it is left alone."""
+    claude.mode("slow")
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _task(api, tid)["status"] == "needs_review")
+    assert "agent.idle" not in _kinds(api, sid)
+    assert _task(api, tid)["result_summary"].startswith("Informe")
+
+
+def test_a_cli_that_leaves_a_command_running_is_not_waited_for(api, claude):  # noqa: F811
+    """The CLI finished its work and left a command of its own running (the
+    test suite in the background): the pipe stays open, but the session must
+    not wait for it, and the report of the agent must not be lost."""
+    claude.mode("background")
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _task(api, tid)["status"] == "needs_review")
+    assert _task(api, tid)["result_summary"].startswith("Informe")
+    assert "agent.idle" not in _kinds(api, sid)
+
+
+def test_a_session_cancelled_by_the_person_is_not_an_idle_cli(api, claude, monkeypatch):  # noqa: F811
+    """A session cancelled by the person is not the same thing, and the two
+    answers must not be confused: the task goes back to the queue."""
+    claude.mode("silent")
+    monkeypatch.setattr(agent_cli.AgentCliRunner, "_quiet_seconds", lambda self: 600)
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: claude.runs())
+    st, r = api["call"]("POST", f"/api/sessions/{sid}/stop")
+    assert st == 200, r
+    _until(lambda: _task(api, tid)["status"] == "queued")
+    assert "agent.idle" not in _kinds(api, sid)
+    session = api["call"]("GET", f"/api/sessions/{sid}")[1]["session"]
+    assert session["status"] == "idle"
+
+
+def test_the_transcripts_of_the_cli_go_with_the_closed_session(api, claude):  # noqa: F811
+    """The folder of Claude Code is the same for every run of the session (the
+    transcript of the CLI lives there), so it goes with the closed session."""
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _task(api, tid)["status"] == "needs_review")
+    home = agent_cli.claude_home_path(sid)
+    assert home.is_dir()
+    st, r = api["call"]("POST", f"/api/sessions/{sid}/close")
+    assert st == 200, r
+    assert not home.is_dir()
+
+
+def test_the_quiet_time_is_a_setting_with_a_sane_default_and_a_minimum(claude, monkeypatch):
+    from ops_dashboard.sessions import limits
+
+    assert limits.DEFAULT_QUIET_S == 20 * 60
+    assert limits.MIN_QUIET_S >= 15 * 60            # a full test run needs it
+    assert limits.resolve_quiet_s(None) == limits.DEFAULT_QUIET_S
+    assert limits.resolve_quiet_s(60) == limits.MIN_QUIET_S       # never shorter
+    assert limits.resolve_quiet_s(99 * 3600) == limits.HARD_MAX_QUIET_S
+    assert limits.resolve_quiet_s("1200") == 1200
+    # The setting of the app wins over the default; the environment wins over it.
+    claude.cfg["code_agent_quiet_s"] = 1800
+    assert agent_cli._quiet_s() == 1800
+    claude.cfg["code_agent_quiet_s"] = 60
+    assert agent_cli._quiet_s() == limits.MIN_QUIET_S
+    monkeypatch.setenv(limits.QUIET_ENV, "2400")
+    assert agent_cli._quiet_s() == 2400
