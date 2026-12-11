@@ -40,6 +40,25 @@ timeline; it is not blocked and no budget is spent.
 A run that reaches the 45 minutes it was given is not a dead task either: it
 has work already done. That work stays in the worktree, the task stays in
 flight, and the next run of the session picks it up from there.
+
+And a run that waits for a CLI that says nothing is not a run either (task
+#161). On 11 Dec 2026 three of the five coding tasks of the batch ended the
+same way: the agent finished its work, ran the suite of the repository in the
+background and polled it, and the session reached its 45 minutes with the work
+done. The CLI of Claude Code is a subprocess whose output the runner reads:
+when it has produced nothing for a while and the session has nothing else to
+do, the session is idle, not working.
+
+So the runner watches how long the CLI has been quiet. When it passes the
+quiet time (a setting, 20 minutes by default, never shorter than the time a
+full test run needs), the runner stops the CLI, leaves the task in flight and
+says why in the timeline, with the quiet time it measured. The work the agent
+wrote stays in the worktree, and the next run of the task continues with the
+context it had: the CLI is resumed with ``--resume`` and the transcript of
+the session is kept for it.
+
+A session cancelled by the person is a different thing: it is not confused
+with an idle CLI, and the task goes back to the queue.
 """
 from __future__ import annotations
 
@@ -48,14 +67,13 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from . import plans, preflight, providers, worktrees
+from . import limits, plans, preflight, providers, worktrees
 from .runner import RunOutcome, SessionRunner
 
 # How long one task may run, and how often a resumed run may be asked to go on.
@@ -63,6 +81,15 @@ RUN_TIMEOUT_S = 45 * 60
 MAX_RESUMES = 2
 # How often the watchdog looks at the clock (and at the cancel flag).
 WATCHDOG_S = 5
+# How long the CLI may say nothing before the session calls it idle (task
+# #161). The setting (``code_agent_quiet_s``) wins; it is never shorter than
+# the time a full test run needs (``limits.MIN_QUIET_S``), because a CLI that
+# is quiet because it is running the tests is working, not idle.
+QUIET_S = limits.DEFAULT_QUIET_S
+# The events of the timeline that say why a session stopped and which Claude
+# Code session a task can be resumed with.
+IDLE_EVENT = "agent.idle"
+CLI_SESSION_EVENT = "agent.cli_session"
 
 # Claude Code does not know MiniMax-M3 and gives it a small output budget: the
 # model wrote "Now let me write the test" and ended its turn, twice, until the
@@ -167,6 +194,42 @@ def _rel(path: str, root: str) -> str:
         return os.path.relpath(path, root) if os.path.isabs(path) else path
     except ValueError:
         return path
+
+
+def _quiet_s() -> int:
+    """How long this session waits for a CLI that says nothing, in seconds.
+
+    The setting is ``code_agent_quiet_s`` in the config of the app (or the
+    environment variable ``CONDUCTLOOP_SESSIONS_QUIET_S``); without it the
+    default is 20 minutes. It is never shorter than the minimum: a CLI that
+    is running the test suite is working, not idle.
+    """
+    raw = os.environ.get(limits.QUIET_ENV) or _config().get(limits.QUIET_CONFIG_KEY)
+    if raw is None or raw == "":
+        return QUIET_S
+    try:
+        return limits.resolve_quiet_s(raw)
+    except Exception:
+        return QUIET_S
+
+
+def _claude_home(session_id: int) -> Path:
+    """The private folder of Claude Code for this session.
+
+    It is the same folder for every run of the session: the transcript of the
+    CLI lives there, and a task that is resumed continues with it (the CLI is
+    resumed with ``--resume``). The key of the provider never stays there: it
+    is written for the run and removed when the run ends.
+    """
+    from .. import db
+
+    home = Path(db._DB_DIR) / "claude" / f"session-{int(session_id)}"
+    try:
+        home.mkdir(parents=True, exist_ok=True)
+        os.chmod(home, 0o700)
+    except OSError:
+        pass
+    return home
 
 
 class AgentCliRunner(SessionRunner):
