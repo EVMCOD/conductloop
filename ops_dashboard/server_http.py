@@ -21,6 +21,12 @@ What it holds:
   of an exception (it may carry paths, SQL or secrets).
 * :func:`parse_json_body` and :func:`read_json_body` — the JSON of a body,
   and the refusals of a body that is not JSON or that is too big.
+* :func:`parse_json_object` and :func:`read_json_object` — the JSON of a
+  body as an object, and the refusal of a body that is JSON but not an
+  object (a list, a string, a number, null): the guard of the request
+  layer, the one that says it once for every route.
+* :class:`BodyReplay` — the body of a request, read once by the guard and
+  given back to the routes that read it.
 * :func:`check_body_length` and :func:`body_length` — the length a request
   promises, and the refusals of a length that is not one.
 * :func:`split_target`, :func:`path_of` and :func:`query_of` — the path and
@@ -37,7 +43,10 @@ from urllib.parse import parse_qs, urlparse
 
 __all__ = [
     "BODY_LIMIT_BY_PATH",
+    "BODY_READ_TIMEOUT",
     "BodyError",
+    "BodyNotAnObject",
+    "BodyReplay",
     "BodyTooLarge",
     "InvalidContentLength",
     "InvalidJsonBody",
@@ -53,6 +62,7 @@ __all__ = [
     "internal_error_body",
     "json_bytes",
     "parse_json_body",
+    "parse_json_object",
     "parse_query",
     "path_of",
     "query_bool",
@@ -60,6 +70,7 @@ __all__ = [
     "query_of",
     "query_value",
     "read_json_body",
+    "read_json_object",
     "split_target",
 ]
 
@@ -76,13 +87,19 @@ MAX_BODY_BYTES = 1024 * 1024
 # 1 MiB, so its own answer was dead code).
 MAX_CLIP_BODY = 4 * 1024 * 1024
 
-# The guard lets a little more than the endpoint accepts, so that the
-# endpoint is the one that answers ("bad_size") and not the guard: the
-# guard only promises not to hold what nobody wants.
-MAX_CLIP_BODY_GUARD = MAX_CLIP_BODY + 64 * 1024
-
 # The paths whose body may be bigger than the body of the others.
-BODY_LIMIT_BY_PATH = {"/api/web/clip": MAX_CLIP_BODY_GUARD}
+#
+# The limit of a path is the limit of the endpoint that answers it: the
+# guard reads the body (it has to know what it is before a route runs), so
+# it refuses the body that the endpoint would refuse, and it refuses it
+# before reading it: a body that does not fit must not be waited for.
+BODY_LIMIT_BY_PATH = {"/api/web/clip": MAX_CLIP_BODY}
+
+# The deadline of the read of a body, in seconds. A caller that promises
+# bytes it never sends must not keep a thread of the server busy for ever:
+# the read of the body has a deadline, and a body that does not arrive in
+# time is a bad request, said out loud.
+BODY_READ_TIMEOUT = 30.0
 
 # The values of a flag of the query that mean "yes". The others mean "no".
 TRUE_VALUES = ("1", "true", "yes")
@@ -104,6 +121,24 @@ class InvalidJsonBody(BodyError):
     """The body is not JSON (or not the UTF-8 of a JSON)."""
 
     code = "invalid_json"
+
+
+class BodyNotAnObject(BodyError):
+    """The body is JSON, but it is not an object.
+
+    The routes read the body as an object: a field of it, a key of it. A
+    body that is a list, a string, a number or null is not a body they can
+    use, and it is the rule of the wire format (not a rule of a route) to
+    refuse it: a bad request, said out loud, before any route runs.
+
+    It is the family of the 500s of 8 December 2026: eight of the nineteen
+    errors the server logged were a body that was not an object, read as
+    one by a route that had no way of saying "this is not a body I can
+    use". The rule is here, once, so that the next route that reads a
+    body cannot reopen the family.
+    """
+
+    code = "bad_body"
 
 
 class BodyTooLarge(BodyError):
@@ -259,6 +294,100 @@ def read_json_body(
     length = check_body_length(headers, max_bytes=max_bytes)
     raw = stream.read(length) if length else b""
     return parse_json_body(raw, max_bytes=max_bytes)
+
+
+def parse_json_object(raw: bytes | str, *, max_bytes: int | None = None) -> dict:
+    """The JSON of a body, as an object.
+
+    A body that is JSON but not an object (a list, a string, a number,
+    null) is refused with :class:`BodyNotAnObject`: it is the rule of the
+    wire format, so it lives here and not in a route.
+
+    A body that is not JSON at all is refused with
+    :class:`InvalidJsonBody`, as :func:`parse_json_body` does.
+    """
+    data = parse_json_body(raw, max_bytes=max_bytes)
+    if not isinstance(data, dict):
+        raise BodyNotAnObject("body must be a JSON object")
+    return data
+
+
+def read_json_object(
+    stream: Any,
+    headers: Mapping[str, str],
+    *,
+    max_bytes: int | None = None,
+) -> dict:
+    """The JSON of the body of a request, as an object.
+
+    The same rule as :func:`parse_json_object`, on the body of a request:
+    a body that is not an object is a refusal (:class:`BodyNotAnObject`),
+    never a value a route has to guess.
+    """
+    length = check_body_length(headers, max_bytes=max_bytes)
+    raw = stream.read(length) if length else b""
+    return parse_json_object(raw, max_bytes=max_bytes)
+
+
+class BodyReplay:
+    """The body of a request, read once and given back to the routes.
+
+    The guard of the request layer reads the body of a request to know
+    what it is (a JSON object or not). The routes read it again, the way
+    they always did: the bytes are kept here and given to the reader that
+    asks for them.
+
+    The bytes of the body are all that is left of the request: the server
+    speaks HTTP/1.0 and answers one request per connection, so nothing
+    else follows them.
+    """
+
+    def __init__(self, body: bytes, stream: Any = None) -> None:
+        self._body = body
+        self._pos = 0
+        self._stream = stream
+
+    def read(self, size: int = -1) -> bytes:
+        """The bytes of the body that are left, up to ``size`` of them."""
+        if size is None or size < 0:
+            size = len(self._body) - self._pos
+        chunk = self._body[self._pos:self._pos + size]
+        self._pos += len(chunk)
+        return chunk
+
+    def readline(self, size: int = -1) -> bytes:
+        """The next line of the body (a JSON body is one line)."""
+        rest = self._body[self._pos:]
+        cut = rest.find(b"\n")
+        line = rest if cut < 0 else rest[:cut + 1]
+        if size is not None and size >= 0:
+            line = line[:size]
+        self._pos += len(line)
+        return line
+
+    def readinto(self, buffer: Any) -> int:
+        """The bytes of the body that are left, into ``buffer``."""
+        data = self.read(len(buffer))
+        buffer[:len(data)] = data
+        return len(data)
+
+    def readable(self) -> bool:
+        return True
+
+    def writable(self) -> bool:
+        return False
+
+    def seekable(self) -> bool:
+        return False
+
+    def close(self) -> None:
+        """Close the stream of the request (the body was all of it)."""
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception:  # pragma: no cover - the socket is going away
+                pass
 
 
 def split_target(target: str) -> tuple[str, dict[str, list[str]]]:

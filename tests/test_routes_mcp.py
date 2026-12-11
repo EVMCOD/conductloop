@@ -151,11 +151,16 @@ def test_a_server_is_created_and_listed(server):
     """POST /api/mcp/servers, GET /api/mcp/servers and GET .../<name>."""
     st, body, _ = _req(server(), OLD, method="POST", raw=_body(SAVE))
     assert st == 200 and json.loads(body)["id"] > 0
-    # The empty body, a body that is not JSON and a body that is not an
-    # object are the same 400: no name and no transport.
-    for raw in (b"{}", b"{not json", b"[1, 2]", b'"alex"', b"null"):
+    # The empty body and a body that is not JSON are the 400 of the route:
+    # no name and no transport.
+    for raw in (b"{}", b"{not json"):
         st, body, _ = _req(server(), OLD, method="POST", raw=raw)
         assert st == 400 and "name required" in json.loads(body)["error"], (raw, st)
+    # A body that is JSON but not an object is refused by the guard of the
+    # request layer, before the route runs: one rule for every route.
+    for raw in (b"[1, 2]", b'"alex"', b"null"):
+        st, body, _ = _req(server(), OLD, method="POST", raw=raw)
+        assert st == 400 and "JSON object" in json.loads(body)["error"], (raw, st)
     # A name or a transport that is not text is not a name.
     for payload in ({"name": 42}, {"name": ALEX, "transport": 42},
                     {"name": ALEX, "transport": "carrier-pigeon"}):
@@ -198,10 +203,15 @@ def test_a_server_is_trusted_and_removed(server, secrets):
     st, body, _ = _req(server(), f"{OLD}/{NORTHWIND}", method="PUT",
                        raw=_body({"trust_readonly": True}))
     assert st == 404 and json.loads(body)["error"] == "unknown_server"
-    # A body that is not an object is no payload at all: it is not a crash.
-    for raw in (b"[1, 2]", b'"alex"', b"null", b"{not json"):
-        st, _, _ = _req(server(), f"{OLD}/{ALEX}", method="PUT", raw=raw)
-        assert st == 200, (raw, st)
+    # A body that is JSON but not an object is refused by the guard of the
+    # request layer: a 400, never a crash.
+    for raw in (b"[1, 2]", b'"alex"', b"null"):
+        st, body, _ = _req(server(), f"{OLD}/{ALEX}", method="PUT", raw=raw)
+        assert st == 400 and "JSON object" in json.loads(body)["error"], (raw, st)
+    # A body that is not JSON at all is no payload for the route: it is not
+    # a crash either.
+    st, _, _ = _req(server(), f"{OLD}/{ALEX}", method="PUT", raw=b"{not json")
+    assert st == 200
     # ".../name/anything" still removes the server "name".
     st, body, _ = _req(server(), f"{OLD}/{ALEX}/anything", method="DELETE")
     assert st == 200 and json.loads(body) == {"ok": True}
@@ -289,12 +299,13 @@ SWEEP = (
     ("an unknown subpath", "GET", f"{OLD}/{NORTHWIND}/extra", None, 404, "unknown subpath"),
     ("the create", "POST", OLD, b"{}", 400, None),
     ("the create broken", "POST", OLD, b"{not json", 400, None),
-    ("the create that is not an object", "POST", OLD, b"[1, 2]", 400, None),
+    ("the create that is not an object", "POST", OLD, b"[1, 2]", 400, "body must be a JSON object"),
     ("the create of a server", "POST", OLD, _body(SAVE), 200, None),
     ("the discovery of a server", "POST", f"{OLD}/{NORTHWIND}/discover", b"{}", 404, "not found"),
     ("a post that is not a discovery", "POST", f"{OLD}/{NORTHWIND}/whatever", b"{}", 404, None),
     ("the update of a server", "PUT", f"{OLD}/{ALEX}", b"{}", 200, None),
-    ("the update that is not an object", "PUT", f"{OLD}/{ALEX}", b"[1, 2]", 200, None),
+    ("the update that is not an object", "PUT", f"{OLD}/{ALEX}", b"[1, 2]", 400,
+     "body must be a JSON object"),
     ("the update of a server that is not there", "PUT", f"{OLD}/{NORTHWIND}",
      _body({"trust_readonly": True}), 404, "unknown_server"),
     ("the update with a tail", "PUT", f"{OLD}/{NORTHWIND}/extra", b"{}", 404, "not found"),
@@ -304,7 +315,8 @@ SWEEP = (
     ("the section", "GET", SECTION, None, 200, None),
     ("the save", "POST", f"{SECTION}/servers", b"{}", 400, "bad_name"),
     ("the save broken", "POST", f"{SECTION}/servers", b"{not json", 400, "bad_json"),
-    ("the save that is not an object", "POST", f"{SECTION}/servers", b"[1, 2]", 400, "bad_json"),
+    ("the save that is not an object", "POST", f"{SECTION}/servers", b"[1, 2]", 400,
+     "body must be a JSON object"),
     ("the save of a server", "POST", f"{SECTION}/servers", _body(SAVE), 200, None),
     ("the save with a bad env", "POST", f"{SECTION}/servers",
      _body({**SAVE, "env": "not-an-object"}), 400, "bad_env"),

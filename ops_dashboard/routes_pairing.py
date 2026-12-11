@@ -208,15 +208,13 @@ def pair_start(handler) -> None:
         handler._send(403, b'{"error":"pairing must be started on the host machine"}',
                       "application/json")
         return
+    # The guard of the request layer (the server) refused a body that is not
+    # an object (a list, a number, a string) before this route ran: what
+    # arrives here is an object, or nothing at all.
     try:
         data = handler._read_json()
     except Exception:
         data = {}
-    if not isinstance(data, dict):
-        # A body that is not an object (a list, a number, a string) is not a
-        # pairing request: a 400, never a 500.
-        handler._send(400, b'{"error":"body must be a JSON object"}', "application/json")
-        return
     raw_name = data.get("name")
     if raw_name is not None and not isinstance(raw_name, str):
         handler._send(400, b'{"error":"name must be a string"}', "application/json")
@@ -260,7 +258,7 @@ def pair_revoke(handler) -> None:
         data = handler._read_json()
     except Exception:
         data = {}
-    if not isinstance(data, dict) or "id" not in data:
+    if "id" not in data:
         handler._send(400, b'{"error":"missing id"}', "application/json")
         return
     tid = data["id"]
@@ -293,9 +291,6 @@ def pair_network_set(handler) -> None:
         data = handler._read_json()
     except Exception:
         data = {}
-    if not isinstance(data, dict):
-        handler._send(400, b'{"error":"body must be a JSON object"}', "application/json")
-        return
     lan = data.get("lan")
     if not isinstance(lan, bool):
         handler._send(400, b'{"error":"lan must be true or false"}', "application/json")

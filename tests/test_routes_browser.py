@@ -376,10 +376,14 @@ def test_a_clip_with_a_malformed_body_is_refused(server):
 
 
 def test_a_clip_with_a_body_that_is_not_an_object_is_refused(server):
-    """A clip is an object: a list of numbers is not one."""
+    """A clip is an object: a list of numbers is not one.
+
+    The guard of the request layer says it before the route runs (task
+    #159): a 400 that says what is wrong.
+    """
     status, body, _ = _post(server, "/api/web/clip", raw=b"[1, 2]")
     assert status == 400
-    assert body["error"] == "bad_payload"
+    assert body["error"] == "body must be a JSON object"
 
 
 def test_a_clip_without_a_body_is_refused(server):
@@ -390,12 +394,17 @@ def test_a_clip_without_a_body_is_refused(server):
 
 
 def test_a_clip_that_is_too_big_is_refused(server):
-    """A body that does not fit is refused before it is read."""
+    """A body that does not fit is refused before it is read.
+
+    The guard of the request layer holds the limit of the endpoint (it
+    reads the body to know what it is), so it is the one that refuses the
+    body that does not fit, and it refuses it without waiting for it.
+    """
     from ops_dashboard.routes_browser import MAX_CLIP_BODY
 
     status, text = _raw_post(server, "/api/web/clip", content_length=MAX_CLIP_BODY + 1)
     assert status == 413, text[:200]
-    assert json.loads(text)["error"] == "bad_size"
+    assert "body must be <=" in json.loads(text)["error"]
 
 
 # ── the question about the page ───────────────────────────────────────────
@@ -428,9 +437,10 @@ def test_a_question_with_a_malformed_body_is_refused(server):
 
 
 def test_a_question_with_a_body_that_is_not_an_object_is_refused(server):
+    """The guard of the request layer refuses it before the route runs."""
     status, body, _ = _post(server, "/api/brain/ask-page", raw=b"[1, 2]")
     assert status == 400
-    assert body["error"] == "bad_json"
+    assert body["error"] == "body must be a JSON object"
 
 
 def test_a_question_with_a_page_that_is_not_an_object_is_refused(server):

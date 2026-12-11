@@ -494,7 +494,7 @@ def test_a_path_of_the_group_that_is_not_a_route_is_a_clean_404(server, db, meth
 
 # ── the bodies a request can carry ────────────────────────────────────────
 
-@pytest.mark.parametrize("raw", [b"{}", b"", b"{not json", b'{"ok": "yes"}', b"[1, 2, 3]"])
+@pytest.mark.parametrize("raw", [b"{}", b"", b"{not json", b'{"ok": "yes"}'])
 def test_a_body_on_a_path_of_the_group_is_a_clean_answer(server, db, raw):
     """A body (a good one, an empty one, a broken one) never breaks the
     group: the routes of it only read, so a body is a clean 404 — never a
@@ -504,6 +504,17 @@ def test_a_body_on_a_path_of_the_group_is_a_clean_answer(server, db, raw):
         assert st == 404, (path, st)
         assert ctype == "application/json", (path, ctype)
         assert json.loads(body) == dict(error="not found")
+
+
+def test_a_body_that_is_not_an_object_is_refused_before_the_group_answers(server, db):
+    """A body that is not an object is refused by the guard of the request
+    layer, before any route of the group runs: a clean 400, never a 500 and
+    never a traceback."""
+    for path in GROUP_PATHS:
+        st, body, ctype, _ = _req(server(), path, method="POST", raw=b"[1, 2, 3]")
+        assert st == 400, (path, st)
+        assert ctype == "application/json", (path, ctype)
+        assert json.loads(body)["error"] == "body must be a JSON object"
 
 
 def test_the_reads_of_the_group_ignore_the_parameters_they_do_not_know(server, db):

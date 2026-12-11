@@ -64,16 +64,21 @@ from .server_boot import (
 # buried in the middle of the request router.
 from .server_http import (
     BODY_LIMIT_BY_PATH,
+    BODY_READ_TIMEOUT,
     MAX_BODY_BYTES,
     BodyError,
+    BodyNotAnObject,
+    BodyReplay,
     BodyTooLarge,
     InvalidContentLength,
+    InvalidJsonBody,
     body_length,
     check_body_length,
     dump_json,
     error_body,
     internal_error_body,
     json_bytes,
+    parse_json_object,
     path_of,
     query_bool,
     query_int,
@@ -257,9 +262,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         )
 
     def _check_body(self) -> bool:
-        """Refuse a request whose body the server cannot read.
+        """Refuse a request whose body the server cannot use.
 
-        Two refusals, both said out loud, and both before any route sees
+        Three refusals, all said out loud, and all before any route sees
         the request:
 
         * a ``Content-Length`` that is not a number of bytes (or that is
@@ -267,26 +272,88 @@ class DashboardHandler(BaseHTTPRequestHandler):
           promised a body the server cannot read;
         * a body bigger than the limit of the server is a body the
           server does not hold: a 413, because a body it is going to
-          refuse must not be waited for.
+          refuse must not be waited for;
+        * a body that is JSON but not an object (a list, a string, a
+          number, null) is not a body the routes can read: a 400, with
+          the message that says what is wrong. The routes read the body
+          as an object, and the shape of the body is the rule of the wire
+          format: it is said here, once, and no route has to know it.
 
-        Nothing is read here. A caller that promises a hundred
-        megabytes and sends nothing used to keep a thread of the server
-        busy until the socket gave up; now the request is refused at
-        once, and the answer says why.
+        The body is read here, once, and the routes read it again (the
+        bytes are given back to them), so the guard knows what the body
+        is without any route knowing that it was checked.
+
+        A caller that promises a hundred megabytes and sends nothing used
+        to keep a thread of the server busy until the socket gave up; now
+        the request is refused at once, and the answer says why. The read
+        of a body that fits has a deadline too: a caller that promises a
+        few bytes and sends nothing is refused, not waited for.
         """
         try:
             # A path that says it takes a bigger body (a clip of a page) is
-            # held to its own limit: the route and the guard agree, and the
-            # route can answer with its own error.
+            # held to its own limit: the guard reads the body (it has to know
+            # what it is), so it refuses the body that does not fit, and it
+            # refuses it before reading it.
             limit = BODY_LIMIT_BY_PATH.get(path_of(self.path), MAX_BODY_BYTES)
-            check_body_length(self.headers, max_bytes=limit)
+            length = check_body_length(self.headers, max_bytes=limit)
         except InvalidContentLength as exc:
             self._send(400, error_body(str(exc)), "application/json")
             return False
         except BodyTooLarge as exc:
             self._send(413, error_body(str(exc)), "application/json")
             return False
+        try:
+            raw = self._read_body_bytes(length)
+        except BodyError as exc:
+            self._send(400, error_body(str(exc)), "application/json")
+            return False
+        # The routes read the body the way they always did: the bytes are
+        # given back to the stream of the request.
+        self.rfile = BodyReplay(raw, self.rfile)
+        try:
+            parse_json_object(raw)
+        except BodyNotAnObject as exc:
+            # The guard of the family of the 500s of December 2026: a body
+            # that is not an object never reaches a route. The answer keeps
+            # the shape of the answers it replaces (an error, and the flag
+            # that says it did not work).
+            self._send(400, error_body(str(exc), ok=False), "application/json")
+            return False
+        except InvalidJsonBody:
+            # A body that is not JSON at all is the business of the route:
+            # each route says what it needs of it (a 400, its own).
+            pass
         return True
+
+    def _read_body_bytes(self, length: int) -> bytes:
+        """The bytes of the body of the request, read once.
+
+        The length was checked before (a body bigger than the limit is
+        refused without being read), so the read is bounded. A caller
+        that promises bytes it never sends does not keep a thread of the
+        server busy for ever: the read has a deadline, and a body that
+        does not arrive in time is a bad request, said out loud.
+        """
+        if length <= 0:
+            return b""
+        connection = getattr(self, "connection", None)
+        previous = None
+        if connection is not None:
+            try:
+                previous = connection.gettimeout()
+                connection.settimeout(BODY_READ_TIMEOUT)
+            except OSError:  # pragma: no cover - the socket is going away
+                connection = None
+        try:
+            return self.rfile.read(length)
+        except (TimeoutError, OSError) as exc:
+            raise InvalidJsonBody("the body of the request did not arrive") from exc
+        finally:
+            if connection is not None:
+                try:
+                    connection.settimeout(previous)
+                except OSError:  # pragma: no cover - the socket is going away
+                    pass
 
     def _route(self) -> None:
         path, qs = split_target(self.path)
