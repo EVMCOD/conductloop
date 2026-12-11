@@ -50,30 +50,30 @@ A task that moves no number is not an improvement: it is a cost.
 coding path of the product: the sessions that write code, their worktrees,
 their commits, their diffs and the way they reach a PR.
 
-**The number of this batch:** *the routes the owner uses do not answer 500.*
+**The number of this batch:** *the Windows build of the product passes its own
+CI.*
 
-The evidence (the service log of 8 Dec 2026, 19 errors logged as a 500):
+The evidence (the job "Windows (compile and tests)" of the pipeline, red for
+weeks, and nobody reading it because the required checks are green):
 
-| What really happened | How many | Is it alive today? |
+| What the Windows job reports | How many | Why |
 |---|---|---|
-| A body that was not a JSON object reached the route | 8 | no: the three routes that broke answer 400 now, but the family is still open (each one was fixed by hand, in each route) |
-| The client hung up before the answer was written | 6 | no: the routes are fine, but the log counts them as 500 and the real ones hide among them |
-| A query parameter that is not a number, and a metric that is not a column | 3 | no: they answer 400 now |
-| The process ran out of file descriptors | 1 | unknown: the media route opens descriptors and one request was enough to run out of them |
+| The refusal of the platform (409 `platform_unsupported`) where the test expects a 4xx of its own list | 12 | on Windows the code of the agent sessions is turned off (there is no OS sandbox yet) and the routes answer a clean refusal that the tests do not accept |
+| The separators of the paths (`projects\alex\...` where the product says `projects/alex/...`) | 7 | the paths of the vault are the same on every platform |
+| The sessions, their worktrees and their commits | 25 | the paths of the worktrees, the branch names and the pruning of the copy of the repository are different there |
 
-The three tasks of the batch, each with the number it moves:
+**44 failures** in the job, in twelve files.
 
-| Task | The number it moves |
-|---|---|
-| A body that is not a JSON object never reaches a route | 0 routes that answer 500 to a body that is not an object (today: the three of December were fixed one by one, and the next route reopens the family) |
-| A broken pipe is not a 500 | 0 `[500]` lines in the log that are not a failure of the server (today: 6 of the 19) |
-| The media route leaks file descriptors | 0 descriptors leaked per request (today: one request was enough to run out of them) |
-
-The batch before this one was the same coding path with another number: *the
-tasks that end in a verdict instead of blocking on the environment*. It
-landed the suite of evals that measures the coding path (the gate now
-measures coding: 55/55), the preflight that checks the environment before
-the first turn, and the rule that a task says which number it moves.
+The batch before this one was *the routes the owner uses do not answer 500*.
+It found that **nineteen routes** answered 500 to a body that was not a JSON
+object, and closed the family once, in the request layer, with a sweep test
+that enumerates the routes from the registry. The other two tasks of that
+batch turned out to be already done by the product itself: a client that
+hangs up has not been logged as a 500 since October (`_send_500` answers it
+with a debug line), and the media route closes every file it opens with a
+context manager. The evidence of the 500s of the service log (19 of them,
+between 23 Oct and 8 Dec) is mostly history: the last real family was the
+one that is now closed.
 
 ## The rules that go into every task
 
