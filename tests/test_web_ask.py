@@ -208,7 +208,9 @@ def test_route_provider_error(monkeypatch, fake):
 
 
 def test_ui_renders_answer_as_text_only():
-    html = (ROOT / "ops_dashboard" / "web" / "browser.html").read_text()
+    web = ROOT / "ops_dashboard" / "web"
+    # The code of the page lives in its script; the markup in the .html.
+    html = (web / "browser.html").read_text() + (web / "browser.js").read_text()
     assert '"/api/brain/ask-page"' in html and '$("answer").textContent = j.answer' in html
     assert not re.search(r"answer\"\)\.innerHTML", html)
 

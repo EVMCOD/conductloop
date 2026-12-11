@@ -123,7 +123,11 @@ def test_the_key_never_travels_in_the_environment(api, claude):  # noqa: F811
     assert KEY not in json.dumps(run["env"]) and KEY not in json.dumps(run["args"])
     assert run["key_via_helper"] == KEY                       # Claude Code gets it through the helper
     assert run["env"]["ANTHROPIC_BASE_URL"] == brain.MINIMAX_CODING_PLAN_URL
-    assert run["env"]["ANTHROPIC_MODEL"] == "MiniMax-M3"
+    # Claude Code runs with the model of the session, whatever the default of
+    # the app is today: the name is not written twice (it broke twice when
+    # the default model changed).
+    session = api["call"]("GET", f"/api/sessions/{sid}")[1]["session"]
+    assert run["env"]["ANTHROPIC_MODEL"] == session["model"]
     assert run["env"]["CLAUDE_CODE_MAX_OUTPUT_TOKENS"] == agent_cli.MAX_OUTPUT_TOKENS
     assert "MINIMAX_API_KEY" not in run["env"] and "ANTHROPIC_API_KEY" not in run["env"]
     assert "--bare" in run["args"] and "acceptEdits" in run["args"]

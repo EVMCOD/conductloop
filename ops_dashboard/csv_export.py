@@ -184,6 +184,7 @@ def parse_leads_csv(csv_text: str, max_rows: int = MAX_IMPORT_ROWS) -> list[dict
                     text = (cell or "").strip()
                     if not text:
                         continue
+                    targets: tuple[str, ...]
                     if exact:
                         if column not in LEAD_IMPORT_FIELDS:
                             continue

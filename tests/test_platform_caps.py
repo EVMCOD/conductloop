@@ -219,8 +219,10 @@ def test_rust_browser_is_off_outside_macos_and_macos_check_is_unchanged():
 
 
 def test_browser_page_explains_platform_unsupported():
-    html = (ROOT / "ops_dashboard" / "web" / "browser.html").read_text()
+    web = ROOT / "ops_dashboard" / "web"
+    # The code of the page lives in its script; the markup in the .html.
+    html = (web / "browser.html").read_text() + (web / "browser.js").read_text()
     # the words of the page live in its dictionary now
-    words = html + (ROOT / "ops_dashboard" / "web" / "i18n" / "browser.en.json").read_text()
+    words = html + (web / "i18n" / "browser.en.json").read_text()
     assert '"platform_unsupported"' in html and "/api/platform" in html
     assert '"reason_macos_14_required": "The in-app browser needs macOS 14 (Sonoma) or later."' in words

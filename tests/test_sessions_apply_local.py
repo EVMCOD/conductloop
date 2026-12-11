@@ -132,3 +132,41 @@ def test_apply_local_of_a_session_with_nothing_to_apply_is_a_no_op(api):  # noqa
     # the repository does not move.
     assert st == 200, r
     assert r["branch"] == "main"
+
+
+def test_apply_local_writes_the_verdict_into_the_learning_system(api):  # noqa: F811
+    """The work was integrated: the rules that went into it helped (task #155).
+
+    The verdict of the owner is what the loop is measured from, so it is
+    written even when the session that ran the task never reported how it
+    ended (it crashed, it was resumed elsewhere, its branch was merged by
+    hand). Without this, the loop only ever learns from the sessions that
+    happened to say something.
+    """
+    from ops_dashboard import db
+    from ops_dashboard.learning import lessons
+    from ops_dashboard.sessions import SessionStore
+
+    call = api["call"]
+    sid = _setup(api)
+    session = _session(api, sid)
+    lesson = lessons.create_manual("Rebase before writing.")
+    st, r = call("POST", "/api/sessions/tasks",
+                 {"session_id": sid, "title": "do it", "prompt": "do it"})
+    assert st == 201, r
+    tid = r["task"]["id"]
+    store = SessionStore()
+    assert store.claim_task(sid) is not None
+    assert store.set_task_status(tid, sid, "needs_review")
+    # The task started with one rule in its first prompt.
+    store.record_event(sid, "learning.lessons_injected",
+                       {"lessons": [lesson["id"]], "observations": [], "count": 1},
+                       task_id=tid)
+    _commit_in(Path(session["worktree_path"]), "notes.txt", "the work\n")
+
+    st, r = call("POST", f"/api/sessions/{sid}/apply-local")
+    assert st == 200, r
+    with db.db() as conn:
+        rows = conn.execute("SELECT kind, ref_id, outcome FROM learning_outcomes").fetchall()
+    assert [(row["kind"], row["outcome"]) for row in rows] == [("lesson", "helpful")]
+    assert rows[0]["ref_id"] == lesson["id"]

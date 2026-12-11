@@ -416,7 +416,9 @@ def test_api_create_and_mode(store):
 
 def test_ui_has_agent_controls():
     from pathlib import Path
-    html = (Path(__file__).resolve().parent.parent / "ops_dashboard" / "web" / "browser.html").read_text()
+    web = Path(__file__).resolve().parent.parent / "ops_dashboard" / "web"
+    # The code of the page lives in its script; the markup in the .html.
+    html = (web / "browser.html").read_text() + (web / "browser.js").read_text()
     for c in ('control("paused")', 'control("human")', 'control("agent")',
               '"/api/sessions/browser"', 'inv("browser_agent_control"'):
         assert c in html, c

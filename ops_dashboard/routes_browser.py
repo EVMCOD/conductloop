@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .routing import router
+from .server_http import MAX_CLIP_BODY
 
 _WEB = Path(__file__).resolve().parent / "web"
 
@@ -44,9 +45,6 @@ def browser_css(handler: Any) -> None:
     file that the server does not know: the window opens without a style.
     """
     _serve_web_file(handler, "browser.css", "text/css; charset=utf-8")
-
-
-MAX_CLIP_BODY = 4 * 1024 * 1024
 
 
 @router.post("/api/web/clip")

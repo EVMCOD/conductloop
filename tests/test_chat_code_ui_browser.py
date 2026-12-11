@@ -117,7 +117,10 @@ def test_the_chat_follows_the_session_and_pushes_its_branch(env, locale, monkeyp
         assert "notes.txt" in page.text_content(".code-report")
         assert "notes.txt" in page.text_content(".code-steps")
         page.click(".code-diff-btn")
-        wait_js(page, "!document.querySelector('.code-diff').hidden")
+        # The panel that is hidden is the wrapper: the <pre> inside it never
+        # carries the attribute, so waiting for it was waiting for nothing
+        # (the diff had not arrived yet and the test read an empty panel).
+        wait_js(page, "!document.querySelector('.code-diff-wrap').hidden")
         assert "+hello" in page.text_content(".code-diff")
         page.screenshot(path=str(env["shots"] / f"chat-code-{locale}.png"), full_page=True)
         page.click(".code-publish-btn")

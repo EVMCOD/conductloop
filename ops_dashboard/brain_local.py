@@ -816,7 +816,10 @@ class OllamaProvider(Provider):
                         targs = json.loads(targs)
                     except Exception:
                         targs = {}
-                result = brain_tools.call(tname, targs)
+                # A tool call without a name is not a tool call: it used to
+                # crash the whole answer with an AttributeError. Now it is
+                # an unknown tool, which is an answer the model can read.
+                result = brain_tools.call(tname if isinstance(tname, str) else "", targs)
                 if on_tool_call:
                     try:
                         on_tool_call(tname, targs, result)

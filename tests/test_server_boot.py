@@ -74,16 +74,26 @@ def test_the_command_line_parses_the_options_of_the_server():
 
 
 def test_the_server_declares_the_same_options():
-    """The app of the server offers the same flags, with the same defaults."""
+    """The app of the server offers the same flags, with the same defaults.
+
+    The flags are read from the command itself and not from the help: the
+    help is painted by Rich, and Rich paints the name of a long option in
+    its own way depending on the width of the terminal (on the narrow
+    terminal of the CI the option came out as "-host", and the test failed
+    on a flag that was there all along).
+    """
     result = CliRunner().invoke(server.app, ["--help"])
     assert result.exit_code == 0, result.output
-    assert "--host" in result.output and "--port" in result.output
-    assert "127.0.0.1" in result.output and "7777" in result.output
-    result = CliRunner().invoke(server.app, ["serve", "--help"])
-    assert result.exit_code == 0, result.output
-    assert "--with-scheduler" in result.output
-    assert "--no-scheduler" in result.output
-    assert "--scheduler-interval" in result.output
+    root = typer.main.get_command(server.app)
+    flags = {opt for p in root.params for opt in (*p.opts, *p.secondary_opts)}
+    assert "--host" in flags and "--port" in flags
+    defaults = {p.name: p.default for p in root.params}
+    assert defaults["host"] == "127.0.0.1" and defaults["port"] == 7777
+    serve = root.commands["serve"]
+    serve_flags = {opt for p in serve.params for opt in (*p.opts, *p.secondary_opts)}
+    assert "--with-scheduler" in serve_flags
+    assert "--no-scheduler" in serve_flags
+    assert "--scheduler-interval" in serve_flags
 
 
 def test_the_server_binds_this_machine_only_by_default(monkeypatch):

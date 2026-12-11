@@ -375,10 +375,14 @@ def test_api_mode_and_approvals(store):
 
 def test_ui_and_page_scripts():
     html = (ROOT / "ops_dashboard" / "web" / "browser.html").read_text()
-    for c in ('id="approvals"', '"/browser-approvals"', 'decide("approve")', 'decide("reject")',
-              'id="ag-act"', '? "act" : "read"'):
+    # The code of the page lives in its script; the markup in the .html.
+    page = html + (ROOT / "ops_dashboard" / "web" / "browser.js").read_text()
+    for c in ('id="approvals"', 'id="ag-act"'):
         assert c in html, c
-    ap = html[html.index("function pollApprovals"):]
+    for c in ('"/browser-approvals"', 'decide("approve")', 'decide("reject")',
+              '? "act" : "read"'):
+        assert c in page, c
+    ap = page[page.index("function pollApprovals"):]
     assert "innerHTML" not in ap.split("function api")[0]
     act = (TAURI / "agent_act.js").read_text()
     assert "__ARGS__" in act and 'getOwnPropertyDescriptor(proto, "value").set' in act
