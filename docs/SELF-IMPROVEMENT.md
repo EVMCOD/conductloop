@@ -77,6 +77,12 @@ reached. Both say the same thing: smaller steps.
   as `neutral`.
 - **Keeps the gate open.** A red CI on `main` stops every merge: it is the
   first thing to fix, not the last.
+- **Keeps the running code honest.** A session that runs a copy of the code
+  (a worktree, an old bundle) is a session that learns nothing: it writes
+  what it knows, not what `main` knows. On 8 Dec the server that ran the
+  sessions was serving `worktrees/ops-dashboard-live/136/ops_dashboard`, and
+  the app installed in `/Applications` is a build of 1 Dec. The code that
+  runs the loop is part of the loop.
 
 ## What the director does not do
 
