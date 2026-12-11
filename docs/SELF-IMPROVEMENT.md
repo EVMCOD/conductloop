@@ -75,6 +75,8 @@ reached. Both say the same thing: smaller steps.
 - **Closes the loop.** Every task ends with a verdict, and the verdict is
   measured: the owner's acceptance is written down as `helpful`, a rejection
   as `neutral`.
+- **Keeps the gate open.** A red CI on `main` stops every merge: it is the
+  first thing to fix, not the last.
 
 ## What the director does not do
 
@@ -96,11 +98,13 @@ Measured on the live database on 11 Dec 2026:
 | active rules | 5 (3 global, 2 of this repository) |
 | outcomes measured | 0 — no task has started with the rules yet; the first one will |
 | evals | 48/48, 100.00, equal to the baseline |
+| checks that could merge | the CI of `main` was red from 8 to 11 Dec (the mypy ratchet), so no branch could be merged with green checks |
 
 The loop ran for two months and learned nothing: the failures were never
-written down, the verdicts were never recorded, and the queue drifted into
-whatever was cheapest to do (a test per route). The table above is the
-starting point, not the goal.
+written down, the verdicts were never recorded, the queue drifted into
+whatever was cheapest to do (a test per route), and the gate that was
+supposed to stop a bad merge had been closed for days. The table above is
+the starting point, not the goal.
 
 ## Reading the loop's own numbers
 
