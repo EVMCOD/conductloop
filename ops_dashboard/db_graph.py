@@ -5,6 +5,7 @@ Split out of db.py (2026-07-20). Re-exported from ``ops_dashboard.db``.
 from __future__ import annotations
 
 from ops_dashboard import db as _dbmod
+from ops_dashboard import relpaths
 
 # ---- Graph helpers ----
 
@@ -28,7 +29,8 @@ def build_relations(limit: int = 500) -> dict:
     nodes = []
     edges = []
     for r in rows:
-        nodes.append({"id": r["id"], "label": r["title"] or r["path"].split("/")[-1], "source": r["source"]})
+        nodes.append({"id": r["id"], "label": r["title"] or relpaths.name(r["path"]),
+                     "source": r["source"]})
         try:
             import json as _json
             meta = _json.loads(r["metadata"] or "{}")

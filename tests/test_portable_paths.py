@@ -13,6 +13,8 @@ without waiting for a Windows machine.
 """
 from __future__ import annotations
 
+import ntpath
+import posixpath
 import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -59,6 +61,63 @@ def test_the_product_never_builds_a_relative_path_with_str():
             if re.search(r"str\([^)]*relative_to\(", line):
                 offenders.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()}")
     assert not offenders, "a relative path is written with str():\n" + "\n".join(offenders)
+
+
+def test_the_product_never_compares_paths_with_a_hardcoded_separator():
+    """No module of the product compares two paths with a literal "/".
+
+    ``path.startswith(root + "/")`` is the separator of macOS and Linux:
+    on Windows the separator is "\\", so the comparison never holds and
+    the product quietly stops doing what it was written for (a deleted note
+    of a vault of Windows kept answering questions for ever). The rule
+    lives in ``ops_dashboard/relpaths.py`` (``is_under``) and this is the
+    guard that keeps it there.
+
+    The one exception is ``sessions/paths.py``: the paths of a session are
+    relative to its repository and are normalised to "/" before they are
+    compared, so the comparison is about those and not about a path of the
+    disk.
+    """
+    allowed = {"sessions/paths.py"}
+    offenders: list[str] = []
+    for path in sorted(PRODUCT.rglob("*.py")):
+        name = str(path.relative_to(PRODUCT))
+        if name in allowed:
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if re.search(r'startswith\([^)]*\+\s*"/"\)', line):
+                offenders.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()}")
+    assert not offenders, "two paths are compared with a hard-coded separator:\n" + "\n".join(offenders)
+
+
+# ── whether a path is under a folder ──────────────────────────────────────
+
+def test_a_file_is_under_its_folder_on_every_platform():
+    """The answer is the platform's, and it is the same everywhere.
+
+    The rules of Windows are checked with ``ntpath`` and the ones of macOS
+    and Linux with ``posixpath``: the answer of Windows is proved here,
+    without waiting for a Windows machine.
+    """
+    assert relpaths.is_under("/vault/projects", "/vault/projects/a.md", flavour=posixpath)
+    assert not relpaths.is_under("/vault/projects", "/vault/projects-two/a.md",
+                                  flavour=posixpath)
+    assert not relpaths.is_under("/vault/projects", "/elsewhere/a.md", flavour=posixpath)
+
+    assert relpaths.is_under("C:/vault/projects", "C:\\vault\\projects\\a.md",
+                              flavour=ntpath)
+    assert relpaths.is_under("C:\\vault\\projects", "C:/vault/projects/a.md",
+                              flavour=ntpath)
+    assert not relpaths.is_under("C:/vault/projects", "C:\\vault\\projects-two\\a.md",
+                                  flavour=ntpath)
+    assert not relpaths.is_under("C:/vault/projects", "D:\\vault\\projects\\a.md",
+                                  flavour=ntpath)
+
+
+def test_the_folder_itself_is_under_it():
+    """A root that is only a separator owns nothing."""
+    assert not relpaths.is_under("/", "/a.md", flavour=posixpath)
+    assert not relpaths.is_under("", "/a.md", flavour=posixpath)
 
 
 # ── the paths of the vault, read ───────────────────────────────────────────
@@ -138,6 +197,41 @@ def test_the_refusal_of_the_platform_is_never_a_500(server):
     assert "Traceback (most recent call last)" not in body
     if status == 409:
         assert json.loads(body)["error"] == "platform_unsupported", body[:200]
+
+
+# ── the name of a file, whatever separator it was written with ────────────
+
+def test_the_name_of_a_file_is_the_same_on_every_platform():
+    """The last part of a path, written the way Windows writes it."""
+    assert relpaths.name("C:\\vault\\notes\\architecture.md") == "architecture.md"
+    assert relpaths.name("C:/vault/notes/architecture.md") == "architecture.md"
+
+
+def test_the_name_of_a_file_written_the_way_the_product_writes_it():
+    """The same file, written the way macOS writes it."""
+    assert relpaths.name("/srv/vault/architecture.md") == "architecture.md"
+    assert relpaths.name("projects/alex/architecture.md") == "architecture.md"
+
+
+def test_a_path_without_a_file_is_empty():
+    """A path that names nothing has no name."""
+    assert relpaths.name("") == ""
+    assert relpaths.name("/") == ""
+
+
+def test_a_title_is_never_a_path():
+    """The title of a document is its name, not the path of its folder.
+
+    This is what the product shows in the graph of the notes and in the
+    citations of the Brain: on Windows the path of a document comes with
+    "\\" in it, and a title made of "C:\\Users\\ana\\a.md" is not a
+    title.
+    """
+    from ops_dashboard import relpaths as rp
+
+    assert rp.name("C:\\Users\\ana\\vault\\projects\\alex\\architecture.md") \
+        == "architecture.md"
+
 
 
 @pytest.fixture()

@@ -24,6 +24,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from fake_home import fake_home
 
 # The routes of the module, as they are registered on the shared registry.
 MCP_ROUTES = (
@@ -82,7 +83,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(_db, "DB_PATH", tmp_path / "mcp.db")
     _db.init_db()
     monkeypatch.setenv("OPS_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    fake_home(monkeypatch, tmp_path / "home")
     (tmp_path / "home").mkdir()
     servers: list[ThreadingHTTPServer] = []
 

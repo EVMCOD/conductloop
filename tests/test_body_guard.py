@@ -30,6 +30,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from fake_home import fake_home
 
 # The methods that carry a body. Every one of them goes through the guard
 # of the request layer before any route runs.
@@ -75,7 +76,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(_db, "DB_PATH", tmp_path / "guard.db")
     _db.init_db()
     monkeypatch.setenv("OPS_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    fake_home(monkeypatch, tmp_path / "home")
     (tmp_path / "home").mkdir()
     servers: list[ThreadingHTTPServer] = []
 

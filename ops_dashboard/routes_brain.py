@@ -65,7 +65,7 @@ import time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from . import db
+from . import db, relpaths
 from . import provider_errors as _pe
 from .routing import router
 
@@ -658,7 +658,7 @@ def _brain_grafo() -> dict:
             "SELECT id, source, path, title, mtime FROM documents ORDER BY mtime DESC LIMIT 20"
         ).fetchall()
     for d in docs:
-        title = (d["title"] or (d["path"] or "").split("/")[-1] or "(untitled)")[:50]
+        title = (d["title"] or relpaths.name(d["path"] or "") or "(untitled)")[:50]
         doc_id = f"doc:{d['id']}"
         add(doc_id, title, d["source"] or "doc", "Recent", 0)
         edges.append({"from": "center", "to": doc_id})

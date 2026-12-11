@@ -41,7 +41,11 @@ def test_create_layout_branch_outside_repo(repo):
     r, root = repo
     info = W.create(r, "main", session_id=7, role="Back End")
     assert info.branch == "cl/back-end/7"
-    assert Path(info.path) == (root / "my-repo" / "7").resolve()
+    # The two paths are compared as paths, not as they are spelled: the
+    # temporary folder of Windows can be reached by two names (the short
+    # one of the system and the long one), and the worktree is the same
+    # directory either way.
+    assert Path(info.path).resolve() == (root / "my-repo" / "7").resolve()
     assert not info.dirty and info.ahead == 0 and info.files_vs_base == []
     assert (Path(info.path) / "app.py").read_text() == "x = 1\n"
     # Main checkout untouched: still on main, clean.
@@ -173,7 +177,9 @@ def test_foreign_worktree_on_main_branch_is_refused(repo):
     g(r, "branch", "other")
     foreign = root / "my-repo" / "50"
     foreign.parent.mkdir(parents=True)
-    g(r, "worktree", "add", str(foreign), "other")
+    # Git is given the path with "/" as the separator: it is the spelling
+    # git uses on every platform.
+    g(r, "worktree", "add", foreign.as_posix(), "other")
     with pytest.raises(W.WorktreeError, match="not a session branch"):
         W.prune(r, foreign, "main")
     assert foreign.exists()

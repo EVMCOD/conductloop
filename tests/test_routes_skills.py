@@ -23,6 +23,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from fake_home import fake_home
 
 # The routes of the module, as they are registered on the shared registry.
 SKILL_ROUTES = (
@@ -71,7 +72,7 @@ def env(tmp_path, monkeypatch):
     _db.init_db()
     monkeypatch.setenv("OPS_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OPS_SKILLS_DIR", str(tmp_path / "vault" / "skills"))
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    fake_home(monkeypatch, tmp_path / "home")
     (tmp_path / "home").mkdir()
     return tmp_path
 

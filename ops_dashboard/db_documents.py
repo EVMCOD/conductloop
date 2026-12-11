@@ -19,9 +19,11 @@ reached for ``db.upsert_document`` (or for the other helpers) keeps working.
 """
 from __future__ import annotations
 
+import os
 import time
 
 from ops_dashboard import db as _dbmod
+from ops_dashboard import relpaths
 
 
 def update_document_content(doc_id: int, content: str) -> bool:
@@ -114,15 +116,23 @@ def prune_documents(root: str, keep: set[str], *, source: str = "obsidian") -> i
     Only the rows under ``root`` are considered, and only the ones this
     run did not see. The embeddings go with them (the foreign key cascades)
     and so does the full-text entry (the delete trigger fires).
+
+    Whether a note is under the folder is the platform's answer, not the
+    product's: the separator of Windows is "\\" and the one of macOS and
+    Linux is "/", so the comparison is made with the rules of the platform
+    (``relpaths.is_under``). With a hard-coded "/" a deleted note of a
+    vault of Windows kept answering questions for ever.
     """
     root = str(root).rstrip("/")
     if not root:
         return 0
+    keep_norm = {os.path.normcase(str(p)) for p in keep}
     with _dbmod.db() as conn:
         rows = conn.execute(
             "SELECT id, path FROM documents WHERE source = ?", (source,)).fetchall()
         gone = [(int(r["id"]),) for r in rows
-                if str(r["path"]).startswith(root + "/") and r["path"] not in keep]
+                if relpaths.is_under(root, str(r["path"]))
+                and os.path.normcase(str(r["path"])) not in keep_norm]
         if gone:
             conn.executemany("DELETE FROM documents WHERE id = ?", gone)
     return len(gone)
