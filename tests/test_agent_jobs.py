@@ -484,6 +484,18 @@ def test_a_cron_that_is_not_a_cron_is_not_accepted(env):
     assert handler.sent[0] == 400
 
 
+def test_a_job_of_a_repository_that_is_not_marked_is_refused(env):
+    """A repository that is not marked cannot open a session: the job would
+    fail every time it runs, and the panel would say so every time."""
+    from ops_dashboard import routes_jobs
+
+    handler = _FakeHandler()
+    _post(handler, routes_jobs.agent_jobs_create, {
+        "name": "x", "cron": "0 4 * * *", "repo_path": "/tmp/not-marked",
+        "budget_cost_cents": 100})
+    assert handler.sent[0] == 400
+
+
 def test_the_switch_through_the_route(env):
     """POST /api/agent-jobs/<name>/toggle — the answer says the state after."""
     from ops_dashboard import routes_jobs

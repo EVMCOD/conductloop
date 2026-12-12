@@ -317,6 +317,13 @@ def agent_jobs_create(handler) -> None:
         _err(handler, 400, "validation_error",
              "repo_path: the job needs a repository marked for code sessions")
         return
+    # A repository that is not marked cannot open a session: the job would
+    # fail every time it runs, and the panel would say so every time.
+    marked = [str(r.get("repo_path") or "") for r in _marked_repos()]
+    if marked and repo_path not in marked:
+        _err(handler, 400, "validation_error",
+             "repo_path: that repository is not marked for code sessions")
+        return
     try:
         budget = _int_or_none(data.get("budget_cost_cents"), "budget_cost_cents")
         iterations = _int_or_none(data.get("max_iterations"), "max_iterations")
