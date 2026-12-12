@@ -60,6 +60,10 @@ GRACE = scheduler_cron.GRACE
 previous_occurrence = scheduler_cron.previous_occurrence
 slot_missed = scheduler_cron.slot_missed
 last_slot = scheduler_cron.last_slot
+# The match of an expression, under its public name too: the jobs of the
+# agent (``agent_jobs.py``) ask the scheduler whether a cron matches this
+# minute, and they are not the only ones who want to ask.
+cron_matches = scheduler_cron.cron_matches
 _CRON_BOUNDS = scheduler_cron.CRON_BOUNDS
 _CRON_DOW_NAMES = scheduler_cron.CRON_DOW_NAMES
 _allowed = scheduler_cron.allowed
