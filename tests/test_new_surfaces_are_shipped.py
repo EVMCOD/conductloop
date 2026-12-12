@@ -54,6 +54,8 @@ NEW_MODULES = (
     "scheduler_cron",
     # the execution of a built-in job
     "scheduler_execution",
+    # the jobs of the agent (the work of an agent, on a schedule)
+    "agent_jobs",
 )
 
 
