@@ -39,15 +39,25 @@ helper = settings.get("apiKeyHelper", "")
 key_file = helper.split(" ", 1)[1] if helper.startswith("cat ") else ""
 resumed = "--resume" in args
 mode = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mode")).read().strip()
+tools = ["Read", "Edit", "MultiEdit", "Write", "Glob", "Grep", "TodoWrite", "Bash"]
+if mode == "nowrite":
+    # A CLI that does not offer the tool that creates a file (task #166).
+    tools = [t for t in tools if t != "Write"]
 record = {"env": dict(os.environ), "args": args, "helper": helper, "key_file": key_file,
           "key_via_helper": open(key_file).read() if key_file else None, "cwd": os.getcwd(),
-          "resumed": resumed}
+          "resumed": resumed, "tools": tools,
+          "prompt": args[args.index("-p") + 1] if "-p" in args else None}
 runs = json.load(open(dump)) if os.path.exists(dump) else []
 runs.append(record)
 json.dump(runs, open(dump, "w"))
+if mode == "oldcli" and "--tools" in args:
+    # A CLI that does not know the flag that says which tools it offers: it
+    # dies at once (task #166).
+    sys.exit(1)
 def emit(obj):
     print(json.dumps(obj), flush=True)
-emit({"type": "system", "subtype": "init", "session_id": "agent-1", "model": "MiniMax-M3"})
+emit({"type": "system", "subtype": "init", "session_id": "agent-1", "model": "MiniMax-M3",
+      "tools": tools})
 if mode == "announce" and not resumed:
     emit({"type": "assistant", "message": {"usage": {"input_tokens": 10, "output_tokens": 5},
           "content": [{"type": "text", "text": "Now let me write the test first."}]}})
@@ -179,6 +189,90 @@ def test_the_key_never_travels_in_the_environment(api, claude):  # noqa: F811
     assert "--bare" in run["args"] and "acceptEdits" in run["args"]
     assert not any(a.startswith("Bash(git push") or a.startswith("Bash(git commit") for a in run["args"])
     assert not os.path.exists(run["key_file"])                # the private folder is gone
+
+
+def test_the_cli_is_launched_with_the_tools_the_agent_needs_to_write(api, claude):  # noqa: F811
+    """The set of tools the CLI offers and the permissions of the session are
+    two different flags, and the session needs both (task #166).
+
+    With only ``--allowedTools`` the CLI decided the set of tools itself, and
+    in its minimal mode it left the Write tool out: the agent heard "No such
+    tool available: Write" and could not create a file with the tool it was
+    offered.
+    """
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _task(api, tid)["status"] == "needs_review")
+    run = claude.runs()[0]
+    args = run["args"]
+    tools = args[args.index("--tools") + 1].split(",")
+    assert "Write" in tools and "Edit" in tools and "Read" in tools
+    assert "Bash" in tools
+    # The permissions do not widen: the same list of commands as before, and
+    # nothing that lets the agent out of its worktree.
+    allowed = args[args.index("--allowedTools") + 1:args.index("-p")]
+    assert allowed[0] == "Read" and "Write" in allowed
+    assert "Bash(pytest:*)" in allowed and "Bash(git log:*)" in allowed
+    assert not any(a.startswith("--dangerously") for a in args)
+    session = api["call"]("GET", f"/api/sessions/{sid}")[1]["session"]
+    assert run["cwd"] == session["worktree_path"]      # it writes only in its worktree
+
+
+def test_the_preface_tells_the_agent_what_it_can_use(api, claude):  # noqa: F811
+    """The first prompt of the session says which tools the agent has, so it
+    does not spend a turn on a tool that is not there (task #166)."""
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _task(api, tid)["status"] == "needs_review")
+    prompt = claude.runs()[0]["prompt"]
+    assert "create a new file with Write" in prompt
+    assert "change the files with Edit" in prompt
+    assert "read the files with Read" in prompt
+    assert "cat >" in prompt            # what to do when a tool is missing
+
+
+def test_a_cli_that_does_not_offer_write_says_it_to_the_agent(api, claude):  # noqa: F811
+    """The CLI may leave the Write tool out whatever the product asks for.
+
+    The session must not let the agent spend a turn on it: it stops the CLI
+    before the first turn and starts the task again with a first prompt that
+    says what the agent really has and how to create a file without the tool
+    (task #166).
+    """
+    claude.mode("nowrite")
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _task(api, tid)["status"] == "needs_review")
+    runs = claude.runs()
+    assert len(runs) == 2
+    assert "Write" not in runs[0]["tools"]              # what the CLI offered
+    assert runs[1]["resumed"] is False                 # the task starts again
+    prompt = runs[1]["prompt"]
+    assert agent_cli.NO_WRITE_NOTICE in prompt
+    # The preface of that run does not offer a tool the CLI does not have.
+    head = prompt.split(agent_cli.NO_WRITE_NOTICE)[0]
+    assert "create a new file" not in head
+    assert "change the files with Edit" in head
+    # The timeline says which tools the agent really had.
+    assert _event(api, sid, "agent.tools") is not None
+    # The agent did not spend a turn on the tool that was not there: the first
+    # run was stopped before its first turn.
+    writes = [e for e in _events(api, sid) if e["kind"] == "tool.write"]
+    assert len(writes) == 1
+
+
+def test_a_cli_that_does_not_know_the_tools_flag_goes_on_without_it(api, claude):  # noqa: F811
+    """A CLI that does not know the flag that says which tools it offers dies
+    at once. The session goes on with the tools the CLI offers by itself,
+    instead of leaving the task without an agent (task #166)."""
+    claude.mode("oldcli")
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _task(api, tid)["status"] == "needs_review")
+    runs = claude.runs()
+    assert len(runs) == 2
+    assert "--tools" in runs[0]["args"]
+    assert "--tools" not in runs[1]["args"]
 
 
 def test_a_run_that_only_announces_is_resumed(api, claude):  # noqa: F811
