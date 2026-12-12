@@ -81,12 +81,15 @@ def test_the_product_never_compares_paths_with_a_hardcoded_separator():
     allowed = {"sessions/paths.py"}
     offenders: list[str] = []
     for path in sorted(PRODUCT.rglob("*.py")):
-        name = str(path.relative_to(PRODUCT))
+        # The name of the module is the same on every platform: the guard
+        # was flagging the module it allows on Windows, where the relative
+        # name comes with a backslash.
+        name = path.relative_to(PRODUCT).as_posix()
         if name in allowed:
             continue
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if re.search(r'startswith\([^)]*\+\s*"/"\)', line):
-                offenders.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()}")
+                offenders.append(f"{path.relative_to(ROOT).as_posix()}:{number}: {line.strip()}")
     assert not offenders, "two paths are compared with a hard-coded separator:\n" + "\n".join(offenders)
 
 

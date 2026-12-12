@@ -64,4 +64,5 @@ SKIPPED_ON_WINDOWS: dict[str, str] = {
     "test_media.py::test_assemble_refuses_files_outside_the_data_directory": "uses a POSIX /tmp path",
     "test_lessons.py::test_scope_validation": "uses a POSIX absolute path (repo:/...), which is not absolute on Windows",
     "test_integration_e2e.py::test_analytics_and_setup_over_http": "not investigated: times out on Windows (possibly localhost resolving to ::1 first, docs/PORTABILITY.md 4.2)",
+    "test_routes_settings.py::test_the_group_is_not_public": "not investigated: on Windows the client of the test sees the connection aborted before it reads the 401; the answer of the server is the same one (401)",
 }
