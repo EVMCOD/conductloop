@@ -92,6 +92,13 @@ its output in a thread), and that is the truth about the session:
   ``tool.edit`` for every file the agent changes);
 - a session whose CLI is alive is not marked ``stalled``, it is not resumed
   with a second CLI, and it is not closed under it.
+
+And what the run moved is measured before the run ends (task #168): the
+branch, the integration with the base and the evals of the repository travel
+in the timeline (the event ``run.measured``), and the verdict of the session
+is built on them. A run that did not advance the branch ends the task — the
+session never starts another run of it — and a run that advanced it and left
+the gate red ends saying what is red, with the evidence.
 """
 from __future__ import annotations
 
@@ -583,54 +590,43 @@ class AgentCliRunner(SessionRunner):
                               reason=preflight.quota_reason(s, secs), iterations=turns)
 
         try:
-            info = worktrees.inspect(s["repo_path"], s["worktree_path"], s["base_ref"])
+            info = worktrees.inspect(s["repo_path"], s["worktree_path"], s["base_ref"],
+                                     root=self._worktrees_root())
         except worktrees.WorktreeError as e:
             return self._stop(task, session_status="waiting_human", task_status="blocked",
                               reason=f"worktree: {e}"[:300], iterations=turns)
         self._written = set(info.changed)
-        # The verdict "the agent changed nothing" is said only when the
-        # session wrote nothing at all: no file changed in the worktree AND
-        # no write in the timeline of the session. The runner records a
-        # ``tool.write`` and a ``tool.edit`` for every file the agent
-        # changes, and a verdict that contradicts the timeline of the session
-        # is a verdict the person cannot trust (task #164).
-        wrote = self._wrote_in_timeline(tid)
-        if not self._written and not info.ahead and not wrote:
-            if self.cli_alive():
-                # The CLI of this session is alive: it is working on the task
-                # and it may write any moment. The task is not blocked (it is
-                # in flight) and the work it leaves behind stays in the
-                # worktree (task #164).
-                return self._stop(task, session_status="waiting_human", task_status=None,
-                                  reason=("the CLI of this session is still working; the work is "
-                                          "kept and the task can be resumed"),
-                                  iterations=turns)
-            return self._stop(task, session_status="waiting_human", task_status="blocked",
-                              reason="the agent changed nothing", iterations=turns,
-                              summary=report or "the agent changed nothing")
+        if self.cli_alive():
+            # The CLI of this session is alive: it is working on the task and
+            # it may write any moment. The task is not blocked (it is in
+            # flight) and the work it leaves behind stays in the worktree
+            # (task #164).
+            return self._stop(task, session_status="waiting_human", task_status=None,
+                              reason=("the CLI of this session is still working; the work is "
+                                      "kept and the task can be resumed"),
+                              iterations=turns)
+        # What the run moved is measured at the end of the run (task #168):
+        # the branch, the integration and the evals of the repository. The
+        # verdict of the session is built on it: a run that advanced the
+        # branch and left the gate green ends as before, a run that advanced
+        # it and left the gate red ends saying what is red, and a run that
+        # did not advance it ends the session without another run.
         return self._finish(task, SimpleNamespace(root=Path(s["worktree_path"])),
                             report or "done", turns)
 
     # ── one run of the CLI ───────────────────────────────────────────────
-    def _wrote_in_timeline(self, task_id: int) -> bool:
-        """Whether the timeline of this session says the agent wrote a file.
+    def _work_left(self, m: Any, summary: str, task_id: int) -> bool:
+        """Whether this run of the CLI left work behind.
 
-        The runner records a ``tool.write`` and a ``tool.edit`` for every file
-        the agent changes (``_tool_event``), and the timeline is what the
-        person reads: the verdict of the session must not contradict it
-        (task #164).
-
-        It never raises: the timeline must not be the reason a session dies.
+        In the Claude Code path the deliverable is the code: a report of a
+        run that wrote nothing is not work. The timeline of the session
+        counts too (task #164): a verdict that contradicts the timeline is a
+        verdict nobody can trust.
         """
-        for kind in ("tool.write", "tool.edit"):
-            try:
-                if self.store.has_event(self.session_id, kind, task_id=task_id):
-                    return True
-            except Exception:
-                return False
-        return False
+        if m.changed or m.files_vs_base or m.commits or self._written:
+            return True
+        return self._wrote_in_timeline(task_id)
 
-    # ── one run of the CLI ───────────────────────────────────────────────
     def _changed_files(self, cwd: str) -> list[str]:
         """What the agent changed in the worktree (for the timeline).
 

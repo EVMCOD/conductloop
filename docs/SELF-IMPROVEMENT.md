@@ -430,3 +430,55 @@ When the CLI does not offer the Write tool anyway, the session does not let
 the agent spend a turn on it: it stops the CLI before the first turn and
 starts the task again with a first prompt that says what the agent really
 has and how to create a file without the tool.
+
+## What a run moved
+
+A session used to stop when its CLI exited, and the only thing it measured was
+whether the worktree was dirty: a session that wrote three files that do not
+solve the task, that left a conflict with the base or that broke a required
+eval stopped exactly like one that did the right thing. In the batch that
+closed on 12 Dec 2026, 25 of the 60 verdicts had to be rescued by hand.
+
+**The number it moves:** 0 runs that spend budget without advancing the
+branch go on (today: nothing measures what a run moved, and 25 of the 60
+verdicts of the batch were rescued by hand).
+
+So, at the end of every run, the session measures three things and writes them
+in its timeline (the event `run.measured`):
+
+1. **did the branch advance?** the commits ahead of the base (`info.ahead`),
+   the files the run left in the worktree (`info.changed`) and the files of
+   the branch against the base (`info.files_vs_base`);
+2. **does the branch integrate?** the dry-merge against the base
+   (`worktrees.dry_merge`): clean, or the files that clash;
+3. **do the product's own measurements hold?** the offline evals of the
+   repository (`python -m ops_dashboard.evals run` and `runner.compare`
+   against `evals/baseline.json`): a required case that fails, or a drop of
+   more than 5 points.
+
+The evals cost no provider call: they are offline and deterministic, they
+replay cassettes through the real code, and the network is blocked while they
+run. They only run when the repository has them (`evals/` with its
+`baseline.json`): a repository without evals is measured by the other two
+things, and the event says so. The desktop build does not ship the harness:
+there the evals cannot be measured, and the event says that too.
+
+| Where | What |
+|---|---|
+| `ops_dashboard/sessions/gate.py` | the three measurements and the evidence of each one |
+| `SessionRunner._measure` (`ops_dashboard/sessions/runner.py`) | the event `run.measured` of the timeline |
+| `SessionRunner._finish` | the verdict of the session, built on the measurement |
+| `AgentCliRunner._work_left` (`ops_dashboard/sessions/agent_cli.py`) | what the run of the Claude Code path left behind |
+
+The rules that follow from it:
+
+- a run that advanced the branch and left the gate green ends as before: the
+  commit, the dry-merge, `needs_review`;
+- a run that advanced the branch and left the gate red ends saying what is
+  red, with the evidence, in the event and in the summary of the task;
+- a run that did not advance the branch ends the task: the session never
+  starts another run of it. The task goes to `needs_review` with the work the
+  run left, or to `blocked` when it left nothing at all, and the reason says
+  which of the three things was measured;
+- the gate judges a run that finished: a run that was cut short (the quiet
+  time, the time it was given, a cancellation) is not judged, it is continued.

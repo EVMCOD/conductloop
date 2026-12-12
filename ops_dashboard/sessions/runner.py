@@ -29,6 +29,24 @@ Finishing (D6): the files the agent wrote are committed on the session's own
 ``cl/`` branch (agent identity, local only), then ``worktrees.dry_merge``
 against the base. Clean → task ``needs_review`` (a human integrates);
 conflict → task ``blocked`` + ``conflict`` message. Never merges, never pushes.
+
+What the run moved (task #168): before the run ends, the session measures
+three things and writes them in its timeline (the event ``run.measured``):
+did the branch advance, does it integrate with the base, and do the evals of
+the repository hold (offline, no provider call, only when the repository has
+them). The verdict of the session is built on that measurement:
+
+* the branch advanced and the gate is green → the task goes to
+  ``needs_review``, as before;
+* the branch advanced and the gate is red → the task goes to
+  ``needs_review`` saying what is red, with the evidence, in the event and in
+  the summary of the task;
+* the branch did not advance → the task ends there and the session never
+  starts another run of it: ``needs_review`` with the work the run left, or
+  ``blocked`` when it left nothing at all.
+
+The gate judges a run that finished. A run that was cut short (the quiet
+time, the time it was given, a cancellation) is not judged: it is continued.
 """
 from __future__ import annotations
 
@@ -42,7 +60,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .. import brain, platform_caps
-from . import commits, limits, objective, plans, preflight, providers, sandbox, trace, worktrees
+from . import commits, gate, limits, objective, plans, preflight, providers, sandbox, trace, worktrees
 from .code_tools import CodeTools, ToolDenied, ToolError
 from .paths import PathConflictError
 from .store import SessionStore
@@ -1044,6 +1062,60 @@ class SessionRunner:
                 body = body[:MAX_TOOL_RESULT_CHARS] + "… [truncated]"
             messages.append({"role": "user", "content": f"TOOL_RESULT {name}: {body}"})
 
+    # ── what the run moved (task #168) ──────────────────────────────────
+    def _worktrees_root(self) -> str | None:
+        """The root of the worktrees of this session, when it is not the
+        default one (the evals of the repository put theirs in a temporary
+        folder)."""
+        root = self.tools_kwargs.get("worktrees_root")
+        return str(root) if root else None
+
+    def _wrote_in_timeline(self, task_id: int) -> bool:
+        """Whether the timeline of this session says the agent wrote a file.
+
+        The runner records a ``tool.write`` and a ``tool.edit`` for every
+        file the agent changes, and the timeline is what the person reads:
+        the verdict of the session must not contradict it (task #164).
+
+        It never raises: the timeline must not be the reason a session dies.
+        """
+        for kind in ("tool.write", "tool.edit"):
+            try:
+                if self.store.has_event(self.session_id, kind, task_id=task_id):
+                    return True
+            except Exception:
+                return False
+        return False
+
+    def _work_left(self, m: gate.Measurement, summary: str, task_id: int) -> bool:
+        """Whether this run left work behind.
+
+        The work of a run is what it changed: the files it wrote and the
+        commits it made. In the built-in runner the answer of the model is
+        work too: a session that answers a question does not have to change
+        a file, and a task that asked a question is not a task that failed.
+        """
+        if m.changed or m.files_vs_base or m.commits or self._written:
+            return True
+        return bool(summary.strip())
+
+    def _measure(self, task: dict, s: dict, root: Any) -> gate.Measurement:
+        """What this run moved, in one event of the timeline (task #168).
+
+        The three measurements — did the branch advance, does it integrate
+        with the base, do the evals of the repository hold — and the evidence
+        of each one. The event is what the person reads to know what the run
+        did; the verdict of the session is built on it.
+        """
+        try:
+            m = gate.measure(s["repo_path"], str(root), s["base_ref"], s["branch"],
+                             root=self._worktrees_root())
+        except Exception as e:      # noqa: BLE001 - the measurement never kills a run
+            log.debug("could not measure what the run moved", exc_info=True)
+            m = gate.Measurement(error=f"measurement failed: {e}"[:300])
+        self._event(gate.EVENT, m.as_event(), task_id=task["id"])
+        return m
+
     def _finish(self, task: dict, tools: CodeTools, summary: str, n: int) -> RunOutcome:
         s = self._session()
         tid = task["id"]
@@ -1067,24 +1139,61 @@ class SessionRunner:
                     paths.append(written)
             sha = worktrees.commit_paths(tools.root, sorted(paths),
                                          commits.commit_message(tid, task["title"]))
-            branch = s["branch"]
-            result = worktrees.dry_merge(s["repo_path"], s["base_ref"], branch)
         except worktrees.WorktreeError as e:
             return self._stop(task, session_status="waiting_human",
                               reason=f"integration check failed: {e}"[:300],
                               task_status="blocked", iterations=n)
-        self._event("integration.dry_merge", {"clean": result.clean, "conflicts": result.conflicts,
+        # What this run moved (task #168): the branch, the integration and the
+        # measurements of the product, with the evidence of each one.
+        m = self._measure(task, s, tools.root)
+        self._event("integration.dry_merge", {"clean": m.integrates, "conflicts": m.conflicts,
                                               "commit": sha}, task_id=tid)
-        if not result.clean:
+        if m.error:
+            # The measurement could not be made: the session says so instead
+            # of guessing what the run moved.
+            return self._stop(task, session_status="waiting_human", reason=m.error[:300],
+                              task_status="blocked", iterations=n, commit=sha)
+        if not m.advanced:
+            # The run did not advance the branch (task #168): the task ends
+            # here and the session never starts another run of it. The work
+            # this run left behind is what there is, and the reason says
+            # which of the three things was measured.
+            work = self._work_left(m, summary, tid)
+            text = m.measured_text()
+            reason = (f"the agent changed nothing: the run did not advance the branch ({text})"
+                      if not work else f"the run did not advance the branch ({text})")
+            if work:
+                return self._stop(task, session_status="idle", task_status="needs_review",
+                                  reason=reason, iterations=n,
+                                  summary=(summary + "\n\n[" + reason + "]") if summary else reason,
+                                  commit=sha, conflicts=m.conflicts)
+            # Nothing at all: there is no work to review. The session waits
+            # for the person: it does not go on with another run.
+            return self._stop(task, session_status="waiting_human", task_status="blocked",
+                              reason=reason, iterations=n,
+                              summary=(summary + "\n\n[" + reason + "]") if summary else reason,
+                              commit=sha, conflicts=m.conflicts)
+        if m.integrates is False:
+            # The branch does not integrate with the base: as before, the
+            # task is blocked and the chat is told about the conflict.
             self.store.post_message(
                 kind="conflict", from_session=self.session_id, to_session=None, task_id=tid,
                 body=f"Task #{tid} conflicts with {s['base_ref']} in: "
-                     + ", ".join(result.conflicts[:20]))
+                     + ", ".join(m.conflicts[:20]))
             return self._stop(task, session_status="idle", task_status="blocked",
                               reason="dry-merge conflict with base", iterations=n,
                               summary=f"{summary}\n\n[blocked: conflicts in "
-                                      f"{', '.join(result.conflicts[:20])}]",
-                              commit=sha, conflicts=result.conflicts)
+                                      f"{', '.join(m.conflicts[:20])}]",
+                              commit=sha, conflicts=m.conflicts)
+        if m.evals is False:
+            # The work is there and the gate is not green (task #168): the
+            # person reads what is red, with the evidence, without opening
+            # the diff.
+            red = m.red_text()
+            return self._stop(task, session_status="idle", task_status="needs_review",
+                              reason=red[:300], iterations=n,
+                              summary=(f"{summary}\n\n[{red}]" if summary else f"[{red}]"),
+                              commit=sha, conflicts=m.conflicts)
         return self._stop(task, session_status="idle", task_status="needs_review",
                           reason="done; ready for human review", iterations=n,
                           summary=summary or "done", commit=sha, conflicts=[])
