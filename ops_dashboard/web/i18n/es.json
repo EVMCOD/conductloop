@@ -210,6 +210,8 @@
     "action_new_chat": "Nuevo chat",
     "action_close_idle": "Cerrar sesiones inactivas",
     "action_search_chats": "Buscar chats",
+    "action_pair_phone": "Emparejar un móvil",
+    "desc_pair_phone": "El código QR que escanea la app para llegar a este ordenador.",
     "action_theme_light": "Tema: Claro",
     "action_theme_dark": "Tema: Oscuro",
     "action_theme_system": "Tema: Sistema",
