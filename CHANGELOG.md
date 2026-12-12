@@ -2,6 +2,15 @@
 
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
+## 1.2.40 — 2026-12-12 — The number of the task reaches the deliverable
+
+### The pull request says what the task was for
+
+- **The comparison URL carries the title and the body of the pull request.** The page the product hands to the owner when a session is published now carries them in its query string, so GitHub pre-fills the form: the owner only has to click. Before this, the pull request said nothing about what the task moved.
+- **The branch of the session carries the number and the summary of the task.** The session leaves a file in its own branch (`.conductloop/task-<id>.md`), so a pull request opened by hand — or by another tool — shows what the task was for too, and the number is in the diff that the owner reads.
+- **The merge into the local repository leaves that file there.** `apply-local` integrates the branch into the repository of the owner, and the trace of the task goes with it: the repository says what the task moved, and not only the database does.
+- **A task that names no number writes nothing that pretends to be one.** No file is written and no number is invented; the answer there is the question the session already asks ("which number of the product does this task move?").
+
 ## 1.2.39 — 2026-12-11 — The Windows build passes its own CI
 
 ### The Windows job of the pipeline is green

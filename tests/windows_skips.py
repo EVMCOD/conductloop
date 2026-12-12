@@ -45,6 +45,7 @@ SKIPPED_ON_WINDOWS: dict[str, str] = {
     "test_sessions_loop_discipline.py": "needs code sessions and git worktrees, which are turned off on Windows",
     "test_sessions_apply_local.py": "creates code sessions with their worktrees, which are turned off on Windows (platform_unsupported)",
     "test_task_metric.py": "creates code sessions through the API, which are turned off on Windows (platform_unsupported)",
+    "test_task_trace.py": "creates code sessions through the API, which are turned off on Windows (platform_unsupported)",
     # The chat cannot open a code session on Windows, so the room it makes is
     # a question the platform answers before the chat does.
     "test_sessions_slots.py::test_the_chat_closes_an_idle_session_to_make_room": "the chat cannot open a code session on Windows (platform_unsupported)",
