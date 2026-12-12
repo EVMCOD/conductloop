@@ -46,11 +46,49 @@ A task that moves no number is not an improvement: it is a cost.
 
 ## The current objective
 
+**A session keeps working until its gate is green.**
+
+The objective before this one is closed: the measurement of the rules can say
+no now (the verdict of the session and the rescue are two different facts, and
+the report says 58.3 % where it used to say 100 %). What the loop learned from
+it is the objective of this batch.
+
+A session stops when its CLI exits, and the only thing it measures is whether
+the worktree is dirty. A session that wrote three files that do not solve the
+task, one that left a conflict with the base and one that broke a required
+eval stop exactly like one that did the right thing — and a session that is
+not done has no way to say "I am not done". Three of the eleven tasks of the
+batch before this one failed in their session and the director had to finish
+them by hand.
+
+**The number of this batch:** 0 runs that spend budget without advancing the
+branch go on (today: nothing measures what a run moved, and 25 of the 60
+verdicts of the batch were rescued by hand).
+
+The three tasks of the batch, in this order, because the order is the point:
+
+| Task | The number it moves |
+|---|---|
+| A session measures what its run moved before it stops (the gate: did the branch advance, does it integrate, do the evals hold) | 0 runs that spend budget without advancing the branch go on (today: the loop does not know what a run moved) |
+| A session that leaves the gate red goes on, and its limits are per cycle | 0 sessions end in a verdict of failure while their gate was red and their work was kept (today: 1 of the 3 sessions the director had to finish by hand) |
+| A session that lives for hours holds its slot, beats and reports like a session that lives for minutes | 0 persistent sessions are marked stalled while they are in a cycle (today: the product cannot tell a session that is measuring its gate from a dead one) |
+
+The gate comes first because persistence amplifies whatever is already there:
+an agent that explores without writing does not become a better agent because
+it is given twenty-four hours. What makes a long session safe is that every
+cycle has to answer whether it moved the task.
+
+The limits of a session become the limits of a cycle: 45 minutes, two
+resumes and 120 iterations per cycle, and the budget — which is already the
+limit the product enforces — for the task.
+
+## The batch before this one
+
 **Coding.** While this is the objective, every task of the queue is about the
 coding path of the product: the sessions that write code, their worktrees,
 their commits, their diffs and the way they reach a PR.
 
-**The number of this batch:** *the number a coding task declares travels to its
+**The number of that batch:** *the number a coding task declares travels to its
 deliverable.*
 
 A task that declares the number of the product it moves keeps that number in
@@ -60,14 +98,14 @@ nothing about what the task was for. The number is the thing that tells
 whether the work was worth it, and the deliverable is where that question is
 asked.
 
-The tasks of the batch, each with the number it moves:
+The tasks of that batch, each with the number it moved:
 
 | Task | The number it moves |
 |---|---|
 | The number of a task travels to the deliverable (the URL of the comparison, the branch, the local apply) | 100% of the branches of a task that declares a number carry it (today: they do — the session writes the trace of the task with its work) |
 | An evals suite of the path the owner walks (chat, task, session, branch, pull request) | the path of the owner is measured by the gate (today: it is — the suite `owner-path`, 5 cases, one per link) |
 
-The batch is closed. What it moved, measured:
+What it moved, measured:
 
 - the number a task declares reaches its deliverable: the comparison URL the
   product hands to the owner carries the title and the body of the pull
@@ -103,27 +141,6 @@ instead of blocking on the environment*, which landed the suite of evals that
 measures the coding path (the gate now measures coding: 60/60), the preflight
 that checks the environment before the first turn, the rule that a task says
 which number it moves, and the detection of a CLI that says nothing.
-
-## The next objective
-
-**The measurement of the loop has to be able to say no.**
-
-Every verdict the loop has written down is `helpful`: 55 of 55. Not one
-failure has ever been measured, and the reason is not that nothing failed:
-three of the eleven tasks of the batch failed in their session (a session
-closed with the false verdict "the agent changed nothing", an agent that could
-not write a file) and the director committed their work by hand. The verdict
-of the owner turned those tasks into `done`, and the loop counted the rules
-that went into them as rules that work.
-
-**The number of this batch:** the share of the injected rules that helped is
-a number and not a constant (today: 100% of the 55 outcomes are `helpful`,
-and 0 failures have ever been measured).
-
-What it takes: the outcome of a task says what the session did with it, and
-the rescue of the director is a separate fact, not the same verdict written
-twice. The report of the rules has to be able to say "this one did not help"
-before it can say which ones do.
 
 ## The rules that go into every task
 
