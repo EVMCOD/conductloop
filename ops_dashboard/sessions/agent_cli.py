@@ -60,6 +60,27 @@ run of the task continues with the context it had: the CLI is resumed with
 
 A session cancelled by the person is a different thing: it is not confused
 with an idle CLI, and the task goes back to the queue.
+
+And a session never closes while its CLI is alive (task #164). On 12 Dec 2026
+a session was marked ``stalled`` while its CLI was inside a long turn — the
+heartbeat only beats between the iterations of the runner, so a CLI that is
+thinking looks like a session that is dead — and it was resumed: the resume
+started a SECOND CLI of the same session on the same worktree, two agents
+writing the same files. The second CLI exited first, the runner judged the
+work with a snapshot of the worktree at that instant (clean, the first CLI
+had not written yet) and closed the session with the verdict "the agent
+changed nothing". The first CLI kept working for minutes and wrote the fix
+into a session that was already closed.
+
+So the runner knows whether its CLI is alive (it holds the process and reads
+its output in a thread), and that is the truth about the session:
+
+- the verdict "the agent changed nothing" is said only when the session wrote
+  nothing at all: no file changed in the worktree AND no write in the
+  timeline of the session (the runner records a ``tool.write`` and a
+  ``tool.edit`` for every file the agent changes);
+- a session whose CLI is alive is not marked ``stalled``, it is not resumed
+  with a second CLI, and it is not closed under it.
 """
 from __future__ import annotations
 
@@ -78,6 +99,7 @@ from typing import Any
 
 from . import limits, plans, preflight, providers, worktrees
 from .runner import RunOutcome, SessionRunner
+from .store import SessionStore
 
 # How long one task may run, and how often a resumed run may be asked to go on.
 RUN_TIMEOUT_S = 45 * 60
@@ -268,6 +290,33 @@ def _claude_home(session_id: int) -> Path:
 class AgentCliRunner(SessionRunner):
     """A ``SessionRunner`` whose turns are taken by Claude Code."""
 
+    def __init__(self, store: SessionStore, session_id: int, *,
+                 provider_factory: providers.ProviderFactory = providers.resolve_for_session,
+                 cancel: threading.Event | None = None,
+                 tools_kwargs: dict[str, Any] | None = None):
+        super().__init__(store, session_id, provider_factory=provider_factory, cancel=cancel,
+                         tools_kwargs=tools_kwargs)
+        # The CLI of this session: the runner holds the process and reads its
+        # output in a thread. While that process is alive the session is
+        # working, whatever its heartbeat says (task #164).
+        self._proc: subprocess.Popen | None = None
+
+    # ── is the CLI of this session alive? ───────────────────────────────
+    def cli_alive(self) -> bool:
+        """Whether the CLI of this session is still running.
+
+        The runner holds the process and reads its output in a thread, so it
+        knows the truth about the session: a CLI that is alive is a session
+        that is working, not a session that is dead (task #164).
+        """
+        proc = self._proc
+        if proc is None:
+            return False
+        try:
+            return proc.poll() is None
+        except Exception:      # pragma: no cover - the process is the truth
+            return False
+
     def run_task(self, task: dict) -> RunOutcome:
         tid = task["id"]
         self.store.set_task_status(tid, self.session_id, "running")
@@ -340,6 +389,12 @@ class AgentCliRunner(SessionRunner):
             transient_retries = 0
             attempt = 0
             while attempt <= MAX_RESUMES:
+                if self.cli_alive():
+                    # The CLI of this session is still alive: it is working on
+                    # the task. A second CLI on the same worktree would be two
+                    # agents writing the same files (task #164).
+                    self._event("agent.cli_alive", {"attempt": attempt}, task_id=tid)
+                    break
                 cmd = list(base_cmd)
                 if agent_session:
                     cmd += ["--resume", agent_session, "-p", CONTINUE]
@@ -408,12 +463,47 @@ class AgentCliRunner(SessionRunner):
             return self._stop(task, session_status="waiting_human", task_status="blocked",
                               reason=f"worktree: {e}"[:300], iterations=turns)
         self._written = set(info.changed)
-        if not self._written and not info.ahead:
+        # The verdict "the agent changed nothing" is said only when the
+        # session wrote nothing at all: no file changed in the worktree AND
+        # no write in the timeline of the session. The runner records a
+        # ``tool.write`` and a ``tool.edit`` for every file the agent
+        # changes, and a verdict that contradicts the timeline of the session
+        # is a verdict the person cannot trust (task #164).
+        wrote = self._wrote_in_timeline(tid)
+        if not self._written and not info.ahead and not wrote:
+            if self.cli_alive():
+                # The CLI of this session is alive: it is working on the task
+                # and it may write any moment. The task is not blocked (it is
+                # in flight) and the work it leaves behind stays in the
+                # worktree (task #164).
+                return self._stop(task, session_status="waiting_human", task_status=None,
+                                  reason=("the CLI of this session is still working; the work is "
+                                          "kept and the task can be resumed"),
+                                  iterations=turns)
             return self._stop(task, session_status="waiting_human", task_status="blocked",
                               reason="the agent changed nothing", iterations=turns,
                               summary=report or "the agent changed nothing")
         return self._finish(task, SimpleNamespace(root=Path(s["worktree_path"])),
                             report or "done", turns)
+
+    # ── one run of the CLI ───────────────────────────────────────────────
+    def _wrote_in_timeline(self, task_id: int) -> bool:
+        """Whether the timeline of this session says the agent wrote a file.
+
+        The runner records a ``tool.write`` and a ``tool.edit`` for every file
+        the agent changes (``_tool_event``), and the timeline is what the
+        person reads: the verdict of the session must not contradict it
+        (task #164).
+
+        It never raises: the timeline must not be the reason a session dies.
+        """
+        for kind in ("tool.write", "tool.edit"):
+            try:
+                if self.store.has_event(self.session_id, kind, task_id=task_id):
+                    return True
+            except Exception:
+                return False
+        return False
 
     # ── one run of the CLI ───────────────────────────────────────────────
     def _changed_files(self, cwd: str) -> list[str]:
@@ -478,6 +568,9 @@ class AgentCliRunner(SessionRunner):
             return {"stopped": self._stop(task, session_status="waiting_human", task_status="blocked",
                                           reason=f"could not start Claude Code: {e}"[:300],
                                           iterations=0)}
+        # The runner holds the process of the CLI: while it is alive the
+        # session is working, whatever its heartbeat says (task #164).
+        self._proc = proc
         deadline = time.monotonic() + RUN_TIMEOUT_S
         quiet_limit = self._quiet_seconds()
         out: dict[str, Any] = {}
@@ -512,7 +605,15 @@ class AgentCliRunner(SessionRunner):
                 now = time.monotonic()
                 if now - beat >= WATCHDOG_S:
                     beat = now
-                    self.store.heartbeat(self.session_id)
+                    try:
+                        self.store.heartbeat(self.session_id)
+                    except Exception:
+                        # The heartbeat is a sign of life, not a reason to
+                        # die: a database that is busy for a moment must not
+                        # stop the watchdog (and with it the beat of the
+                        # session, which is what made a working session look
+                        # like a dead one — task #164).
+                        pass
                 if self.cancel.is_set() or now > deadline:
                     _kill(proc)
                     return
@@ -561,6 +662,9 @@ class AgentCliRunner(SessionRunner):
                     proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     pass
+            if proc.poll() is not None:
+                # The CLI is gone: the session is not waiting for it any more.
+                self._proc = None
         if self.cancel.is_set():
             # The person cancelled the session: the task goes back to the
             # queue. It is not the same thing as an idle CLI, and the two

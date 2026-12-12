@@ -615,6 +615,22 @@ def release_claims(handler):
     return 200, {"ok": True, "released": n}
 
 
+def _cli_alive(sup: Any, session_id: int) -> bool:
+    """Whether the CLI of that session is still running.
+
+    The supervisor knows it (it holds the runner, which holds the process).
+    A supervisor that does not know it is a supervisor without a CLI: it has
+    no CLI that could be alive.
+    """
+    fn = getattr(sup, "cli_alive", None)
+    if fn is None:
+        return False
+    try:
+        return bool(fn(session_id))
+    except Exception:
+        return False
+
+
 def _close_one(st: SessionStore, s: dict, *, event: dict | None = None) -> dict:
     """Close one session: stop it, give its task back, close it, prune its
     worktree. The answer says what happened to the worktree.
@@ -623,6 +639,14 @@ def _close_one(st: SessionStore, s: dict, *, event: dict | None = None) -> dict:
     both leave the same things behind (and clean the same worktrees).
     """
     sup = supervisor()
+    if _cli_alive(sup, s["id"]):
+        # The CLI of this session is alive: it is working on its task. A
+        # session must not close while its CLI is alive — the work it leaves
+        # behind would be lost, and the verdict of the session would be said
+        # before the agent finished (task #164). The person stops the session
+        # first, and the close goes through.
+        raise ApiError(409, "cli_alive",
+                       "the CLI of this session is still running; stop the session first")
     if not sup.stop(s["id"]):
         raise ApiError(409, "invalid_state", "session did not stop in time; retry")
     t = st.in_flight_task(s["id"])

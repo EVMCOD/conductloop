@@ -85,6 +85,7 @@
       err_budget_exhausted: 'Budget exhausted: raise the budget to resume.',
       err_iteration_limit: 'Iteration limit reached: raise max iterations to resume.',
       err_confirm_required: 'This session stalled: confirm explicitly to resume it.',
+      err_cli_alive: 'The CLI of this session is still running: wait for it to finish.',
       err_worktree: 'Worktree error: {0}', err_not_a_repo: 'Not a git repository root: {0}',
       err_auth: 'Authentication required.', err_generic: 'Error: {0}',
       st_created: 'created', st_provisioning: 'provisioning', st_idle: 'idle', st_running: 'running',
@@ -164,6 +165,7 @@
       err_budget_exhausted: 'Presupuesto agotado: súbelo para reanudar.',
       err_iteration_limit: 'Límite de iteraciones alcanzado: súbelo para reanudar.',
       err_confirm_required: 'Esta sesión se atascó: confirma explícitamente para reanudarla.',
+      err_cli_alive: 'El CLI de esta sesión sigue en marcha: espera a que termine.',
       err_worktree: 'Error del worktree: {0}', err_not_a_repo: 'No es la raíz de un repositorio git: {0}',
       err_auth: 'Hace falta iniciar sesión.', err_generic: 'Error: {0}',
       st_created: 'creada', st_provisioning: 'preparando', st_idle: 'inactiva', st_running: 'en marcha',
@@ -321,6 +323,7 @@
       case 'budget_exhausted': return t('err_budget_exhausted');
       case 'iteration_limit': return t('err_iteration_limit');
       case 'confirm_required': return t('err_confirm_required');
+      case 'cli_alive': return t('err_cli_alive');
       case 'worktree_error': return t('err_worktree', msg);
       case 'not_a_repo': return t('err_not_a_repo', msg);
     }

@@ -184,6 +184,51 @@ continues with the context it had: the CLI is resumed with `--resume`.
 A session the person cancelled is a different thing, and the two answers are
 never confused: the task goes back to the queue.
 
+## A session never closes while its CLI is alive
+
+A code session is working while its CLI is alive. The heartbeat of the session
+only beats between the iterations of the runner, so a CLI that is inside a long
+turn (a test suite, a long file) looks like a session that is dead. On 12 Dec
+2026 (session 164, task #163) the watchdog of the supervisor marked that
+session `stalled` while its CLI was alive and working, the resume started a
+SECOND CLI of the same session on the same worktree, the second CLI exited
+first, judged the work (clean: the first CLI had not written yet) and closed
+the session with the verdict "the agent changed nothing" and the task
+`blocked` — while the first CLI kept working for minutes and wrote the fix
+(80 lines) and its test into a session that was already closed. Nobody
+committed that work.
+
+**The number it moves:** 0 coding tasks that end with the verdict "the agent
+changed nothing" while the timeline of their session says the agent wrote a
+file (today: 1 of the last 2 Claude Code sessions — session 164 of 12 Dec
+2026).
+
+So the runner of the Claude Code path says whether its CLI is alive, and the
+supervisor and the routes of the sessions ask it.
+
+| Where | What |
+|---|---|
+| `SessionRunner.cli_alive` (`ops_dashboard/sessions/runner.py`) | whether the CLI of the session is running; the built-in runner has none |
+| `AgentCliRunner.cli_alive` (`ops_dashboard/sessions/agent_cli.py`) | the truth: the runner holds the process of the CLI |
+| `Supervisor.cli_alive` (`ops_dashboard/sessions/supervisor.py`) | what the supervisor asks before it stalls a session, resumes it or starts it |
+| the event `agent.cli_alive` | a second CLI was not started on a worktree that had one |
+
+The rules that follow from it:
+
+- a session whose CLI is alive is **not** marked `stalled`: the heartbeat is
+  not the truth about the session, the CLI is;
+- a session whose CLI is alive is **not** resumed with a second CLI: the
+  session waits for the one it has (`409 cli_alive`);
+- a session whose CLI is alive is **not** closed under it (`409 cli_alive`):
+  the person stops it first;
+- the verdict "the agent changed nothing" is said only when the session wrote
+  nothing at all: no file changed in the worktree **and** no write in the
+  timeline of the session. A verdict that contradicts the timeline is a
+  verdict nobody can trust;
+- the work a live CLI leaves behind is kept: the task goes to `needs_review`
+  (the work is there, it has to be reviewed and committed), never to
+  `blocked`.
+
 ## What the director does
 
 - **Decides the objective of the queue, one objective at a time.** A queue with

@@ -14,7 +14,10 @@ D4/D8).
   and reservations, so a human decides. They are NEVER relaunched
   automatically.
 * ``check_heartbeats()`` — a running session whose heartbeat is older than
-  ``stale_after_s`` is marked ``stalled`` (and asked to cancel).
+  ``stale_after_s`` is marked ``stalled`` (and asked to cancel). A session
+  whose CLI is alive is not stalled: the heartbeat only beats between the
+  iterations of the runner, and a CLI that is thinking looks like a session
+  that is dead (task #164).
 
 No API/UI here; the process that hosts the dashboard owns one Supervisor.
 """
@@ -71,11 +74,54 @@ class Supervisor:
         self._clock = clock
         self._lock = threading.Lock()
         self._handles: dict[int, _Handle] = {}
+        # The runners of every session that has one, by session: the runner
+        # holds the process of the CLI of its session and it is the one that
+        # knows whether that CLI is alive (task #164). A runner whose thread
+        # died with its CLI still alive stays here: that CLI is still writing
+        # in the worktree of the session.
+        self._runners: dict[int, list[tuple[threading.Thread, Any]]] = {}
 
     # ── lifecycle ───────────────────────────────────────────────────────
     def running(self) -> list[int]:
         with self._lock:
             return [sid for sid, h in self._handles.items() if h.thread.is_alive()]
+
+    def cli_alive(self, session_id: int) -> bool:
+        """Whether the CLI of this session is still running.
+
+        The runner of the session holds the process of its CLI and reads its
+        output in a thread: it is the truth about the session. A session whose
+        CLI is alive is a session that is working, whatever its heartbeat says
+        (task #164).
+
+        Every runner of the session is asked, not only the last one: a session
+        that was resumed while its previous CLI was still running has two, and
+        the one that is alive is the one that matters.
+
+        It never raises: a session must not die because the runner did not
+        answer.
+        """
+        with self._lock:
+            entries = list(self._runners.get(int(session_id)) or [])
+        alive = False
+        for thread, runner in entries:
+            try:
+                running = bool(runner.cli_alive())
+            except Exception:
+                log.debug("could not ask the runner of session %s whether its CLI is alive",
+                          session_id, exc_info=True)
+                running = False
+            if running:
+                alive = True
+            elif not thread.is_alive():
+                # The thread is gone and its CLI with it: the runner is
+                # forgotten. A runner whose thread died with its CLI still
+                # alive stays: the CLI is still writing in the worktree.
+                with self._lock:
+                    kept = self._runners.get(int(session_id)) or []
+                    if (thread, runner) in kept:
+                        kept.remove((thread, runner))
+        return alive
 
     def start(self, session_id: int, *, stop_when_idle: bool = False) -> None:
         s = self.store.get_session(session_id)
@@ -87,6 +133,11 @@ class Supervisor:
             raise SupervisorError("session has no worktree")  # browser sessions (PR 8) have none
         if s["worktree_path"]:
             platform_caps.require_code_sessions()  # Windows: no sandbox, no code sessions
+        if self.cli_alive(session_id):
+            # The CLI of this session is still running: a second one on the
+            # same worktree would be two agents writing the same files
+            # (task #164).
+            raise SupervisorError("the CLI of this session is still running")
         with self._lock:
             alive = [sid for sid, h in self._handles.items() if h.thread.is_alive()]
             if session_id in alive:
@@ -114,6 +165,13 @@ class Supervisor:
         if s["status"] == "stalled" and not confirm_stalled:
             raise ResumeBlocked("confirm_required",
                                 "stalled sessions only resume with an explicit confirmation")
+        if self.cli_alive(session_id):
+            # The CLI of this session is alive: it is working on its task, and
+            # a second CLI on the same worktree would be two agents writing
+            # the same files (task #164). The session waits for the one it
+            # has.
+            raise ResumeBlocked("cli_alive",
+                                "the CLI of this session is still running; wait for it to finish")
         if not providers.flat_rate(s["provider"]) \
                 and self.store.model_price(s["provider"], s["model"]) is None:
             raise ResumeBlocked("price_missing", "set a price for this model first")
@@ -161,6 +219,11 @@ class Supervisor:
             self.store, session_id, provider_factory=self.provider_factory,
             cancel=cancel, tools_kwargs=self.tools_kwargs)
         h = self._handles[session_id]
+        # The supervisor asks the runner whether its CLI is alive: the runner
+        # holds the process (task #164). The runner stays registered while
+        # its thread lives, and it is forgotten when it does not.
+        with self._lock:
+            self._runners.setdefault(session_id, []).append((threading.current_thread(), runner))
         try:
             while not cancel.is_set():
                 self.store.heartbeat(session_id)
@@ -187,6 +250,22 @@ class Supervisor:
             log.exception("session %s crashed", session_id)
             self.store.set_session_status(session_id, "failed", last_error=f"supervisor: {e!s}"[:300])
             self.store.record_event(session_id, "session.crashed", {"error": type(e).__name__})
+        finally:
+            # The runner is forgotten when its CLI is gone. A runner whose
+            # thread ended with its CLI still alive stays registered: that
+            # CLI is still writing in the worktree of the session, and a
+            # second CLI on the same worktree would be two agents writing
+            # the same files (task #164).
+            try:
+                still_alive = bool(runner.cli_alive())
+            except Exception:
+                still_alive = False
+            if not still_alive:
+                with self._lock:
+                    runners = self._runners.get(session_id) or []
+                    entry = (threading.current_thread(), runner)
+                    if entry in runners:
+                        runners.remove(entry)
 
     # ── recovery / health ───────────────────────────────────────────────
     def recover(self) -> list[int]:
@@ -208,6 +287,12 @@ class Supervisor:
         for s in self.store.list_sessions(active_only=True):
             hb = s["heartbeat_at"] or s["updated_at"]
             if s["status"] in LIVE_STATUSES and now - int(hb or 0) > self.stale_after_s:
+                if self.cli_alive(s["id"]):
+                    # The CLI of this session is alive: it is working, not
+                    # dead. The heartbeat only beats between the iterations of
+                    # the runner, so a CLI that is thinking looks like a
+                    # session that is dead (task #164).
+                    continue
                 with self._lock:
                     h = self._handles.get(s["id"])
                 if h is not None:
