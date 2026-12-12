@@ -38,14 +38,20 @@ def _fake_cli(tmp_path, body: str):
     there the launcher is a .cmd that calls the interpreter. Without it
     the process dies at once on Windows and the test reads a crash where
     it meant to read a timeout.
+
+    The launcher lives in a folder of its own: the runner keeps the
+    configuration of the CLI in a "claude" directory next to the task,
+    and a file with that name would be in the way.
     """
-    script = tmp_path / "claude_script.py"
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    script = bindir / "claude_script.py"
     script.write_text(body.replace("#!PYTHON", ""), encoding="utf-8")
     if os.name == "nt":
-        launcher = tmp_path / "claude.cmd"
+        launcher = bindir / "claude.cmd"
         launcher.write_text(f'@echo off\r\n"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
         return launcher
-    launcher = tmp_path / "claude"
+    launcher = bindir / "claude"
     launcher.write_text("#!" + sys.executable + "\n" + body.replace("#!PYTHON", ""), encoding="utf-8")
     launcher.chmod(0o755)
     return launcher
