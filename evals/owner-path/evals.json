@@ -3,7 +3,8 @@
   "conductloop": {
     "suite": "owner-path",
     "target": "owner.path",
-    "embedder": "stub"
+    "embedder": "stub",
+    "platforms": ["darwin", "linux"]
   },
   "evals": [
     {

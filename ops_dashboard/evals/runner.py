@@ -21,6 +21,7 @@ import math
 import os
 import re
 import shutil
+import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterator
@@ -127,6 +128,7 @@ class Suite:
     vault: Path | None
     embedder: str
     cases: list[Case]
+    platforms: tuple[str, ...] = ()
 
 
 _KEY_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{0,63}$")
@@ -179,7 +181,37 @@ def load_suite(path: Path) -> Suite:
         ))
     if not cases:
         raise SuiteError(f"{path}: suite has no cases")
-    return Suite(name=name, dir=path.parent, target=target, vault=vault, embedder=embedder, cases=cases)
+    platforms = tuple(str(p).strip().lower() for p in (cl.get("platforms") or []) if str(p).strip())
+    return Suite(name=name, dir=path.parent, target=target, vault=vault, embedder=embedder,
+                 cases=cases, platforms=platforms)
+
+
+def current_platform() -> str:
+    """The platform the evals run on (``darwin``, ``linux``, ``win32``)."""
+    return sys.platform.lower()
+
+
+def suite_runs_here(suite: Suite) -> bool:
+    """Whether this suite can run on this platform.
+
+    A suite that needs something the platform does not have (the code
+    sessions of the owner, for instance: Windows does not run them yet)
+    says so in its own file, in ``platforms``. The suite does not run here,
+    and the report says why, instead of failing a case that could never
+    pass.
+    """
+    if not suite.platforms:
+        return True
+    plat = current_platform()
+    return plat in suite.platforms or (plat == "darwin" and "macos" in suite.platforms)
+
+
+def skipped_reason(suite: Suite) -> str:
+    """Why this suite does not run here, in a sentence."""
+    plat = current_platform()
+    where = "macOS" if plat == "darwin" else ("Windows" if plat.startswith("win") else plat)
+    return (f"not on {where}: the suite runs on "
+            f"{', '.join(suite.platforms)} and this platform does not have what it needs")
 
 
 def discover(evals_dir: Path, only: list[str] | None = None) -> list[Suite]:
@@ -496,14 +528,19 @@ def run(suites: list[Suite], *, block_network: bool = True,
     cm: contextlib.AbstractContextManager[Any] = (
         _netguard.blocked() if block_network else contextlib.nullcontext(None))
     case_results: list[CaseResult] = []
+    # A suite that cannot run on this platform is not run, and the report
+    # says why (a case that could never pass is not a measurement).
+    here = [s for s in suites if suite_runs_here(s)]
+    skipped = {s.name: skipped_reason(s) for s in suites if not suite_runs_here(s)}
     with cm as guard:
-        for s in suites:
+        for s in here:
             for c in s.cases:
                 case_results.append(run_case(s, c, guard=guard, provider_factory=provider_factory))
-    by_suite = {s.name: _score([r for r in case_results if r.suite == s.name]) for s in suites}
+    by_suite = {s.name: _score([r for r in case_results if r.suite == s.name]) for s in here}
     return {
         "version": REPORT_VERSION, "mode": "offline",
         "overall": _score(case_results), "suites": by_suite,
+        "skipped_suites": skipped,
         "cases": [r.as_dict() for r in case_results],
     }
 
@@ -539,9 +576,15 @@ def compare(report: dict[str, Any], baseline: dict[str, Any] | None,
                             f"(-{ref - now:.2f} > {max_drop:g} points)")
 
     drop("overall", float(report["overall"]["score"]), float(baseline["overall"]["score"]))
+    skipped = report.get("skipped_suites") or {}
     for name, ref in (baseline.get("suites") or {}).items():
         cur = report["suites"].get(name)
         if cur is None:
+            if name in skipped:
+                # The suite does not run on this platform: it is not a
+                # regression, it is a platform.
+                notes.append(f"suite not run on this platform: {name} ({skipped[name]})")
+                continue
             problems.append(f"suite in baseline but not run: {name}")
             continue
         drop(f"suite {name}", float(cur["score"]), float(ref["score"]))

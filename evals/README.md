@@ -184,6 +184,12 @@ determinista, sin red y sin claves, como las demás.
   repositorio bare local, y `pushInsteadOf` reescribe *dónde* se empuja, no la
   URL que lee quien usa el producto: la comparación es la de GitHub y el push
   es local.
+- **Dónde corre:** en macOS y Linux. La primera línea de la suite es el chat
+  abriendo una sesión de código, y Windows todavía no las ejecuta
+  (`platform_unsupported`). La suite lo dice en su propio fichero
+  (`"platforms": ["darwin", "linux"]`), el runner la salta allí **con el
+  motivo** (`skipped_suites` en el informe) en vez de fallar un caso que no
+  podría pasar nunca, y la comparación con el baseline lo tiene en cuenta.
 - **Qué no se cubre aquí:** el modelo real (los guiones son escritos a mano), el
   sandbox de `run` y el conflicto de dos sesiones por el mismo fichero: tienen
   sus propios tests de cargo.

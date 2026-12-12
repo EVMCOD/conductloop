@@ -74,14 +74,58 @@ def test_repo_suites_match_committed_baseline():
     baseline = json.loads((REPO_EVALS / "baseline.json").read_text(encoding="utf-8"))
     ok, problems, _ = runner.compare(report, baseline)
     assert ok, problems
-    # Deterministic: the same cases pass as when the baseline was written.
+    # Deterministic: the same cases pass as when the baseline was written. A
+    # suite that does not run on this platform is not compared (it says so in
+    # the report), but the suite that does run is compared case by case.
+    skipped = report.get("skipped_suites") or {}
     got = {f"{c['suite']}/{c['key']}": c["passed"] for c in report["cases"]}
-    assert got == baseline["cases"]
+    expected = {k: v for k, v in baseline["cases"].items()
+                if k.split("/", 1)[0] not in skipped}
+    assert got == expected
     assert report["overall"]["score"] == baseline["overall"]["score"]
     # every non-passing repo case is a documented known gap, never a required case
     for c in report["cases"]:
         if not c["passed"]:
             assert c["known_gap"] and not c["required"], c
+
+
+def test_a_suite_that_cannot_run_on_this_platform_is_skipped_and_says_why(monkeypatch):
+    """A suite that the platform does not have does not fail a case.
+
+    The suite `owner-path` walks the path of the owner, and the first link
+    of that path is the chat opening a code session: Windows does not run
+    them yet. The suite says in its own file where it runs, and here it is
+    skipped with the reason, instead of failing a case that could never
+    pass.
+    """
+    monkeypatch.setattr(runner, "current_platform", lambda: "win32")
+    suites = runner.discover(REPO_EVALS)
+    owner = [s for s in suites if s.name == "owner-path"]
+    assert owner and owner[0].platforms, "the suite does not say where it runs"
+    report = runner.run([owner[0]])
+    assert report["cases"] == []
+    assert "owner-path" in report["skipped_suites"]
+    assert "Windows" in report["skipped_suites"]["owner-path"]
+    # The suites that run everywhere still run.
+    others = [s for s in suites if not s.platforms]
+    assert others, "no suite runs everywhere"
+
+
+def test_the_baseline_comparison_knows_a_suite_that_did_not_run_here():
+    """A suite that the platform does not have is not a regression."""
+    baseline = {"overall": {"score": 100.0},
+                "suites": {"owner-path": {"score": 100.0}},
+                "cases": {"owner-path/chat-task-carries-the-number": True}}
+    report = {"overall": {"score": 100.0}, "suites": {},
+              "skipped_suites": {"owner-path": "not on Windows: the suite runs on darwin, linux"},
+              "cases": []}
+    ok, problems, notes = runner.compare(report, baseline)
+    assert ok, problems
+    assert any("not run on this platform" in n for n in notes), notes
+    # A suite that is missing without a reason is still a problem.
+    report["skipped_suites"] = {}
+    ok, problems, _ = runner.compare(report, baseline)
+    assert not ok and any("not run" in p for p in problems), problems
 
 
 def test_repo_suites_follow_agentskills_evals_shape():
