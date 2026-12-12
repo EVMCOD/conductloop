@@ -305,6 +305,25 @@ def test_a_run_that_changes_nothing_is_blocked(api, claude):  # noqa: F811
     assert "the agent changed nothing" in (session["last_error"] or "")
 
 
+def test_the_run_that_changes_nothing_says_what_it_measured(api, claude):  # noqa: F811
+    """The verdict of a run that changed nothing says what was measured (task
+    #168): the three measurements travel in the timeline of the session, and
+    the reason of the session names them."""
+    claude.mode("nothing")
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _task(api, tid)["status"] == "blocked")
+    payload = _event(api, sid, "run.measured")["payload"]
+    m = payload if isinstance(payload, dict) else json.loads(payload)
+    assert m["advanced"] is False
+    assert m["commits"] == 0 and m["changed"] == []
+    assert m["integrates"] is True
+    assert m["evals"] is None                    # this repository has no evals
+    session = api["call"]("GET", f"/api/sessions/{sid}")[1]["session"]
+    assert "the run did not advance the branch" in (session["last_error"] or "")
+    assert "the dry-merge is clean" in (session["last_error"] or "")
+
+
 def test_without_claude_or_with_another_provider_the_built_in_runner_works(claude, monkeypatch, tmp_path):
     s = {"provider": "minimax", "worktree_path": str(tmp_path), "browser_mode": "off"}
     assert agent_cli.should_use(s)
