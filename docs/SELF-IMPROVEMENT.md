@@ -64,8 +64,27 @@ The tasks of the batch, each with the number it moves:
 
 | Task | The number it moves |
 |---|---|
-| The number of a task travels to the deliverable (the URL of the comparison, the branch, the local apply) | 100% of the branches of a task that declares a number carry it (today: 0) |
+| The number of a task travels to the deliverable (the URL of the comparison, the branch, the local apply) | 100% of the branches of a task that declares a number carry it (today: they do — the session writes the trace of the task with its work) |
 | An evals suite of the path the owner walks (chat, task, session, branch, pull request) | the path of the owner is measured by the gate (today: it is — the suite `owner-path`, 5 cases, one per link) |
+
+The batch is closed. What it moved, measured:
+
+- the number a task declares reaches its deliverable: the comparison URL the
+  product hands to the owner carries the title and the body of the pull
+  request, the branch carries `.conductloop/task-<id>.md`, and `apply-local`
+  leaves that file in the repository of the owner. The seven coding tasks of
+  the loop that declare a number get back exactly the number they declare
+  (today: 7 of 7 — before this batch, 1 of 7).
+- the path of the owner is measured by the gate: the suite `owner-path` has
+  one case per link (the chat, the task, the session, the branch, the pull
+  request), and the whole run goes from 55/55 to 60/60.
+- three defects of the loop itself, found by the loop: a session no longer
+  closes while its CLI is alive (and its verdict never contradicts its own
+  timeline), the agent of a session can create a file again (`--tools`
+  decides the set of tools and `--allowedTools` the permissions, and the
+  product was passing only the second one), and the report of the rules can
+  say "this one did not help" (the verdict of the session and the rescue of
+  the owner are two different facts).
 
 The batch before this one was *the Windows build of the product passes its
 own CI*: the job had been red for three weeks with 44 failures nobody read,
@@ -84,6 +103,27 @@ instead of blocking on the environment*, which landed the suite of evals that
 measures the coding path (the gate now measures coding: 60/60), the preflight
 that checks the environment before the first turn, the rule that a task says
 which number it moves, and the detection of a CLI that says nothing.
+
+## The next objective
+
+**The measurement of the loop has to be able to say no.**
+
+Every verdict the loop has written down is `helpful`: 55 of 55. Not one
+failure has ever been measured, and the reason is not that nothing failed:
+three of the eleven tasks of the batch failed in their session (a session
+closed with the false verdict "the agent changed nothing", an agent that could
+not write a file) and the director committed their work by hand. The verdict
+of the owner turned those tasks into `done`, and the loop counted the rules
+that went into them as rules that work.
+
+**The number of this batch:** the share of the injected rules that helped is
+a number and not a constant (today: 100% of the 55 outcomes are `helpful`,
+and 0 failures have ever been measured).
+
+What it takes: the outcome of a task says what the session did with it, and
+the rescue of the director is a separate fact, not the same verdict written
+twice. The report of the rules has to be able to say "this one did not help"
+before it can say which ones do.
 
 ## The rules that go into every task
 

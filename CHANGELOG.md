@@ -2,14 +2,27 @@
 
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
-## 1.2.40 — 2026-12-12 — The number of the task reaches the deliverable
+## 1.2.41 — 2026-12-12 — The number of a task reaches its deliverable, and it is the right number
 
-### The pull request says what the task was for
+### The pull request says what the task moved
 
 - **The comparison URL carries the title and the body of the pull request.** The page the product hands to the owner when a session is published now carries them in its query string, so GitHub pre-fills the form: the owner only has to click. Before this, the pull request said nothing about what the task moved.
 - **The branch of the session carries the number and the summary of the task.** The session leaves a file in its own branch (`.conductloop/task-<id>.md`), so a pull request opened by hand — or by another tool — shows what the task was for too, and the number is in the diff that the owner reads.
 - **The merge into the local repository leaves that file there.** `apply-local` integrates the branch into the repository of the owner, and the trace of the task goes with it: the repository says what the task moved, and not only the database does.
 - **A task that names no number writes nothing that pretends to be one.** No file is written and no number is invented; the answer there is the question the session already asks ("which number of the product does this task move?").
+
+### The number of a task is the number the task declares
+
+- **The number that is already decided is not decided again.** The field `metric` of a task is the explicit channel — what the person answered, what the runner wrote — and it is returned as it is, instead of being read again with a heuristic that can pick a different piece of the text.
+- **A piece that names the metric but carries no measurement is not a number.** "Those routes answer 409 platform_unsupported" is not a number of the product, and it never comes back as one.
+- **The vocabulary knows the numbers the product keeps.** The share of the branches, of the tasks, of the sessions or of the pull requests; the count of the routes; the failures of a job of the CI; the minutes a session spends idle. Measured on the seven coding tasks of the loop that declare a number: 7 of 7 get back exactly the number they declare (today: 1 of 7).
+- **The label that introduces the number does not travel with it.** "METRIC:" is a marker, not part of the number.
+
+### A session does not close while its CLI is alive
+
+- **A session whose CLI is alive is not marked stalled, and it is not resumed with a second CLI.** The heartbeat of a session only beats between the iterations of the runner, so a CLI inside a long turn looked like a session that is dead. On 12 Dec 2026 that started a second agent on the same worktree, and the session closed with the verdict "the agent changed nothing" while the first agent was still writing the fix. The runner holds the process of its CLI, so it knows the truth about the session.
+- **The verdict never contradicts the timeline of the session.** "The agent changed nothing" is said only when no file changed in the worktree and the timeline of the session records no write at all.
+- **The work a live CLI leaves behind is kept.** The task goes to `needs_review` — the work is there, it has to be reviewed and committed — and never to `blocked`.
 
 ## 1.2.39 — 2026-12-11 — The Windows build passes its own CI
 
