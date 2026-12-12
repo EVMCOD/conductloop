@@ -113,6 +113,7 @@
     "err_budget_exhausted": "Budget exhausted: raise the budget to resume.",
     "err_iteration_limit": "Iteration limit reached: raise max iterations to resume.",
     "err_confirm_required": "This session stalled: confirm explicitly to resume it.",
+    "err_cli_alive": "The CLI of this session is still running: wait for it to finish.",
     "err_worktree": "Worktree error: {0}",
     "err_not_a_repo": "Not a git repository root: {0}",
     "err_auth": "Authentication required.",

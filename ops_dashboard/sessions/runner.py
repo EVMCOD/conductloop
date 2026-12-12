@@ -532,6 +532,22 @@ class SessionRunner:
             raise RuntimeError("session vanished")
         return s
 
+    def cli_alive(self) -> bool:
+        """Whether the CLI of this session is still running.
+
+        The built-in runner has no CLI: it talks to the provider itself, and
+        it is alive while its thread is. The Claude Code path overrides this
+        (agent_cli): there the CLI is a subprocess that the runner holds and
+        reads, and a session whose CLI is alive is a session that is
+        working, whatever its heartbeat says (task #164).
+
+        The supervisor asks this before it marks a session stalled, before it
+        resumes one and before it closes one: a session with a live CLI is
+        never a dead session, and it never gets a second CLI on the same
+        worktree.
+        """
+        return False
+
     def _event(self, kind: str, payload: Any = None, *, task_id: int | None = None,
                **kw: Any) -> dict:
         return self.store.record_event(self.session_id, kind, payload, task_id=task_id, **kw)

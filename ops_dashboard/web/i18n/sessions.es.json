@@ -113,6 +113,7 @@
     "err_budget_exhausted": "Presupuesto agotado: súbelo para reanudar.",
     "err_iteration_limit": "Límite de iteraciones alcanzado: súbelo para reanudar.",
     "err_confirm_required": "Esta sesión se atascó: confirma explícitamente para reanudarla.",
+    "err_cli_alive": "El CLI de esta sesión sigue en marcha: espera a que termine.",
     "err_worktree": "Error del worktree: {0}",
     "err_not_a_repo": "No es la raíz de un repositorio git: {0}",
     "err_auth": "Hace falta iniciar sesión.",

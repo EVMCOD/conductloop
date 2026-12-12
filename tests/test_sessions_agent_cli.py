@@ -17,6 +17,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -53,6 +54,14 @@ if mode == "announce" and not resumed:
     emit({"type": "result", "subtype": "success", "result": "Now let me write the test first.",
           "num_turns": 1, "session_id": "agent-1"})
     sys.exit(0)
+if mode == "nothing":
+    # It changes nothing at all: it does not write a file and it does not
+    # say that it wrote one. The verdict of the session can say so (task
+    # #164): a verdict that contradicts the timeline of the session is a
+    # verdict nobody can trust.
+    emit({"type": "result", "subtype": "success", "num_turns": 1, "session_id": "agent-1",
+          "result": "Informe: no cambié nada; no hay nada que revisar."})
+    sys.exit(0)
 if mode == "silent" and not resumed:
     # It says nothing at all: the session has to stop it (task #161).
     time.sleep(600)
@@ -73,7 +82,10 @@ if mode == "background":
     # wait for it, and the report of the agent must not be lost.
     import subprocess
     subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"])
-if mode != "nothing":
+if mode != "saidwrite":
+    # The "saidwrite" mode says it wrote a file and the file is not there:
+    # the verdict of the session must not contradict the timeline of the
+    # session (task #164).
     with open("notes.txt", "w") as f:
         f.write("hello from the agent\n")
 emit({"type": "assistant", "message": {"usage": {"input_tokens": 100, "output_tokens": 20},
@@ -181,11 +193,22 @@ def test_a_run_that_only_announces_is_resumed(api, claude):  # noqa: F811
 
 
 def test_a_run_that_changes_nothing_is_blocked(api, claude):  # noqa: F811
+    """The verdict "the agent changed nothing" is said when the session wrote
+    nothing at all: no file changed in the worktree AND no write in the
+    timeline of the session (task #164).
+
+    The CLI of this run exits without writing anything, and it does not even
+    say that it wrote something: the timeline of the session and the verdict
+    of the session say the same thing.
+    """
     claude.mode("nothing")
     sid, tid = _session(api)
     api["call"]("POST", f"/api/sessions/{sid}/start")
     _until(lambda: _task(api, tid)["status"] == "blocked")
     assert "Informe" in _task(api, tid)["result_summary"]
+    assert "tool.write" not in _kinds(api, sid)
+    session = api["call"]("GET", f"/api/sessions/{sid}")[1]["session"]
+    assert "the agent changed nothing" in (session["last_error"] or "")
 
 
 def test_without_claude_or_with_another_provider_the_built_in_runner_works(claude, monkeypatch, tmp_path):
@@ -357,3 +380,59 @@ def test_the_quiet_time_is_a_setting_with_a_sane_default_and_a_minimum(claude, m
     assert agent_cli._quiet_s() == limits.MIN_QUIET_S
     monkeypatch.setenv(limits.QUIET_ENV, "2400")
     assert agent_cli._quiet_s() == 2400
+
+
+# ── a session never closes while its CLI is alive (task #164) ─────────────
+
+def test_a_cli_that_is_alive_is_not_stalled_and_gets_no_second_cli(api, claude, monkeypatch):  # noqa: F811
+    """A session whose CLI is alive is working, whatever the heartbeat says.
+
+    On 12 Dec 2026 (session 164) the watchdog of the supervisor marked the
+    session ``stalled`` while its CLI was inside a long turn — the heartbeat
+    only beats between the iterations of the runner — and the resume started a
+    SECOND CLI of the same session on the same worktree. The second CLI
+    exited first, judged the work (clean, the first CLI had not written yet)
+    and closed the session with the verdict "the agent changed nothing",
+    while the first CLI kept writing the fix into a closed session.
+    """
+    claude.mode("silent")                     # it is alive and quiet
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: claude.runs())             # the CLI of the session is running
+    sup = routes_sessions.supervisor()
+    assert sup.cli_alive(sid) is True         # the runner knows it is alive
+    # The heartbeat of the session is stale (the clock of the supervisor runs
+    # an hour ahead): the session is working all the same.
+    monkeypatch.setattr(sup, "_clock", lambda: time.time() + 3600)
+    assert sup.check_heartbeats() == []
+    session = api["call"]("GET", f"/api/sessions/{sid}")[1]["session"]
+    assert session["status"] == "running" and not session["last_error"]
+    # The watchdog of the incident marked the session stalled without knowing
+    # that its CLI was alive: the resume must not start a second CLI on the
+    # same worktree.
+    routes_sessions._store().set_session_status(sid, "stalled")
+    st, r = api["call"]("POST", f"/api/sessions/{sid}/resume", {"confirm_stalled": True})
+    assert st == 409 and r["error"] == "cli_alive", r
+    assert len(claude.runs()) == 1             # no second CLI on the same worktree
+    # And the session is not closed under it either.
+    st, r = api["call"]("POST", f"/api/sessions/{sid}/close")
+    assert st == 409 and r["error"] == "cli_alive", r
+    assert len(claude.runs()) == 1
+
+
+def test_the_verdict_never_contradicts_the_timeline_of_the_session(api, claude):  # noqa: F811
+    """The timeline of the session says the agent wrote a file.
+
+    The verdict "the agent changed nothing" must never be said then: it
+    contradicts the timeline of the session, and the person reads the two
+    together (task #164).
+    """
+    claude.mode("saidwrite")                  # it says it wrote, and it did not
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _task(api, tid)["status"] in ("needs_review", "blocked"))
+    task = _task(api, tid)
+    assert "tool.write" in _kinds(api, sid)   # the timeline says it wrote
+    assert task["status"] == "needs_review"   # the work is there to be reviewed
+    session = api["call"]("GET", f"/api/sessions/{sid}")[1]["session"]
+    assert "the agent changed nothing" not in (session["last_error"] or "")
