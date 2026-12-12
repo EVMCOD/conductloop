@@ -135,11 +135,13 @@
       r_outdated: 'desactualizada', r_style: 'estilo', r_unsafe: 'insegura', r_other: 'otro',
       k_provider_error: 'proveedor', k_timeout: 'tiempo agotado', k_broken_citation: 'cita rota',
       k_tool_error: 'herramienta', k_budget: 'presupuesto', k_eval_regression: 'regresión de eval',
-      impact_hint: 'Impacto: de las tareas que llevaron cada regla, cuántas salieron bien. Con menos de 20 tareas es una tendencia, no una estadística.',
+      impact_hint: 'Impacto: de las tareas que llevaron cada regla, cuántas salieron bien. Una tarea que alguien tuvo que rescatar no cuenta como un éxito de la regla. Con menos de 20 tareas es una tendencia, no una estadística.',
       impact_summary: 'Impacto de las reglas: {0} tareas · {1} ayudaron · {2} neutrales ({3} %)',
+      impact_summary_rescued: 'Impacto de las reglas: {0} tareas · {1} ayudaron · {2} neutrales · {3} rescatadas ({4} %)',
       impact_none: 'Todavía ninguna tarea ha llevado una regla: no hay impacto que medir.',
       impact_badge: '{0} ayudaron · {1} neutrales · {2} tareas',
-      impact_rate: '{0} % de las tareas salieron bien',
+      impact_badge_rescued: '{0} ayudaron · {1} neutrales · {2} rescatadas · {3} tareas',
+      impact_rate: '{0} % de las tareas salieron bien sin rescate',
       impact_low: 'poca señal todavía'
     },
     en: {
@@ -265,11 +267,13 @@
       r_outdated: 'outdated', r_style: 'style', r_unsafe: 'unsafe', r_other: 'other',
       k_provider_error: 'provider', k_timeout: 'timeout', k_broken_citation: 'broken citation',
       k_tool_error: 'tool', k_budget: 'budget', k_eval_regression: 'eval regression',
-      impact_hint: 'Impact: of the tasks that carried each rule, how many went through. Under 20 tasks it is a trend, not statistics.',
+      impact_hint: 'Impact: of the tasks that carried each rule, how many went through. A task that somebody had to rescue is not a success of the rule. Under 20 tasks it is a trend, not statistics.',
       impact_summary: 'Impact of the rules: {0} tasks · {1} helped · {2} neutral ({3} %)',
+      impact_summary_rescued: 'Impact of the rules: {0} tasks · {1} helped · {2} neutral · {3} rescued ({4} %)',
       impact_none: 'No task has carried a rule yet: there is no impact to measure.',
       impact_badge: '{0} helped · {1} neutral · {2} tasks',
-      impact_rate: '{0} % of the tasks went through',
+      impact_badge_rescued: '{0} helped · {1} neutral · {2} rescued · {3} tasks',
+      impact_rate: '{0} % of the tasks went through without a rescue',
       impact_low: 'too little signal yet'
     }
   };
@@ -568,7 +572,14 @@
     var box = $('impact-summary');
     if (!box) return;
     if (!d || !d.total) { box.textContent = t('impact_none'); return; }
-    box.textContent = t('impact_summary', d.total, d.helpful, d.neutral, num(d.rate));
+    // The tasks that somebody had to rescue are said apart (task #167): they
+    // are not a success of the rules and the reader has to see them.
+    if (d.rescued) {
+      box.textContent = t('impact_summary_rescued', d.total, d.helpful, d.neutral,
+                          d.rescued, num(d.rate));
+    } else {
+      box.textContent = t('impact_summary', d.total, d.helpful, d.neutral, num(d.rate));
+    }
   }
 
   // The badge of a lesson: how many of the tasks that carried it came
@@ -583,7 +594,10 @@
     if (!it || !it.total) return null;
     var cls = 'pill impact';
     if (it.enough) cls += it.rate >= 50 ? ' ok' : ' bad';
-    var s = el('span', cls, t('impact_badge', it.helpful, it.neutral, it.total));
+    var text = it.rescued
+      ? t('impact_badge_rescued', it.helpful, it.neutral, it.rescued, it.total)
+      : t('impact_badge', it.helpful, it.neutral, it.total);
+    var s = el('span', cls, text);
     s.setAttribute('title', it.enough ? t('impact_rate', num(it.rate)) : t('impact_low'));
     return s;
   }

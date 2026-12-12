@@ -153,6 +153,38 @@ chat, which is where the queue of cheap work came from. A task the owner
 writes by hand in the sessions page is their own call: they wrote it, they
 know why.
 
+## The measurement of the rules
+
+A rule that was injected is not a rule that works. The only way to know is to
+watch the tasks that carried it: `ops_dashboard/learning/impact.py` writes
+down how every task that started with a rule went, and `/api/learning/impact`
+is the report of it.
+
+| What the session did | What is written down |
+|---|---|
+| it brought the task through (`done`, `needs_review`) | `helpful` |
+| it failed (`blocked`, `failed`) | `neutral` |
+| somebody finished the task by hand after the session failed | the failure stands, and the rescue is a fact of its own (`rescued`) |
+
+The rescue is a separate fact and not the same verdict written twice: a task
+that came through because somebody finished it by hand is not a task that
+came through on its own, and the rules that were in it did not make it come
+through. So the report says both numbers — the tasks that came through on
+their own and the ones that had to be rescued — and the rate counts only the
+tasks that came through without a rescue.
+
+Before task #167 the report could only say 100%: the verdict of the owner
+(the accept of the review) replaced the verdict of the session, and the five
+rules that had gone into each of the rescued tasks were counted as five
+rules that work. The migration 52 repairs the rows the loop measured wrong:
+it reads the timeline of every task, and the tasks whose session failed and
+that the owner accepted afterwards are what they were — failures that a hand
+carried. On the live database of 12 Dec 2026 that moves the share of the
+rules that helped from 100% (55 of 55) to 54.5% (30 of 55).
+
+A rate over three tasks is a trend, not a rule: the report says when the
+sample is too small to read anything into it (`enough`, 20 tasks).
+
 ## When the CLI of a session says nothing
 
 A code session runs its task with Claude Code, a subprocess whose output the
@@ -194,8 +226,9 @@ never confused: the task goes back to the queue.
 - **Seeds the learning system.** The failures that repeat become active rules
   of this repository; the rest stay as observations waiting for a click.
 - **Closes the loop.** Every task ends with a verdict, and the verdict is
-  measured: the owner's acceptance is written down as `helpful`, a rejection
-  as `neutral`.
+  measured: the work that came through on its own is written down as
+  `helpful`, a failure as `neutral`, and a task that somebody finished by
+  hand as a rescue — the rules that were in it did not carry it.
 - **Keeps the gate open.** A red CI on `main` stops every merge: it is the
   first thing to fix, not the last.
 - **Keeps the running code honest.** A session that runs a copy of the code
@@ -214,7 +247,7 @@ never confused: the task goes back to the queue.
 ## The state of the loop
 
 Measured on the live database on 11 Dec 2026, after the first batch of the
-objective (coding):
+objective (coding), and on 12 Dec 2026, after the second one:
 
 | Number | Value |
 |---|---|
@@ -227,6 +260,7 @@ objective (coding):
 | failures learned from | 6 observations of 28 failures (12 usage-limit, 5 malformed answer, 5 timeout, 4 interrupted, 1 browser unavailable) |
 | active rules | 5 (3 global, 2 of this repository) |
 | outcomes measured | 15 — the 5 rules of the 3 tasks that started with them, all of them `helpful` |
+| outcomes measured after the batch of 12 Dec | 55 — the 5 rules of the 11 tasks that started with them: 30 `helpful`, 25 rescued by hand (a rate of 54.5 %, and the report says the sample of 11 is too small to read anything into) |
 | evals | 55/55, 100.00, equal to the baseline (the `coding` suite is 7 of the 55) |
 | sessions holding a slot | 0 of 159 |
 | files locked by a dead session | 0 |

@@ -15,11 +15,13 @@ append it to MIGRATIONS with the next integer version, done.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sqlite3
 import time
 from collections.abc import Callable
+from typing import Any
 
 log = logging.getLogger("conductloop.migrations")
 
@@ -1702,3 +1704,96 @@ def _mig_51_task_metric(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((51, "session_tasks.metric: the number of the product the task moves",
                     _mig_51_task_metric))
+
+
+# ── 52: the rescue of a task is its own fact (task #167) ─────────────────
+def _mig_52_learning_outcomes_rescued(conn: sqlite3.Connection) -> None:
+    """``learning_outcomes.rescued`` — the task did not come through on its own.
+
+    The outcome of a task says what the SESSION did with it. A task that
+    somebody finished by hand (the owner accepted it, the director committed
+    it) is a third thing: the rules that were in it did not carry it. The
+    verdict of the session stands and the rescue is written down as its own
+    fact, so the report of the rules can say "this one did not help" instead
+    of saying 100% forever.
+
+    Additive: the column is 0 on every row that existed before it.
+
+    And the rows the loop measured wrong are repaired: a task whose session
+    failed and that was then accepted by hand was counted as a success of the
+    rules. It is now what it was — a failure that a hand carried.
+    """
+    row = conn.execute("SELECT name FROM sqlite_master WHERE type='table' "
+                       "AND name='learning_outcomes'").fetchone()
+    if row is None:
+        return   # no learning tables in this DB (partial install): nothing to do
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(learning_outcomes)")]
+    if "rescued" not in cols:
+        conn.execute("ALTER TABLE learning_outcomes ADD COLUMN rescued INTEGER NOT NULL DEFAULT 0")
+    # The rows the loop measured wrong: the session failed and a hand carried
+    # the task afterwards. Only when the events say so — never a guess.
+    for r in conn.execute("SELECT id, task_id FROM learning_outcomes "
+                           "WHERE outcome = 'helpful' AND task_id > 0").fetchall():
+        if _carried_by_hand(conn, int(r[1])):
+            conn.execute("UPDATE learning_outcomes SET outcome = 'neutral', rescued = 1 "
+                         "WHERE id = ?", (int(r[0]),))
+
+
+def _carried_by_hand(conn: sqlite3.Connection, task_id: int) -> bool:
+    """Did somebody finish this task by hand after its session failed?
+
+    The session says how a task ended in its events (``task_status``): the
+    last word of the session is what the session did with it. When that word
+    is a failure and the owner accepted the task afterwards, the work was
+    carried by a hand and not by the rules.
+    """
+    try:
+        events = conn.execute("SELECT kind, payload FROM session_events WHERE task_id = ? "
+                              "ORDER BY id", (task_id,)).fetchall()
+    except sqlite3.Error:
+        return False
+    failed_at: int | None = None
+    accepted_at: int | None = None
+    for i, ev in enumerate(events):
+        payload = _event_payload(ev[1])
+        status = payload.get("task_status") if isinstance(payload, dict) else None
+        if status in ("blocked", "failed"):
+            failed_at = i
+        elif status in ("done", "needs_review"):
+            failed_at = None   # the session carried the task after all
+        if str(ev[0] or "") == "task.reviewed" \
+                and str(payload.get("decision") or "") == "accept":
+            accepted_at = i
+    if failed_at is None:
+        return False
+    if accepted_at is not None and accepted_at > failed_at:
+        return True
+    # The review of the owner says it in the summary of the task too: the
+    # store writes that mark, and the route writes the event above.
+    return _accepted_by_the_owner(conn, task_id)
+
+
+def _accepted_by_the_owner(conn: sqlite3.Connection, task_id: int) -> bool:
+    """Did the owner accept this task? The review leaves its mark on it."""
+    try:
+        row = conn.execute("SELECT result_summary FROM session_tasks WHERE id = ?",
+                           (task_id,)).fetchone()
+    except sqlite3.Error:
+        return False
+    return bool(row) and "[accepted by user" in str(row[0] or "")
+
+
+def _event_payload(raw: Any) -> Any:
+    """The payload of an event, as a dict (empty when it is not one)."""
+    if isinstance(raw, dict):
+        return raw
+    if not raw:
+        return {}
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+
+
+MIGRATIONS.append((52, "learning_outcomes.rescued: the task a hand carried",
+                    _mig_52_learning_outcomes_rescued))
