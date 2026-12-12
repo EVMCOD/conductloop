@@ -50,30 +50,40 @@ A task that moves no number is not an improvement: it is a cost.
 coding path of the product: the sessions that write code, their worktrees,
 their commits, their diffs and the way they reach a PR.
 
-**The number of this batch:** *the Windows build of the product passes its own
-CI.*
+**The number of this batch:** *the number a coding task declares travels to its
+deliverable.*
 
-The evidence (the job "Windows (compile and tests)" of the pipeline, red for
-weeks, and nobody reading it because the required checks are green):
+A task that declares the number of the product it moves keeps that number in
+the database and in the card of the chat, and it stops there: the deliverable
+of a session is a branch, and the pull request the owner opens in GitHub says
+nothing about what the task was for. The number is the thing that tells
+whether the work was worth it, and the deliverable is where that question is
+asked.
 
-| What the Windows job reports | How many | Why |
-|---|---|---|
-| The refusal of the platform (409 `platform_unsupported`) where the test expects a 4xx of its own list | 12 | on Windows the code of the agent sessions is turned off (there is no OS sandbox yet) and the routes answer a clean refusal that the tests do not accept |
-| The separators of the paths (`projects\alex\...` where the product says `projects/alex/...`) | 7 | the paths of the vault are the same on every platform |
-| The sessions, their worktrees and their commits | 25 | the paths of the worktrees, the branch names and the pruning of the copy of the repository are different there |
+The tasks of the batch, each with the number it moves:
 
-**44 failures** in the job, in twelve files.
+| Task | The number it moves |
+|---|---|
+| The number of a task travels to the deliverable (the URL of the comparison, the branch, the local apply) | 100% of the branches of a task that declares a number carry it (today: 0) |
+| An evals suite of the path the owner walks (chat, task, session, branch, pull request) | the path of the owner is measured by the gate (today: only the inside of the session is) |
 
-The batch before this one was *the routes the owner uses do not answer 500*.
-It found that **nineteen routes** answered 500 to a body that was not a JSON
-object, and closed the family once, in the request layer, with a sweep test
-that enumerates the routes from the registry. The other two tasks of that
-batch turned out to be already done by the product itself: a client that
-hangs up has not been logged as a 500 since October (`_send_500` answers it
-with a debug line), and the media route closes every file it opens with a
-context manager. The evidence of the 500s of the service log (19 of them,
-between 23 Oct and 8 Dec) is mostly history: the last real family was the
-one that is now closed.
+The batch before this one was *the Windows build of the product passes its
+own CI*: the job had been red for three weeks with 44 failures nobody read,
+because the two required checks were green and the loop kept merging. It
+found that the agent could not write a single file on Windows (the atomic
+write used `O_DIRECTORY` and `dir_fd`, which only POSIX has), that a session
+could not stop its own CLI (`os.killpg`, also POSIX only), and that the
+paths of the product came out with the separator of Windows. The job reports
+0 failures.
+
+Before that one: *the routes the owner uses do not answer 500* — nineteen
+routes answered 500 to a body that was not a JSON object, and the family was
+closed once, in the request layer, with a sweep test that enumerates the
+routes from the registry. And before that: *the tasks that end in a verdict
+instead of blocking on the environment*, which landed the suite of evals that
+measures the coding path (the gate now measures coding: 55/55), the preflight
+that checks the environment before the first turn, the rule that a task says
+which number it moves, and the detection of a CLI that says nothing.
 
 ## The rules that go into every task
 
