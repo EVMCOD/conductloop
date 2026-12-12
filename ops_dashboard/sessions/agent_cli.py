@@ -501,7 +501,12 @@ class AgentCliRunner(SessionRunner):
             resume_prompt = CONTINUE
             while True:
                 cycle += 1
-                self._event(cycles.STARTED_EVENT, {"cycle": cycle, "max_cycles": max_cycles},
+                # The session enters the cycle: from now on it is working,
+                # and the card of the session says which cycle it is in
+                # (task #170).
+                self._cycle_begin(cycle, phase="cli")
+                self._event(cycles.STARTED_EVENT, {"cycle": cycle, "max_cycles": max_cycles,
+                                                    "started_at": int(time.time())},
                             task_id=tid)
                 # The time of one cycle (task #169): the time of a run is the
                 # time of ONE cycle, and every run of the CLI inside it
@@ -517,6 +522,7 @@ class AgentCliRunner(SessionRunner):
                                       agent_session=agent_session, deadline=deadline,
                                       told_no_write=told_no_write, asks_tools=asks_tools)
                 if out.get("stopped"):
+                    self._cycle_end()
                     return out["stopped"]
                 told_no_write = bool(out.get("told_no_write", told_no_write))
                 asks_tools = bool(out.get("asks_tools", asks_tools))
@@ -531,6 +537,7 @@ class AgentCliRunner(SessionRunner):
                     secs = providers.mark_quota_exhausted(s)
                     self._event(preflight.QUOTA_EVENT,
                                 {"provider": s["provider"], "retry_after": secs}, task_id=tid)
+                    self._cycle_end()
                     return self._stop(task, session_status="waiting_human", task_status=None,
                                       reason=preflight.quota_reason(s, secs), iterations=turns)
 
@@ -538,6 +545,7 @@ class AgentCliRunner(SessionRunner):
                     info = worktrees.inspect(s["repo_path"], s["worktree_path"], s["base_ref"],
                                              root=self._worktrees_root())
                 except worktrees.WorktreeError as e:
+                    self._cycle_end()
                     return self._stop(task, session_status="waiting_human", task_status="blocked",
                                       reason=f"worktree: {e}"[:300], iterations=turns)
                 self._written = set(info.changed)
@@ -546,6 +554,7 @@ class AgentCliRunner(SessionRunner):
                     # task and it may write any moment. The task is not
                     # blocked (it is in flight) and the work it leaves behind
                     # stays in the worktree (task #164).
+                    self._cycle_end()
                     return self._stop(task, session_status="waiting_human", task_status=None,
                                       reason=("the CLI of this session is still working; the work is "
                                               "kept and the task can be resumed"),
@@ -556,6 +565,7 @@ class AgentCliRunner(SessionRunner):
                 try:
                     sha = self._commit(task, Path(s["worktree_path"]))
                 except worktrees.WorktreeError as e:
+                    self._cycle_end()
                     return self._stop(task, session_status="waiting_human",
                                       reason=f"integration check failed: {e}"[:300],
                                       task_status="blocked", iterations=turns)
@@ -567,6 +577,7 @@ class AgentCliRunner(SessionRunner):
                 if m.error:
                     # The measurement could not be made: the session says so
                     # instead of guessing what the cycle moved.
+                    self._cycle_end()
                     return self._stop(task, session_status="waiting_human", reason=m.error[:300],
                                       task_status="blocked", iterations=turns, commit=sha)
                 verdict = self._verdict(task, m, report, sha, red_before=red_cycles)
@@ -575,8 +586,17 @@ class AgentCliRunner(SessionRunner):
                 more = (verdict.kind == "red"
                         and red_cycles + 1 < cycles.MAX_RED_CYCLES
                         and cycle < max_cycles)
-                self._event(cycles.EVENT, cycles.cycle_event(cycle, m, verdict.kind, more=more),
+                # What the cycle cost and what the session has spent in
+                # total (task #170): a session of hours says it in its
+                # timeline. The cost of the cycle travels in the payload and
+                # not in the columns of the event: the columns add up to the
+                # total of the session, and the turns are already counted.
+                cost = self._cycle_cost(s)
+                self._event(cycles.EVENT,
+                            cycles.cycle_event(cycle, m, verdict.kind, more=more, cost=cost,
+                                               duration_s=int(time.time()) - self._cycle_started_at),
                             task_id=tid)
+                self._cycle_end()
                 if not more:
                     return self._apply(task, verdict, turns)
                 red_cycles += 1
@@ -969,10 +989,15 @@ class AgentCliRunner(SessionRunner):
             # without a result (the CLI was cut off) still took some.
             out["assistant_turns"] = int(out.get("assistant_turns") or 0) + 1
             s = self._session()
+            tin = int(usage.get("input_tokens") or 0)
+            tout = int(usage.get("output_tokens") or 0)
+            # The tokens of this turn belong to the cycle that is running
+            # (task #170): the timeline says what every cycle cost.
+            self._cycle_tokens(tin, tout)
             self.store.record_event(
                 self.session_id, "llm.turn", {"agent": "claude-code"}, task_id=tid,
-                tokens_in=int(usage.get("input_tokens") or 0),
-                tokens_out=int(usage.get("output_tokens") or 0),
+                tokens_in=tin,
+                tokens_out=tout,
                 iteration=int(s["iterations"]) < int(s["max_iterations"]))
             for c in msg.get("content") or []:
                 if c.get("type") == "tool_use":

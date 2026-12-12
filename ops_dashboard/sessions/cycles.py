@@ -19,6 +19,12 @@ The session ends when:
 * the budget is spent (the session is ``paused`` with its work kept, never
   ``blocked``) or the person cancels it.
 
+A session that lives for hours holds its slot, beats and reports like a
+session that lives for minutes (task #170): the timeline says what every
+cycle cost (EUR and tokens) and what the session has spent in total, and the
+card of the session says which cycle it is in, how many it has done and how
+long it has been working.
+
 The three limits that stop a session today are **per cycle**: the time of a
 run (45 minutes), the resumes of a run (two) and the iterations of a session
 (120) are the limits of ONE cycle. The cap of the session is the number of
@@ -100,13 +106,43 @@ def gate_prompt(m: gate.Measurement) -> str:
     return "\n".join(lines)
 
 
-def cycle_event(cycle: int, m: gate.Measurement, kind: str, *, more: bool) -> dict[str, Any]:
+def cost(tokens_in: int, tokens_out: int, cost_eur: float, *,
+         spent_eur: float = 0.0, spent_tokens_in: int = 0,
+         spent_tokens_out: int = 0) -> dict[str, Any]:
+    """What a cycle cost, and what the session has spent in total.
+
+    A session of hours spends budget in a way a session of minutes does
+    not: the timeline says what every cycle cost (EUR and tokens) and what
+    the session has spent so far (task #170).
+    """
+    return dict(
+        tokens_in=int(tokens_in),
+        tokens_out=int(tokens_out),
+        tokens=int(tokens_in) + int(tokens_out),
+        cost_eur=round(float(cost_eur), 4),
+        spent_eur=round(float(spent_eur), 4),
+        spent_tokens_in=int(spent_tokens_in),
+        spent_tokens_out=int(spent_tokens_out),
+    )
+
+
+def cost_text(c: dict[str, Any]) -> str:
+    """What a cycle cost, in one line, for the report of the session."""
+    eur = round(float(c.get("cost_eur") or 0.0), 2)
+    tokens = int(c.get("tokens") or 0)
+    return f"{eur:.2f} EUR and {tokens} token(s)"
+
+
+def cycle_event(cycle: int, m: gate.Measurement, kind: str, *, more: bool,
+                cost: dict[str, Any] | None = None,
+                duration_s: int = 0) -> dict[str, Any]:
     """What a cycle did and what the gate said, for the timeline.
 
     A session that lasts hours has to be readable: every cycle says what it
-    moved and what the gate said about it, and whether the session goes on.
+    moved and what the gate said about it, whether the session goes on, how
+    long it took and what it cost (task #170).
     """
-    return dict(
+    out = dict(
         cycle=int(cycle),
         kind=kind,                      # "green", "red" or "no_advance"
         red=bool(m.red),
@@ -117,4 +153,7 @@ def cycle_event(cycle: int, m: gate.Measurement, kind: str, *, more: bool) -> di
         what=m.measured_text(),
         red_what=m.red_text() if m.red else "",
         next="another cycle" if more else "the session ends",
+        duration_s=int(duration_s),
     )
+    out.update(cost or {})
+    return out

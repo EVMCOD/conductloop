@@ -17,7 +17,9 @@ D4/D8).
   ``stale_after_s`` is marked ``stalled`` (and asked to cancel). A session
   whose CLI is alive is not stalled: the heartbeat only beats between the
   iterations of the runner, and a CLI that is thinking looks like a session
-  that is dead (task #164).
+  that is dead (task #164). A session that is in a cycle is not stalled
+  either: it runs the CLI or it measures its gate, and the gate takes
+  minutes (task #170).
 
 No API/UI here; the process that hosts the dashboard owns one Supervisor.
 """
@@ -123,6 +125,63 @@ class Supervisor:
                         kept.remove((thread, runner))
         return alive
 
+    def in_cycle(self, session_id: int) -> bool:
+        """Whether the session is in a cycle right now.
+
+        A cycle is one run of the CLI plus the gate at its end (task
+        #169). A session that is in a cycle is **working**: it runs the CLI
+        or it measures its gate, and the gate runs the offline evals of the
+        repository — minutes of work with no beat of the heartbeat in
+        between.
+
+        The runner of the session knows it (it is the one that is in the
+        cycle), and every runner of the session is asked: a session that
+        was resumed while its previous runner was still in a cycle has
+        two, and the one that is in a cycle is the one that matters.
+
+        It never raises: a session must not die because the runner did not
+        answer.
+        """
+        with self._lock:
+            entries = list(self._runners.get(int(session_id)) or [])
+        for _thread, runner in entries:
+            try:
+                if bool(runner.in_cycle()):
+                    return True
+            except Exception:
+                log.debug("could not ask the runner of session %s whether it is in a cycle",
+                          session_id, exc_info=True)
+        return False
+
+    def working(self, session_id: int) -> bool:
+        """Whether the session is working right now.
+
+        It is working when its CLI is alive (task #164) or when it is in a
+        cycle (task #170): a session that is working is never a dead
+        session, and it never gets a second CLI on the same worktree.
+        """
+        return self.cli_alive(session_id) or self.in_cycle(session_id)
+
+    def cycle_info(self, session_id: int) -> dict[str, Any]:
+        """Which cycle the session is in, and how long it has been working.
+
+        The truth of the runner of the session (task #170): the card of the
+        session says it, and it says it even when the timeline of the
+        session is one event behind.
+        """
+        with self._lock:
+            entries = list(self._runners.get(int(session_id)) or [])
+        for _thread, runner in entries:
+            try:
+                info = runner.cycle_info()
+            except Exception:
+                log.debug("could not ask the runner of session %s for its cycle",
+                          session_id, exc_info=True)
+                continue
+            if info.get("phase"):
+                return dict(info)
+        return {"cycle": 0, "phase": "", "started_at": 0, "working_s": 0}
+
     def start(self, session_id: int, *, stop_when_idle: bool = False) -> None:
         s = self.store.get_session(session_id)
         if s is None:
@@ -138,6 +197,12 @@ class Supervisor:
             # same worktree would be two agents writing the same files
             # (task #164).
             raise SupervisorError("the CLI of this session is still running")
+        if self.in_cycle(session_id):
+            # The session is in a cycle (it runs the CLI or it measures its
+            # gate): it is working, and a second runner on the same
+            # worktree would be two agents writing the same files
+            # (task #170).
+            raise SupervisorError("this session is in a cycle; it is working")
         with self._lock:
             alive = [sid for sid, h in self._handles.items() if h.thread.is_alive()]
             if session_id in alive:
@@ -172,6 +237,12 @@ class Supervisor:
             # has.
             raise ResumeBlocked("cli_alive",
                                 "the CLI of this session is still running; wait for it to finish")
+        if self.in_cycle(session_id):
+            # The session is in a cycle — it measures its gate, and the gate
+            # takes minutes: it is working, and it must not get a second
+            # runner on the same worktree (task #170).
+            raise ResumeBlocked("in_cycle",
+                                "this session is in a cycle; it is working; wait for it to finish")
         if not providers.flat_rate(s["provider"]) \
                 and self.store.model_price(s["provider"], s["model"]) is None:
             raise ResumeBlocked("price_missing", "set a price for this model first")
@@ -287,11 +358,13 @@ class Supervisor:
         for s in self.store.list_sessions(active_only=True):
             hb = s["heartbeat_at"] or s["updated_at"]
             if s["status"] in LIVE_STATUSES and now - int(hb or 0) > self.stale_after_s:
-                if self.cli_alive(s["id"]):
-                    # The CLI of this session is alive: it is working, not
-                    # dead. The heartbeat only beats between the iterations of
-                    # the runner, so a CLI that is thinking looks like a
-                    # session that is dead (task #164).
+                if self.working(s["id"]):
+                    # The session is working: its CLI is alive (task #164) or
+                    # it is in a cycle — it runs the CLI or it measures its
+                    # gate, and the gate takes minutes (task #170). The
+                    # heartbeat only beats between the iterations of the
+                    # runner, so a session that is working looks like a
+                    # session that is dead.
                     continue
                 with self._lock:
                     h = self._handles.get(s["id"])
