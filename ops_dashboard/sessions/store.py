@@ -374,6 +374,23 @@ class SessionStore:
         with self._read() as c:
             return c.execute(sql + " LIMIT 1", args).fetchone() is not None
 
+    def last_event(self, session_id: int, kind: str, *,
+                   task_id: int | None = None) -> dict | None:
+        """The newest event of a kind in the timeline of a session (its payload
+        still as text: the caller decodes it).
+
+        It is what a run reads to continue what the previous run of the same
+        task left (the id of the Claude Code session, task #161).
+        """
+        sql = "SELECT * FROM session_events WHERE session_id = ? AND kind = ?"
+        args: list[Any] = [session_id, kind]
+        if task_id is not None:
+            sql += " AND task_id = ?"
+            args.append(task_id)
+        sql += " ORDER BY id DESC LIMIT 1"
+        with self._read() as c:
+            return self._row(c.execute(sql, args).fetchone())
+
     def injected_lessons(self, session_id: int, task_id: int) -> dict:
         """The rules that went into the first prompt of this task.
 

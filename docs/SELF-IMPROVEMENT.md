@@ -50,30 +50,30 @@ A task that moves no number is not an improvement: it is a cost.
 coding path of the product: the sessions that write code, their worktrees,
 their commits, their diffs and the way they reach a PR.
 
-**The number of this batch:** *the routes the owner uses do not answer 500.*
+**The number of this batch:** *the Windows build of the product passes its own
+CI.*
 
-The evidence (the service log of 8 Dec 2026, 19 errors logged as a 500):
+The evidence (the job "Windows (compile and tests)" of the pipeline, red for
+weeks, and nobody reading it because the required checks are green):
 
-| What really happened | How many | Is it alive today? |
+| What the Windows job reports | How many | Why |
 |---|---|---|
-| A body that was not a JSON object reached the route | 8 | no: the three routes that broke answer 400 now, but the family is still open (each one was fixed by hand, in each route) |
-| The client hung up before the answer was written | 6 | no: the routes are fine, but the log counts them as 500 and the real ones hide among them |
-| A query parameter that is not a number, and a metric that is not a column | 3 | no: they answer 400 now |
-| The process ran out of file descriptors | 1 | unknown: the media route opens descriptors and one request was enough to run out of them |
+| The refusal of the platform (409 `platform_unsupported`) where the test expects a 4xx of its own list | 12 | on Windows the code of the agent sessions is turned off (there is no OS sandbox yet) and the routes answer a clean refusal that the tests do not accept |
+| The separators of the paths (`projects\alex\...` where the product says `projects/alex/...`) | 7 | the paths of the vault are the same on every platform |
+| The sessions, their worktrees and their commits | 25 | the paths of the worktrees, the branch names and the pruning of the copy of the repository are different there |
 
-The three tasks of the batch, each with the number it moves:
+**44 failures** in the job, in twelve files.
 
-| Task | The number it moves |
-|---|---|
-| A body that is not a JSON object never reaches a route | 0 routes that answer 500 to a body that is not an object (today: the three of December were fixed one by one, and the next route reopens the family) |
-| A broken pipe is not a 500 | 0 `[500]` lines in the log that are not a failure of the server (today: 6 of the 19) |
-| The media route leaks file descriptors | 0 descriptors leaked per request (today: one request was enough to run out of them) |
-
-The batch before this one was the same coding path with another number: *the
-tasks that end in a verdict instead of blocking on the environment*. It
-landed the suite of evals that measures the coding path (the gate now
-measures coding: 55/55), the preflight that checks the environment before
-the first turn, and the rule that a task says which number it moves.
+The batch before this one was *the routes the owner uses do not answer 500*.
+It found that **nineteen routes** answered 500 to a body that was not a JSON
+object, and closed the family once, in the request layer, with a sweep test
+that enumerates the routes from the registry. The other two tasks of that
+batch turned out to be already done by the product itself: a client that
+hangs up has not been logged as a 500 since October (`_send_500` answers it
+with a debug line), and the media route closes every file it opens with a
+context manager. The evidence of the 500s of the service log (19 of them,
+between 23 Oct and 8 Dec) is mostly history: the last real family was the
+one that is now closed.
 
 ## The rules that go into every task
 
@@ -123,6 +123,37 @@ The gate is on the tasks the loop creates on its own — the ones born in the
 chat, which is where the queue of cheap work came from. A task the owner
 writes by hand in the sessions page is their own call: they wrote it, they
 know why.
+
+## When the CLI of a session says nothing
+
+A code session runs its task with Claude Code, a subprocess whose output the
+runner reads. When it has produced nothing for a while and the session has
+nothing else to do, the session is idle, not working — and a session that
+waits for nothing burns the wall clock of the session and the budget of its
+iterations with it. On 11 Dec 2026 three of the five coding tasks of the
+batch ended that way: the agent had finished its work, ran the suite of the
+repository in the background and polled it, and the session reached its 45
+minutes with the work done.
+
+**The number it moves:** 0 minutes of a session spent with the CLI quiet
+(today: up to 45 minutes per task, 3 of the 5 tasks of the batch).
+
+So the runner watches how long the CLI has been quiet.
+
+| Where | What |
+|---|---|
+| `code_agent_quiet_s` in `config.json`, or `CONDUCTLOOP_SESSIONS_QUIET_S` | the quiet time: 20 minutes by default, never shorter than 15 (a full run of the tests needs it), never longer than 6 hours |
+| `ops_dashboard/sessions/limits.py` (`resolve_quiet_s`) | the floor and the ceiling of the setting |
+| the event `agent.idle` | why the session stopped, with the quiet time it measured |
+| the event `agent.cli_session` | the Claude Code session a task can be continued with |
+
+When the quiet time passes, the runner stops the CLI, leaves the task in
+flight (it is not blocked and it is not failed) and says why in the timeline.
+What the agent wrote stays in its worktree, and the next run of the task
+continues with the context it had: the CLI is resumed with `--resume`.
+
+A session the person cancelled is a different thing, and the two answers are
+never confused: the task goes back to the queue.
 
 ## What the director does
 
