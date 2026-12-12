@@ -24,6 +24,17 @@ Coding Plan endpoint), a code session runs its task with it:
   (tests, lint, read-only git); no commit and no push. The runner commits the
   changed files itself, like the built-in one, and the person pushes them.
 
+The tools the agent has and the permissions it has are two different flags:
+``--tools`` is the set of tools the CLI offers, ``--allowedTools`` is what it
+may do with them. The product passes both (task #166): with only the second
+one the CLI decided the set itself, and in its minimal mode (``--bare``) the
+Write tool was not among the tools it offered, so the agent of every session
+heard "No such tool available: Write" and had to create its files with a
+shell redirect instead of the tool it was offered. The CLI says which tools
+it really has when it starts (the event ``agent.tools``), so a session that
+finds the Write tool missing says so to the agent in its first prompt instead
+of letting it spend a turn on a tool that is not there.
+
 What it does not have is the built-in runner's OS sandbox: the agent needs the
 network to reach the model. Its limits are Claude Code's permissions above.
 
@@ -119,6 +130,8 @@ QUIET_S = limits.DEFAULT_QUIET_S
 # Code session a task can be resumed with.
 IDLE_EVENT = "agent.idle"
 CLI_SESSION_EVENT = "agent.cli_session"
+# The tools the CLI really offered the agent (task #166).
+TOOLS_EVENT = "agent.tools"
 
 # Claude Code does not know MiniMax-M3 and gives it a small output budget: the
 # model wrote "Now let me write the test" and ended its turn, twice, until the
@@ -126,12 +139,31 @@ CLI_SESSION_EVENT = "agent.cli_session"
 MAX_OUTPUT_TOKENS = "32000"
 MAX_THINKING_TOKENS = "4000"
 
+# The permissions of the session: the commands the agent may run without
+# asking, and the tools it may use. A permission is not a tool: the CLI
+# decides the set of tools it offers with ``--tools`` (TOOLS below).
 ALLOWED_TOOLS = (
     "Read", "Edit", "MultiEdit", "Write", "Glob", "Grep", "TodoWrite",
     "Bash(pytest:*)", "Bash(python:*)", "Bash(python3:*)", "Bash(ruff:*)", "Bash(mypy:*)",
     "Bash(npm test:*)", "Bash(npm run:*)",
     "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(ls:*)",
 )
+
+# The tools the CLI offers the agent of a coding session. ``--tools`` is the
+# flag that decides the set of tools the CLI has; ``--allowedTools`` decides
+# the permissions. The product passes both: with only the second one the CLI
+# decided the set itself, and in its minimal mode (``--bare``) the Write tool
+# was not among the tools it offered. The agent of every session then heard
+# "No such tool available: Write" and had to create its files with a shell
+# redirect instead of the tool it was offered (task #166).
+#
+# The list is the tools of ALLOWED_TOOLS without the patterns of the
+# commands: the permissions of the commands stay in ALLOWED_TOOLS, and the
+# set of tools does not widen (the agent may not run anything else). A tool
+# that is not in this list is not offered to the model either, so it never
+# spends a turn on a tool that is not there (MultiEdit is left out: Edit
+# does that work).
+TOOLS = ("Read", "Edit", "Write", "Glob", "Grep", "TodoWrite", "Bash")
 
 PREFACE = (
     "You work in a copy of the repository (the current directory), on your own branch. "
@@ -140,6 +172,29 @@ PREFACE = (
     "Finish with a short report, in the language the task is written in: what you changed, "
     "which tests you ran, and anything you could not do.\n\n"
 )
+
+# What each tool is for, said in the first prompt of the session.
+_TOOL_PURPOSE = {
+    "Read": "read the files",
+    "Edit": "change the files",
+    "MultiEdit": "change the files",
+    "Write": "create a new file",
+    "Glob": "find the files by name",
+    "Grep": "search in the files",
+    "TodoWrite": "keep the plan of the task",
+    "Bash": "run the tests and the linter",
+}
+
+# What the agent is told when the CLI does not offer the Write tool, whatever
+# the product asks for: it creates the files with the shell instead, and says
+# so in its report. The CLI says which tools it has when it starts (the event
+# ``agent.tools``), so the session knows it before the agent spends a turn on
+# a tool that is not there (task #166).
+NO_WRITE_NOTICE = (
+    "The Write tool is not available in this session: to create a new file, write it with "
+    "the shell (cat > path << 'EOF' ... EOF) instead, and say so in your report."
+)
+
 CONTINUE = ("Continue the task until it is finished: make the changes, run the tests and the "
             "linter, and end with the report. Do not stop to announce what you are going to do; "
             "do it.")
@@ -240,6 +295,38 @@ def _turns(out: dict) -> int:
     the ones that happened.
     """
     return int(out.get("turns") or out.get("assistant_turns") or 0)
+
+
+def _has_write(names: list[str]) -> bool:
+    """Whether the tools the CLI offers include the one that creates a file.
+
+    The CLI names its tools when it starts (the event ``agent.tools``): the
+    session compares them with what it asked for, because a tool the agent
+    is offered and the CLI does not have is a turn lost (task #166).
+    """
+    return any(str(n).strip().lower() in ("write", "writefile") for n in names)
+
+
+def _tools_line(tools: list[str] | tuple[str, ...]) -> str:
+    """What the agent of the session can use, said in its first prompt.
+
+    The agent must not spend a turn on a tool that is not there: the preface
+    says what it has, and how to do the work when something is missing
+    (task #166).
+    """
+    seen: set[str] = set()
+    parts: list[str] = []
+    for name in tools:
+        purpose = _TOOL_PURPOSE.get(name, f"use {name}")
+        if purpose in seen:
+            continue
+        seen.add(purpose)
+        parts.append(f"{purpose} with {name}")
+    if not parts:
+        return ("You have no tools of your own in this session: do the work with the shell "
+                "(a new file with cat > path << 'EOF' ... EOF) and say so in your report.")
+    return ("You can " + ", ".join(parts) + ". If a tool is missing, do that work with Bash "
+            "(a new file with cat > path << 'EOF' ... EOF) and say so in your report.")
 
 
 def _quiet_s() -> int:
@@ -360,7 +447,8 @@ class AgentCliRunner(SessionRunner):
         # built-in runner puts in its first prompt, so both runners start
         # knowing what the last ones learned.
         lessons = self._lessons_block(task, task_text)
-        prompt = PREFACE + task_text + (f"\n\n{lessons}" if lessons else "")
+        prompt = (PREFACE + _tools_line(TOOLS) + "\n\n" + task_text
+                  + (f"\n\n{lessons}" if lessons else ""))
 
         private = tempfile.mkdtemp(prefix="cl-agent-")
         os.chmod(private, 0o700)
@@ -376,15 +464,25 @@ class AgentCliRunner(SessionRunner):
             # is resumed continues with the context it had (--resume).
             env = _env(base or None, model, s["repo_path"], str(_claude_home(self.session_id)))
             os.makedirs(env["CLAUDE_CONFIG_DIR"], mode=0o700, exist_ok=True)
-            base_cmd = [binary, "--bare", "--model", model, "--output-format", "stream-json",
-                        "--verbose", "--permission-mode", "acceptEdits", "--settings", str(settings),
-                        "--allowedTools", *ALLOWED_TOOLS]
+            flags = [binary, "--bare", "--model", model, "--output-format", "stream-json",
+                     "--verbose", "--permission-mode", "acceptEdits", "--settings", str(settings)]
+            # The tools the CLI offers the agent, and the permissions it has
+            # with them (task #166).
+            base_cmd = flags + ["--tools", ",".join(TOOLS), "--allowedTools", *ALLOWED_TOOLS]
+            # A CLI that does not know the flag that says which tools it
+            # offers (an old one) dies at once: the session goes on with the
+            # tools the CLI offers by itself.
+            plain_cmd = flags + ["--allowedTools", *ALLOWED_TOOLS]
             report, turns = "", 0
             # The Claude Code session of a task that was left in flight: the
             # next run of the task continues with it, with the context it
             # had (task #161).
             agent_session = self._cli_session(tid) if resumed else None
             retried_fresh = False
+            # Whether the agent has already been told that the CLI does not
+            # offer the Write tool (task #166).
+            told_no_write = False
+            asks_tools = True
             transient_delays = (15, 45, 90)
             transient_retries = 0
             attempt = 0
@@ -395,20 +493,47 @@ class AgentCliRunner(SessionRunner):
                     # agents writing the same files (task #164).
                     self._event("agent.cli_alive", {"attempt": attempt}, task_id=tid)
                     break
-                cmd = list(base_cmd)
+                cmd = list(base_cmd if asks_tools else plain_cmd)
                 if agent_session:
-                    cmd += ["--resume", agent_session, "-p", CONTINUE]
+                    cont = CONTINUE + (("\n\n" + NO_WRITE_NOTICE) if told_no_write else "")
+                    cmd += ["--resume", agent_session, "-p", cont]
                     self._event("agent.resumed", {"attempt": attempt, "session_id": agent_session},
                                 task_id=tid)
                 else:
                     cmd += ["-p", prompt]
-                result = self._run(cmd, s["worktree_path"], env, task)
+                result = self._run(cmd, s["worktree_path"], env, task,
+                                   kill_without_write=not told_no_write)
                 if result.get("stopped"):
                     return result["stopped"]
+                if result.get("no_write") and not told_no_write:
+                    # The CLI does not offer the Write tool, whatever the
+                    # product asks for: the agent must not spend a turn on it.
+                    # The task starts again with a first prompt that says what
+                    # it really has and how to create a file without it (task
+                    # #166).
+                    told_no_write = True
+                    agent_session = None
+                    # The tools the agent really has: the ones the CLI offers
+                    # and the session allows.
+                    real = [t for t in (result.get("tools") or []) if t in TOOLS]
+                    prompt = (PREFACE + _tools_line(real) + "\n\n"
+                              + task_text + (f"\n\n{lessons}" if lessons else "")
+                              + "\n\n" + NO_WRITE_NOTICE)
+                    attempt += 1
+                    continue
                 last_report = result.get("report") or ""
                 report = last_report or report
                 turns += int(result.get("turns") or 0)
                 if result.get("failed"):
+                    if asks_tools and not result.get("session_id"):
+                        # The CLI died before it said anything: it does not
+                        # know the flag that says which tools it offers. The
+                        # session goes on with the tools the CLI offers by
+                        # itself, and the agent is told what it has (task
+                        # #166).
+                        asks_tools = False
+                        agent_session = None
+                        continue
                     if agent_session and not retried_fresh:
                         # The CLI could not continue the session it had (the
                         # transcript was not there): the task starts again with
@@ -552,12 +677,15 @@ class AgentCliRunner(SessionRunner):
         sid = str(payload.get("session_id") or "").strip()
         return sid or None
 
-    def _run(self, cmd: list[str], cwd: str, env: dict, task: dict) -> dict:
+    def _run(self, cmd: list[str], cwd: str, env: dict, task: dict,
+             *, kill_without_write: bool = True) -> dict:
         """One run of the CLI.
 
         It reads what the CLI says and stops it when the session has to stop:
-        the person cancelled, the run reached the time it was given, or the
-        CLI has said nothing for longer than the quiet time (task #161).
+        the person cancelled, the run reached the time it was given, the CLI
+        has said nothing for longer than the quiet time (task #161), or the
+        CLI does not offer the tool that creates a file and the agent has not
+        been told yet (task #166).
         """
         tid = task["id"]
         try:
@@ -652,6 +780,13 @@ class AgentCliRunner(SessionRunner):
                 if line is end:
                     break
                 self._consume(line, cwd, tid, out)
+                if out.get("no_write") and kill_without_write:
+                    # The CLI does not offer the tool that creates a file: the
+                    # session stops it before the agent spends a turn on it,
+                    # and starts the task again with a prompt that says how to
+                    # create a file without it (task #166).
+                    _kill(proc)
+                    break
         finally:
             stop.set()
             try:
@@ -701,7 +836,7 @@ class AgentCliRunner(SessionRunner):
                                                 f"{RUN_TIMEOUT_S // 60} min; the work is kept "
                                                 f"and the task can be resumed"),
                                         iterations=_turns(out))
-        elif proc.returncode not in (0, None) and not out.get("report"):
+        elif proc.returncode not in (0, None) and not out.get("report") and not out.get("no_write"):
             out["failed"] = True
             out["returncode"] = proc.returncode
         return out
@@ -720,6 +855,17 @@ class AgentCliRunner(SessionRunner):
                 # flight is continued with it (--resume), with the context it
                 # had (task #161).
                 self._event(CLI_SESSION_EVENT, {"session_id": sid}, task_id=tid)
+            # The tools the CLI really offers the agent. The product asks for
+            # them with ``--tools``, but the CLI decides what it has: the
+            # session says so in the timeline, and tells the agent when the
+            # tool that creates a file is not there (task #166).
+            tools = ev.get("tools")
+            if isinstance(tools, list) and tools:
+                names = [str(t) for t in tools]
+                out["tools"] = names
+                self._event(TOOLS_EVENT, {"tools": names}, task_id=tid)
+                if not _has_write(names):
+                    out["no_write"] = True
         elif kind == "assistant":
             msg = ev.get("message") or {}
             usage = msg.get("usage") or {}
