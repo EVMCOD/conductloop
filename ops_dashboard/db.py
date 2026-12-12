@@ -10,6 +10,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from . import relpaths
+
 log = logging.getLogger("conductloop.db")
 
 
@@ -1368,7 +1370,7 @@ def export_conversation_markdown(conversation_id: int) -> str:
             lines.append("### Citations")
             for c in m["citations"]:
                 src = c.get("source", "")
-                title = c.get("title") or c.get("path", "").split("/")[-1]
+                title = c.get("title") or relpaths.name(c.get("path", ""))
                 path = c.get("path", "")
                 lines.append(f"- [{src}] {title} — `{path}`")
         lines.append("")

@@ -13,6 +13,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from fake_home import fake_home
 
 from ops_dashboard.skills.catalog import SkillError
 
@@ -29,7 +30,7 @@ def env(tmp_path, monkeypatch):
     data.mkdir()
     vault = tmp_path / "vault" / "skills"
     vault.mkdir(parents=True)
-    monkeypatch.setenv("HOME", str(home))
+    fake_home(monkeypatch, home)
     monkeypatch.setenv("OPS_DATA_DIR", str(data))
     monkeypatch.setenv("OPS_SKILLS_DIR", str(vault))
     return {"home": home, "vault": vault, "tmp": tmp_path, "data": data, "db": db}

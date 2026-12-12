@@ -11,13 +11,21 @@ A key is either a file name or ``file.py::test_name`` for a single test. The
 reasons marked "not investigated" are real Windows failures seen in the first
 run of the job that are not small enough to fix here: they are the to-do list
 for making Windows work, not a statement that the feature is fine.
+
+Task #160 (11 Dec 2026) closed the three families of failures the job had:
+the refusal of the platform, the separators of the paths and the sessions
+with their worktrees. The files of the vault tools and of the skills, which
+were skipped here because their paths came out of Windows with the separator
+of Windows, run on Windows again: the paths of the product are the same on
+every platform now (``ops_dashboard/relpaths.py``). The tests of the
+worktrees run there too: they drive git, not the code of a session, and
+git is on the runner of Windows.
 """
 from __future__ import annotations
 
 SKIPPED_ON_WINDOWS: dict[str, str] = {
     "test_sandbox_sockets.py": "tests the Linux bubblewrap socket scan (AF_UNIX sockets, bwrap); no OS sandbox on Windows",
     "test_sessions_code_tools.py": "runs commands inside bubblewrap/seatbelt; code sessions are disabled on Windows",
-    "test_sessions_worktrees.py": "drives git worktrees through POSIX shell scripts; code sessions are disabled on Windows",
     "test_verify_script.py": "runs scripts/verify.sh (bash) with POSIX tools",
     "test_launchd_scripts.py": "runs the macOS launchd job scripts (bash); launchd does not exist on Windows",
     "test_linux_packaging.py": "checks scripts/build-linux.sh and Linux packaging files (bash)",
@@ -35,17 +43,26 @@ SKIPPED_ON_WINDOWS: dict[str, str] = {
     "test_sessions_native_tools.py": "needs code sessions and git worktrees, which are turned off on Windows",
     "test_sessions_tools_quality.py": "needs code sessions and git worktrees, which are turned off on Windows",
     "test_sessions_loop_discipline.py": "needs code sessions and git worktrees, which are turned off on Windows",
+    "test_sessions_apply_local.py": "creates code sessions with their worktrees, which are turned off on Windows (platform_unsupported)",
+    "test_task_metric.py": "creates code sessions through the API, which are turned off on Windows (platform_unsupported)",
+    # The chat cannot open a code session on Windows, so the room it makes is
+    # a question the platform answers before the chat does.
+    "test_sessions_slots.py::test_the_chat_closes_an_idle_session_to_make_room": "the chat cannot open a code session on Windows (platform_unsupported)",
+    "test_sessions_slots.py::test_the_chat_says_when_the_limit_is_real": "the chat cannot open a code session on Windows (platform_unsupported)",
+    "test_sessions_slots.py::test_the_chat_is_not_blocked_by_finished_sessions": "the chat cannot open a code session on Windows (platform_unsupported)",
     # The macOS keychain backend (the `security` tool); Windows gets its own in PR 10 of the plan.
     "test_secrets_store_keychain.py": "tests the macOS `security` keychain backend; the Windows Credential Manager backend does not exist yet",
-    # Real failures, not investigated yet (see the module docstring).
-    "test_vault_index_drift.py": "not investigated: the vault index tools fail on Windows paths",
-    "test_vault_conventions.py": "not investigated: the vault index preview fails on Windows paths",
-    "test_notes_structure.py": "not investigated: the notes structure tools fail on Windows paths",
-    "test_skills_compat.py": "not investigated: skill directory resolution and symlinks differ on Windows",
+    # The vault tools and the skills used to be skipped here: their paths
+    # came out of Windows with the separator of Windows ("projects\\alex.md")
+    # and the tools did not recognise their own notes. The paths of the
+    # product are the same on every platform now (ops_dashboard/relpaths.py),
+    # so these files run on Windows again (task #160).
     # Single tests. (Tests about POSIX permission bits are not listed here: they carry the
     # `posix_perms` marker or use tests/posix_perms.py, which the guard in test_windows_workflow.py enforces.)
+    "test_skills_compat.py::test_export_copies_vault_skill_never_overwrites": "creates a symlink, which needs a privilege that Windows does not give to everybody",
     "test_release_check.py::test_not_a_git_repo_fails": "the test's cleanup cannot delete read-only .git objects on Windows",
     "test_media.py::test_assemble_refuses_files_outside_the_data_directory": "uses a POSIX /tmp path",
     "test_lessons.py::test_scope_validation": "uses a POSIX absolute path (repo:/...), which is not absolute on Windows",
     "test_integration_e2e.py::test_analytics_and_setup_over_http": "not investigated: times out on Windows (possibly localhost resolving to ::1 first, docs/PORTABILITY.md 4.2)",
+    "test_routes_settings.py::test_the_group_is_not_public": "not investigated: on Windows the client of the test sees the connection aborted before it reads the 401; the answer of the server is the same one (401)",
 }

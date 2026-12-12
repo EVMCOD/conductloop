@@ -13,6 +13,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from fake_home import fake_home
 
 from ops_dashboard import skills_url_import as U
 from ops_dashboard.skills.catalog import SkillError
@@ -88,7 +89,7 @@ def env(tmp_path, monkeypatch):
     vault.mkdir(parents=True)
     data = tmp_path / "data"
     data.mkdir()
-    monkeypatch.setenv("HOME", str(home))
+    fake_home(monkeypatch, home)
     monkeypatch.setenv("OPS_SKILLS_DIR", str(vault))
     monkeypatch.setenv("OPS_DATA_DIR", str(data))
     return {"home": home, "vault": vault, "tmp": tmp_path, "data": data}

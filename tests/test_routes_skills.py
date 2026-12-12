@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import socket
+import tempfile
 import threading
 import urllib.error
 import urllib.request
@@ -23,6 +24,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from fake_home import fake_home
 
 # The routes of the module, as they are registered on the shared registry.
 SKILL_ROUTES = (
@@ -71,7 +73,7 @@ def env(tmp_path, monkeypatch):
     _db.init_db()
     monkeypatch.setenv("OPS_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OPS_SKILLS_DIR", str(tmp_path / "vault" / "skills"))
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    fake_home(monkeypatch, tmp_path / "home")
     (tmp_path / "home").mkdir()
     return tmp_path
 
@@ -275,8 +277,11 @@ SWEEP = (
     ("the trust of a path that cannot be expanded", "POST", "/api/learning/skills/trust",
      _body({"repo_path": "~nosuchuser", "trusted": True}), 400, "bad_repo"),
     ("the import", "POST", "/api/learning/skills/import", b"{}", 400, "bad_path"),
+    # The folder has to be an absolute path of THIS platform: "/nonexistent"
+    # is not an absolute path on Windows, and the route answers 400 (the path
+    # is not one it can read) instead of 404 (there is no folder there).
     ("the import of a folder that is not there", "POST", "/api/learning/skills/import",
-     _body({"path": "/nonexistent-folder-xyz"}), 404, "not_found"),
+     _body({"path": str(Path(tempfile.gettempdir()) / "nonexistent-folder-xyz")}), 404, "not_found"),
     ("the import of a path that cannot be expanded", "POST", "/api/learning/skills/import",
      _body({"path": "~nosuchuser"}), 400, "bad_path"),
     ("the skills put", "PUT", "/api/skills", b"{}", 404, None),

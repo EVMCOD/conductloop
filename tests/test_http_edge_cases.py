@@ -23,6 +23,7 @@ import threading
 from http.server import ThreadingHTTPServer
 
 import pytest
+from platform_refusal import REFUSAL_ERROR, REFUSAL_STATUS, refuses
 
 # A path that no route of the dashboard knows.
 UNKNOWN_PATH = "/api/does-not-exist-xyz"
@@ -152,11 +153,21 @@ def _assert_clean(status: int, body: str) -> None:
 
 @pytest.mark.parametrize("path", ["/api/leads", "/api/sessions"])
 def test_a_body_that_is_not_utf8_is_refused(port, path):
-    """Bytes that are not UTF-8 are not JSON: a 400, never a 500."""
+    """Bytes that are not UTF-8 are not JSON: a 400, never a 500.
+
+    Where the platform cannot run the code of the sessions (Windows has no
+    OS sandbox yet), the route that creates a code session refuses with a
+    clean 409 before it looks at the body: that refusal is the right
+    answer there, and it is a 4xx all the same.
+    """
     status, body = _request(port, "POST", path, b'{"name": "\xff\xfe"}')
     _assert_clean(status, body)
-    assert status == 400, body[:200]
-    assert json.loads(body)["error"]
+    if refuses("POST", path):
+        assert status == REFUSAL_STATUS, body[:200]
+        assert json.loads(body)["error"] == REFUSAL_ERROR
+    else:
+        assert status == 400, body[:200]
+        assert json.loads(body)["error"]
 
 
 @pytest.mark.parametrize("length", ["abc", "-1", "1.5", "", "12 bytes"])

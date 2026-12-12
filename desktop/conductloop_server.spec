@@ -179,6 +179,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.projects",
     "ops_dashboard.provider_errors",
     "ops_dashboard.redact",
+    "ops_dashboard.relpaths",
     "ops_dashboard.routes_agent_skills",
     "ops_dashboard.routes_agents",
     "ops_dashboard.routes_alerts",

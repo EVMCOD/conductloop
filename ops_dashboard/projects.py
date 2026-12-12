@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import db
+from . import db, relpaths
 from .indexers import live_urls
 
 _log = logging.getLogger("conductloop.projects")
@@ -131,11 +131,14 @@ def project_for_path(path: str) -> str | None:
     p = str(path)
     pl = p.lower()
     # 1. Inside a registered repo path (most specific: longest match wins).
+    #    Whether a file is inside a repository is the platform's answer: the
+    #    separator of Windows is "\" and the one of macOS and Linux is "/",
+    #    so a repository path written with "/" still owns its files there.
     best: tuple[int, str] | None = None
     for proj in PROJECTS:
         for repo in proj.repo_paths or []:
             rp = str(repo).rstrip("/").lower()
-            if rp and (pl == rp or pl.startswith(rp + "/")):
+            if rp and relpaths.is_under(rp, pl):
                 if best is None or len(rp) > best[0]:
                     best = (len(rp), proj.key)
     if best:

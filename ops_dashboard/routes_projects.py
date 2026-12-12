@@ -25,7 +25,7 @@ import json
 from datetime import datetime
 from urllib.parse import parse_qs, urlparse
 
-from . import projects
+from . import projects, relpaths
 from .routing import router
 
 
@@ -154,9 +154,11 @@ def project_report(handler) -> None:
     md.append(f"## Mentioned in {len(d['docs'])} docs")
     md.append("")
     for doc in d["docs"][:15]:
-        # A document without a title is named after its file.
+        # A document without a title is named after its file: the name of a
+        # file is the same on every platform (a title made of
+        # "C:\\Users\\ana\\architecture.md" is a path, not a title).
         path = doc.get("path") or ""
-        md.append(f"- [{doc.get('title') or path.split('/')[-1]}]({path})")
+        md.append(f"- [{doc.get('title') or relpaths.name(path)}]({path})")
     md.append("")
     handler._send(200, ("\n".join(md)).encode("utf-8"), "text/markdown; charset=utf-8")
 

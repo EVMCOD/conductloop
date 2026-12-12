@@ -29,6 +29,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .. import relpaths
+
 PROTECTED_BRANCHES = ("main", "master")
 BRANCH_PREFIX = "cl/"
 WORKTREES_ENV = "CONDUCTLOOP_WORKTREES_DIR"
@@ -188,7 +190,7 @@ def _check_branch(repo: Path, branch: str, base_ref: str) -> None:
 
 def _check_outside_repo(repo: Path, path: Path) -> None:
     rp, p = repo.resolve(), path.resolve()
-    if p == rp or rp in p.parents or p in rp.parents:
+    if _same_path(p, rp) or _under(rp, p) or _under(p, rp):
         raise WorktreeError("worktrees must live outside the repo and never be the main checkout")
 
 
@@ -210,6 +212,30 @@ def _registered(repo: Path) -> list[dict[str, str]]:
     return items
 
 
+def _same_path(one: Path, other: Path) -> bool:
+    """Two paths are the same path, however the platform spells them.
+
+    Windows spells a path with backslashes and does not care about the case
+    of its letters, so ``C:\\Users\\Ana\\repo`` and ``c:/users/ana/repo`` are
+    the same directory there. ``os.path.normcase`` is the way the platform
+    says it; on macOS and Linux it changes nothing.
+    """
+    return os.path.normcase(str(one)) == os.path.normcase(str(other))
+
+
+def _under(base: Path, path: Path) -> bool:
+    """Is this path strictly under that folder? The spelling is the platform's.
+
+    The folder of the worktrees and the worktree itself are written by
+    different hands (the app and git), and Windows does not care about the
+    case of the letters of a path: the answer is the platform's, not the
+    product's. ``relpaths.is_under`` asks it the way the platform answers.
+    """
+    if _same_path(base, path):
+        return False
+    return relpaths.is_under(str(base), str(path))
+
+
 def _registration(repo: Path, path: Path) -> dict[str, str] | None:
     """The ``git worktree list`` entry of ``path`` (None when there is none).
 
@@ -217,20 +243,20 @@ def _registration(repo: Path, path: Path) -> dict[str, str] | None:
     tree, not one of ours.
     """
     for wt in _registered(repo)[1:]:
-        if Path(wt.get("worktree", "")).resolve() == path:
+        if _same_path(Path(wt.get("worktree", "")).resolve(), path):
             return wt
     return None
 
 
 def _is_main_checkout(repo: Path, path: Path) -> bool:
     reg = _registered(repo)
-    return bool(reg) and Path(reg[0].get("worktree", "")).resolve() == path
+    return bool(reg) and _same_path(Path(reg[0].get("worktree", "")).resolve(), path)
 
 
 def _ours(repo: Path, path: str | Path, root: str | Path | None) -> tuple[Path, dict[str, str]]:
     p = Path(path).expanduser().resolve()
     base = (Path(root).expanduser() if root else default_root()).resolve()
-    if base not in p.parents:
+    if not _under(base, p):
         raise WorktreeError("not a session worktree (outside the worktrees root)")
     if _is_main_checkout(repo, p):
         raise WorktreeError("refusing to operate on the main checkout")
@@ -373,7 +399,11 @@ def create(repo_path: str | Path, base_ref: str, *, session_id: int, role: str,
         # cannot be created, and the app says so instead of crashing.
         raise WorktreeError(f"could not create the worktree directory: {e}") from None
     try:
-        _git(repo, "worktree", "add", "-b", branch, str(path), base_commit.stdout.strip())
+        # Git is given the path with "/" as the separator: it is the spelling
+        # git itself uses on every platform, and a path of Windows with
+        # backslashes is a path git has to unescape before it can use it.
+        _git(repo, "worktree", "add", "-b", branch, relpaths.posix(path),
+             base_commit.stdout.strip())
     except WorktreeError:
         # The worktree was not created: the directory it would have lived in
         # must not stay behind as an empty shell for every failed session.
@@ -393,7 +423,10 @@ def inspect(repo_path: str | Path, path: str | Path, base_ref: str, *,
     ahead = int(_git(p, "rev-list", "--count", f"{base_ref}..HEAD").stdout.strip() or 0)
     files = [f for f in _git(p, "diff", "--name-only", "-z", f"{base_ref}...HEAD")
              .stdout.split("\0") if f]
-    return WorktreeInfo(path=str(p), branch=branch, base_ref=base_ref,
+    # The path of the worktree is the same on every platform: the separator
+    # is always "/", so the session, the database and the page that shows it
+    # say the same thing everywhere.
+    return WorktreeInfo(path=relpaths.posix(p), branch=branch, base_ref=base_ref,
                         head=wt.get("HEAD", ""), dirty=bool(changed), changed=changed,
                         ahead=ahead, files_vs_base=files)
 
@@ -409,7 +442,7 @@ def prune(repo_path: str | Path, path: str | Path, base_ref: str, *,
     repo = repo_toplevel(repo_path)
     p = Path(path).expanduser().resolve()
     base = (Path(root).expanduser() if root else default_root()).resolve()
-    if base not in p.parents:
+    if not _under(base, p):
         raise WorktreeError("not a session worktree (outside the worktrees root)")
     if _is_main_checkout(repo, p):
         raise WorktreeError("refusing to operate on the main checkout")
@@ -464,13 +497,13 @@ def _prune_gone_dir(repo: Path, path: Path, wt: dict[str, str], branch: str,
     stale registration of the worktree goes with it.
     """
     ahead = _branch_ahead(repo, base_ref, branch)
-    info = WorktreeInfo(path=str(path), branch=branch, base_ref=base_ref,
+    info = WorktreeInfo(path=relpaths.posix(path), branch=branch, base_ref=base_ref,
                         head=wt.get("HEAD", ""), dirty=False, changed=[],
                         ahead=ahead, files_vs_base=[])
     if ahead:
         return PruneResult(False, f"kept: {ahead} commit(s) to review on {branch}", info)
     # --force: there is no directory left for git to check whether it is dirty.
-    _git(repo, "worktree", "remove", "--force", str(path))
+    _git(repo, "worktree", "remove", "--force", relpaths.posix(path))
     _check_branch(repo, branch, base_ref)
     if _git(repo, "update-ref", "-d", f"refs/heads/{branch}", info.head,
             check=False).returncode != 0:
@@ -504,8 +537,8 @@ def list_session_worktrees(repo_path: str | Path, *,
     out = []
     for wt in _registered(repo)[1:]:
         p = Path(wt.get("worktree", "")).resolve()
-        if base in p.parents and wt.get("branch", "").removeprefix("refs/heads/").startswith(BRANCH_PREFIX):
-            out.append({"path": str(p), "branch": wt["branch"].removeprefix("refs/heads/"),
+        if _under(base, p) and wt.get("branch", "").removeprefix("refs/heads/").startswith(BRANCH_PREFIX):
+            out.append({"path": relpaths.posix(p), "branch": wt["branch"].removeprefix("refs/heads/"),
                         "head": wt.get("HEAD", "")})
     return out
 

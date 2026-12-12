@@ -20,6 +20,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 import pytest
+from platform_refusal import REFUSAL_ERROR, REFUSAL_STATUS, expected_codes
 
 
 def _free_port() -> int:
@@ -97,12 +98,20 @@ def _assert_clean_client_error(
     ``json_body`` says that the answer has to be a JSON object: the
     endpoints of the newest surfaces speak JSON on every path, so a plain
     text answer of theirs is a bug, not a style.
+
+    The refusal of the platform (a 409 ``platform_unsupported`` where the
+    platform cannot run the code of the sessions) is a 4xx of the same
+    family: it says what is wrong, so it is checked like one.
     """
     assert status in expected_codes, f"expected {expected_codes}, got {status}: {body[:300]}"
     assert status < 500, f"server returned 5xx ({status}): {body[:300]}"
     assert "Traceback (most recent call last)" not in body
     # The answer of the 500 handler of the server, in case the status lies.
     assert "internal server error" not in body.lower(), f"the body is a 500: {body[:300]}"
+    if status == REFUSAL_STATUS:
+        parsed = json.loads(body)
+        assert parsed.get("error") == REFUSAL_ERROR, \
+            f"the refusal does not name itself: {body[:300]}"
     if json_body:
         assert body.strip(), "the endpoint answered nothing at all"
         parsed = json.loads(body)
@@ -137,7 +146,7 @@ NEW_WRITES = (
 )
 def test_malformed_json_returns_4xx_never_500(base_url: str, path: str) -> None:
     status, body = _request(base_url, "POST", path, raw_body=b"{not-valid-json")
-    _assert_clean_client_error(status, body, (400, 403, 404))
+    _assert_clean_client_error(status, body, expected_codes("POST", path, (400, 403, 404)))
 
 
 @pytest.mark.parametrize("path", NEW_WRITES)
@@ -160,7 +169,7 @@ def test_malformed_json_of_the_new_writes_returns_4xx_never_500(base_url: str, p
 )
 def test_empty_json_object_returns_4xx_never_500(base_url: str, path: str) -> None:
     status, body = _request(base_url, "POST", path, raw_body=b"{}")
-    _assert_clean_client_error(status, body, (400, 403, 404))
+    _assert_clean_client_error(status, body, expected_codes("POST", path, (400, 403, 404)))
 
 
 @pytest.mark.parametrize("path", NEW_WRITES)

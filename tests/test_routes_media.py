@@ -28,6 +28,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 import pytest
+from fake_home import fake_home
 
 from ops_dashboard import media
 
@@ -124,7 +125,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setenv("OPS_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("OPS_SECRETS_DIR", str(tmp_path / "secrets"))
     monkeypatch.setenv("OPS_DISABLE_KEYCHAIN", "1")
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    fake_home(monkeypatch, tmp_path / "home")
     (tmp_path / "home").mkdir()
     # The engine of the test: it accepts everything and spends nothing.
     monkeypatch.setattr(media, "_ENGINE", _Engine())

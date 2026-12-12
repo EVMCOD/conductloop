@@ -16,6 +16,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from fake_home import fake_home
 
 from ops_dashboard.sessions import worktrees as W
 
@@ -31,7 +32,7 @@ def repo(tmp_path, monkeypatch):
     """A throwaway repository with one commit, and the root of the worktrees."""
     # The git of the test writes into the temporary directory only: no global
     # configuration of the machine is read and no identity of it is used.
-    monkeypatch.setenv("HOME", str(tmp_path))
+    fake_home(monkeypatch, tmp_path)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("GIT_AUTHOR_NAME", "t")
     monkeypatch.setenv("GIT_AUTHOR_EMAIL", "t@t")

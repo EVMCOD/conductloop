@@ -29,6 +29,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 import pytest
+from fake_home import fake_home
 
 # The routes of the module, as they are registered on the shared registry.
 ANALYTICS_ROUTES = (
@@ -100,7 +101,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setenv("OPS_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("OPS_SECRETS_DIR", str(tmp_path / "secrets"))
     monkeypatch.setenv("OPS_DISABLE_KEYCHAIN", "1")
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    fake_home(monkeypatch, tmp_path / "home")
     (tmp_path / "home").mkdir()
     # The digest of the test is written in the folder of the test, and it is
     # never sent to a channel: the webhook of the machine is not ours.

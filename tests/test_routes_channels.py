@@ -27,6 +27,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 import pytest
+from fake_home import fake_home
 
 # The routes of the module, as they are registered on the shared registry.
 CHANNEL_ROUTES = (
@@ -92,7 +93,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setenv("OPS_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("OPS_SECRETS_DIR", str(tmp_path / "secrets"))
     monkeypatch.setenv("OPS_DISABLE_KEYCHAIN", "1")
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    fake_home(monkeypatch, tmp_path / "home")
     # The bridges answer the same way on every machine: the secrets of the
     # machine that runs the test are not the ones of the fixtures.
     monkeypatch.delenv("SLACK_SIGNING_SECRET", raising=False)

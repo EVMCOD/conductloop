@@ -483,6 +483,29 @@ class CodeTools:
             if not stat.S_ISREG(st.st_mode):
                 raise ToolDenied(f"{rel} is not a regular file")
             mode = stat.S_IMODE(st.st_mode)
+        if os.open not in os.supports_dir_fd:
+            # Windows has no dir_fd: the same write, with the path of the
+            # directory instead of its descriptor (and without the inode
+            # comparison, which the platform does not have). The atomicity
+            # is the same: a temporary file in the same directory and a
+            # replace, so a reader never sees half a file.
+            tmp_file = parent / f".cl-tmp-{os.getpid()}-{time.monotonic_ns()}"
+            try:
+                fd = os.open(tmp_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                             | getattr(os, "O_BINARY", 0),
+                             0o644 if mode is None else mode)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(data)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_file, real)
+            except BaseException:
+                try:
+                    os.unlink(tmp_file)
+                except OSError:
+                    pass
+                raise
+            return
         dfd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
         try:
             pst = os.fstat(dfd)

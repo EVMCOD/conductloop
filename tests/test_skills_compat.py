@@ -16,6 +16,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from fake_home import fake_home
 
 from ops_dashboard import migrations
 from ops_dashboard.skills import parse, validate
@@ -128,7 +129,7 @@ def env(tmp_path, monkeypatch):
     shutil.copytree(FIX / "vault", vault)
     shutil.copytree(FIX / "agents", home / ".agents" / "skills")
     shutil.copytree(FIX / "claude", home / ".claude" / "skills")
-    monkeypatch.setenv("HOME", str(home))
+    fake_home(monkeypatch, home)
     monkeypatch.setenv("OPS_SKILLS_DIR", str(vault))
     return {"home": home, "vault": vault, "tmp": tmp_path}
 
@@ -338,7 +339,13 @@ def test_export_copies_vault_skill_never_overwrites(env):
     from ops_dashboard.skills import catalog
     _index()
     shutil.rmtree(env["home"] / ".agents" / "skills" / "pdf-tools")  # fixture's shadow copy
-    (env["vault"] / "pdf-tools" / "link").symlink_to("/etc/hosts")
+    link = env["vault"] / "pdf-tools" / "link"
+    try:
+        link.symlink_to("/etc/hosts")
+    except (OSError, NotImplementedError):
+        # Windows gives the privilege of a symbolic link to an administrator
+        # only: without it, there is no link to export.
+        pytest.skip("this system does not allow symlinks")
     dest = catalog.export_skill("pdf-tools")
     assert dest == env["home"] / ".agents" / "skills" / "pdf-tools"
     assert (dest / "SKILL.md").read_text() == (env["vault"] / "pdf-tools" / "SKILL.md").read_text()

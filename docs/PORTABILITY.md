@@ -931,9 +931,16 @@ byte-for-byte (see "Invariantes de macOS"). "Tests" are what that PR must add.
    The first run found 108 Windows failures (1676 tests passed, including the
    real-Windows tests of PR 8): the evals harness leaked an open sqlite file into
    a temp dir it then could not delete (fixed: `ignore_cleanup_errors`), and the
-   rest is skipped with a written reason in `tests/windows_skips.py`; the entries
-   marked "not investigated" (vault index/notes tools, skills compat, one HTTP
-   test) are the to-do list for Windows support.
+   rest is skipped with a written reason in `tests/windows_skips.py`.
+   Task #160 (11 Dec 2026) closed the three families the job was red with: the
+   refusal of the platform (a clean 409 `platform_unsupported` where there is no
+   OS sandbox), the separators of the paths (the paths of the product are the
+   same string on every platform, `ops_dashboard/relpaths.py`) and the sessions
+   with their worktrees. The files of the vault tools, of the skills and of the
+   worktrees run on Windows again; what is left in `tests/windows_skips.py` is
+   what does not exist there (the sandbox, the bash scripts, the AF_UNIX bridge)
+   plus one HTTP test whose timeout on the runner of Windows is still not
+   explained.
    Tests about POSIX permission bits (`st_mode`, `S_IMODE`, the executable bit,
    `os.access`) are not listed one by one: they carry `@pytest.mark.posix_perms`
    (skipped on `win32` by `tests/conftest.py`) or assert through

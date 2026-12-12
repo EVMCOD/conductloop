@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .. import db
+from .. import db, relpaths
 from .validate import Diagnostic, has_errors, validate
 
 # parse (PyYAML) is imported lazily: the catalog/tool path only reads SQLite, so
@@ -308,7 +308,9 @@ def _resources(skill_dir: Path) -> list[str]:
         for f in sorted(filenames):
             if f.startswith(".") or (not rel_dir.parts and f == "SKILL.md"):
                 continue
-            out.append(str(rel_dir / f) if rel_dir.parts else f)
+            # The resources of a skill are named the way the skill names
+            # them: with "/" on every platform.
+            out.append(relpaths.posix(rel_dir / f) if rel_dir.parts else f)
             if len(out) >= MAX_RESOURCES:
                 return out
     return out

@@ -31,8 +31,33 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAM
            "GIT_COMMITTER_EMAIL": "t@t", "GIT_CONFIG_NOSYSTEM": "1"}
 
 
-def _git(cwd, *args):
-    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True,
+def _fake_cli(tmp_path, body: str):
+    """A stand-in Claude Code that runs on this platform.
+
+    macOS and Linux read the shebang of the file; Windows does not, so
+    there the launcher is a .cmd that calls the interpreter. Without it
+    the process dies at once on Windows and the test reads a crash where
+    it meant to read a timeout.
+
+    The launcher lives in a folder of its own: the runner keeps the
+    configuration of the CLI in a "claude" directory next to the task,
+    and a file with that name would be in the way.
+    """
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    script = bindir / "claude_script.py"
+    script.write_text(body.replace("#!PYTHON", ""), encoding="utf-8")
+    if os.name == "nt":
+        launcher = bindir / "claude.cmd"
+        launcher.write_text(f'@echo off\r\n"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
+        return launcher
+    launcher = bindir / "claude"
+    launcher.write_text("#!" + sys.executable + "\n" + body.replace("#!PYTHON", ""), encoding="utf-8")
+    launcher.chmod(0o755)
+    return launcher
+
+
+def _git(cwd, *args):    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True,
                           text=True, env={**os.environ, **GIT_ENV, "HOME": str(cwd)}).stdout
 
 
@@ -221,8 +246,7 @@ def test_a_task_that_runs_out_of_time_keeps_its_work_and_can_be_resumed(env, tmp
     bindir = tmp_path / "bin"
     bindir.mkdir()
     exe = bindir / "claude"
-    exe.write_text(SLOW_CLAUDE.replace("#!PYTHON", "#!" + sys.executable))
-    exe.chmod(0o755)
+    exe = _fake_cli(tmp_path, SLOW_CLAUDE)
     monkeypatch.setenv("CONDUCTLOOP_CLAUDE_BIN", str(exe))
     monkeypatch.setattr(agent_cli, "RUN_TIMEOUT_S", 1)
     monkeypatch.setattr(agent_cli, "WATCHDOG_S", 0.1)

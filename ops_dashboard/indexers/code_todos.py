@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from .. import db
+from .. import db, relpaths
 from .. import projects as projects_mod
 
 # Files we scan by extension. Excludes binaries, lock files, generated.
@@ -179,10 +179,14 @@ def _clean_text(text: str) -> str:
 
 
 def _classify_project(file_path: str) -> str | None:
-    """Match a file path to a project_key via repo_paths."""
+    """Match a file path to a project_key via repo_paths.
+
+    Whether a file is inside a repository is the platform's answer: the
+    separator of Windows is "\\" and the one of macOS and Linux is "/".
+    """
     for p in projects_mod.PROJECTS:
         for rp in p.repo_paths:
-            if file_path.startswith(rp + "/") or file_path == rp:
+            if relpaths.is_under(rp, file_path):
                 return p.key
     return None
 

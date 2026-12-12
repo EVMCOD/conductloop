@@ -24,6 +24,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 import pytest
+from platform_refusal import REFUSAL_ERROR, REFUSAL_STATUS, refuses
 
 # What a broken answer looks like in the body of the server.
 _ERROR_MARKERS = ("Traceback (most recent call last)", "internal server error")
@@ -99,51 +100,66 @@ def server(tmp_path, monkeypatch):
 
 # Every endpoint of the lifecycle with the bodies a request can carry: the
 # empty ones, the broken ones and the ids that no row can ever have.
+#
+# The last field says where the answer comes from: "route" when the route
+# itself answers (and the platform refuses first where it cannot run the
+# code of the sessions), "request" when the request layer of the server
+# answers before the route is reached (that answer is the same on every
+# platform).
 SWEEP = (
-    ("the sessions", "GET", "/api/sessions", None, 200, None),
-    ("a session that is not there", "GET", f"/api/sessions/{MISSING}", None, 404, "not_found"),
-    ("a session whose id is not a number", "GET", f"/api/sessions/{NORTHWIND}", None, 404, "not_found"),
-    ("a session whose id is too big", "GET", f"/api/sessions/{HUGE}", None, 404, "not_found"),
-    ("a new session with a broken body", "POST", "/api/sessions", b"{not json", 400, "invalid_json"),
+    ("the sessions", "GET", "/api/sessions", None, 200, None, "route"),
+    ("a session that is not there", "GET", f"/api/sessions/{MISSING}", None, 404, "not_found", "route"),
+    ("a session whose id is not a number", "GET", f"/api/sessions/{NORTHWIND}", None, 404, "not_found", "route"),
+    ("a session whose id is too big", "GET", f"/api/sessions/{HUGE}", None, 404, "not_found", "route"),
+    ("a new session with a broken body", "POST", "/api/sessions", b"{not json", 400, "invalid_json", "route"),
     ("a new session with a body that is not an object", "POST", "/api/sessions", b"[1, 2]", 400,
-     "body must be a JSON object"),
-    ("a new session with an empty body", "POST", "/api/sessions", _b(), 400, "validation_error"),
-    ("a new session without a repository", "POST", "/api/sessions", _b(provider="mock", model="mock-1", base_ref="main"), 400, "validation_error"),
-    ("a new session with an invalid role", "POST", "/api/sessions", _b(provider="mock", model="mock-1", role=42, base_ref="main"), 400, "validation_error"),
-    ("a new session with a budget that is too big", "POST", "/api/sessions", _b(provider="mock", model="mock-1", base_ref="main", budget_cost_cents=int(HUGE)), 400, "validation_error"),
-    ("the tasks", "GET", "/api/sessions/tasks", None, 200, None),
-    ("the tasks of a session whose id is too big", "GET", f"/api/sessions/tasks?session_id={HUGE}", None, 400, "validation_error"),
-    ("the tasks after an id that is too big", "GET", f"/api/sessions/tasks?after_id={HUGE}", None, 400, "validation_error"),
-    ("a task with a broken body", "POST", "/api/sessions/tasks", b"{not json", 400, "invalid_json"),
+     "body must be a JSON object", "request"),
+    ("a new session with an empty body", "POST", "/api/sessions", _b(), 400, "validation_error", "route"),
+    ("a new session without a repository", "POST", "/api/sessions", _b(provider="mock", model="mock-1", base_ref="main"), 400, "validation_error", "route"),
+    ("a new session with an invalid role", "POST", "/api/sessions", _b(provider="mock", model="mock-1", role=42, base_ref="main"), 400, "validation_error", "route"),
+    ("a new session with a budget that is too big", "POST", "/api/sessions", _b(provider="mock", model="mock-1", base_ref="main", budget_cost_cents=int(HUGE)), 400, "validation_error", "route"),
+    ("the tasks", "GET", "/api/sessions/tasks", None, 200, None, "route"),
+    ("the tasks of a session whose id is too big", "GET", f"/api/sessions/tasks?session_id={HUGE}", None, 400, "validation_error", "route"),
+    ("the tasks after an id that is too big", "GET", f"/api/sessions/tasks?after_id={HUGE}", None, 400, "validation_error", "route"),
+    ("a task with a broken body", "POST", "/api/sessions/tasks", b"{not json", 400, "invalid_json", "route"),
     ("a task with a body that is not an object", "POST", "/api/sessions/tasks", b"[1, 2]", 400,
-     "body must be a JSON object"),
-    ("a task with an empty body", "POST", "/api/sessions/tasks", _b(), 400, "validation_error"),
-    ("a task of a session that is not there", "POST", "/api/sessions/tasks", _b(session_id=MISSING), 400, "validation_error"),
-    ("the cancel of a task that is not there", "POST", f"/api/sessions/tasks/{MISSING}/cancel", None, 404, "not_found"),
-    ("the cancel of a task whose id is too big", "POST", f"/api/sessions/tasks/{HUGE}/cancel", None, 404, "not_found"),
-    ("the start of a session that is not there", "POST", f"/api/sessions/{MISSING}/start", None, 404, "not_found"),
-    ("the stop of a session that is not there", "POST", f"/api/sessions/{MISSING}/stop", None, 404, "not_found"),
-    ("the close of a session that is not there", "POST", f"/api/sessions/{MISSING}/close", None, 404, "not_found"),
-    ("the close of a session of a name that is not there", "POST", f"/api/sessions/{ALEX}/close", None, 404, "not_found"),
-    ("the apply of a session that is not there", "POST", f"/api/sessions/{MISSING}/apply-local", None, 404, "not_found"),
-    ("the start of a session whose id is too big", "POST", f"/api/sessions/{HUGE}/start", None, 404, "not_found"),
-    ("the stop of a session whose id is too big", "POST", f"/api/sessions/{HUGE}/stop", None, 404, "not_found"),
-    ("the close of a session whose id is too big", "POST", f"/api/sessions/{HUGE}/close", None, 404, "not_found"),
-    ("the apply of a session whose id is too big", "POST", f"/api/sessions/{HUGE}/apply-local", None, 404, "not_found"),
+     "body must be a JSON object", "request"),
+    ("a task with an empty body", "POST", "/api/sessions/tasks", _b(), 400, "validation_error", "route"),
+    ("a task of a session that is not there", "POST", "/api/sessions/tasks", _b(session_id=MISSING), 400, "validation_error", "route"),
+    ("the cancel of a task that is not there", "POST", f"/api/sessions/tasks/{MISSING}/cancel", None, 404, "not_found", "route"),
+    ("the cancel of a task whose id is too big", "POST", f"/api/sessions/tasks/{HUGE}/cancel", None, 404, "not_found", "route"),
+    ("the start of a session that is not there", "POST", f"/api/sessions/{MISSING}/start", None, 404, "not_found", "route"),
+    ("the stop of a session that is not there", "POST", f"/api/sessions/{MISSING}/stop", None, 404, "not_found", "route"),
+    ("the close of a session that is not there", "POST", f"/api/sessions/{MISSING}/close", None, 404, "not_found", "route"),
+    ("the close of a session of a name that is not there", "POST", f"/api/sessions/{ALEX}/close", None, 404, "not_found", "route"),
+    ("the apply of a session that is not there", "POST", f"/api/sessions/{MISSING}/apply-local", None, 404, "not_found", "route"),
+    ("the start of a session whose id is too big", "POST", f"/api/sessions/{HUGE}/start", None, 404, "not_found", "route"),
+    ("the stop of a session whose id is too big", "POST", f"/api/sessions/{HUGE}/stop", None, 404, "not_found", "route"),
+    ("the close of a session whose id is too big", "POST", f"/api/sessions/{HUGE}/close", None, 404, "not_found", "route"),
+    ("the apply of a session whose id is too big", "POST", f"/api/sessions/{HUGE}/apply-local", None, 404, "not_found", "route"),
 )
 
 
-@pytest.mark.parametrize("label,method,path,raw,status,error", SWEEP,
+@pytest.mark.parametrize("label,method,path,raw,status,error,answered_by", SWEEP,
                          ids=[s[0] for s in SWEEP])
 def test_no_endpoint_of_the_lifecycle_answers_with_a_server_error(server, label, method, path,
-                                                                  raw, status, error):
+                                                                  raw, status, error, answered_by):
     """Every answer of the lifecycle is a status of its own and never the
     traceback of the server: a 500 in the sessions is a broken page of the
-    dashboard, and the dashboard asks these answers on every visit."""
+    dashboard, and the dashboard asks these answers on every visit.
+
+    Where the platform cannot run the code of the sessions (Windows has no
+    OS sandbox yet), the route that creates one refuses with a clean 409
+    ``platform_unsupported`` before it looks at the body. That refusal is
+    the right answer there, so the test accepts it — and only it.
+    """
     st, body, ctype = _req(server, path, method, raw=raw)
     text = body.decode("utf-8", "replace")
     assert st < 500, f"{method} {path} ({label}) answered {st}: {text[:200]}"
-    assert st == status, f"{method} {path} ({label}) answered {st}: {text[:200]}"
+    if answered_by == "route" and refuses(method, path):
+        assert st == REFUSAL_STATUS, f"{method} {path} ({label}) answered {st}: {text[:200]}"
+    else:
+        assert st == status, f"{method} {path} ({label}) answered {st}: {text[:200]}"
     assert not any(m in text for m in _ERROR_MARKERS), \
         f"{method} {path} ({label}) leaked a traceback: {text[:200]}"
     assert ctype and "json" in ctype, f"{method} {path} ({label}) answered {ctype}"
@@ -152,12 +168,21 @@ def test_no_endpoint_of_the_lifecycle_answers_with_a_server_error(server, label,
         assert data.get("ok") is True, f"{method} {path} ({label}) answered {text[:200]}"
     else:
         assert data.get("ok") is False, f"{method} {path} ({label}) answered {text[:200]}"
-        assert data.get("error") == error, f"{method} {path} ({label}) answered {text[:200]}"
+        if answered_by == "route" and refuses(method, path):
+            assert data.get("error") == REFUSAL_ERROR, \
+                f"{method} {path} ({label}) answered {text[:200]}"
+        else:
+            assert data.get("error") == error, f"{method} {path} ({label}) answered {text[:200]}"
 
 
 def test_the_missing_fields_are_named(server, tmp_path):
     """The answer of a bad body says which field is wrong: the repository,
-    the base branch or the role. A person fixes the form with it."""
+    the base branch or the role. A person fixes the form with it.
+
+    Where the platform cannot run the code of the sessions, the route
+    refuses before it reads the body: there is no field to name there, and
+    the refusal says what is wrong instead.
+    """
     cases = (
         (_b(), "repo_path"),                                   # the empty body
         (_b(provider="mock", model="mock-1", repo_path=str(tmp_path)), "base_ref"),
@@ -165,6 +190,10 @@ def test_the_missing_fields_are_named(server, tmp_path):
     )
     for body, field in cases:
         st, raw, _ = _req(server, "/api/sessions", "POST", raw=body)
+        if refuses("POST", "/api/sessions"):
+            assert st == REFUSAL_STATUS, raw
+            assert json.loads(raw)["error"] == REFUSAL_ERROR
+            continue
         assert st == 400, raw
         data = json.loads(raw)
         assert data["error"] == "validation_error", data
