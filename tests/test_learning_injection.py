@@ -570,3 +570,168 @@ def test_the_impact_endpoint_is_local_only_and_says_the_numbers(server, tmpdb):
     assert data["items"][0]["id"] == lesson["id"]
     st, _ = _req(server + "/api/learning/impact", headers={"X-Forwarded-For": "203.0.113.9"})
     assert st in (401, 403)
+
+
+# ── the measurement: a task that had to be rescued (task #167) ────────────
+
+def test_a_task_that_came_through_and_was_never_rescued_is_still_helpful(env):
+    """The session brought the task and nobody had to carry it by hand."""
+    from ops_dashboard.learning import impact
+    _manual_lesson("Rebase before writing.")
+    sid = _session_with_task(env)
+    _run_task(env, sid, Scripted(_writes_and_finishes()))
+    task = env["store"].list_tasks(session_id=sid)[0]
+    assert task["status"] == "needs_review"
+    # The owner keeps the work: nothing was rescued, the rules carried it.
+    assert env["store"].review_task(task["id"], accept=True, note="good")
+    report = impact.report()
+    assert report["total"] == 1
+    assert report["helpful"] == 1
+    assert report["neutral"] == 0
+    assert report["rescued"] == 0
+    assert report["rate"] == 100.0
+
+
+def test_a_task_that_failed_and_was_rescued_is_not_a_success_of_the_rules(env):
+    """The session failed and a hand carried the task: the rules did not.
+
+    This is what the batch of 12 Dec 2026 did three times: the session
+    closed itself with a false verdict, the director took the work out of
+    the worktree and committed it by hand, and the owner accepted the
+    review. The rules that were in the task did not carry it, so the
+    verdict of the session stands and the rescue is a fact of its own.
+    """
+    from ops_dashboard.learning import impact
+    _manual_lesson("Rebase before writing.")
+    sid = _session_with_task(env)
+    repo = env["repo"]
+    # The base branch moves on the same file: the merge conflicts.
+    (repo / "src" / "app.py").write_text("x = 3\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "other change")
+    out = _run_task(env, sid, Scripted(_writes_and_finishes()))
+    assert out.task_status == "blocked"
+    # The rules did not carry the task.
+    assert impact.report()["neutral"] == 1
+    # Somebody finished it by hand: the task is offered for review and the
+    # owner accepts it.
+    task = env["store"].list_tasks(session_id=sid)[0]
+    assert env["store"].set_task_status(task["id"], sid, "needs_review")
+    assert env["store"].review_task(task["id"], accept=True, note="the work is there")
+    report = impact.report()
+    # The verdict of the owner does not turn the failure into a success of
+    # the rules: the rescue is written down as its own fact.
+    assert report["total"] == 1
+    assert report["helpful"] == 0
+    assert report["neutral"] == 0
+    assert report["rescued"] == 1
+    assert report["rate"] == 0.0
+
+
+def test_a_task_that_failed_and_was_not_rescued_is_neutral(env):
+    """Nobody carried it: the failure is the failure."""
+    from ops_dashboard.learning import impact
+    _manual_lesson("Rebase before writing.")
+    sid = _session_with_task(env)
+    repo = env["repo"]
+    (repo / "src" / "app.py").write_text("x = 3\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "other change")
+    out = _run_task(env, sid, Scripted(_writes_and_finishes()))
+    assert out.task_status == "blocked"
+    report = impact.report()
+    assert report["total"] == 1
+    assert report["helpful"] == 0
+    assert report["neutral"] == 1
+    assert report["rescued"] == 0
+    assert report["rate"] == 0.0
+
+
+def test_the_report_shows_both_numbers_and_says_the_sample_is_small(tmpdb):
+    """The three cases in one report: what came through, what failed and
+    what had to be rescued — and the sample size next to the rate."""
+    from ops_dashboard.learning import impact
+    lesson = _manual_lesson("The rule.")
+    # A task that came through, a task that failed, and a task that failed
+    # and that somebody finished by hand.
+    impact.record("helpful", lesson_ids=[lesson["id"]], session_id=1, task_id=1)
+    impact.record("neutral", lesson_ids=[lesson["id"]], session_id=1, task_id=2)
+    impact.record("neutral", lesson_ids=[lesson["id"]], session_id=1, task_id=3)
+    impact.record("helpful", lesson_ids=[lesson["id"]], session_id=1, task_id=3, by_hand=True)
+    report = impact.report()
+    assert report["total"] == 3
+    assert report["helpful"] == 1
+    assert report["neutral"] == 1
+    assert report["rescued"] == 1
+    # The rate counts only the tasks that came through without a rescue: the
+    # task that a hand carried is in the sample and is not a success.
+    assert report["rate"] == round(100.0 / 3, 1)
+    item = report["items"][0]
+    assert item["helpful"] == 1 and item["neutral"] == 1 and item["rescued"] == 1
+    assert item["total"] == 3
+    assert item["rate"] == round(100.0 / 3, 1)
+    # Three tasks is a trend, not a rule: the report says so.
+    assert report["enough"] is False
+    assert item["enough"] is False
+
+
+def test_the_report_reads_nothing_into_a_small_sample(tmpdb):
+    """Below the sample size the rate is a coincidence: the report says it."""
+    from ops_dashboard.learning import impact
+    lesson = _manual_lesson("The rule.")
+    for i in range(impact.MIN_SAMPLE - 1):
+        impact.record("helpful", lesson_ids=[lesson["id"]], session_id=1, task_id=i + 1)
+    report = impact.report()
+    assert report["total"] == impact.MIN_SAMPLE - 1
+    assert report["enough"] is False
+    impact.record("helpful", lesson_ids=[lesson["id"]], session_id=1, task_id=100)
+    report = impact.report()
+    assert report["total"] == impact.MIN_SAMPLE
+    assert report["enough"] is True
+
+
+def test_the_verdict_of_a_session_that_was_resumed_replaces_its_own(tmpdb):
+    """A session that was resumed and did the work itself is not a rescue.
+
+    The rules carried the task the second time: the verdict of the session
+    replaces the failure it had before, and nothing is counted as rescued.
+    """
+    from ops_dashboard.learning import impact
+    lesson = _manual_lesson("The rule.")
+    impact.record("neutral", lesson_ids=[lesson["id"]], session_id=1, task_id=7)
+    impact.record("helpful", lesson_ids=[lesson["id"]], session_id=1, task_id=7)
+    report = impact.report()
+    assert report["total"] == 1
+    assert report["helpful"] == 1
+    assert report["rescued"] == 0
+
+
+def test_migration_52_marks_the_tasks_that_a_hand_carried():
+    """The rows the loop measured wrong are repaired.
+
+    A task whose session failed and that the owner accepted afterwards was
+    counted as a success of the rules. It is now what it was: a failure
+    that a hand carried.
+    """
+    from ops_dashboard import migrations
+    conn = sqlite3.connect(":memory:")
+    migrations.run_migrations(conn)
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(learning_outcomes)")]
+    assert "rescued" in cols
+    # A task whose session said "blocked" and that the owner accepted.
+    conn.execute("INSERT INTO session_events (session_id, task_id, kind, payload, created_at)"
+                 " VALUES (1, 5, 'session.waiting_human', ?, 1)",
+                 (json.dumps({"reason": "the agent changed nothing", "task_status": "blocked"}),))
+    conn.execute("INSERT INTO session_events (session_id, task_id, kind, payload, created_at)"
+                 " VALUES (1, 5, 'task.reviewed', ?, 2)", (json.dumps({"decision": "accept"}),))
+    conn.execute("INSERT INTO learning_outcomes (kind, ref_id, outcome, session_id, task_id,"
+                 " created_at) VALUES ('lesson', 1, 'helpful', 1, 5, 1)")
+    migrations._mig_52_learning_outcomes_rescued(conn)
+    rows = conn.execute("SELECT outcome, rescued FROM learning_outcomes").fetchall()
+    assert [(r[0], r[1]) for r in rows] == [("neutral", 1)]
+    # A task that came through on its own is left alone.
+    conn.execute("INSERT INTO learning_outcomes (kind, ref_id, outcome, session_id, task_id,"
+                 " created_at) VALUES ('lesson', 2, 'helpful', 1, 6, 1)")
+    migrations._mig_52_learning_outcomes_rescued(conn)
+    rows = conn.execute("SELECT outcome, rescued FROM learning_outcomes WHERE ref_id = 2").fetchall()
+    assert [(r[0], r[1]) for r in rows] == [("helpful", 0)]

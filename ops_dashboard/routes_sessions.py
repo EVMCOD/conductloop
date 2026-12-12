@@ -1026,7 +1026,11 @@ def apply_local(handler, sid):
                            result_summary=(summary + "\n\n" + note) if summary else note)
         # The work was integrated: the rules that went into it helped
         # (task #155). The verdict of the owner is the authoritative one.
-        st.observe_lesson_outcome(task["id"], status="done", session_id=s["id"])
+        # It comes from a hand, though (task #167): when the session of the
+        # task had failed and somebody committed the work by hand, the rules
+        # did not carry it — the failure stands and the rescue is written
+        # down as its own fact.
+        st.observe_lesson_outcome(task["id"], status="done", session_id=s["id"], by_hand=True)
     # The session is closed: its work is integrated, so it must not keep a
     # concurrency slot while it waits for a review that is not coming.
     st.set_session_status(s["id"], "closed")

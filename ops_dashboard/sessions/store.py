@@ -638,7 +638,12 @@ class SessionStore:
             # the session that ran the task never got to say how it ended,
             # so the loop is measured from the verdicts and not only from the
             # sessions that happened to report.
-            self.observe_lesson_outcome(task_id, status="done", session_id=owner)
+            #
+            # But a hand is a hand (task #167): when the session of the task
+            # had failed and the owner carried it to the end, the rules did
+            # not carry it. The failure of the session stands and the rescue
+            # is written down as its own fact.
+            self.observe_lesson_outcome(task_id, status="done", session_id=owner, by_hand=True)
         else:
             # The owner cleared the task: it is a lesson too (task #16).
             self.observe_failure("failed", f"rejected by the owner: {note}" if note
@@ -647,7 +652,7 @@ class SessionStore:
             # The task reached "needs_review" and was counted as helpful;
             # the owner rejected it, so it was not: the measurement follows
             # the task (task #19).
-            self.observe_lesson_outcome(task_id, status="failed", session_id=owner)
+            self.observe_lesson_outcome(task_id, status="failed", session_id=owner, by_hand=True)
         return True
 
     # ── learning (task #16) ───────────────────────────────────────────────
@@ -676,7 +681,8 @@ class SessionStore:
             log.debug("could not record the observation", exc_info=True)
 
     def observe_lesson_outcome(self, task_id: int, *, status: str,
-                                session_id: int | None = None) -> int:
+                                session_id: int | None = None,
+                                by_hand: bool = False) -> int:
         """Did the rules that went into the prompt of this task help? (task #19)
 
         The rules are read back from the event ``learning.lessons_injected``,
@@ -684,6 +690,13 @@ class SessionStore:
         process. The verdict of the task replaces the one it had before: a
         task that reached ``needs_review`` and was then rejected by the
         owner ends up counted as ``neutral``.
+
+        ``by_hand`` says that the verdict comes from a person and not from
+        the session (the owner accepted the work, the owner integrated the
+        branch). A task that came through after its session failed came
+        through by hand: the rules did not carry it, so the failure of the
+        session stands and the rescue is written down as its own fact
+        (task #167).
 
         It never raises: a session must not die because the learning log did
         not answer.
@@ -701,7 +714,7 @@ class SessionStore:
                 return 0
             return impact.record(outcome, lesson_ids=injected.get("lessons"),
                                  observation_ids=injected.get("observations"),
-                                 session_id=sid, task_id=int(task_id))
+                                 session_id=sid, task_id=int(task_id), by_hand=by_hand)
         except Exception:
             log.debug("could not record the outcome of the injected rules", exc_info=True)
             return 0

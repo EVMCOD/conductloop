@@ -1,8 +1,9 @@
 """The impact of the rules in the "Aprendizaje" page (task #20).
 
 The page shows, next to every active lesson, how the tasks that carried it
-went: how many came through (``helpful``), how many did not (``neutral``) and
-how many there were in total.
+went: how many came through (``helpful``), how many did not (``neutral``),
+how many had to be rescued by hand (``rescued``) and how many there were in
+total.
 
 This file pins the wiring between the two halves:
 
@@ -24,11 +25,11 @@ from pathlib import Path
 WEB = Path(__file__).resolve().parent.parent / "ops_dashboard" / "web"
 
 # What the server sends and what the page draws.
-IMPACT_KEYS = {"total", "helpful", "neutral", "rate", "enough", "items"}
-IMPACT_ITEM_KEYS = {"kind", "id", "helpful", "neutral", "total", "rate", "enough"}
+IMPACT_KEYS = {"total", "helpful", "neutral", "rescued", "rate", "enough", "items"}
+IMPACT_ITEM_KEYS = {"kind", "id", "helpful", "neutral", "rescued", "total", "rate", "enough"}
 # The words of the new panel, in both languages.
-IMPACT_WORDS = ("impact_hint", "impact_summary", "impact_none",
-                "impact_badge", "impact_rate", "impact_low")
+IMPACT_WORDS = ("impact_hint", "impact_summary", "impact_summary_rescued", "impact_none",
+                "impact_badge", "impact_badge_rescued", "impact_rate", "impact_low")
 
 
 def _js() -> str:

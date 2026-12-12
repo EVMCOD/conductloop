@@ -253,11 +253,13 @@
     "url_discarded": "Descartada.",
     "url_files": "{0} ficheros",
     "url_from": "Origen: {0}",
-    "impact_hint": "Impacto: de las tareas que llevaron cada regla, cuántas salieron bien. Con menos de 20 tareas es una tendencia, no una estadística.",
+    "impact_hint": "Impacto: de las tareas que llevaron cada regla, cuántas salieron bien. Una tarea que alguien tuvo que rescatar no cuenta como un éxito de la regla. Con menos de 20 tareas es una tendencia, no una estadística.",
     "impact_summary": "Impacto de las reglas: {0} tareas · {1} ayudaron · {2} neutrales ({3} %)",
+    "impact_summary_rescued": "Impacto de las reglas: {0} tareas · {1} ayudaron · {2} neutrales · {3} rescatadas ({4} %)",
     "impact_none": "Todavía ninguna tarea ha llevado una regla: no hay impacto que medir.",
     "impact_badge": "{0} ayudaron · {1} neutrales · {2} tareas",
-    "impact_rate": "{0} % de las tareas salieron bien",
+    "impact_badge_rescued": "{0} ayudaron · {1} neutrales · {2} rescatadas · {3} tareas",
+    "impact_rate": "{0} % de las tareas salieron bien sin rescate",
     "impact_low": "poca señal todavía"
   }
 }
