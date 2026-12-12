@@ -10,6 +10,8 @@
     "credentials_note": " — todas las claves que guarda esta app y dónde las guarda. Pega una clave allí y va al llavero del sistema (o a un archivo cifrado si no hay); la app nunca la vuelve a mostrar.",
     "wizard": "Asistente de configuración",
     "wizard_note": " — la guía de tres pasos: conecta tu IA, dile dónde están tus notas y empieza a charlar. Sesenta segundos, sin jerga.",
+    "pair": "Emparejar un móvil",
+    "pair_note": " — el código QR que escanea la app de ConductLoop para llegar a este ordenador, en casa y por tu propia red Tailscale.",
     "library": "📚 Biblioteca",
     "library_intro": "Carpetas que ConductLoop lee e indexa cada hora. Nunca escribe en ellas: sus propias notas (briefing diario, notas de los agentes, exportación de memoria) van a la carpeta de abajo.",
     "write_vault_label": "Carpeta para las notas propias de ConductLoop",

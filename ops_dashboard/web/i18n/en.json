@@ -210,6 +210,8 @@
     "action_new_chat": "New chat",
     "action_close_idle": "Close idle sessions",
     "action_search_chats": "Search chats",
+    "action_pair_phone": "Pair a phone",
+    "desc_pair_phone": "The QR code the app scans to reach this computer.",
     "action_theme_light": "Theme: Light",
     "action_theme_dark": "Theme: Dark",
     "action_theme_system": "Theme: System",

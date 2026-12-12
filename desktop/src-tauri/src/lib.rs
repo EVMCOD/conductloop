@@ -91,6 +91,11 @@ fn app_menu<R: tauri::Runtime>(handle: &tauri::AppHandle<R>) -> tauri::Result<Me
             &MenuItem::with_id(handle, "go-forward", "Forward", true, Some("CmdOrCtrl+]"))?,
             &PredefinedMenuItem::separator(handle)?,
             &MenuItem::with_id(handle, "go-home", "Home", true, Some("CmdOrCtrl+Shift+H"))?,
+            &PredefinedMenuItem::separator(handle)?,
+            // The page that shows the pairing QR (the phone scans it). It is
+            // a page of the app like Home: this is the way to reach it
+            // without typing http://127.0.0.1:7777/pair.
+            &MenuItem::with_id(handle, "go-pair", "Pair a Phone…", true, None::<&str>)?,
         ],
     )?;
     // The default menu ends with Window and Help.
@@ -294,6 +299,7 @@ pub fn run() {
                 "go-back" => "history.back()",
                 "go-forward" => "history.forward()",
                 "go-home" => "location.assign('/')",
+                "go-pair" => "location.assign('/pair')",
                 _ => return,
             };
             if let Some(view) = app.get_webview("main") {
