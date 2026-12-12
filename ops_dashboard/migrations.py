@@ -1797,3 +1797,80 @@ def _event_payload(raw: Any) -> Any:
 
 MIGRATIONS.append((52, "learning_outcomes.rescued: the task a hand carried",
                     _mig_52_learning_outcomes_rescued))
+
+
+# ── 53: the jobs of the agent (task #171) ─────────────────────────────────
+def _mig_53_agent_jobs(conn: sqlite3.Connection) -> None:
+    """The jobs that run the work of an agent on a schedule.
+
+    The scheduler of the app runs seven chores of its own and no work of an
+    agent: every session of the loop waits for the director to launch it.
+    These tables are the other half — a job says what it runs (a task of the
+    queue, or a task it carries itself) and when (a cron), and it starts a
+    session the same way the director does.
+
+    Three tables:
+
+    * ``agent_jobs`` — the jobs: their name, their cron, what they run, the
+      model they use, their budget and their switch;
+    * ``agent_job_runs`` — one row per run: when it ran, why (its schedule,
+      the slot it missed, or the person asking), what it moved, what it cost
+      and whether it worked;
+    * ``agent_job_settings`` — the budget of the app for these jobs: a job
+      that launches an agent costs money, and it does not start when the
+      budget of the app is spent.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS agent_jobs ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  name TEXT NOT NULL UNIQUE CHECK (length(trim(name)) > 0),"
+        # The switch of the person: a job that is off never starts.
+        "  enabled INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),"
+        "  cron TEXT NOT NULL CHECK (length(trim(cron)) > 0),"
+        # 'named' — the job carries its own task; 'queue' — the job takes the
+        # next task of the queue that names a number of the product.
+        "  task_kind TEXT NOT NULL DEFAULT 'named' CHECK (task_kind IN ('named', 'queue')),"
+        "  task_title TEXT,"
+        "  task_prompt TEXT,"
+        # The number of the product the job moves: the rule of the loop.
+        "  metric TEXT,"
+        "  repo_path TEXT NOT NULL DEFAULT '',"
+        "  base_ref TEXT NOT NULL DEFAULT 'main',"
+        "  provider TEXT NOT NULL DEFAULT '',"
+        "  model TEXT NOT NULL DEFAULT '',"
+        # The budget of the job, in cents. A job with no budget does not start.
+        "  budget_cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (budget_cost_cents >= 0),"
+        "  max_iterations INTEGER NOT NULL DEFAULT 60 CHECK (max_iterations >= 1),"
+        "  created_at INTEGER NOT NULL,"
+        "  updated_at INTEGER NOT NULL)")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS agent_job_runs ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  job_id INTEGER NOT NULL REFERENCES agent_jobs(id) ON DELETE CASCADE,"
+        "  job_name TEXT NOT NULL,"
+        "  status TEXT NOT NULL CHECK (status IN ('running', 'ok', 'error', 'skipped')),"
+        "  error TEXT,"
+        # Why it ran: on its schedule, because it missed a slot while the app
+        # was closed, or because the person asked for it.
+        "  kind TEXT NOT NULL DEFAULT 'scheduled',"
+        "  session_id INTEGER,"
+        "  task_id INTEGER,"
+        "  metric TEXT,"
+        # What it moved and what it cost.
+        "  summary TEXT,"
+        "  cost_cents REAL NOT NULL DEFAULT 0,"
+        "  duration_ms INTEGER,"
+        "  started INTEGER NOT NULL DEFAULT 0,"
+        "  ran_at INTEGER NOT NULL,"
+        "  finished_at INTEGER)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ajobs_enabled ON agent_jobs(enabled)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ajobruns_job ON agent_job_runs(job_id, ran_at)")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS agent_job_settings ("
+        "  key TEXT PRIMARY KEY,"
+        "  value TEXT NOT NULL,"
+        "  updated_at INTEGER NOT NULL)")
+
+
+MIGRATIONS.append((53, "agent_jobs: the work of an agent, on a schedule (task #171)",
+                    _mig_53_agent_jobs))

@@ -33,6 +33,53 @@
       <div id="list"><span class="hint" data-i18n="jobs.loading">Loading…</span></div>
       <div class="hint" data-i18n="jobs.hint">A job that is late has not run when it should have: the app was asleep, or the scheduler was not up.</div>
     </div>
+
+    <div class="card">
+      <strong class="section-title" data-i18n="jobs.agent_jobs">The jobs of the agent</strong>
+      <p class="hint" data-i18n="jobs.agent_jobs_hint">A job of the agent runs work on a schedule, without you: it starts a session with the rules of the loop (the number the task moves, the gate, the budget). It needs a price for its model and a budget, and you can turn it off.</p>
+      <form id="new-job">
+        <div class="row">
+          <label data-i18n="jobs.field_name">Name</label>
+          <input type="text" id="job-name" maxlength="60" required />
+        </div>
+        <div class="row">
+          <label data-i18n="jobs.field_cron">When (cron)</label>
+          <input type="text" id="job-cron" value="0 3 * * *" required />
+        </div>
+        <div class="row">
+          <label data-i18n="jobs.field_runs">What it runs</label>
+          <select id="job-kind">
+            <option value="named" data-i18n="jobs.kind_named">a task of its own</option>
+            <option value="queue" data-i18n="jobs.kind_queue">the next task of the queue</option>
+          </select>
+        </div>
+        <div class="row named-only">
+          <label data-i18n="jobs.field_title">The task</label>
+          <input type="text" id="job-title" maxlength="200" />
+        </div>
+        <div class="row named-only">
+          <label data-i18n="jobs.field_prompt">What to do</label>
+          <textarea id="job-prompt" rows="3"></textarea>
+        </div>
+        <div class="row">
+          <label data-i18n="jobs.field_metric">The number it moves</label>
+          <input type="text" id="job-metric" maxlength="200" placeholder="the evals score goes from 48/48 to 52/52" />
+        </div>
+        <div class="row">
+          <label data-i18n="jobs.field_repo">Repository</label>
+          <select id="job-repo"></select>
+        </div>
+        <div class="row">
+          <label data-i18n="jobs.field_budget">Budget (EUR)</label>
+          <input type="number" id="job-budget" min="0" step="0.01" value="1" />
+        </div>
+        <div class="row">
+          <button type="submit" data-i18n="jobs.add_job">Add the job</button>
+          <span id="job-said" class="hint"></span>
+        </div>
+      </form>
+      <div class="hint" data-i18n="jobs.agent_jobs_off">A job that is off never starts. A new job is off: turn it on when you want it to run.</div>
+    </div>
   </div>
 </body>
 </html>

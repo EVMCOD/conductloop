@@ -251,6 +251,17 @@ class Supervisor:
             self.store.set_session_status(session_id, "failed", last_error=f"supervisor: {e!s}"[:300])
             self.store.record_event(session_id, "session.crashed", {"error": type(e).__name__})
         finally:
+            # A session that a job of the agent opened says what it moved
+            # and what it cost when it ends (task #171). The job of the
+            # scheduler that started it writes it down in its own run and in
+            # the timeline of the session.
+            try:
+                from .. import agent_jobs
+
+                agent_jobs.session_finished(session_id)
+            except Exception:
+                log.debug("the end of the session %s could not be reported", session_id,
+                          exc_info=True)
             # The runner is forgotten when its CLI is gone. A runner whose
             # thread ended with its CLI still alive stays registered: that
             # CLI is still writing in the worktree of the session, and a

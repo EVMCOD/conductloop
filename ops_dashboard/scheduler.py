@@ -32,6 +32,11 @@ those names too, so every caller that reached for
 ``scheduler._problem_in`` (or for ``scheduler._summary_of``,
 ``scheduler._record_run``, ``scheduler._run_and_record``) keeps working
 unchanged.
+
+The jobs that run the work of an agent - a session of the loop, on a
+schedule, without the person - live in ``agent_jobs.py``. The tick calls
+them like the chores of the app: the same claim of the minute, the same
+recovery of the slots missed while the app was not looking.
 """
 from __future__ import annotations
 
@@ -110,6 +115,12 @@ def _claim_minute(job: str, minute_key: str) -> bool:
         return cur.rowcount == 1
     finally:
         conn.close()
+
+
+# The claim of a minute, under a name the jobs of the agent can use too
+# (``agent_jobs``): the row in ``scheduler_fires`` is what keeps two
+# schedulers on one database from starting two sessions for one slot.
+claim_minute = _claim_minute
 
 
 def _should_fire(job: str, memo: dict, key, minute_key: str) -> bool:
@@ -490,6 +501,16 @@ def tick(now: datetime | None = None) -> list[dict]:
     # asleep, the app closed): one per tick, so they do not all pile up at
     # once when it wakes up.
     results.extend(catch_up_system_jobs(now))
+    # The jobs of the agent (task #171): the work of an agent on a schedule,
+    # without the person in front of the screen. They start a session the
+    # same way the director does, and the rules of the loop apply to them.
+    try:
+        from . import agent_jobs
+
+        results.extend(agent_jobs.tick(now))
+        results.extend(agent_jobs.catch_up(now))
+    except Exception:
+        log.exception("the jobs of the agent failed")
     # Media jobs: a video render that nobody polls is paid for and lost, so
     # every tick finishes the ones that are ready (2026-10-23).
     try:

@@ -19,7 +19,10 @@ the language the person chose, without the server having to know it.
 from __future__ import annotations
 
 import json
+import logging
 import time
+
+log = logging.getLogger(__name__)
 
 # The words of the messages the server writes about its own jobs. The panel
 # shows them as they are, so they are written here in the language of the
@@ -304,9 +307,21 @@ def overview(*, now: int | None = None) -> dict:
         if did:
             job["did"] = did
         jobs.append(job)
+    # The jobs of the agent (task #171): the work of an agent on a schedule,
+    # without the person in front of the screen. They sit next to the
+    # chores of the app, in the same list and with the same shape.
+    try:
+        from . import agent_jobs
+
+        jobs.extend(agent_jobs.overview(now=now))
+    except Exception:
+        log.warning("the jobs of the agent could not be read", exc_info=True)
     counts = {"ok": 0, "error": 0, "never": 0, "overdue": 0}
     for job in jobs:
-        counts[job["state"]] = counts.get(job["state"], 0) + 1
+        state = job["state"]
+        if state == "off":
+            continue    # a job the person turned off is not a job that is failing
+        counts[state] = counts.get(state, 0) + 1
     return {
         "ok": True,
         "generated_at": now,

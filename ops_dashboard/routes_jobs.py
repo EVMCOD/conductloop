@@ -203,6 +203,218 @@ def system_job_run(handler, name: str) -> None:
     _send_json(handler, 200, payload)
 
 
+# ── the jobs of the agent (task #171) ─────────────────────────────────────
+# The other half of the panel: the jobs that run the work of an agent on a
+# schedule, without the person. They are local only, like the chores of the
+# app: a job that launches an agent spends money on this machine.
+
+
+def _agent_jobs() -> dict:
+    """The jobs of the agent, with what they moved and what they cost."""
+    from . import agent_jobs
+
+    items = agent_jobs.overview()
+    return {
+        "ok": True,
+        "items": items,
+        # The budget of the app for this work, and what it has spent.
+        "app_budget_cents": agent_jobs.app_budget_cents(),
+        "spent_cents": round(agent_jobs.spent_today(), 2),
+        "providers": _known_providers(),
+        "repos": _marked_repos(),
+    }
+
+
+def _known_providers() -> list[str]:
+    from .sessions import providers
+
+    try:
+        defaults = providers.session_defaults()
+    except Exception:
+        defaults = {}
+    out = []
+    if defaults.get("provider"):
+        out.append(defaults["provider"])
+    for name in ("anthropic", "openai", "minimax", "gateway", "ollama"):
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def _marked_repos() -> list[dict]:
+    """The repositories marked for code sessions (a job works in one)."""
+    from .sessions.store import SessionStore
+
+    try:
+        return [dict(r) for r in SessionStore().list_repos() if r.get("enabled", 1)]
+    except Exception:
+        return []
+
+
+def _int_or_none(value, field: str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise _BadRequest("validation_error", f"{field}: must be a number", field)
+    return int(value)
+
+
+class _BadRequest(Exception):
+    def __init__(self, code: str, message: str, field: str = ""):
+        super().__init__(message)
+        self.code, self.message, self.field = code, message, field
+
+
+@router.get("/api/agent-jobs")
+@_local_only
+def agent_jobs_get(handler) -> None:
+    """GET /api/agent-jobs — the jobs of the agent and how they are doing."""
+    try:
+        _send_json(handler, 200, _agent_jobs())
+    except Exception as e:
+        log.warning("the jobs of the agent could not be read: %s", e)
+        _send_json(handler, 200, {"ok": True, "items": [], "app_budget_cents": 0,
+                                  "spent_cents": 0, "providers": [], "repos": []})
+
+
+@router.post("/api/agent-jobs")
+@_local_only
+def agent_jobs_create(handler) -> None:
+    """POST /api/agent-jobs — create a job of the agent, or change one.
+
+    A job says what it runs (a task of the queue, or a task of its own) and
+    when (a cron). It is created off: the person turns it on with the
+    switch, and the panel shows it.
+    """
+    from . import agent_jobs
+    from .sessions import providers
+
+    data = _body(handler)
+    if data is None:
+        return
+    name = str(data.get("name") or "").strip()
+    if not name:
+        _err(handler, 400, "validation_error", "name: the job needs a name")
+        return
+    cron = str(data.get("cron") or "").strip()
+    if len(cron.split()) != 5:
+        _err(handler, 400, "validation_error", "cron: a cron expression has five fields")
+        return
+    kind = str(data.get("task_kind") or "named").strip().lower()
+    if kind not in agent_jobs.TASK_KINDS:
+        _err(handler, 400, "validation_error",
+             "task_kind: a job runs a task of the queue or a task of its own")
+        return
+    defaults = providers.session_defaults()
+    provider = str(data.get("provider") or defaults.get("provider") or "").strip().lower()
+    model = str(data.get("model") or defaults.get("model") or "").strip()
+    repo_path = str(data.get("repo_path") or "").strip()
+    if not repo_path:
+        repos = _marked_repos()
+        if len(repos) == 1:
+            repo_path = str(repos[0].get("repo_path") or "")
+    if not repo_path:
+        _err(handler, 400, "validation_error",
+             "repo_path: the job needs a repository marked for code sessions")
+        return
+    try:
+        budget = _int_or_none(data.get("budget_cost_cents"), "budget_cost_cents")
+        iterations = _int_or_none(data.get("max_iterations"), "max_iterations")
+    except _BadRequest as e:
+        _err(handler, 400, e.code, e.message)
+        return
+    try:
+        job = agent_jobs.save_job(
+            name=name, cron=cron, task_kind=kind,
+            task_title=str(data.get("task_title") or ""),
+            task_prompt=str(data.get("task_prompt") or ""),
+            metric=str(data.get("metric") or "") or None,
+            repo_path=repo_path,
+            base_ref=str(data.get("base_ref") or "main"),
+            provider=provider, model=model,
+            budget_cost_cents=budget if budget is not None else 0,
+            max_iterations=iterations if iterations is not None else 60,
+            enabled=bool(data.get("enabled")))
+    except ValueError as e:
+        _err(handler, 400, "validation_error", str(e))
+        return
+    except Exception as e:
+        log.warning("the job %s could not be saved: %s", name, e)
+        _err(handler, 400, "validation_error", "the job could not be saved")
+        return
+    _send_json(handler, 200, {"ok": True, "job": job})
+
+
+@router.post("/api/agent-jobs/budget")
+@_local_only
+def agent_jobs_budget(handler) -> None:
+    """POST /api/agent-jobs/budget — the budget of the app for this work.
+
+    A job that launches an agent costs money. This is the cap the person
+    gave the app for the work that happens without them: a job does not
+    start when it is spent.
+    """
+    from . import agent_jobs
+
+    data = _body(handler)
+    if data is None:
+        return
+    try:
+        cents = _int_or_none(data.get("cents"), "cents")
+    except _BadRequest as e:
+        _err(handler, 400, e.code, e.message)
+        return
+    if cents is None or cents < 0:
+        _err(handler, 400, "validation_error", "cents: must be a number of cents")
+        return
+    _send_json(handler, 200, {"ok": True, "app_budget_cents":
+                              agent_jobs.set_app_budget_cents(cents)})
+
+
+@router.post("/api/agent-jobs/<name>/toggle")
+@_local_only
+def agent_jobs_toggle(handler, name: str) -> None:
+    """POST /api/agent-jobs/<name>/toggle — the switch of the person.
+
+    A job that is off never starts. The answer says the state of the job
+    after the switch, so the panel can paint it without asking again.
+    """
+    from . import agent_jobs
+
+    data = _body(handler)
+    if data is None:
+        return
+    enabled = data.get("enabled")
+    if enabled is None:
+        job = agent_jobs.get_job(name)
+        enabled = not bool(int((job or {}).get("enabled") or 0))
+    job = agent_jobs.set_enabled(name, bool(enabled))
+    if job is None:
+        _err(handler, 404, "unknown_job", f"{name} is not a job of the agent")
+        return
+    _send_json(handler, 200, {"ok": True, "job": job})
+
+
+@router.post("/api/agent-jobs/<name>/run")
+@_local_only
+def agent_jobs_run(handler, name: str) -> None:
+    """POST /api/agent-jobs/<name>/run — run one job of the agent now.
+
+    The run says what happened: a job with no price, no budget or no task
+    does not start, and the answer says why.
+    """
+    from . import agent_jobs
+
+    if _body(handler) is None:
+        return
+    job = agent_jobs.get_job(name)
+    if job is None:
+        _err(handler, 404, "unknown_job", f"{name} is not a job of the agent")
+        return
+    result = agent_jobs.run_job(job, kind="manual")
+    _send_json(handler, 200, {"ok": bool(result.get("ok")), "result": result})
+
+
 # ── the paths of the group that are not a route of it ─────────────────────
 # The catch-alls come last on purpose: every route of the group above is
 # registered before them, so they only answer what none of them answered.
@@ -233,7 +445,7 @@ def _not_found(handler, rest: str = "") -> None:
     handler._send(404, b'{"error":"not found"}', "application/json")
 
 
-_GROUP_PATHS = ("/jobs", "/api/system-jobs")
+_GROUP_PATHS = ("/jobs", "/api/system-jobs", "/api/agent-jobs")
 
 for _method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
     for _path in _GROUP_PATHS:
