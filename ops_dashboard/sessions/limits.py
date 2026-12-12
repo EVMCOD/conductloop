@@ -31,6 +31,16 @@ HARD_MAX_QUIET_S = 6 * 60 * 60
 QUIET_ENV = "CONDUCTLOOP_SESSIONS_QUIET_S"
 # The same setting in the config of the app (config.json).
 QUIET_CONFIG_KEY = "code_agent_quiet_s"
+# How many cycles a session may run (task #169). A cycle is one run of the
+# CLI plus the gate at its end. The default is 1: the behaviour of today — a
+# session that ends when its run ends, whatever the gate says.
+DEFAULT_MAX_CYCLES = 1
+# …and the largest value a session may be given. A cycle is 45 minutes of
+# work: ten of them is a session of a working day, and no more.
+HARD_MAX_CYCLES = 10
+MAX_CYCLES_ENV = "CONDUCTLOOP_SESSIONS_MAX_CYCLES"
+# The same setting in the config of the app (config.json).
+MAX_CYCLES_CONFIG_KEY = "code_agent_max_cycles"
 BUDGET_CURRENCY = "EUR"           # D4: budget is mandatory and in EUR.
 
 SESSION_STATUSES = ("created", "provisioning", "idle", "running", "waiting_human",
@@ -173,6 +183,32 @@ def resolve_max_tokens_out(value: int | None = None) -> int:
 
 def redact(text: str) -> str:
     return SECRET_PATTERNS.sub(REDACTED, text)
+
+
+def resolve_max_cycles(value: object = None) -> int:
+    """How many cycles a session may run (task #169).
+
+    The value comes from the setting (``code_agent_max_cycles`` in the config
+    of the app, or the environment variable
+    ``CONDUCTLOOP_SESSIONS_MAX_CYCLES``); without it the default is one
+    cycle, which is the behaviour of today: the session ends when its run
+    ends, and the gate says what is red.
+
+    It is never more than ``HARD_MAX_CYCLES``: a cycle is 45 minutes of
+    work, and a session that never comes back to the person is not a
+    session.
+    """
+    if value is None or value == "":
+        return DEFAULT_MAX_CYCLES
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise SessionValidationError("max_cycles", "must be a number of cycles")
+    try:
+        cycles = int(value)
+    except ValueError:
+        raise SessionValidationError("max_cycles", "must be a number of cycles") from None
+    if cycles < 1:
+        raise SessionValidationError("max_cycles", "must be at least one cycle")
+    return min(cycles, HARD_MAX_CYCLES)
 
 
 def resolve_quiet_s(value: object = None) -> int:

@@ -21,10 +21,10 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from test_sessions_api import _task, _until, api  # noqa: F401
+from test_sessions_api import _task, _until, api, g  # noqa: F401
 
 from ops_dashboard import brain, routes_sessions
-from ops_dashboard.sessions import agent_cli
+from ops_dashboard.sessions import agent_cli, limits
 from ops_dashboard.sessions.browser_runner import runner_class_for
 from ops_dashboard.sessions.runner import SessionRunner
 
@@ -86,6 +86,11 @@ if mode == "noresume":
 if mode == "slow":
     # It takes its time and then answers: it is working, not idle.
     time.sleep(3)
+name = "notes.txt"
+if mode == "cycle":
+    # Every run writes a file of its own: every cycle advances the branch
+    # (task #169).
+    name = "notes-%d.txt" % len(runs)
 if mode == "background":
     # It finishes its work and leaves a command of its own running (the test
     # suite in the background): the pipe stays open, but the session must not
@@ -96,11 +101,11 @@ if mode != "saidwrite":
     # The "saidwrite" mode says it wrote a file and the file is not there:
     # the verdict of the session must not contradict the timeline of the
     # session (task #164).
-    with open("notes.txt", "w") as f:
+    with open(name, "w") as f:
         f.write("hello from the agent\n")
 emit({"type": "assistant", "message": {"usage": {"input_tokens": 100, "output_tokens": 20},
       "content": [{"type": "tool_use", "name": "Read", "input": {"file_path": os.path.join(os.getcwd(), "app.py")}},
-                  {"type": "tool_use", "name": "Write", "input": {"file_path": os.path.join(os.getcwd(), "notes.txt")}}]}})
+                  {"type": "tool_use", "name": "Write", "input": {"file_path": os.path.join(os.getcwd(), name)}}]}})
 emit({"type": "assistant", "message": {"usage": {"input_tokens": 120, "output_tokens": 30},
       "content": [{"type": "tool_use", "name": "Bash", "input": {"command": "pytest -q tests"}}]}})
 emit({"type": "result", "subtype": "success", "num_turns": 3, "session_id": "agent-1",
@@ -549,3 +554,101 @@ def test_the_verdict_never_contradicts_the_timeline_of_the_session(api, claude):
     assert task["status"] == "needs_review"   # the work is there to be reviewed
     session = api["call"]("GET", f"/api/sessions/{sid}")[1]["session"]
     assert "the agent changed nothing" not in (session["last_error"] or "")
+
+
+# ── the cycles of a session (task #169) ────────────────────────────────────
+
+def _evals_that_do_not_hold(repo):
+    """A repository with evals: a required case that cannot pass."""
+    evals = repo / "evals"
+    (evals / "mini").mkdir(parents=True)
+    suite = dict(
+        conductloop=dict(suite="mini", target="db.search"),
+        evals=[dict(id=1, prompt="a note that is not there",
+                    expected_output="nothing is found",
+                    files=[], assertions=[],
+                    conductloop=dict(key="mini-never", required=True,
+                                     checks=[dict(type="results_count", min=1)]))],
+    )
+    (evals / "mini" / "evals.json").write_text(json.dumps(suite, indent=2), encoding="utf-8")
+    cases = dict()
+    cases["mini/mini-never"] = True
+    baseline = dict(
+        version=1,
+        policy="fail if any required case fails or any score drops > 5 points",
+        overall=dict(passed=1, total=1, score=100.0),
+        suites=dict(mini=dict(passed=1, total=1, score=100.0)),
+        cases=cases,
+    )
+    (evals / "baseline.json").write_text(json.dumps(baseline, indent=2), encoding="utf-8")
+    g(repo, "add", ".")
+    g(repo, "commit", "-q", "-m", "the evals of the repository")
+
+
+def test_a_red_gate_resumes_the_cli_with_the_evidence_in_the_first_prompt(api, claude, monkeypatch):  # noqa: F811
+    """The gate is red: the session goes on, the CLI is resumed with its
+    transcript and the first prompt of that cycle carries what the gate said
+    (task #169)."""
+    monkeypatch.setenv(limits.MAX_CYCLES_ENV, "3")
+    _evals_that_do_not_hold(api["repo"])
+    claude.mode("cycle")                      # every run writes a file of its own
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _task(api, tid)["status"] == "needs_review")
+    runs = claude.runs()
+    assert len(runs) == 2
+    assert runs[1]["resumed"] is True        # the CLI continues with its transcript
+    prompt = runs[1]["prompt"]
+    assert "The gate of the previous cycle is RED" in prompt
+    assert "the evals of the repository do not hold" in prompt
+    assert "mini/mini-never" in prompt
+    assert "Before doing anything else" in prompt
+    kinds = _kinds(api, sid)
+    assert kinds.count("run.cycle_started") == 2
+    assert kinds.count("run.cycle") == 2
+    # The work of the task is kept: the task waits for the person.
+    assert _task(api, tid)["status"] == "needs_review"
+
+
+def test_the_resumes_are_the_resumes_of_one_cycle(api, claude, monkeypatch):  # noqa: F811
+    """The resumes of a session are the resumes of ONE cycle (task #169):
+    the second cycle starts its own budget of resumes."""
+    monkeypatch.setenv(limits.MAX_CYCLES_ENV, "3")
+    _evals_that_do_not_hold(api["repo"])
+    claude.mode("announce")                   # a run that only announces is resumed
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _task(api, tid)["status"] in ("needs_review", "blocked"))
+    runs = claude.runs()
+    assert len(runs) == 3
+    assert [r["resumed"] for r in runs] == [False, True, True]
+    # The first prompt of the second cycle carries what the gate said.
+    assert "The gate of the previous cycle is RED" in runs[2]["prompt"]
+    # The resume budget of the second cycle starts again at zero.
+    attempts = [e["payload"]["attempt"] if isinstance(e["payload"], dict)
+                else json.loads(e["payload"])["attempt"]
+                for e in _events(api, sid) if e["kind"] == "agent.resumed"]
+    assert attempts == [1, 0], attempts
+
+
+def test_the_time_of_a_run_is_the_time_of_one_cycle(api, claude, monkeypatch):  # noqa: F811
+    """Every cycle has its own time (task #169): the deadline of the second
+    cycle is not the deadline of the first one."""
+    monkeypatch.setenv(limits.MAX_CYCLES_ENV, "3")
+    _evals_that_do_not_hold(api["repo"])
+    claude.mode("cycle")
+    deadlines = []
+    real_run = agent_cli.AgentCliRunner._run
+
+    def spy(self, cmd, cwd, env, task, *, kill_without_write=True, deadline=None):
+        deadlines.append(deadline)
+        return real_run(self, cmd, cwd, env, task,
+                        kill_without_write=kill_without_write, deadline=deadline)
+
+    monkeypatch.setattr(agent_cli.AgentCliRunner, "_run", spy)
+    sid, tid = _session(api)
+    api["call"]("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _task(api, tid)["status"] == "needs_review")
+    assert len(deadlines) == 2
+    assert deadlines[0] is not None and deadlines[1] is not None
+    assert deadlines[1] > deadlines[0]        # the second cycle has its own time

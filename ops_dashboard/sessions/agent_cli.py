@@ -112,10 +112,9 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
-from . import limits, plans, preflight, providers, worktrees
+from . import cycles, gate, limits, plans, preflight, providers, worktrees
 from .runner import RunOutcome, SessionRunner
 from .store import SessionStore
 
@@ -454,8 +453,11 @@ class AgentCliRunner(SessionRunner):
         # built-in runner puts in its first prompt, so both runners start
         # knowing what the last ones learned.
         lessons = self._lessons_block(task, task_text)
-        prompt = (PREFACE + _tools_line(TOOLS) + "\n\n" + task_text
-                  + (f"\n\n{lessons}" if lessons else ""))
+        # The text of the first prompt of the cycle, without the preface: the
+        # restart of a CLI that does not offer the Write tool rebuilds the
+        # prompt with it (task #166).
+        cycle_base = task_text + (f"\n\n{lessons}" if lessons else "")
+        prompt = PREFACE + _tools_line(TOOLS) + "\n\n" + cycle_base
 
         private = tempfile.mkdtemp(prefix="cl-agent-")
         os.chmod(private, 0o700)
@@ -480,139 +482,232 @@ class AgentCliRunner(SessionRunner):
             # offers (an old one) dies at once: the session goes on with the
             # tools the CLI offers by itself.
             plain_cmd = flags + ["--allowedTools", *ALLOWED_TOOLS]
-            report, turns = "", 0
             # The Claude Code session of a task that was left in flight: the
             # next run of the task continues with it, with the context it
             # had (task #161).
             agent_session = self._cli_session(tid) if resumed else None
-            retried_fresh = False
             # Whether the agent has already been told that the CLI does not
             # offer the Write tool (task #166).
             told_no_write = False
             asks_tools = True
-            transient_delays = (15, 45, 90)
-            transient_retries = 0
-            attempt = 0
-            while attempt <= MAX_RESUMES:
-                if self.cli_alive():
-                    # The CLI of this session is still alive: it is working on
-                    # the task. A second CLI on the same worktree would be two
-                    # agents writing the same files (task #164).
-                    self._event("agent.cli_alive", {"attempt": attempt}, task_id=tid)
-                    break
-                cmd = list(base_cmd if asks_tools else plain_cmd)
-                if agent_session:
-                    cont = CONTINUE + (("\n\n" + NO_WRITE_NOTICE) if told_no_write else "")
-                    cmd += ["--resume", agent_session, "-p", cont]
-                    self._event("agent.resumed", {"attempt": attempt, "session_id": agent_session},
-                                task_id=tid)
-                else:
-                    cmd += ["-p", prompt]
-                result = self._run(cmd, s["worktree_path"], env, task,
-                                   kill_without_write=not told_no_write)
-                if result.get("stopped"):
-                    return result["stopped"]
-                if result.get("no_write") and not told_no_write:
-                    # The CLI does not offer the Write tool, whatever the
-                    # product asks for: the agent must not spend a turn on it.
-                    # The task starts again with a first prompt that says what
-                    # it really has and how to create a file without it (task
-                    # #166).
-                    told_no_write = True
-                    agent_session = None
-                    # The tools the agent really has: the ones the CLI offers
-                    # and the session allows.
-                    real = [t for t in (result.get("tools") or []) if t in TOOLS]
-                    prompt = (PREFACE + _tools_line(real) + "\n\n"
-                              + task_text + (f"\n\n{lessons}" if lessons else "")
-                              + "\n\n" + NO_WRITE_NOTICE)
-                    attempt += 1
-                    continue
-                last_report = result.get("report") or ""
-                report = last_report or report
-                turns += int(result.get("turns") or 0)
-                if result.get("failed"):
-                    if asks_tools and not result.get("session_id"):
-                        # The CLI died before it said anything: it does not
-                        # know the flag that says which tools it offers. The
-                        # session goes on with the tools the CLI offers by
-                        # itself, and the agent is told what it has (task
-                        # #166).
-                        asks_tools = False
-                        agent_session = None
-                        continue
-                    if agent_session and not retried_fresh:
-                        # The CLI could not continue the session it had (the
-                        # transcript was not there): the task starts again with
-                        # its prompt. What the agent wrote is still in the
-                        # worktree.
-                        retried_fresh = True
-                        agent_session = None
-                        continue
+            # The cycles of this session (task #169): a cycle is one run of
+            # the CLI plus the gate at its end. The default is one cycle,
+            # which is the behaviour of today.
+            max_cycles = cycles.max_cycles()
+            cycle = 0
+            red_cycles = 0
+            # The prompt of the first cycle carries the task; the prompt of
+            # the next ones carries what the gate said.
+            resume_prompt = CONTINUE
+            while True:
+                cycle += 1
+                self._event(cycles.STARTED_EVENT, {"cycle": cycle, "max_cycles": max_cycles},
+                            task_id=tid)
+                # The time of one cycle (task #169): the time of a run is the
+                # time of ONE cycle, and every run of the CLI inside it
+                # shares it.
+                deadline = time.monotonic() + RUN_TIMEOUT_S
+                # How far the branch was before this cycle: a cycle that does
+                # not add a commit and leaves nothing behind has not advanced
+                # it.
+                ahead_before = gate.commits_ahead(s["repo_path"], s["worktree_path"],
+                                                  s["base_ref"], root=self._worktrees_root())
+                out = self._cycle_cli(task, s, env, base_cmd, plain_cmd, prompt=prompt,
+                                      cycle_base=cycle_base, resume_prompt=resume_prompt,
+                                      agent_session=agent_session, deadline=deadline,
+                                      told_no_write=told_no_write, asks_tools=asks_tools)
+                if out.get("stopped"):
+                    return out["stopped"]
+                told_no_write = bool(out.get("told_no_write", told_no_write))
+                asks_tools = bool(out.get("asks_tools", asks_tools))
+                agent_session = out.get("session_id") or agent_session
+                report = out.get("report") or ""
+                turns = int(out.get("turns") or 0)
+
+                # The provider answered "do not start now": its quota is
+                # spent. The next sessions wait instead of starting tasks
+                # that will fail the same way (task #157).
+                if providers.is_quota_answer(report):
+                    secs = providers.mark_quota_exhausted(s)
+                    self._event(preflight.QUOTA_EVENT,
+                                {"provider": s["provider"], "retry_after": secs}, task_id=tid)
+                    return self._stop(task, session_status="waiting_human", task_status=None,
+                                      reason=preflight.quota_reason(s, secs), iterations=turns)
+
+                try:
+                    info = worktrees.inspect(s["repo_path"], s["worktree_path"], s["base_ref"],
+                                             root=self._worktrees_root())
+                except worktrees.WorktreeError as e:
                     return self._stop(task, session_status="waiting_human", task_status="blocked",
-                                      reason=f"Claude Code exited with {result.get('returncode')}",
+                                      reason=f"worktree: {e}"[:300], iterations=turns)
+                self._written = set(info.changed)
+                if self.cli_alive():
+                    # The CLI of this session is alive: it is working on the
+                    # task and it may write any moment. The task is not
+                    # blocked (it is in flight) and the work it leaves behind
+                    # stays in the worktree (task #164).
+                    return self._stop(task, session_status="waiting_human", task_status=None,
+                                      reason=("the CLI of this session is still working; the work is "
+                                              "kept and the task can be resumed"),
                                       iterations=turns)
-                agent_session = result.get("session_id") or agent_session
-                lower_rep = last_report.lower()
-                is_transient = (
-                    "empty or malformed response" in lower_rep
-                    or "overloaded" in lower_rep
-                    or "bad gateway" in lower_rep
-                    or "service unavailable" in lower_rep
-                )
-                if is_transient and transient_retries < len(transient_delays):
-                    delay = transient_delays[transient_retries]
-                    transient_retries += 1
-                    self._event("agent.retry_backoff", {
-                        "retry": transient_retries,
-                        "delay_s": delay,
-                        "reason": last_report[:200],
-                    }, task_id=tid)
-                    if self.cancel.wait(delay):
-                        return self._stop(task, session_status="paused",
-                                          reason="cancelled during retry backoff",
-                                          task_status=None, iterations=turns)
-                    continue
-                if not (agent_session and _ANNOUNCES.match(report or "")):
-                    break
-                attempt += 1
+                # What the cycle moved is measured at the end of the cycle
+                # (task #168), and the gate says whether the session goes on
+                # (task #169).
+                try:
+                    sha = self._commit(task, Path(s["worktree_path"]))
+                except worktrees.WorktreeError as e:
+                    return self._stop(task, session_status="waiting_human",
+                                      reason=f"integration check failed: {e}"[:300],
+                                      task_status="blocked", iterations=turns)
+                m = self._measure(task, s, Path(s["worktree_path"]), cycle=cycle,
+                                  ahead_before=ahead_before)
+                self._event("integration.dry_merge", {"clean": m.integrates,
+                                                      "conflicts": m.conflicts,
+                                                      "commit": sha, "cycle": cycle}, task_id=tid)
+                if m.error:
+                    # The measurement could not be made: the session says so
+                    # instead of guessing what the cycle moved.
+                    return self._stop(task, session_status="waiting_human", reason=m.error[:300],
+                                      task_status="blocked", iterations=turns, commit=sha)
+                verdict = self._verdict(task, m, report, sha, red_before=red_cycles)
+                # The session goes on while the gate is red and it has cycles
+                # left: two cycles in a row with the gate red end it.
+                more = (verdict.kind == "red"
+                        and red_cycles + 1 < cycles.MAX_RED_CYCLES
+                        and cycle < max_cycles)
+                self._event(cycles.EVENT, cycles.cycle_event(cycle, m, verdict.kind, more=more),
+                            task_id=tid)
+                if not more:
+                    return self._apply(task, verdict, turns)
+                red_cycles += 1
+                # The session goes on: the next cycle resumes the CLI with
+                # its transcript and with what the gate said.
+                cycle_base = cycles.gate_prompt(m)
+                resume_prompt = cycle_base + "\n\n" + CONTINUE
+                prompt = PREFACE + _tools_line(TOOLS) + "\n\n" + cycle_base
+                self._written = set()
         finally:
             shutil.rmtree(private, ignore_errors=True)
 
-        # The provider answered "do not start now": its quota is spent. The
-        # next sessions wait instead of starting tasks that will fail the
-        # same way (task #157).
-        if providers.is_quota_answer(report):
-            secs = providers.mark_quota_exhausted(s)
-            self._event(preflight.QUOTA_EVENT,
-                        {"provider": s["provider"], "retry_after": secs}, task_id=tid)
-            return self._stop(task, session_status="waiting_human", task_status=None,
-                              reason=preflight.quota_reason(s, secs), iterations=turns)
+    # ── one cycle of the CLI ─────────────────────────────────────────────
+    def _cycle_cli(self, task: dict, s: dict, env: dict, base_cmd: list[str], plain_cmd: list[str],
+                   *, prompt: str, cycle_base: str, resume_prompt: str, agent_session: str | None,
+                   deadline: float, told_no_write: bool, asks_tools: bool) -> dict:
+        """One cycle of the CLI of this session.
 
-        try:
-            info = worktrees.inspect(s["repo_path"], s["worktree_path"], s["base_ref"],
-                                     root=self._worktrees_root())
-        except worktrees.WorktreeError as e:
-            return self._stop(task, session_status="waiting_human", task_status="blocked",
-                              reason=f"worktree: {e}"[:300], iterations=turns)
-        self._written = set(info.changed)
-        if self.cli_alive():
-            # The CLI of this session is alive: it is working on the task and
-            # it may write any moment. The task is not blocked (it is in
-            # flight) and the work it leaves behind stays in the worktree
-            # (task #164).
-            return self._stop(task, session_status="waiting_human", task_status=None,
-                              reason=("the CLI of this session is still working; the work is "
-                                      "kept and the task can be resumed"),
-                              iterations=turns)
-        # What the run moved is measured at the end of the run (task #168):
-        # the branch, the integration and the evals of the repository. The
-        # verdict of the session is built on it: a run that advanced the
-        # branch and left the gate green ends as before, a run that advanced
-        # it and left the gate red ends saying what is red, and a run that
-        # did not advance it ends the session without another run.
-        return self._finish(task, SimpleNamespace(root=Path(s["worktree_path"])),
-                            report or "done", turns)
+        A cycle is the run of the CLI (with the resumes it takes) plus the
+        gate at its end. The resumes of a cycle are the resumes of ONE cycle
+        (task #169), and the time of the cycle is the time of one run
+        (``RUN_TIMEOUT_S``): every run of the CLI inside the cycle shares the
+        deadline of the cycle.
+
+        It returns what the cycle did: the report of the agent, the turns it
+        took, the id of the Claude Code session (the next cycle continues with
+        it) and the state of the tools of the CLI.
+        """
+        tid = task["id"]
+        report, turns = "", 0
+        retried_fresh = False
+        transient_delays = (15, 45, 90)
+        transient_retries = 0
+        attempt = 0
+        # The first resume of the cycle carries what the gate said (a cycle
+        # that follows a red one); the ones after it are a plain "continue".
+        resume_text = resume_prompt
+        while attempt <= MAX_RESUMES:
+            if self.cli_alive():
+                # The CLI of this session is still alive: it is working on
+                # the task. A second CLI on the same worktree would be two
+                # agents writing the same files (task #164).
+                self._event("agent.cli_alive", {"attempt": attempt}, task_id=tid)
+                break
+            cmd = list(base_cmd if asks_tools else plain_cmd)
+            if agent_session:
+                cont = resume_text + (("\n\n" + NO_WRITE_NOTICE) if told_no_write else "")
+                cmd += ["--resume", agent_session, "-p", cont]
+                self._event("agent.resumed", {"attempt": attempt, "session_id": agent_session},
+                            task_id=tid)
+                resume_text = CONTINUE
+            else:
+                cmd += ["-p", prompt]
+            result = self._run(cmd, s["worktree_path"], env, task,
+                               kill_without_write=not told_no_write, deadline=deadline)
+            if result.get("stopped"):
+                return {"stopped": result["stopped"], "report": report, "turns": turns,
+                        "session_id": agent_session, "told_no_write": told_no_write,
+                        "asks_tools": asks_tools, "prompt": prompt}
+            if result.get("no_write") and not told_no_write:
+                # The CLI does not offer the Write tool, whatever the
+                # product asks for: the agent must not spend a turn on it.
+                # The cycle starts again with a first prompt that says what
+                # it really has and how to create a file without it (task
+                # #166).
+                told_no_write = True
+                agent_session = None
+                # The tools the agent really has: the ones the CLI offers
+                # and the session allows.
+                real = [t for t in (result.get("tools") or []) if t in TOOLS]
+                prompt = (PREFACE + _tools_line(real) + "\n\n" + cycle_base
+                          + "\n\n" + NO_WRITE_NOTICE)
+                attempt += 1
+                continue
+            last_report = result.get("report") or ""
+            report = last_report or report
+            turns += int(result.get("turns") or 0)
+            if result.get("failed"):
+                if asks_tools and not result.get("session_id"):
+                    # The CLI died before it said anything: it does not
+                    # know the flag that says which tools it offers. The
+                    # session goes on with the tools the CLI offers by
+                    # itself, and the agent is told what it has (task
+                    # #166).
+                    asks_tools = False
+                    agent_session = None
+                    continue
+                if agent_session and not retried_fresh:
+                    # The CLI could not continue the session it had (the
+                    # transcript was not there): the cycle starts again with
+                    # its prompt. What the agent wrote is still in the
+                    # worktree.
+                    retried_fresh = True
+                    agent_session = None
+                    continue
+                return {"stopped": self._stop(task, session_status="waiting_human",
+                                              task_status="blocked",
+                                              reason=f"Claude Code exited with {result.get('returncode')}",
+                                              iterations=turns),
+                        "report": report, "turns": turns, "session_id": agent_session,
+                        "told_no_write": told_no_write, "asks_tools": asks_tools,
+                        "prompt": prompt}
+            agent_session = result.get("session_id") or agent_session
+            lower_rep = last_report.lower()
+            is_transient = (
+                "empty or malformed response" in lower_rep
+                or "overloaded" in lower_rep
+                or "bad gateway" in lower_rep
+                or "service unavailable" in lower_rep
+            )
+            if is_transient and transient_retries < len(transient_delays):
+                delay = transient_delays[transient_retries]
+                transient_retries += 1
+                self._event("agent.retry_backoff", {
+                    "retry": transient_retries,
+                    "delay_s": delay,
+                    "reason": last_report[:200],
+                }, task_id=tid)
+                if self.cancel.wait(delay):
+                    return {"stopped": self._stop(task, session_status="paused",
+                                                  reason="cancelled during retry backoff",
+                                                  task_status=None, iterations=turns),
+                            "report": report, "turns": turns, "session_id": agent_session,
+                            "told_no_write": told_no_write, "asks_tools": asks_tools,
+                            "prompt": prompt}
+                continue
+            if not (agent_session and _ANNOUNCES.match(report or "")):
+                break
+            attempt += 1
+        return {"report": report, "turns": turns, "session_id": agent_session,
+                "told_no_write": told_no_write, "asks_tools": asks_tools, "prompt": prompt}
 
     # ── one run of the CLI ───────────────────────────────────────────────
     def _work_left(self, m: Any, summary: str, task_id: int) -> bool:
@@ -674,7 +769,7 @@ class AgentCliRunner(SessionRunner):
         return sid or None
 
     def _run(self, cmd: list[str], cwd: str, env: dict, task: dict,
-             *, kill_without_write: bool = True) -> dict:
+             *, kill_without_write: bool = True, deadline: float | None = None) -> dict:
         """One run of the CLI.
 
         It reads what the CLI says and stops it when the session has to stop:
@@ -682,6 +777,10 @@ class AgentCliRunner(SessionRunner):
         has said nothing for longer than the quiet time (task #161), or the
         CLI does not offer the tool that creates a file and the agent has not
         been told yet (task #166).
+
+        The deadline is the one of the cycle (task #169): the time of a run
+        is the time of ONE cycle, and every run of the CLI inside the cycle
+        shares it.
         """
         tid = task["id"]
         try:
@@ -695,7 +794,8 @@ class AgentCliRunner(SessionRunner):
         # The runner holds the process of the CLI: while it is alive the
         # session is working, whatever its heartbeat says (task #164).
         self._proc = proc
-        deadline = time.monotonic() + RUN_TIMEOUT_S
+        if deadline is None:
+            deadline = time.monotonic() + RUN_TIMEOUT_S
         quiet_limit = self._quiet_seconds()
         out: dict[str, Any] = {}
         stop = threading.Event()

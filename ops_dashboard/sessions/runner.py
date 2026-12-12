@@ -56,11 +56,12 @@ import math
 import re
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from .. import brain, platform_caps
-from . import commits, gate, limits, objective, plans, preflight, providers, sandbox, trace, worktrees
+from . import commits, cycles, gate, limits, objective, plans, preflight, providers, sandbox, trace, worktrees
 from .code_tools import CodeTools, ToolDenied, ToolError
 from .paths import PathConflictError
 from .store import SessionStore
@@ -373,6 +374,38 @@ class RunOutcome:
     iterations: int = 0
     commit: str | None = None
     conflicts: list[str] | None = None
+
+
+@dataclass
+class _Cycle:
+    """What one cycle of the built-in runner did (task #169).
+
+    A cycle is one run of the model plus the gate at its end. When the gate
+    is red and the session has cycles left, the cycle is over but the session
+    is not: the next cycle starts with what the gate said.
+    """
+    summary: str = ""             # the report of the agent
+    turns: int = 0               # the turns this cycle took
+    messages: list[dict] = field(default_factory=list)
+    planned: bool = True
+
+
+@dataclass
+class _Verdict:
+    """What the gate says about the cycle that just ended (task #169).
+
+    It does not stop the session by itself: the caller decides whether the
+    session goes on. A red gate with cycles left is not the end of the
+    session — it is the reason for the next cycle.
+    """
+    kind: str                    # "green", "red" or "no_advance"
+    session_status: str = "idle"
+    task_status: str | None = None
+    reason: str = ""
+    summary: str = ""
+    conflicts: list[str] = field(default_factory=list)
+    conflict_paths: list[str] = field(default_factory=list)
+    commit: str | None = None
 
 
 def estimate_tokens(text: str) -> int:
@@ -825,7 +858,8 @@ class SessionRunner:
                               task_status="blocked", iterations=0)
         if resumed:
             # Edits from before the pause are still uncommitted in the worktree:
-            # keep the ones this task may write so _finish commits them too.
+            # keep the ones this task may write so the commit of the cycle
+            # carries them too.
             self._written.update(p for p in tools._dirty()
                                  if self.store.can_write(self.session_id, p, task_id=tid))
             for p in sorted(self._written):
@@ -856,14 +890,94 @@ class SessionRunner:
         planned = resumed
         messages: list[dict] = [{"role": "user", "content":
                                  base + ("" if planned else PLAN_INSTRUCTION)}]
+        # The cycles of this session (task #169): a cycle is one run of the
+        # model plus the gate at its end. The default is one cycle, which is
+        # the behaviour of today.
+        max_cycles = cycles.max_cycles()
+        cycle = 0
+        red_cycles = 0
+        while True:
+            cycle += 1
+            self._event(cycles.STARTED_EVENT, {"cycle": cycle, "max_cycles": max_cycles},
+                        task_id=tid)
+            # How far the branch was before this cycle: a cycle that does not
+            # add a commit and leaves nothing behind has not advanced it.
+            ahead_before = gate.commits_ahead(s["repo_path"], tools.root, s["base_ref"],
+                                              root=self._worktrees_root())
+            done = self._model_cycle(task, tools, system_json, system_native, messages,
+                                     planned, base)
+            if isinstance(done, RunOutcome):
+                return done
+            messages, planned = done.messages, done.planned
+            summary, n = done.summary, done.turns
+            if self._cancelled(task):
+                return self._stop(task, session_status="idle", reason="cancelled",
+                                  task_status=None, iterations=n)
+            # The work of this cycle is committed, and the gate at its end
+            # says what the cycle moved (task #168).
+            try:
+                sha = self._commit(task, tools.root)
+            except worktrees.WorktreeError as e:
+                return self._stop(task, session_status="waiting_human",
+                                  reason=f"integration check failed: {e}"[:300],
+                                  task_status="blocked", iterations=n)
+            m = self._measure(task, s, tools.root, cycle=cycle, ahead_before=ahead_before)
+            self._event("integration.dry_merge", {"clean": m.integrates, "conflicts": m.conflicts,
+                                                  "commit": sha, "cycle": cycle}, task_id=tid)
+            if m.error:
+                # The measurement could not be made: the session says so
+                # instead of guessing what the cycle moved.
+                return self._stop(task, session_status="waiting_human", reason=m.error[:300],
+                                  task_status="blocked", iterations=n, commit=sha)
+            verdict = self._verdict(task, m, summary, sha, red_before=red_cycles)
+            # The session goes on while the gate is red and it has cycles
+            # left: two cycles in a row with the gate red end it (task #169).
+            more = (verdict.kind == "red"
+                    and red_cycles + 1 < cycles.MAX_RED_CYCLES
+                    and cycle < max_cycles)
+            self._event(cycles.EVENT, cycles.cycle_event(cycle, m, verdict.kind, more=more),
+                        task_id=tid)
+            if not more:
+                return self._apply(task, verdict, n)
+            red_cycles += 1
+            # The next cycle starts with what the gate said, and the work of
+            # this cycle is already committed.
+            messages = self._next_cycle(messages, m)
+            planned = True
+            self._written = set()
+
+    def _next_cycle(self, messages: list[dict], m: gate.Measurement) -> list[dict]:
+        """The conversation of the next cycle.
+
+        The first thing the agent reads in it is what the gate said: which of
+        the three things is red, with the evidence, and the instruction to
+        fix it before doing anything else (task #169).
+        """
+        return list(messages) + [{"role": "user", "content": cycles.gate_prompt(m)}]
+
+    def _model_cycle(self, task: dict, tools: CodeTools, system_json: str, system_native: str,
+                     messages: list[dict], planned: bool, base: str) -> RunOutcome | _Cycle:
+        """One cycle of the built-in runner: the model works until it answers
+        with its report.
+
+        The limits of the cycle are the limits of one cycle (task #169): the
+        iterations of the session are the iterations of THIS cycle, so a
+        session that goes on to a second cycle starts it with a full budget
+        of turns.
+        """
+        tid = task["id"]
         n = 0
         while True:
             if self.cancel.is_set():
                 return self._stop(task, session_status="idle", reason="cancelled",
                                   task_status="queued", iterations=n)
             s = self._session()
-            if s["iterations"] >= s["max_iterations"]:
-                self._event("limit.iterations", {"max": s["max_iterations"]}, task_id=tid)
+            if n >= s["max_iterations"]:
+                # The iterations of a session are the iterations of ONE cycle
+                # (task #169): the turns of this cycle are the ones that
+                # count against the limit.
+                self._event("limit.iterations", {"max": s["max_iterations"], "cycle": True},
+                            task_id=tid)
                 # The task stays in flight so raising max_iterations + resume
                 # picks it up again (a "blocked" task is never resumed).
                 return self._stop(task, session_status="waiting_human",
@@ -1002,8 +1116,10 @@ class SessionRunner:
                 planned = True
                 obj = parse_reply(reply)
                 if obj and "final" in obj:
-                    # It answered with the report: the task is done.
-                    return self._finish(task, tools, str(obj.get("final") or ""), n)
+                    # It answered with the report: the cycle is over and the
+                    # gate says whether the session goes on.
+                    return _Cycle(summary=str(obj.get("final") or ""), turns=n,
+                                   messages=messages, planned=planned)
                 if not calls and obj is None:
                     # Plain text: that is the plan of the task. It is kept as
                     # an event, so the card in the chat shows it, and the
@@ -1048,13 +1164,14 @@ class SessionRunner:
                     continue
                 if calls is not None and _native_capable(provider):
                     # The model answered in plain text: that is its report.
-                    return self._finish(task, tools, str(reply), n)
+                    return _Cycle(summary=str(reply), turns=n, messages=messages, planned=planned)
                 messages.append({"role": "user", "content":
                                  'TOOL_RESULT: {"ok": false, "error": "reply with one JSON object: '
                                  '{\\"tool\\": ..., \\"args\\": {...}} or {\\"final\\": ...}"}'})
                 continue
             if "final" in obj:
-                return self._finish(task, tools, str(obj.get("final") or ""), n)
+                return _Cycle(summary=str(obj.get("final") or ""), turns=n,
+                               messages=messages, planned=planned)
             name, args = str(obj.get("tool")), obj.get("args") or {}
             result = self._tool(tools, name, args if isinstance(args, dict) else {})
             body = json.dumps(result, ensure_ascii=False, default=str)
@@ -1099,101 +1216,142 @@ class SessionRunner:
             return True
         return bool(summary.strip())
 
-    def _measure(self, task: dict, s: dict, root: Any) -> gate.Measurement:
+    def _measure(self, task: dict, s: dict, root: Any, *, cycle: int = 1,
+                 ahead_before: int = 0) -> gate.Measurement:
         """What this run moved, in one event of the timeline (task #168).
 
         The three measurements — did the branch advance, does it integrate
         with the base, do the evals of the repository hold — and the evidence
         of each one. The event is what the person reads to know what the run
         did; the verdict of the session is built on it.
+
+        The cycle it belongs to travels with it (task #169): a session that
+        lasts hours has to be readable, cycle by cycle.
         """
         try:
             m = gate.measure(s["repo_path"], str(root), s["base_ref"], s["branch"],
-                             root=self._worktrees_root())
+                             root=self._worktrees_root(), ahead_before=ahead_before)
         except Exception as e:      # noqa: BLE001 - the measurement never kills a run
             log.debug("could not measure what the run moved", exc_info=True)
             m = gate.Measurement(error=f"measurement failed: {e}"[:300])
-        self._event(gate.EVENT, m.as_event(), task_id=task["id"])
+        payload = m.as_event()
+        payload["cycle"] = int(cycle)
+        self._event(gate.EVENT, payload, task_id=task["id"])
         return m
 
-    def _finish(self, task: dict, tools: CodeTools, summary: str, n: int) -> RunOutcome:
-        s = self._session()
+    def _commit(self, task: dict, root: str | Path) -> str | None:
+        """Commit the work of this cycle on the branch of the session.
+
+        The number of the task travels with the deliverable (task #162): the
+        branch carries a file with the number and the summary of the task, so
+        the pull request shows it even when it is opened by hand. It goes
+        with the work: a session that changed nothing has no deliverable to
+        carry it.
+
+        It raises ``WorktreeError`` when the commit is not possible: the
+        caller turns it into the verdict of the session.
+        """
+        # The title of the task may carry the path of the worktree: the
+        # message is cleaned and shortened before it becomes history.
+        paths = sorted(self._written)
+        if paths:
+            written = trace.write(root, task)
+            if written:
+                paths.append(written)
+        return worktrees.commit_paths(root, sorted(paths),
+                                      commits.commit_message(task["id"], task["title"]))
+
+    def _verdict(self, task: dict, m: gate.Measurement, summary: str, sha: str | None,
+                 *, red_before: int = 0) -> _Verdict:
+        """What the gate says about the cycle that just ended.
+
+        It does not stop the session: it says what the verdict would be, and
+        the caller decides whether the session goes on (task #169). A red
+        gate with cycles left is the reason for the next cycle, not the end
+        of the session.
+
+        ``red_before`` is how many cycles in a row were already red: the
+        second one ends the session, and the work it did is kept for the
+        person instead of being thrown away with a verdict of failure.
+        """
         tid = task["id"]
-        current = self.store.get_task(tid)
-        if self.cancel.is_set() or current is None or current["status"] != "running" \
-                or current["owner_session_id"] != self.session_id:
-            return self._stop(task, session_status="idle", reason="cancelled", task_status=None,
-                              iterations=n)
-        try:
-            # The title of the task may carry the path of the worktree: the
-            # message is cleaned and shortened before it becomes history.
-            paths = sorted(self._written)
-            # The number of the task travels with the deliverable (task
-            # #162): the branch carries a file with the number and the
-            # summary of the task, so the pull request shows it even when it
-            # is opened by hand. It goes with the work: a session that
-            # changed nothing has no deliverable to carry it.
-            if paths:
-                written = trace.write(tools.root, task)
-                if written:
-                    paths.append(written)
-            sha = worktrees.commit_paths(tools.root, sorted(paths),
-                                         commits.commit_message(tid, task["title"]))
-        except worktrees.WorktreeError as e:
-            return self._stop(task, session_status="waiting_human",
-                              reason=f"integration check failed: {e}"[:300],
-                              task_status="blocked", iterations=n)
-        # What this run moved (task #168): the branch, the integration and the
-        # measurements of the product, with the evidence of each one.
-        m = self._measure(task, s, tools.root)
-        self._event("integration.dry_merge", {"clean": m.integrates, "conflicts": m.conflicts,
-                                              "commit": sha}, task_id=tid)
-        if m.error:
-            # The measurement could not be made: the session says so instead
-            # of guessing what the run moved.
-            return self._stop(task, session_status="waiting_human", reason=m.error[:300],
-                              task_status="blocked", iterations=n, commit=sha)
         if not m.advanced:
-            # The run did not advance the branch (task #168): the task ends
-            # here and the session never starts another run of it. The work
-            # this run left behind is what there is, and the reason says
+            # The cycle did not advance the branch (task #168): the task ends
+            # here and the session never starts another cycle of it. The work
+            # this cycle left behind is what there is, and the reason says
             # which of the three things was measured.
             work = self._work_left(m, summary, tid)
             text = m.measured_text()
             reason = (f"the agent changed nothing: the run did not advance the branch ({text})"
                       if not work else f"the run did not advance the branch ({text})")
             if work:
-                return self._stop(task, session_status="idle", task_status="needs_review",
-                                  reason=reason, iterations=n,
-                                  summary=(summary + "\n\n[" + reason + "]") if summary else reason,
-                                  commit=sha, conflicts=m.conflicts)
+                return _Verdict(kind="no_advance", session_status="idle",
+                                task_status="needs_review", reason=reason,
+                                summary=(summary + "\n\n[" + reason + "]") if summary else reason,
+                                commit=sha, conflicts=list(m.conflicts))
             # Nothing at all: there is no work to review. The session waits
-            # for the person: it does not go on with another run.
-            return self._stop(task, session_status="waiting_human", task_status="blocked",
-                              reason=reason, iterations=n,
-                              summary=(summary + "\n\n[" + reason + "]") if summary else reason,
-                              commit=sha, conflicts=m.conflicts)
+            # for the person: it does not go on with another cycle.
+            return _Verdict(kind="no_advance", session_status="waiting_human",
+                            task_status="blocked", reason=reason,
+                            summary=(summary + "\n\n[" + reason + "]") if summary else reason,
+                            commit=sha, conflicts=list(m.conflicts))
         if m.integrates is False:
-            # The branch does not integrate with the base: as before, the
-            # task is blocked and the chat is told about the conflict.
-            self.store.post_message(
-                kind="conflict", from_session=self.session_id, to_session=None, task_id=tid,
-                body=f"Task #{tid} conflicts with {s['base_ref']} in: "
-                     + ", ".join(m.conflicts[:20]))
-            return self._stop(task, session_status="idle", task_status="blocked",
-                              reason="dry-merge conflict with base", iterations=n,
-                              summary=f"{summary}\n\n[blocked: conflicts in "
-                                      f"{', '.join(m.conflicts[:20])}]",
-                              commit=sha, conflicts=m.conflicts)
+            # The branch does not integrate with the base.
+            if red_before:
+                # The session went on and the branch still conflicts: the
+                # work of the task is kept for the person (task #169). A
+                # session must not end in a verdict of failure with the work
+                # of the task inside it.
+                red = m.red_text()
+                return _Verdict(kind="red", session_status="idle",
+                                task_status="needs_review", reason=red[:300],
+                                summary=(f"{summary}\n\n[{red}]" if summary else f"[{red}]"),
+                                commit=sha, conflicts=list(m.conflicts),
+                                conflict_paths=list(m.conflicts[:20]))
+            # As before: the task is blocked and the chat is told about the
+            # conflict.
+            return _Verdict(kind="red", session_status="idle", task_status="blocked",
+                            reason="dry-merge conflict with base",
+                            summary=(f"{summary}\n\n[blocked: conflicts in "
+                                     + ", ".join(m.conflicts[:20]) + "]"),
+                            commit=sha, conflicts=list(m.conflicts),
+                            conflict_paths=list(m.conflicts[:20]))
         if m.evals is False:
             # The work is there and the gate is not green (task #168): the
             # person reads what is red, with the evidence, without opening
             # the diff.
             red = m.red_text()
-            return self._stop(task, session_status="idle", task_status="needs_review",
-                              reason=red[:300], iterations=n,
-                              summary=(f"{summary}\n\n[{red}]" if summary else f"[{red}]"),
-                              commit=sha, conflicts=m.conflicts)
-        return self._stop(task, session_status="idle", task_status="needs_review",
-                          reason="done; ready for human review", iterations=n,
-                          summary=summary or "done", commit=sha, conflicts=[])
+            reason = red[:300]
+            if red_before:
+                reason = ("the gate is red in two cycles in a row: " + reason)[:300]
+            return _Verdict(kind="red", session_status="idle", task_status="needs_review",
+                            reason=reason,
+                            summary=(f"{summary}\n\n[{red}]" if summary else f"[{red}]"),
+                            commit=sha, conflicts=list(m.conflicts))
+        return _Verdict(kind="green", session_status="idle", task_status="needs_review",
+                        reason="done; ready for human review", summary=summary or "done",
+                        commit=sha, conflicts=[])
+
+    def _apply(self, task: dict, v: _Verdict, n: int) -> RunOutcome:
+        """End the session with the verdict of the gate."""
+        tid = task["id"]
+        if v.conflict_paths:
+            # The branch does not integrate with the base: the chat is told
+            # about the conflict, as before.
+            s = self._session()
+            self.store.post_message(
+                kind="conflict", from_session=self.session_id, to_session=None, task_id=tid,
+                body=f"Task #{tid} conflicts with {s['base_ref']} in: "
+                     + ", ".join(v.conflict_paths[:20]))
+        return self._stop(task, session_status=v.session_status, reason=v.reason,
+                          task_status=v.task_status, iterations=n,
+                          summary=v.summary or None, commit=v.commit, conflicts=v.conflicts)
+
+    def _cancelled(self, task: dict) -> bool:
+        """Whether the session was cancelled while the cycle was running."""
+        tid = task["id"]
+        current = self.store.get_task(tid)
+        return bool(self.cancel.is_set() or current is None
+                    or current["status"] != "running"
+                    or current["owner_session_id"] != self.session_id)
+

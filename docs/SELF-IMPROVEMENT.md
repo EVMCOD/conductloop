@@ -467,7 +467,7 @@ there the evals cannot be measured, and the event says that too.
 |---|---|
 | `ops_dashboard/sessions/gate.py` | the three measurements and the evidence of each one |
 | `SessionRunner._measure` (`ops_dashboard/sessions/runner.py`) | the event `run.measured` of the timeline |
-| `SessionRunner._finish` | the verdict of the session, built on the measurement |
+| `SessionRunner._verdict` | the verdict of the session, built on the measurement |
 | `AgentCliRunner._work_left` (`ops_dashboard/sessions/agent_cli.py`) | what the run of the Claude Code path left behind |
 
 The rules that follow from it:
@@ -482,3 +482,58 @@ The rules that follow from it:
   which of the three things was measured;
 - the gate judges a run that finished: a run that was cut short (the quiet
   time, the time it was given, a cancellation) is not judged, it is continued.
+
+## The cycles of a session
+
+A session whose gate is red used to stop there: the person had to read what
+was red and send the session back by hand. The work was already in the branch,
+but the session ended in a verdict that said "failed" while its work was
+kept.
+
+**The number it moves:** 0 sessions end in a verdict of failure while their
+gate was red and their work was kept (today: 1 of the 3 sessions the director
+had to finish by hand).
+
+A **cycle** is one run of the CLI plus the gate at its end. When the gate is
+red — a conflict with the base, a required eval that fails, a drop of the
+evals — the session does not stop: **it goes on**. The CLI is resumed with
+its transcript (`--resume`) and the **first prompt of the new cycle carries
+what the gate said**: which of the three things is red, with the evidence,
+and the instruction to fix it before doing anything else.
+
+The session ends when:
+
+- the gate is green (the commit, the dry-merge, `needs_review`), as today;
+- a cycle did not advance the branch (the gate of the task before this one);
+- two cycles in a row left the gate red: the reason says so and the work of
+  the task is kept (`needs_review`, never a verdict of failure);
+- the budget is spent (the session is `paused` with its work kept, never
+  `blocked`) or the person cancels it (the task goes back to the queue and
+  the work stays in its worktree).
+
+The three limits that stop a session today are **per cycle**: the time of a
+run (45 minutes), the resumes of a run (two) and the iterations of a session
+(120) are the limits of ONE cycle. A session that goes on to a second cycle
+starts it with a full budget of turns, and with its own time.
+
+The cap of the session is the number of cycles: `code_agent_max_cycles` in
+the config of the app, `CONDUCTLOOP_SESSIONS_MAX_CYCLES` in the environment,
+and **one by default** — the behaviour of today — with a maximum of ten.
+
+| Where | What |
+|---|---|
+| `ops_dashboard/sessions/cycles.py` | the cycle, the prompt that carries the gate, the events of the timeline |
+| `SessionRunner.run_task` (`ops_dashboard/sessions/runner.py`) | the loop of the cycles of the built-in path |
+| `AgentCliRunner.run_task` (`ops_dashboard/sessions/agent_cli.py`) | the loop of the cycles of the Claude Code path |
+| `limits.resolve_max_cycles` (`ops_dashboard/sessions/limits.py`) | the setting of the number of cycles |
+
+The timeline says, for every cycle, what it moved and what the gate said: the
+events `run.cycle_started` and `run.cycle`.
+
+The setting of the number of cycles lives in the same place as the other
+settings of the sessions:
+
+| Where | What |
+|---|---|
+| `code_agent_max_cycles` in `config.json`, or `CONDUCTLOOP_SESSIONS_MAX_CYCLES` | the number of cycles of a session: one by default (the behaviour of today), ten at most |
+| `ops_dashboard/sessions/limits.py` (`resolve_max_cycles`) | the floor and the ceiling of the setting |
