@@ -239,9 +239,24 @@ def measure_evals(worktree: str | Path, *, timeout: int = EVALS_TIMEOUT_S) -> di
                "--report", str(report_path), "--summary", str(summary_path)]
         env = dict(os.environ)
         # The code of the branch is the code that is measured: the worktree
-        # comes first in the path.
-        env["PYTHONPATH"] = os.pathsep.join(
-            [str(wt)] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
+        # comes first in the path. And the harness has to be the one this
+        # session is running with: the installed package does not ship the
+        # offline harness (pyproject.toml excludes ops_dashboard.evals), so a
+        # subprocess that resolves `ops_dashboard` from site-packages cannot
+        # run it at all — the gate would say "not measured" in every CI while
+        # the session itself has the harness. The directory of the package the
+        # parent imported goes next, and only then what was already in the
+        # path.
+        paths = [str(wt)]
+        try:
+            import ops_dashboard
+
+            paths.append(str(Path(ops_dashboard.__file__).resolve().parent.parent))
+        except Exception:                      # pragma: no cover - the parent has no package
+            pass
+        if env.get("PYTHONPATH"):
+            paths.append(env["PYTHONPATH"])
+        env["PYTHONPATH"] = os.pathsep.join(paths)
         # The summary of the run goes to our own file: the gate never writes
         # to the summary of the CI of the person.
         env.pop("GITHUB_STEP_SUMMARY", None)
