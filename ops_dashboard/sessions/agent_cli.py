@@ -417,7 +417,20 @@ class AgentCliRunner(SessionRunner):
 
 
 def _kill(proc: subprocess.Popen) -> None:
+    """Stop the CLI of a session, with its group when the platform has one.
+
+    ``os.killpg`` is POSIX: Windows has no group of processes to signal, so
+    there the process itself is killed. A session that cannot stop its own
+    CLI cannot stop anything at all (task #160).
+    """
+    killpg = getattr(os, "killpg", None)
+    if killpg is not None:
+        try:
+            killpg(proc.pid, 15)
+            return
+        except (OSError, ProcessLookupError):
+            pass
     try:
-        os.killpg(proc.pid, 15)
+        proc.kill()
     except (OSError, ProcessLookupError):
         pass
