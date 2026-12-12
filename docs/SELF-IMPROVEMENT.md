@@ -116,6 +116,25 @@ The first rule is not a sentence in a prompt: it is a door in the code
 | `ops_dashboard/sessions/objective.py` | the one that reads a text and says whether it names a number |
 | the first prompt of the session | the line `The number this task moves: …` |
 | the card of the chat | the same number, under the title of the session |
+| the comparison URL of the pull request | the title and the body GitHub pre-fills with it |
+| the branch of the session | the file `.conductloop/task-<id>.md`, with the number and the summary of the task |
+| the repository of the owner | the same file, after `apply-local` merges the branch |
+
+The number has to reach the deliverable: the branch, the pull request and
+the merge of the branch are what the owner sees, and they said nothing about
+what the task was for (task #162). Two things carry it now.
+
+The comparison URL the product hands to the owner carries the title and the
+body of the pull request in its query string, so GitHub pre-fills the form
+and the owner only has to click.
+
+The branch carries a file — `.conductloop/task-<id>.md` — with the number
+and the summary of the task, so a pull request opened by hand, or by another
+tool, shows it too. The merge of the branch (`apply-local`) leaves that file
+in the repository of the owner.
+
+A task that names no number writes nothing that pretends to be one: no file
+is written, and the answer there is the question the session already asks.
 
 A coding task born in the chat that names no number is **not started**. In
 its first turn the session asks the person — "which number of the product

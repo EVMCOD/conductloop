@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .. import brain, platform_caps
-from . import commits, limits, objective, plans, preflight, providers, sandbox, worktrees
+from . import commits, limits, objective, plans, preflight, providers, sandbox, trace, worktrees
 from .code_tools import CodeTools, ToolDenied, ToolError
 from .paths import PathConflictError
 from .store import SessionStore
@@ -1039,7 +1039,17 @@ class SessionRunner:
         try:
             # The title of the task may carry the path of the worktree: the
             # message is cleaned and shortened before it becomes history.
-            sha = worktrees.commit_paths(tools.root, sorted(self._written),
+            paths = sorted(self._written)
+            # The number of the task travels with the deliverable (task
+            # #162): the branch carries a file with the number and the
+            # summary of the task, so the pull request shows it even when it
+            # is opened by hand. It goes with the work: a session that
+            # changed nothing has no deliverable to carry it.
+            if paths:
+                written = trace.write(tools.root, task)
+                if written:
+                    paths.append(written)
+            sha = worktrees.commit_paths(tools.root, sorted(paths),
                                          commits.commit_message(tid, task["title"]))
             branch = s["branch"]
             result = worktrees.dry_merge(s["repo_path"], s["base_ref"], branch)

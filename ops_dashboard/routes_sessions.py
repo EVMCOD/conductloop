@@ -35,11 +35,11 @@ import subprocess
 import threading
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import platform_caps
 from .routing import router
-from .sessions import limits, objective, providers, worktrees
+from .sessions import commits, limits, objective, providers, trace, worktrees
 from .sessions.limits import SessionLimitError, SessionValidationError
 from .sessions.paths import PathConflictError
 from .sessions.store import SessionStore
@@ -825,13 +825,85 @@ _GITHUB_REMOTE = re.compile(r"^(?:https://github\.com/|git@github\.com:|ssh://gi
                             r"([\w.-]+)/([\w.-]+?)(?:\.git)?/?$")
 
 
-def compare_url(remote_url: str, base_ref: str, branch: str) -> str | None:
+def compare_url(remote_url: str, base_ref: str, branch: str, *,
+                title: str | None = None, body: str | None = None) -> str | None:
     """The GitHub page that opens a pull request from ``branch`` into
-    ``base_ref``; None for a remote that is not on GitHub."""
+    ``base_ref``; None for a remote that is not on GitHub.
+
+    The title and the body of the pull request, when they are given, travel
+    in the query string: GitHub pre-fills the form with them, so the owner
+    only has to click (task #162).
+    """
     m = _GITHUB_REMOTE.match((remote_url or "").strip())
     if not m:
         return None
-    return f"https://github.com/{m.group(1)}/{m.group(2)}/compare/{base_ref}...{branch}?expand=1"
+    url = f"https://github.com/{m.group(1)}/{m.group(2)}/compare/{base_ref}...{branch}?expand=1"
+    params = {k: v for k, v in (("title", title), ("body", body)) if v}
+    if params:
+        url += "&" + urlencode(params)
+    return url
+
+
+def _worked_task(sid: int) -> dict | None:
+    """The task the session worked on: the one in flight, or the last one it
+    finished. None when the session never had a task."""
+    st = _store()
+    task = st.in_flight_task(sid)
+    if task is not None:
+        return task
+    tasks = [t for t in st.list_tasks(session_id=sid, limit=500)
+             if t.get("owner_session_id") == sid]
+    return tasks[-1] if tasks else None
+
+
+def _pull_request_text(sid: int) -> dict[str, str]:
+    """The title and the body of the pull request of the session's task.
+
+    They carry the number of the task, so GitHub pre-fills them and the
+    owner only has to click (task #162). A session with no task has no
+    title and no body: nothing is invented.
+    """
+    task = _worked_task(sid)
+    if task is None:
+        return {}
+    return {"title": trace.pull_title(task), "body": trace.pull_body(task)}
+
+
+def _carry_trace(s: dict, task: dict | None) -> None:
+    """Leave the trace of the task on the branch of the session, when it is
+    not there yet (task #162).
+
+    The session writes the trace when it commits its work; a branch whose
+    work was committed by hand does not have it, and the local repository
+    would keep no trace of what the task was for.
+    """
+    if task is None:
+        return
+    wt_path = s.get("worktree_path") or ""
+    repo = s.get("repo_path") or ""
+    if not wt_path or not repo or not os.path.isdir(wt_path):
+        return
+    written: str | None = None
+    try:
+        # A branch with no work has no deliverable to carry the trace.
+        info = worktrees.inspect(repo, wt_path, s.get("base_ref") or "")
+        if not info.ahead:
+            return
+        if trace.carries(repo, s.get("branch") or "", task.get("id")):
+            return
+        written = trace.write(wt_path, task)
+        if not written:
+            return
+        worktrees.commit_paths(wt_path, [written],
+                               commits.commit_message(task.get("id"), task.get("title")))
+    except worktrees.WorktreeError:
+        # The trace is a note, not the work: a branch that refuses it is
+        # still applied, and the file left behind is taken away.
+        if written:
+            try:
+                os.unlink(os.path.join(wt_path, written))
+            except OSError:
+                pass
 
 
 @route("POST", "/api/sessions/<sid>/publish")
@@ -876,7 +948,7 @@ def publish_session(handler, sid):
         raise ApiError(502, "push_failed", f"git push: {e}") from None
     if push.returncode != 0:
         raise ApiError(502, "push_failed", (push.stderr or push.stdout or "git push failed")[-600:])
-    url = compare_url(remote.stdout.strip(), base, branch)
+    url = compare_url(remote.stdout.strip(), base, branch, **_pull_request_text(s["id"]))
     _store().record_event(s["id"], "session.published", {"branch": branch, "commits": info.ahead})
     return 200, {"ok": True, "branch": branch, "commits": info.ahead, "compare_url": url}
 
@@ -914,11 +986,15 @@ def apply_local(handler, sid):
         if info is not None and info.dirty:
             raise ApiError(409, "uncommitted", "the session left changes it did not commit",
                            files=info.changed[:20])
+    st = _store()
+    task = _worked_task(s["id"])
+    # The number of the task travels with the deliverable (task #162): the
+    # branch carries the trace of the task, so the merge leaves it in the
+    # local repository too.
+    _carry_trace(s, task)
     res = worktrees.apply_branch(repo, base, branch)
     if not res.ok:
         raise ApiError(409, res.error, res.message, files=res.files)
-    st = _store()
-    task = st.in_flight_task(s["id"])
     if task is not None and task["status"] == "needs_review":
         summary = (task.get("result_summary") or "").strip()
         note = f"applied locally: {res.commit[:7]}"
