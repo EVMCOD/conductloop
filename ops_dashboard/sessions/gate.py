@@ -71,6 +71,7 @@ class Measurement:
     # 1. did the branch advance?
     advanced: bool = False
     commits: int = 0                     # the commits ahead of the base
+    commits_before: int = 0              # the commits ahead of the base before the cycle
     changed: list[str] = field(default_factory=list)      # left in the worktree
     files_vs_base: list[str] = field(default_factory=list)  # the branch against the base
 
@@ -95,6 +96,11 @@ class Measurement:
     def work(self) -> bool:
         """Whether there is work at all: something the run left behind."""
         return bool(self.changed or self.files_vs_base or self.commits)
+
+    @property
+    def advanced_by(self) -> int:
+        """How many commits this cycle added to the branch."""
+        return max(0, self.commits - self.commits_before)
 
     @property
     def red(self) -> bool:
@@ -122,6 +128,8 @@ class Measurement:
         return {
             "advanced": self.advanced,
             "commits": self.commits,
+            "commits_before": self.commits_before,
+            "advanced_by": self.advanced_by,
             "changed": self.changed[:MAX_FILES],
             "files_vs_base": self.files_vs_base[:MAX_FILES],
             "integrates": self.integrates,
@@ -145,7 +153,8 @@ class Measurement:
         timeline must know what the verdict is about.
         """
         if self.advanced:
-            parts = [f"the branch advanced ({self.commits} commit(s) ahead of the base, "
+            parts = [f"the branch advanced ({self.advanced_by} commit(s) in this cycle, "
+                     f"{self.commits} commit(s) ahead of the base, "
                      f"{len(self.changed)} file(s) left in the worktree)"]
         else:
             parts = [f"the branch did not advance ({self.commits} commit(s) ahead of the base, "
@@ -295,9 +304,32 @@ def measure_evals(worktree: str | Path, *, timeout: int = EVALS_TIMEOUT_S) -> di
 
 # ── the three measurements ────────────────────────────────────────────────
 
+def commits_ahead(repo_path: str | Path, worktree_path: str | Path, base_ref: str,
+                  *, root: str | Path | None = None) -> int:
+    """How many commits the branch of the session has beyond the base.
+
+    It is what a cycle is measured against: a cycle that does not add a
+    commit and leaves nothing in the worktree has not advanced the branch,
+    even when an earlier cycle of the same session did.
+
+    It never raises: a worktree that is not there is zero commits, and the
+    measurement that follows says what it could not measure.
+    """
+    try:
+        info = worktrees.inspect(repo_path, worktree_path, base_ref, root=root)
+    except worktrees.WorktreeError:
+        return 0
+    return int(info.ahead)
+
+
 def measure(repo_path: str | Path, worktree_path: str | Path, base_ref: str, branch: str,
-            *, root: str | Path | None = None, timeout: int = EVALS_TIMEOUT_S) -> Measurement:
+            *, root: str | Path | None = None, timeout: int = EVALS_TIMEOUT_S,
+            ahead_before: int = 0) -> Measurement:
     """What the run moved: the three measurements and their evidence.
+
+    ``ahead_before`` is how many commits the branch had beyond the base
+    before the cycle started: the advance of a cycle is what it added, not
+    what the session had already done (task #169).
 
     It never raises: a measurement that cannot be taken says so, and the
     session decides with what it has.
@@ -309,11 +341,12 @@ def measure(repo_path: str | Path, worktree_path: str | Path, base_ref: str, bra
         m.error = f"worktree: {e}"[:300]
         return m
     m.commits = int(info.ahead)
+    m.commits_before = max(0, int(ahead_before))
     m.changed = [str(p) for p in info.changed]
     m.files_vs_base = [str(p) for p in info.files_vs_base]
-    # The branch advanced when it has commits beyond the base, or when the run
-    # left work in the worktree that is not committed yet.
-    m.advanced = bool(info.ahead or info.changed)
+    # The branch advanced when the cycle added a commit beyond the base, or
+    # when it left work in the worktree that is not committed yet.
+    m.advanced = bool(info.ahead > m.commits_before or info.changed)
     # The dry-merge: does the branch integrate with the base?
     try:
         merged = worktrees.dry_merge(repo_path, base_ref, branch)
