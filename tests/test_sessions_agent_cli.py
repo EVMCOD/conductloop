@@ -163,7 +163,12 @@ def test_a_code_session_runs_its_task_with_claude_code(api, claude):  # noqa: F8
     call("POST", f"/api/sessions/{sid}/start")
     _until(lambda: _task(api, tid)["status"] == "needs_review")
     task = _task(api, tid)
-    assert task["result_summary"] == "Informe: añadí notes.txt; los tests pasan."
+    # The summary of the task is the report of the agent, and it says what the
+    # task cost (task #170): the report is still there, the cost is a line
+    # under it.
+    summary = task["result_summary"]
+    assert summary.startswith("Informe: añadí notes.txt; los tests pasan.")
+    assert "EUR" in summary and "cycle" in summary
     kinds = [e["kind"] for e in _events(api, sid)]
     assert "tool.write" in kinds and "tool.read" in kinds and "tool.run" in kinds
     assert "integration.dry_merge" in kinds and kinds.count("llm.turn") == 2
