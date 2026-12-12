@@ -325,7 +325,7 @@ def test_the_agent_cli_carries_the_same_block(env, monkeypatch):
         def ask(self, *_a, **_k):  # pragma: no cover - never called
             return "{}"
 
-    def fake_run(self, cmd, cwd, env, task):
+    def fake_run(self, cmd, cwd, env, task, *, kill_without_write=True):
         seen["cmd"] = list(cmd)
         Path(cwd, "src", "app.py").write_text("x = 2\n")
         return {"report": "done", "turns": 1}
