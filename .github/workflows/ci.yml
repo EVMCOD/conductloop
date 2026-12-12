@@ -79,6 +79,15 @@ jobs:
         # keys. It fails when a required case fails, like the run above.
         run: python -m ops_dashboard.evals run --suite coding --report evals-report-coding.json
 
+      - name: Evals (offline, path of the owner) — blocking
+        # The path the owner walks (the chat that asks for the work, the task
+        # with the number it moves, the session that claims it, the branch
+        # that carries it, the comparison URL the owner opens and the merge
+        # into the repository he already has) has a suite of its own: the
+        # real code, a throwaway local repository, no network and no keys.
+        # It fails when a required case fails, like the runs above.
+        run: python -m ops_dashboard.evals run --suite owner-path --report evals-report-owner-path.json
+
       - name: Dependency vulnerability scan (pip-audit) — blocking
         # Audits the environment installed above (runtime + dev deps) against
         # the PyPI advisory database. --strict also fails if a package cannot be

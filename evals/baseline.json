@@ -2,8 +2,8 @@
   "version": 1,
   "policy": "fail if any required case fails or any score drops > 5 points",
   "overall": {
-    "passed": 55,
-    "total": 55,
+    "passed": 60,
+    "total": 60,
     "score": 100.0
   },
   "suites": {
@@ -20,6 +20,11 @@
     "coding": {
       "passed": 7,
       "total": 7,
+      "score": 100.0
+    },
+    "owner-path": {
+      "passed": 5,
+      "total": 5,
       "score": 100.0
     },
     "search": {
@@ -72,6 +77,11 @@
     "coding/dry-merge-conflict": true,
     "coding/dry-merge-clean-after-base-moved": true,
     "coding/diff-matches-chat": true,
+    "owner-path/chat-task-carries-the-number": true,
+    "owner-path/session-claims-and-works-the-task": true,
+    "owner-path/branch-carries-the-trace": true,
+    "owner-path/comparison-url-carries-the-number": true,
+    "owner-path/apply-local-leaves-the-trace": true,
     "search/search-content": true,
     "search/search-case-insensitive": true,
     "search/search-title": true,
