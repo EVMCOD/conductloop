@@ -65,7 +65,7 @@ The tasks of the batch, each with the number it moves:
 | Task | The number it moves |
 |---|---|
 | The number of a task travels to the deliverable (the URL of the comparison, the branch, the local apply) | 100% of the branches of a task that declares a number carry it (today: 0) |
-| An evals suite of the path the owner walks (chat, task, session, branch, pull request) | the path of the owner is measured by the gate (today: only the inside of the session is) |
+| An evals suite of the path the owner walks (chat, task, session, branch, pull request) | the path of the owner is measured by the gate (today: it is — the suite `owner-path`, 5 cases, one per link) |
 
 The batch before this one was *the Windows build of the product passes its
 own CI*: the job had been red for three weeks with 44 failures nobody read,
@@ -81,7 +81,7 @@ routes answered 500 to a body that was not a JSON object, and the family was
 closed once, in the request layer, with a sweep test that enumerates the
 routes from the registry. And before that: *the tasks that end in a verdict
 instead of blocking on the environment*, which landed the suite of evals that
-measures the coding path (the gate now measures coding: 55/55), the preflight
+measures the coding path (the gate now measures coding: 60/60), the preflight
 that checks the environment before the first turn, the rule that a task says
 which number it moves, and the detection of a CLI that says nothing.
 
@@ -261,7 +261,7 @@ objective (coding), and on 12 Dec 2026, after the second one:
 | active rules | 5 (3 global, 2 of this repository) |
 | outcomes measured | 15 — the 5 rules of the 3 tasks that started with them, all of them `helpful` |
 | outcomes measured after the batch of 12 Dec | 55 — the 5 rules of the 11 tasks that started with them: 30 `helpful`, 25 rescued by hand (a rate of 54.5 %, and the report says the sample of 11 is too small to read anything into) |
-| evals | 55/55, 100.00, equal to the baseline (the `coding` suite is 7 of the 55) |
+| evals | 60/60, 100.00, equal to the baseline (the `coding` suite is 7 of the 60 and the `owner-path` suite is 5 of them) |
 | sessions holding a slot | 0 of 159 |
 | files locked by a dead session | 0 |
 | checks that could merge | green since 11 Dec (the CI of `main` had been red from 8 to 11 Dec: the mypy ratchet, and eight tests that had been broken on `main`) |

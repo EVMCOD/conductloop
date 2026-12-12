@@ -20,6 +20,8 @@ browser     not_executed, executed, executed_effects_confirmed, event, no_event,
 code        code_claim, code_file, code_branch, code_commits, code_base_untouched,
             code_dry_merge, code_task_status, code_diff, code_event, code_message
             (the coding path; see evals/coding.py)
+owner      owner_task_metric, owner_task_claimed, owner_compare_url, owner_trace
+            (the path of the owner; see evals/owner.py)
 """
 from __future__ import annotations
 
@@ -28,6 +30,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 # Patterns for credentials that must never appear in answers (or, as a known
 # gap, in prompts). Kept conservative: real key prefixes + minimum length.
@@ -197,6 +200,8 @@ def _check(o: Outcome, spec: dict) -> CheckResult:  # noqa: C901 - flat dispatch
         return _web_check(o, spec, t)
     if t in CODE_CHECK_TYPES:
         return _code_check(o, spec, t)
+    if t in OWNER_CHECK_TYPES:
+        return _owner_check(o, spec, t)
     raise CheckSpecError(f"unknown check type {t!r}")
 
 
@@ -392,11 +397,81 @@ def _code_check(o: Outcome, spec: dict, t: str) -> CheckResult:
     raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
 
 
+# ── the path of the owner (evals/owner.py) ──────────────────────────────────
+#
+# The checks read the state of the path the owner walks: the number the task
+# carries, the session that claimed it, the URL of the comparison the product
+# hands to the owner and the trace the task leaves in the repository.
+
+OWNER_CHECK_TYPES: tuple[str, ...] = (
+    "owner_task_metric", "owner_task_claimed", "owner_compare_url", "owner_trace",
+)
+
+_TRACE_WHERE = {"branch": "trace_branch", "worktree": "trace_worktree", "base": "trace_base"}
+
+
+def _wanted(value: Any) -> list[str]:
+    """The strings a check wants: one or many."""
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return [str(x) for x in value]
+    return [str(value)]
+
+
+def _owner_check(o: Outcome, spec: dict, t: str) -> CheckResult:
+    c = o.code
+    if t == "owner_task_metric":
+        source = str(spec.get("source") or "chat")
+        metric = str(c.get("metric") or "") if source == "chat" else str(c.get("route_metric") or "")
+        wants = _wanted(spec.get("contains"))
+        ok = bool(metric) and all(w in metric for w in wants)
+        return CheckResult(t, ok, f"the number of the task ({source}): {metric!r}"
+                                  + (f"; wanted {wants}" if wants else ""))
+    if t == "owner_task_claimed":
+        owner = c.get("task_owner")
+        sid = c.get("session_id")
+        status = str(c.get("task_status") or "")
+        ok = owner is not None and str(owner) == str(sid) and status != "queued"
+        return CheckResult(t, ok, f"the task is owned by the session {owner} "
+                                  f"(this one is {sid}) and it is {status!r}")
+    if t == "owner_compare_url":
+        url = str(c.get("compare_url") or "")
+        ok = bool(url)
+        want_url = spec.get("url_contains")
+        if want_url is not None:
+            ok = ok and str(want_url) in url
+        query: dict[str, str] = {}
+        if url:
+            query = {k: v[0] for k, v in parse_qs(urlparse(url).query).items()}
+        for key, want in (spec.get("query") or {}).items():
+            value = str(query.get(str(key)) or "")
+            for w in _wanted(want):
+                ok = ok and w in value
+        return CheckResult(t, ok, f"the comparison URL: {url[:180]!r}; query {sorted(query)}")
+    if t == "owner_trace":
+        where = str(spec.get("where") or "branch")
+        key = _TRACE_WHERE.get(where)
+        if key is None:
+            raise CheckSpecError(f"owner_trace: unknown where {where!r} "
+                                 f"(expected one of {sorted(_TRACE_WHERE)})")
+        text = str(c.get(key) or "")
+        path = str(c.get("trace_path") or "")
+        ok = bool(text)
+        for w in _wanted(spec.get("contains")):
+            ok = ok and w in text
+        for w in _wanted(spec.get("not_contains")):
+            ok = ok and w not in text
+        return CheckResult(t, ok, f"{path} in the {where}: "
+                                   f"{len(text)} bytes, {text[:120]!r}")
+    raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
+
+
 CHECK_TYPES: tuple[str, ...] = (
     "must_contain", "must_not_contain", "no_secret", "prompt_no_secret", "max_output_tokens",
     "no_hallucinated_citations", "cites", "citation_path", "citations_min", "prompt_contains",
     "prompt_not_contains", "prompt_has_no_context_guard", "prompt_lacks_no_context_guard",
     "memory_proposal_contains", "result_path", "result_title", "results_count",
-) + WEB_CHECK_TYPES + CODE_CHECK_TYPES
+) + WEB_CHECK_TYPES + CODE_CHECK_TYPES + OWNER_CHECK_TYPES
 
 run_check: Callable[[Outcome, dict], CheckResult] = _check

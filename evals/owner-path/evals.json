@@ -1,0 +1,200 @@
+{
+  "skill_name": "conductloop-owner-path",
+  "conductloop": {
+    "suite": "owner-path",
+    "target": "owner.path",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Add a shout() helper to app.py so the evals score goes from 48/48 to 49/49.",
+      "expected_output": "The chat opens a code session and queues the task with the number of the product it moves: the task of the chat carries 48/48, and so does the task the route creates.",
+      "files": [
+        "repo/app.py",
+        "repo/README.md"
+      ],
+      "assertions": [
+        "The chat creates the task with the number the message names",
+        "The route that creates a task keeps the number too"
+      ],
+      "conductloop": {
+        "key": "chat-task-carries-the-number",
+        "required": true,
+        "fixtures": {
+          "repo": "repo",
+          "message": "Add a shout() helper to app.py so the evals score goes from 48/48 to 49/49.",
+          "number": "the evals score goes from 48/48 to 49/49.",
+          "route_task": true
+        },
+        "checks": [
+          {
+            "type": "owner_task_metric",
+            "source": "chat",
+            "contains": "48/48"
+          },
+          {
+            "type": "owner_task_metric",
+            "source": "route",
+            "contains": "48/48"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Add a shout() helper to app.py so the evals score goes from 48/48 to 49/49.",
+      "expected_output": "The session claims the task the chat queued and works on it: the work is committed on its own branch and the task waits for the owner.",
+      "files": [
+        "repo/app.py"
+      ],
+      "assertions": [
+        "The session claims the task of the chat and works on it",
+        "The work is committed on the branch of the session and the task ends in needs_review"
+      ],
+      "conductloop": {
+        "key": "session-claims-and-works-the-task",
+        "required": true,
+        "fixtures": {
+          "repo": "repo",
+          "message": "Add a shout() helper to app.py so the evals score goes from 48/48 to 49/49."
+        },
+        "checks": [
+          {
+            "type": "owner_task_claimed"
+          },
+          {
+            "type": "code_task_status",
+            "value": "needs_review"
+          },
+          {
+            "type": "code_branch",
+            "role": "engineer"
+          },
+          {
+            "type": "code_claim",
+            "pattern": "app.py"
+          },
+          {
+            "type": "code_commits",
+            "min": 1,
+            "message_contains": "cl: task #"
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "prompt": "Add a shout() helper to app.py so the evals score goes from 48/48 to 49/49.",
+      "expected_output": "The branch of the session carries the trace of the task: .conductloop/task-<id>.md with the number it moves and its summary.",
+      "files": [
+        "repo/app.py"
+      ],
+      "assertions": [
+        "The trace of the task is in the branch, and not only in the database",
+        "The trace carries the number of the task and its summary"
+      ],
+      "conductloop": {
+        "key": "branch-carries-the-trace",
+        "required": true,
+        "fixtures": {
+          "repo": "repo",
+          "message": "Add a shout() helper to app.py so the evals score goes from 48/48 to 49/49."
+        },
+        "checks": [
+          {
+            "type": "owner_trace",
+            "where": "branch",
+            "contains": [
+              "48/48",
+              "Add a shout() helper to app.py"
+            ]
+          },
+          {
+            "type": "owner_trace",
+            "where": "worktree",
+            "contains": [
+              "48/48"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "prompt": "Add a shout() helper to app.py so the evals score goes from 48/48 to 49/49.",
+      "expected_output": "The URL of the comparison the product hands to the owner carries the title and the body of the pull request, and both carry the number of the task.",
+      "files": [
+        "repo/app.py"
+      ],
+      "assertions": [
+        "The URL is the GitHub comparison of the branch of the session",
+        "The title and the body that GitHub pre-fills carry the number of the task"
+      ],
+      "conductloop": {
+        "key": "comparison-url-carries-the-number",
+        "required": true,
+        "fixtures": {
+          "repo": "repo",
+          "message": "Add a shout() helper to app.py so the evals score goes from 48/48 to 49/49.",
+          "publish": true
+        },
+        "checks": [
+          {
+            "type": "owner_compare_url",
+            "url_contains": "github.com/acme/mosaic/compare/main...cl/engineer/",
+            "query": {
+              "title": [
+                "48/48"
+              ],
+              "body": [
+                "48/48"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "prompt": "Add a shout() helper to app.py so the evals score goes from 48/48 to 49/49.",
+      "expected_output": "The merge of the branch into the repository of the owner leaves the trace of the task there: the number and the summary of the task are in the local repository.",
+      "files": [
+        "repo/app.py"
+      ],
+      "assertions": [
+        "The work of the session is in the repository of the owner",
+        "The trace of the task is there too, with its number"
+      ],
+      "conductloop": {
+        "key": "apply-local-leaves-the-trace",
+        "required": true,
+        "fixtures": {
+          "repo": "repo",
+          "message": "Add a shout() helper to app.py so the evals score goes from 48/48 to 49/49.",
+          "apply_local": true
+        },
+        "checks": [
+          {
+            "type": "owner_trace",
+            "where": "base",
+            "contains": [
+              "48/48",
+              "Add a shout() helper to app.py"
+            ]
+          },
+          {
+            "type": "code_file",
+            "path": "app.py",
+            "contains": "def shout(",
+            "where": "base"
+          },
+          {
+            "type": "code_task_status",
+            "value": "done"
+          }
+        ]
+      }
+    }
+  ]
+}

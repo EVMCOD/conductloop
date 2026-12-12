@@ -58,8 +58,8 @@ python -m ops_dashboard.evals run --live \
 
 Solo los destinos de una llamada: `brain.ask` (suite `brain-rag`) y
 `web.ask_page` (`web-injection`). `db.search` no llama a ningún modelo y
-`browser.agent` y `session.code` reproducen guiones escritos a mano; todas se
-listan como omitidas.
+`browser.agent`, `session.code` y `owner.path` reproducen guiones escritos a
+mano; todas se listan como omitidas.
 
 ## Informe
 

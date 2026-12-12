@@ -93,6 +93,9 @@ Del camino de código (`session.code`): `code_claim`, `code_file`, `code_branch`
 `code_commits`, `code_base_untouched`, `code_dry_merge`, `code_task_status`,
 `code_diff`, `code_event`, `code_message`.
 
+Del camino del dueño (`owner.path`): `owner_task_metric`, `owner_task_claimed`,
+`owner_compare_url`, `owner_trace`.
+
 Cassette (`evals/<suite>/cassettes/<key>.json`): `request.messages` debe
 coincidir exactamente con lo que envía el código, o el caso falla
 (`cassette_mismatch`). Si falta, falla (`missing_cassette`). Una segunda
@@ -156,4 +159,34 @@ offline, determinista, sin red y sin claves, como las demás.
   sus propios tests de cargo.
 
 Todos sus casos son obligatorios: si el camino de código se rompe, la CI se
+pone roja.
+
+## La suite del camino del dueño (`owner-path`)
+
+La suite `coding` mide el **interior** de una sesión. Esta mide el camino
+completo que recorre quien usa el producto —el chat que pide el trabajo, la
+tarea que dice qué número mueve, la sesión que la reclama, la rama que la
+lleva, la URL de comparación que abre en GitHub y el merge en el repositorio
+que ya tiene— con el **código de verdad**, no con un simulacro. Es offline,
+determinista, sin red y sin claves, como las demás.
+
+| Suite | Target | Qué se ejecuta de verdad | Qué se comprueba |
+|---|---|---|---|
+| `owner-path` | `owner.path` | La ruta real del chat (`code_delegate.start()`, la llamada que hace el chat), la ruta que crea la tarea (`POST /api/sessions/tasks`), una sesión de verdad con su *worktree* en su rama `cl/<role>/<id>` (con el supervisor y el runner de verdad), la ruta que publica la rama (`POST /api/sessions/<sid>/publish`) y la que la integra en el repositorio de la persona (`POST /api/sessions/<sid>/apply-local`) | La tarea que nace en el chat lleva el número del producto que mueve, y la que crea la ruta también. La sesión reclama esa tarea y trabaja en ella. La rama lleva la traza de la tarea (`.conductloop/task-<id>.md`) con el número y el resumen. La URL de comparación lleva el título y el cuerpo con el número (GitHub los prellena). El `apply-local` deja esa traza en el repositorio de la persona. |
+
+- **Repositorio de prueba:** `owner-path/repo/` son los ficheros del repositorio
+  (`app.py`, el que se cambia; `README.md`, el que no). Cada caso lo copia a un
+  directorio temporal y lo inicializa con `git init`.
+- **Cassettes de guion** (`"kind": "script"`, `"origin": "synthetic"`): los turnos
+  del modelo, escritos a mano (reclamar, escribir, terminar). `record` no los
+  admite (rechaza las suites que no son `brain.ask`).
+- **El push del `publish` no sale a la red:** el remoto del caso es un
+  repositorio bare local, y `pushInsteadOf` reescribe *dónde* se empuja, no la
+  URL que lee quien usa el producto: la comparación es la de GitHub y el push
+  es local.
+- **Qué no se cubre aquí:** el modelo real (los guiones son escritos a mano), el
+  sandbox de `run` y el conflicto de dos sesiones por el mismo fichero: tienen
+  sus propios tests de cargo.
+
+Todos sus casos son obligatorios: si el camino del dueño se rompe, la CI se
 pone roja.

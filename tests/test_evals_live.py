@@ -396,7 +396,9 @@ def test_skipped_suites_and_no_live_suite(env):
     # The skills suite replays a cassette: it has no live model, so it is
     # skipped by the live runner along with the offline ones. The coding
     # suite replays a script against a throwaway repository: same thing.
-    assert {s["suite"] for s in skipped} == {"search", "browser-agent", "skills", "coding"}
+    # The owner-path suite does the same, one link of the path per case.
+    assert {s["suite"] for s in skipped} == {"search", "browser-agent", "skills", "coding",
+                                             "owner-path"}
 
 
 def test_repo_web_injection_case_runs_live_with_fake(env):

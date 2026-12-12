@@ -135,3 +135,4 @@ venv
 # Output of `python -m ops_dashboard.evals run --report evals-report.json` (CI and scripts/verify.sh)
 evals-report.json
 evals-report-coding.json
+evals-report-owner-path.json
