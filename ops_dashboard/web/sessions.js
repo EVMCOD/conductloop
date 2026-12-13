@@ -92,7 +92,29 @@
       st_waiting_human: 'waiting for you', st_paused: 'paused', st_stalled: 'stalled',
       st_closing: 'closing', st_closed: 'closed', st_failed: 'failed',
       ts_queued: 'queued', ts_claimed: 'claimed', ts_running: 'running', ts_needs_review: 'needs review',
-      ts_done: 'done', ts_blocked: 'blocked', ts_failed: 'failed', ts_cancelled: 'cancelled'
+      ts_done: 'done', ts_blocked: 'blocked', ts_failed: 'failed', ts_cancelled: 'cancelled',
+      waiting_title: 'Work waiting for a decision',
+      waiting_reload: 'Reload',
+      waiting_hint: 'The branches of the loop with commits nobody has looked at yet. Each one ends in a pull request.',
+      waiting_empty: 'Nothing is waiting: every branch of the loop is integrated or has nothing new.',
+      waiting_n: '{0} waiting',
+      waiting_metric: 'The number it moves',
+      waiting_no_metric: 'This task names no number',
+      waiting_no_task: 'No task',
+      waiting_branch: 'Branch',
+      waiting_commits_n: 'Commits: {0}',
+      waiting_files_n: 'Files: {0}',
+      waiting_cost: 'Cost',
+      waiting_updated: 'Updated',
+      waiting_dirty: 'uncommitted changes in the worktree',
+      waiting_open_pr: 'Open the pull request',
+      waiting_open_pr_n: 'Open the pull request #{0}',
+      waiting_pr_n: 'pull request #{0}',
+      waiting_no_pr: 'no open pull request',
+      waiting_gh_missing: 'gh is not installed',
+      waiting_gh_signed_out: 'gh is not signed in',
+      waiting_gh_failed: 'the pull request could not be read',
+      waiting_gh_timeout: 'gh took too long'
     },
     es: {
       title: 'Sesiones de agentes',
@@ -172,7 +194,29 @@
       st_waiting_human: 'esperando por ti', st_paused: 'en pausa', st_stalled: 'atascada',
       st_closing: 'cerrando', st_closed: 'cerrada', st_failed: 'fallida',
       ts_queued: 'en cola', ts_claimed: 'reclamada', ts_running: 'en curso', ts_needs_review: 'pendiente de revisión',
-      ts_done: 'hecha', ts_blocked: 'bloqueada', ts_failed: 'fallida', ts_cancelled: 'cancelada'
+      ts_done: 'hecha', ts_blocked: 'bloqueada', ts_failed: 'fallida', ts_cancelled: 'cancelada',
+      waiting_title: 'Trabajo que espera una decisión',
+      waiting_reload: 'Recargar',
+      waiting_hint: 'Las ramas del loop con commits que nadie ha mirado todavía. Cada una termina en una pull request.',
+      waiting_empty: 'Nada espera: cada rama del loop está integrada o no tiene nada nuevo.',
+      waiting_n: '{0} en espera',
+      waiting_metric: 'El número que mueve',
+      waiting_no_metric: 'Esta tarea no nombra ningún número',
+      waiting_no_task: 'Sin tarea',
+      waiting_branch: 'Rama',
+      waiting_commits_n: 'Commits: {0}',
+      waiting_files_n: 'Archivos: {0}',
+      waiting_cost: 'Coste',
+      waiting_updated: 'Actualizado',
+      waiting_dirty: 'cambios sin commitear en el worktree',
+      waiting_open_pr: 'Abrir la pull request',
+      waiting_open_pr_n: 'Abrir la pull request #{0}',
+      waiting_pr_n: 'pull request #{0}',
+      waiting_no_pr: 'no hay pull request abierta',
+      waiting_gh_missing: 'gh no está instalado',
+      waiting_gh_signed_out: 'gh no ha iniciado sesión',
+      waiting_gh_failed: 'no se pudo leer la pull request',
+      waiting_gh_timeout: 'gh tardó demasiado'
     }
   };
   var LANG = 'en';
@@ -384,7 +428,7 @@
   // ── state ────────────────────────────────────────────────────────────────
   var S = {
     sessions: [], selected: null, detail: null, reviewTask: null, maxRunning: 0,
-    filter: 'all', query: '',
+    filter: 'all', query: '', waiting: [],
     events: { items: [], after: 0, full: false, sid: null },
     messages: { items: [], after: 0, full: false, sid: null },
     inbox: { items: [], after: 0, full: false },
@@ -575,6 +619,73 @@
         s.last_error && s.status !== 'closed' ? h('div', { class: 'last-error', text: s.last_error }) : null,
         h('div', { class: 'row actions' }, sessionActions(s))));
     });
+  }
+
+  // ── the work that waits for a decision (task #181) ───────────────────────
+  // Every piece of the loop ends in a pull request, and the person has to go
+  // and look for it. This section says what is waiting, here: the number it
+  // moves comes first, and the link to its pull request comes with it.
+  //
+  // The pull request is read by the server with the gh of the person: when it
+  // cannot be read, the card says so and the link that opens it is still
+  // there. The section never takes the page down.
+  async function loadWaiting() {
+    try {
+      var d = await api('GET', '/api/sessions/waiting');
+      S.waiting = d.items || [];
+      renderWaiting();
+      clearError($('waiting-error'));
+    } catch (e) {
+      console.error(e);
+      showError($('waiting-error'), asFailure(e));
+    }
+  }
+  // What the server says about the pull request, in words: the number of the
+  // pull request when it was read, and the reason when it could not be.
+  function pullLabel(pull) {
+    var p = pull || {};
+    if (p.status === 'ok') return t('waiting_pr_n', p.number == null ? '' : p.number);
+    if (p.status === 'no_pull_request') return t('waiting_no_pr');
+    if (p.status === 'gh_missing') return t('waiting_gh_missing');
+    if (p.status === 'gh_not_signed_in') return t('waiting_gh_signed_out');
+    if (p.status === 'gh_timeout') return t('waiting_gh_timeout');
+    return t('waiting_gh_failed');
+  }
+  function waitingItem(it) {
+    var meta = [];
+    meta.push(t('waiting_branch') + ': ' + it.branch + ' ← ' + it.base_ref);
+    meta.push(t('waiting_commits_n', it.commits));
+    meta.push(t('waiting_files_n', it.files));
+    meta.push(t('waiting_cost') + ': ' + eur(it.cost_cents));
+    meta.push(t('waiting_updated') + ': ' + ago(it.updated_at));
+    if (it.dirty) meta.push(t('waiting_dirty'));
+    var link = it.pull_url || '';
+    var open = null;
+    if (link) {
+      var text = (it.pull && it.pull.status === 'ok' && it.pull.number != null)
+        ? t('waiting_open_pr_n', it.pull.number) : t('waiting_open_pr');
+      open = h('a', { class: 'small', href: link, target: '_blank',
+                      rel: 'noopener noreferrer', text: text });
+    }
+    return h('li', { class: 'waiting' + (it.metric ? '' : ' no-metric') },
+      h('div', { class: 'row between' },
+        h('div', null,
+          h('strong', { class: 'waiting-metric', text: it.metric || t('waiting_no_metric') }),
+          h('div', { class: 'hint', text: it.task_title
+            ? (t('task_n', it.task_id) + ' — ' + it.task_title) : t('waiting_no_task') })),
+        h('span', { class: 'pill', text: pullLabel(it.pull) })),
+      h('div', { class: 'meta' }, meta.map(function (m) { return h('span', { text: m }); })),
+      open ? h('div', { class: 'row actions' }, open) : null);
+  }
+  function renderWaiting() {
+    var ul = $('waiting'); clear(ul);
+    var items = S.waiting || [];
+    $('waiting-count').textContent = items.length ? t('waiting_n', items.length) : '';
+    if (!items.length) {
+      ul.appendChild(h('li', { class: 'hint', text: t('waiting_empty') }));
+      return;
+    }
+    items.forEach(function (it) { ul.appendChild(waitingItem(it)); });
   }
 
   // ── detail ───────────────────────────────────────────────────────────────
@@ -798,6 +909,10 @@
 
   // ── refresh loop ─────────────────────────────────────────────────────────
   var busy = false;
+  // The work that waits is asked every once in a while (not every tick): the
+  // answer costs a git call per session and a call to GitHub.
+  var WAITING_EVERY = 10;
+  var ticks = 0;
   async function refresh(force) {
     if (busy && !force) return;
     busy = true;
@@ -805,6 +920,8 @@
       await loadSessions();
       await loadFeed('inbox');
       if (S.selected != null) await loadDetail();
+      ticks += 1;
+      if (force || ticks % WAITING_EVERY === 0) await loadWaiting();
       clearError($('global-error'));
     } catch (e) {
       // The loop failed: the banner says what happened (and the loop keeps
@@ -887,6 +1004,10 @@
       showInfo($('action-error'), t('closed_n', d.closed));
       await refresh(true);
     }));
+    // The work that waits: the person asks for it again when they want to
+    // see it (the answer costs a call to GitHub, so it is not asked on
+    // every tick).
+    $('waiting-reload').addEventListener('click', guarded($('waiting-error'), loadWaiting));
     $('resume-form').addEventListener('submit', guarded($('detail-error'), submitResume, { selector: 's-provider' }));
     $('resume-cancel').addEventListener('click', function () { show($('resume-form'), false); });
     $('task-form').addEventListener('submit', guarded($('detail-error'), async function () {

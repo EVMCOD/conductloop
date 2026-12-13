@@ -10,6 +10,7 @@ ops_dashboard/sessions/commits.py
 ops_dashboard/sessions/gate.py
 ops_dashboard/sessions/paths.py
 ops_dashboard/sessions/handover.py
+ops_dashboard/sessions/pending.py
 ops_dashboard/sessions/preflight.py
 ops_dashboard/sessions/store.py
 ops_dashboard/sessions/worktrees.py

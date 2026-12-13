@@ -99,6 +99,24 @@
     </section>
 
     <section class="col-main">
+      <!-- The work of the loop that waits for a decision (task #181): every
+           piece of work ends in a pull request, and the person has to decide
+           about it. The number it moves comes first, and the link to its
+           pull request comes with it. -->
+      <div class="card" id="waiting-card">
+        <div class="row between">
+          <h2 data-i18n="sessions.waiting_title">Work waiting for a decision</h2>
+          <div class="row">
+            <span class="hint" id="waiting-count"></span>
+            <button type="button" class="ghost small" id="waiting-reload"
+                    data-i18n="sessions.waiting_reload">Reload</button>
+          </div>
+        </div>
+        <p class="hint" data-i18n="sessions.waiting_hint">The branches of the loop with commits nobody has looked at yet. Each one ends in a pull request.</p>
+        <div class="error" id="waiting-error" hidden></div>
+        <ul id="waiting" class="list"></ul>
+      </div>
+
       <div class="card">
         <div class="row between">
           <h2 data-i18n="sessions.sessions">Sessions</h2>

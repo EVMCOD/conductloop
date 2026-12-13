@@ -2,6 +2,13 @@
 
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
+## Unreleased
+
+### The app says which work of the loop is waiting for a decision
+
+- **The sessions page has a new section: the work that waits.** Every branch of the loop with commits nobody has looked at yet is listed there, newest first, with the number the task moves first, the task, the branch, the commits, the files, what it cost and when it was updated. A branch with nothing ahead of the base is not waiting for anything, and it is not listed.
+- **The pull request is read with the `gh` of the person**, with their own binary and their own credentials (the product keeps no token of its own and never pushes, never merges). When `gh` is not installed, is not signed in, or fails, the card still shows the work and the link that opens the pull request with the title and the body already filled in, and it says plainly that the pull request could not be read. It never invents the number of a pull request.
+
 
 ## 1.2.46 — 2026-12-13 — The loop finishes its own work: session handover
 
