@@ -20,6 +20,7 @@ import os
 import shutil
 import socket
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -222,13 +223,22 @@ def test_learning_page_full_flow(site, tmp_path):
             pg.wait_for_selector("#metrics-card:not([hidden]) #m-details li")
             assert pg.input_value("#m-ab") == "0" and pg.is_checked("#m-curator")
             assert "poca señal" in pg.text_content("#m-signals")
+            # The saves are waited for by their effect, not by a fixed
+            # pause: a page that asks for one more thing (the trend of the
+            # loop) makes the answer of the server a little slower, and a
+            # fixed pause of a few hundred milliseconds is a race.
+            def _until(check, tries=60):
+                for _ in range(tries):
+                    if check():
+                        return True
+                    time.sleep(0.1)
+                return False
+
             pg.fill("#m-ab", "20")
             pg.click("#m-ab-save")
-            pg.wait_for_timeout(400)
-            assert M.ab_holdout_pct() == 20
+            assert _until(lambda: M.ab_holdout_pct() == 20)
             pg.uncheck("#m-curator")
-            pg.wait_for_timeout(400)
-            assert M.curator_enabled() is False
+            assert _until(lambda: M.curator_enabled() is False)
             pg.screenshot(path=str(shots / "learning-metrics-es.png"), full_page=True)
 
             # deep link + English
