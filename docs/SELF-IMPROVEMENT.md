@@ -46,77 +46,90 @@ A task that moves no number is not an improvement: it is a cost.
 
 ## The current objective
 
-**A rule that never helps stops being injected.**
+**The work of an agent runs at its hour, whether the app is open or not.**
 
-The loop already measures the rules that go into the first prompt of every
-task: for each rule, the report says in how many tasks it was and how many of
-them came through. That measurement has **no consequence**. A rule that was
-measured and did not help keeps being injected into every task of every
-session, and the report is a page the owner has to read by hand: nothing in
-the product acts on it.
+The scheduler of the app is a thread of the app's process: the server
+starts it and the server stops it with the window. Every job of the app
+that lives in it — the backup, the maintenance of the learning, the
+briefing, the daily note — and every **job of the agent** (the presence of
+the last batch) runs only while the app is open. A job of the agent at
+three in the morning runs at three in the morning only if the window was
+open; otherwise it runs late, when the app wakes, and the person was told
+it would happen.
 
-And the measurement cannot even say anything: the report needs 20 tasks per
-rule before it reads a rate as a signal, and the biggest sample of any rule
-today is 15. Every rule says "not enough tasks", so no rule can ever be
-judged, and the threshold is further away than the loop's own volume of work.
+This is the last gap against the agents that live with you: they are
+daemons. Hermes runs 24/7 as a service; OpenClaw hosts its own gateway.
+ConductLoop runs its chores around the clock **in a window**.
 
-**The number of this batch:** 0 rules that were measured and did not help are
-still injected into every task (today: 5 active rules; the report says 66.7 %
-— 50 of the 75 verdicts came through on their own and 25 had to be carried by
-hand — and no rule can ever be judged: the biggest sample is 15 and the
-threshold is 20, so `enough` is false for every rule and nothing is retired).
+**The number of this batch:** 0 jobs of the agent that wait for the app to
+be open (today: the scheduler is a thread of the app's process — a job of
+the agent at 03:00 runs at 03:00 only if the app was open, and otherwise
+it runs late, when the app wakes; the recovery exists, but it is a
+recovery: the work happened, late).
 
-The three tasks of the batch, in this order, because the order is the point:
+The three tasks of the batch, in this order, because the order is the
+point:
 
 | Task | The number it moves |
 |---|---|
-| A rule that was measured and did not help is retired, and the panel says which one and why | 0 measured rules are still injected into every task (today: 5 active rules, none of them ever retired) |
-| The sample of a rule can reach the threshold with the volume of tasks the loop really runs | 0 rules whose verdict can be read (today: the biggest sample is 15 and the threshold is 20, so every rule says "not enough") |
-| One rule, one identity: the rule that came from an observation is measured once, not twice | 0 rules measured under two identities (today: the two rules of the repository are measured as observations 2 and 5 and as lessons 1 and 2, so neither lesson has a verdict of its own) |
+| The tick of the scheduler runs without the window: the same code, headless, every thirty seconds | 0 jobs that wait for the app to be open (today: the scheduler is a thread of the app's process) |
+| Two schedulers on one database never start two sessions for the same slot | 0 slots started twice (today: the claim of the minute exists — `scheduler_fires` — and it is the app's scheduler that takes it) |
+| The panel says which process did the tick, so a person can tell where the work came from | 0 ticks whose origin is unknown (today: the panel says what a job did, never who did it) |
 
-The retirement comes first because a measurement that cannot be read cannot
-retire anything: a rule retired on a sample of three tasks is not a rule that
-did not help, it is noise with a delete button.
+The daemon comes first because a daemon that starts two sessions for one
+slot is worse than a job that waits for the window: the claim of the
+minute already exists, and the daemon has to use it like the app does.
 
-The identity comes last because it is an accounting defect and not a behaviour:
-until a rule has one name in the report, the retirement could retire the
-wrong thing — the observation that produced it, or the lesson that became it.
+Careful:
+
+- the daemon is **the same code** (`scheduler.tick()`), not a second
+  implementation of the schedule: two implementations are two truths, and
+  the one that is wrong is the one nobody reads;
+- the daemon runs **as the same user** (the launchd script of the machine,
+  like the ones the app already installs: `scripts/install-launchd.sh`);
+- the daemon must not open a window, and it must not double the network
+  calls of the app (the channels are off by default; the claim of the
+  minute covers the rest);
+- the daemon writes its own runs in the panel, like the scheduled scripts
+  the app already runs outside itself.
 
 ## The batch before this one
 
-It was *the work of an agent is a job of the scheduler*, and it is closed.
+It was *a rule that never helps stops being injected*, and it is closed.
 What it moved, measured:
 
-- **the job of the agent.** A job says what it runs (a task of the queue, or a
-  task it carries itself) and when (a cron), and it opens a session the way the
-  director does, with the rules of the loop: the number of the product that
-  the task moves, the gate that decides whether the session goes on, and the
-  budget that caps it. Three things make it different from a chore of the app:
-  it costs money (no price, no budget, no start, and it does not start when
-  the budget of the app is spent), it is recovered (a job that missed its slot
-  runs when the app wakes, and it does not run for a slot that came before it
-  existed), and the person can turn it off with a switch that is visible in
-  the panel of the jobs.
-- **the loop never nests.** A job starts a session, and that session never
-  starts a job: while a job of the agent is running, no other one starts.
-- **the panel of the jobs of the agent** sits next to the chores of the app
-  (`/jobs`), with the state of every job, what it moved and what it cost.
-- **a defect of the product, found by reading the work of the agent:**
-  `scheduler.cron_matches` did not exist — the module re-exported the match of
-  a cron as `_cron_matches` and the jobs of the agent asked for it by its
-  public name, so every tick of a job raised an `AttributeError` and no job
-  ever ran. The name is public now, and the suite of the jobs (27 cases, which
-  the agent did not write) pins the tick that runs a job.
+- **the measurement retires.** A rule that was measured in at least 10
+  tasks and came through on its own in less than half of them is retired:
+  it stops being injected into the first prompt of the next task, and the
+  panel says which rule was retired, why (the tasks, the rate, the
+  rescues) and when. The retirement is an event of the timeline of the
+  rule (`learning_rule_events`), never a silent `UPDATE`, and the person
+  can undo it with one button: the rule goes back to the prompt and is
+  measured again from the undo.
+- **the threshold is reachable.** The report read a rate as a signal with 20
+  tasks per rule, and the biggest sample of any rule was 15: no rule could
+  ever be judged. The threshold is **10 tasks** now, the smallest sample
+  that tells a rule that never carried a task (0-2 of 10) from one that
+  usually does (8-10 of 10), and the loop writes about 15 verdicts per
+  rule. The sample pools over the life of the rule: a verdict is never
+  dropped because it is old.
+- **one rule, one identity.** The rule that came from an observation was
+  measured twice (as the observation and as the lesson it became), so the
+  lessons 1 and 2 had no verdict of their own while the observations 2 and
+  5 did. Every verdict now has one name — the rule — and the migration 54
+  moves the rows the loop wrote under the other name.
+- **the verdict is a taxonomy, not a rate to read by eye**: `helps`,
+  `does_not_help`, `not_enough_tasks` and `not_measured`. A rule that was
+  never measured is never retired: no verdict is not a bad verdict.
 
-The batch before that one was *a session keeps working until its gate is
-green*: the gate (every run measures what it moved — did the branch advance,
-does it integrate, do the evals hold), the cycle (a red gate no longer ends
-the session), and the session that lives for hours (it holds its slot, beats
-and reports like a session of minutes). And before that one: *the number a
-coding task declares travels to its deliverable*, and the measurement of the
-rules that can say no (a verdict of the session and the rescue of the owner
-are two different facts: the report said 58.3 % when it was repaired, and it
-says 66.7 % today — 50 of the 75 verdicts came through on their own).
+The batch before that one was *the work of an agent is a job of the
+scheduler*, and it is closed: a job says what it runs and when, it starts
+a session the way the director does, it costs money (no price, no budget,
+no start), it is recovered when it missed its slot, the person can turn it
+off, and the loop never nests. And before that one: *a session keeps
+working until its gate is green* (the gate, the cycle and the session of
+hours), and before that one: *the number a coding task declares travels to
+its deliverable*.
 
 ## The rules that go into every task
 
@@ -216,7 +229,17 @@ carried. On the live database of 12 Dec 2026 that moves the share of the
 rules that helped from 100% (55 of 55) to 54.5% (30 of 55).
 
 A rate over three tasks is a trend, not a rule: the report says when the
-sample is too small to read anything into it (`enough`, 20 tasks).
+sample is too small to read anything into it (`enough`, 10 tasks since task
+#174 — the biggest sample of any rule was 15, so a threshold of 20 could
+never be reached).
+
+And the rate has a consequence: a rule that was measured in at least 10 tasks
+and came through on its own in less than half of them is **retired**. It
+leaves the first prompt of the next task, the panel says which rule was
+retired and why (the tasks, the rate, the rescues) and when, and the person
+can undo it. The verdict of a rule is one of four: `helps`, `does_not_help`,
+`not_enough_tasks` and `not_measured` — a rule that was never measured is
+never retired, because no verdict is not a bad verdict.
 
 ## When the CLI of a session says nothing
 
@@ -294,7 +317,7 @@ an agent as a job of the scheduler):
 | tasks free in the queue | 5 |
 | failures learned from | 7 observations of 32 failures (12 usage-limit, 6 other, 5 malformed answer, 5 timeout, 2 session crashed, 1 browser unavailable, 1 empty diff) |
 | active rules | 5 (3 global, 2 of this repository) |
-| outcomes measured | 75 — the 5 rules of the 15 tasks that started with them: 50 `helpful` and 25 rescued by hand (a rate of 66.7 %, and the report says the sample of 15 of each rule is too small to read anything into) |
+| outcomes measured | 75 — the 5 rules of the 15 tasks that started with them: 50 `helpful` and 25 rescued by hand (a rate of 66.7 %; with the threshold of task #174 the sample of 15 of each rule is a sample that can be read) |
 | outcomes measured after the batch of 12 Dec | 55 — the 5 rules of the 11 tasks that started with them: 30 `helpful`, 25 rescued by hand (a rate of 54.5 %, and the report says the sample of 11 is too small to read anything into) |
 | evals | 60/60, 100.00, equal to the baseline (the `coding` suite is 7 of the 60 and the `owner-path` suite is 5 of them) |
 | sessions holding a slot | 1 of 173 |

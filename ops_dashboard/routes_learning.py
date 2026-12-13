@@ -134,6 +134,20 @@ def learning_impact(handler) -> None:
     _send_json(handler, 200, {"ok": True, **impact.report()})
 
 
+@router.post("/api/learning/impact/retire")
+@_local_only
+def learning_impact_retire(handler) -> None:
+    """Retire now the rules that were measured and did not help (task #174).
+
+    The sweep also runs when a task ends and when the daily maintenance of
+    the learning runs; this door is the one the person can push. It says
+    which rules were retired and why (the tasks, the rate and the rescues).
+    """
+    from .learning import impact
+    retired = impact.retire_unhelpful()
+    _send_json(handler, 200, {"ok": True, "retired": retired, **impact.report()})
+
+
 def _observation_id(data: dict) -> int:
     """The id of the observation the owner acted on."""
     oid = data.get("id")

@@ -784,9 +784,14 @@ class SessionStore:
             injected = self.injected_lessons(sid, int(task_id))
             if not injected.get("lessons") and not injected.get("observations"):
                 return 0
-            return impact.record(outcome, lesson_ids=injected.get("lessons"),
+            rows = impact.record(outcome, lesson_ids=injected.get("lessons"),
                                  observation_ids=injected.get("observations"),
                                  session_id=sid, task_id=int(task_id), by_hand=by_hand)
+            # The measurement has a consequence (task #174): a rule that was
+            # measured and did not help is retired now, so the first prompt
+            # of the next task does not carry it any more.
+            impact.retire_unhelpful()
+            return rows
         except Exception:
             log.debug("could not record the outcome of the injected rules", exc_info=True)
             return 0

@@ -294,9 +294,19 @@ def report(days: int = DEFAULT_DAYS, now: int | None = None) -> dict:
 def scheduled_maintenance(now: int | None = None) -> dict:
     """Daily system job: purge expired failure-log rows (D6) and, if enabled,
     let the curator *propose* archiving skills unused for 60 days (D14).
-    Creates proposals only; never moves or deletes a skill."""
+    Creates proposals only; never moves or deletes a skill.
+
+    It also retires the rules that were measured and did not help (task
+    #174): a rule that never helps stops being injected into every task,
+    and the panel says which one was retired and why."""
     from . import store
-    out: dict[str, Any] = {"purged_failures": store.purge_expired(), "curator": "disabled", "proposed": []}
+    out: dict[str, Any] = {"purged_failures": store.purge_expired(), "curator": "disabled",
+                           "proposed": [], "retired": []}
+    try:
+        from . import impact
+        out["retired"] = [r["id"] for r in impact.retire_unhelpful()]
+    except Exception:
+        log.debug("could not retire the rules that did not help", exc_info=True)
     if curator_enabled():
         from ..skills import propose
         made = propose.curator_scan(now)

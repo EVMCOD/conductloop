@@ -1874,3 +1874,63 @@ def _mig_53_agent_jobs(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((53, "agent_jobs: the work of an agent, on a schedule (task #171)",
                     _mig_53_agent_jobs))
+
+
+# ── 54: the timeline of a rule, and one rule one identity (task #174) ─────
+def _mig_54_learning_rule_events(conn: sqlite3.Connection) -> None:
+    """What happened to a rule, and the name a rule has.
+
+    Two things, and both are about the same defect: a rule that was
+    measured and did not help has to be retired, and to retire it the
+    product has to know *which* rule it is.
+
+    * ``learning_rule_events`` is the timeline of a rule: the retirement and
+      the undo of the person are events of it, with the numbers that said
+      so. A retirement is never a silent ``UPDATE``.
+    * the verdicts that were written under the name of an observation move
+      to the lesson that observation became: a rule has one name, so the
+      report (and the retirement) speak of one rule and not of two.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS learning_rule_events ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  kind TEXT NOT NULL CHECK (kind IN ('lesson', 'observation')),"
+        "  ref_id INTEGER NOT NULL,"
+        "  event TEXT NOT NULL,"
+        "  detail TEXT,"
+        "  created_at INTEGER NOT NULL)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_learning_rule_events_ref "
+                 "ON learning_rule_events(kind, ref_id, id)")
+    _mig_54_one_rule_one_identity(conn)
+
+
+def _mig_54_one_rule_one_identity(conn: sqlite3.Connection) -> None:
+    """The verdict of an observation is the verdict of the lesson it became.
+
+    The rule that came from an observation was measured twice: once under
+    the name of the observation and once under the name of the lesson. Both
+    rows are the same fact, so the row of the observation moves to the
+    lesson. When the lesson already has a verdict for that task, the row of
+    the observation is dropped: it is the same fact said twice.
+    """
+    try:
+        pairs = conn.execute("SELECT id, lesson_id FROM learning_observations "
+                              "WHERE lesson_id IS NOT NULL").fetchall()
+    except sqlite3.Error:
+        return   # no learning tables in this DB (partial install): nothing to do
+    for oid, lid in pairs:
+        rows = conn.execute("SELECT id, session_id, task_id FROM learning_outcomes "
+                            "WHERE kind = 'observation' AND ref_id = ?", (int(oid),)).fetchall()
+        for rid, sid, tid in rows:
+            same = conn.execute("SELECT id FROM learning_outcomes WHERE kind = 'lesson' "
+                                "AND ref_id = ? AND session_id = ? AND task_id = ?",
+                                (int(lid), int(sid), int(tid))).fetchone()
+            if same is not None:
+                conn.execute("DELETE FROM learning_outcomes WHERE id = ?", (int(rid),))
+                continue
+            conn.execute("UPDATE learning_outcomes SET kind = 'lesson', ref_id = ? WHERE id = ?",
+                         (int(lid), int(rid)))
+
+
+MIGRATIONS.append((54, "learning_rule_events: the timeline of a rule, and one rule one identity",
+                    _mig_54_learning_rule_events))

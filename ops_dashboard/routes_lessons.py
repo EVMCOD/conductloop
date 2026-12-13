@@ -56,6 +56,7 @@ _post("/api/learning/lessons/approve", lambda d: {"lesson": L.approve(_int(d.get
                                                                       scope=d.get("scope"))})
 _post("/api/learning/lessons/reject", lambda d: {"lesson": L.reject(_int(d.get("id")), d.get("note"))})
 _post("/api/learning/lessons/archive", lambda d: {"lesson": L.archive(_int(d.get("id")))})
+_post("/api/learning/lessons/restore", lambda d: {"lesson": L.restore(_int(d.get("id")))})
 _post("/api/learning/lessons/edit", lambda d: {"lesson": L.edit(_int(d.get("id")), text=d.get("text"),
                                                                 scope=d.get("scope"))})
 
