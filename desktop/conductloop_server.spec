@@ -162,7 +162,6 @@ PACKAGE_MODULES = [
     "ops_dashboard.media_providers",
     "ops_dashboard.memory_ai",
     "ops_dashboard.migrations",
-    "ops_dashboard.night",
     "ops_dashboard.network_access",
     "ops_dashboard.night",
     "ops_dashboard.notes_graph",
