@@ -2,7 +2,14 @@
 
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
+## Unreleased
 
+### The loop has a budget: it stops when the cap is reached
+
+- **The sessions of the loop carry the budget of the app.** They were created with a budget of zero, which means "no limit", so the only thing that stopped the work was the answer of the provider — on the night of the 12th of December the limit of the provider was hit twice. Now every session of the loop carries the cap of the day: the day cannot cost more than the person allowed.
+- **One account for the whole loop.** The sessions of the loop and the jobs of the agent spend the same money: what the sessions of the day spent is what the jobs of the agent have left. The cap is per day, and it is not a promise for the past — what was already spent is already spent, and what is left is what the loop may still spend.
+- **A session that does not fit does not start, and the loop waits.** A session that would pass the cap of the day waits for the money of the next one: it is not a failure. The reason is in its timeline, its task stays in the queue and the work in its worktree is kept.
+- **The person sees the numbers.** The page of the jobs says the cap of the day, what has been spent today and what is left, and the cap is set from there.
 
 ## 1.2.43 — 2026-12-13 — The rules that never help are retired, and the loop works while the person sleeps
 

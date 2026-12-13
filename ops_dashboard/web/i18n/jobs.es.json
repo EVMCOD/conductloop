@@ -67,6 +67,18 @@
     "add_job": "Añadir el trabajo",
     "saving": "Guardando…",
     "added": "{name} se añadió. Está apagado: enciéndelo cuando quieras que corra.",
-    "not_added": "El trabajo no se añadió: {msg}"
+    "not_added": "El trabajo no se añadió: {msg}",
+    "the_budget": "El tope del día",
+    "budget_hint": "El tope que le diste a la app para el trabajo que ocurre sin ti. Las sesiones del bucle y los trabajos del agente gastan el mismo dinero: cuando se alcanza el tope, el bucle espera en vez de gastar más.",
+    "budget_cap": "el tope del día",
+    "budget_spent": "gastado hoy",
+    "budget_left": "queda",
+    "budget_none": "sin tope",
+    "budget_off": "0 = sin tope: el bucle gasta lo que necesite el trabajo.",
+    "field_cap": "El tope del día (EUR)",
+    "save_cap": "Guardar el tope",
+    "cap_saving": "Guardando…",
+    "cap_saved": "El tope del día ahora es {amount}.",
+    "cap_failed": "El tope no se pudo guardar: {msg}"
   }
 }

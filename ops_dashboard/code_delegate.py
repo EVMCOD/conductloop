@@ -224,11 +224,18 @@ def start(message: str) -> dict:
     session = store.get_session(sid) or {}
     try:
         rs._preflight_provider(session)
-        rs.supervisor().start(sid, stop_when_idle=True)
+        # The cap of the day (task #179): the session starts only if it fits
+        # in what is left of the cap of the app. When it does not, it waits:
+        # the reason is in its timeline, the task stays in the queue and the
+        # work in its worktree is kept.
+        started, reason = rs.start_or_wait(sid, stop_when_idle=True)
     except Exception as e:
         store.set_session_status(sid, "waiting_human", last_error=str(e)[:300])
         return {"ok": False, "error": "start_failed", "session_id": sid, "task_id": tid,
                 "message": getattr(e, "message", None) or str(e)}
+    if not started:
+        return {"ok": False, "error": "budget_spent", "session_id": sid, "task_id": tid,
+                "message": reason}
     return {"ok": True, "session_id": sid, "task_id": tid, "repo": repo_path,
             "repo_name": os.path.basename(repo_path.rstrip("/")), "branch": session.get("branch"),
             "base_ref": base, "provider": session.get("provider"), "model": session.get("model"),

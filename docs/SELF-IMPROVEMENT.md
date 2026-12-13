@@ -590,3 +590,41 @@ app anyway.
 | `ops_dashboard/sessions/store.py` | the sessions, their events and the tasks |
 | `ops_dashboard/learning/impact.py` | the rules, their verdicts and the tasks a hand carried |
 
+
+## The cap of the day
+
+The loop had no budget of its own: the sessions it opens were created with
+`budget_cost_cents = 0`, which means "no limit", so the only thing that
+stopped the work was the answer of the provider. On the night of the 12th of
+December the limit of the provider was hit twice.
+
+**The number it moves:** 0 cents spent by the loop without a cap (today: every
+session of the loop was created with a budget of zero, so the day could cost
+whatever the work needed).
+
+The **budget of the app** is the cap of the day, and it is **one account for
+the whole loop**: the sessions of the loop and the jobs of the agent spend the
+same money. The cap is per day and it is **not a promise for the past**: what
+was already spent is already spent, and what is left is what the loop may
+still spend.
+
+The rules it cannot break:
+
+- **every session of the loop carries the cap**: the door of the sessions
+  (`routes_sessions.open_code_session`) gives every session the budget of the
+  app, so a session that comes with no budget of its own stops itself before
+  the day costs more than the person allowed;
+- **a session that does not fit does not start**: what is left of the cap is
+  what the day may still spend, and a session that would pass it waits;
+- **waiting is not failing**: the session is `paused` with the reason in its
+  timeline (`budget.exhausted`, with the cap, what was spent and what is
+  left), its task stays in the queue and the work in its worktree is kept;
+- **the person sees the numbers**: the page of the jobs says the cap of the
+  day, what has been spent and what is left, and the cap is set from there.
+
+| Where | What |
+|---|---|
+| `ops_dashboard/loop_budget.py` | the cap of the day: what is left, what a session carries, why it waits |
+| `ops_dashboard/routes_sessions.py` | the door of the sessions and the start that waits |
+| `ops_dashboard/agent_jobs.py` | the money of the day: the runs of the agent without a session |
+| `ops_dashboard/web/jobs.html`, `jobs.js` | the card of the cap of the day |

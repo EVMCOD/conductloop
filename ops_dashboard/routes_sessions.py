@@ -28,6 +28,7 @@ Errors are stable JSON: ``{"ok": false, "error": <code>, "message": …}``;
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -37,13 +38,15 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from . import platform_caps
+from . import loop_budget, platform_caps
 from .routing import router
 from .sessions import commits, limits, objective, providers, trace, worktrees
 from .sessions.limits import SessionLimitError, SessionValidationError
 from .sessions.paths import PathConflictError
 from .sessions.store import SessionStore
 from .sessions.supervisor import ResumeBlocked, Supervisor, SupervisorError
+
+log = logging.getLogger("conductloop.routes_sessions")
 
 KNOWN_PROVIDERS = ("anthropic", "openai", "minimax", "gateway", "ollama", "mock")
 KEYED_PROVIDERS = ("anthropic", "openai", "minimax", "gateway")   # take a key (key_ref optional)
@@ -473,11 +476,17 @@ def open_code_session(*, name: str, role: str, provider: str, model: str, repo_p
     The API and the chat (``code_delegate``) both open sessions through here,
     so a session started from a chat message is the same as one started from
     the form: same checks, same worktree, same branch.
+
+    **The session carries the budget of the app** (task #179): the cap of
+    the day is the cap of every session of the loop, and a session that
+    comes with no budget of its own (0 means "no limit") carries what is
+    left of that cap. The day cannot cost more than the person allowed.
     """
     st = _store()
     sid = st.create_session(name=name, role=role, provider=provider, model=model,
                             repo_path=repo_path, base_ref=base_ref,
-                            budget_cost_cents=budget_cost_cents, key_ref=key_ref,
+                            budget_cost_cents=loop_budget.budget_for(budget_cost_cents),
+                            key_ref=key_ref,
                             scope_globs=scope_globs or [], **kwargs)
     try:
         info = worktrees.create(st.get_session(sid)["repo_path"], base_ref,  # type: ignore[index]
@@ -489,6 +498,70 @@ def open_code_session(*, name: str, role: str, provider: str, model: str, repo_p
     st.record_event(sid, "session.created", {"provider": provider, "model": model,
                                              "branch": info.branch})
     return sid
+
+
+def start_or_wait(session_id: int, *, stop_when_idle: bool = False) -> tuple[bool, str]:
+    """Start a session of the loop, or make it wait for the cap of the day.
+
+    The cap of the app is the cap of the day (task #179): a session that
+    does not fit in what is left of it does not start. It **waits**: the
+    reason is in its timeline, its task stays in the queue and the work in
+    its worktree is kept. It is not a failure — the loop waits for the
+    money of the next day.
+
+    Returns ``(started, reason)``: the reason is empty when the session
+    started.
+    """
+    st = _store()
+    session = st.get_session(int(session_id)) or {}
+    session = _cap_of_the_day(st, session)
+    reason = loop_budget.reason_for(session)
+    if reason:
+        state = loop_budget.state()
+        try:
+            st.record_event(int(session_id), "budget.exhausted", {
+                "reason": reason,
+                "budget_cents": int(session.get("budget_cost_cents") or 0),
+                "cap_cents": state["cap_cents"],
+                "spent_cents": state["spent_cents"],
+                "left_cents": state["left_cents"],
+            })
+            st.set_session_status(int(session_id), "paused", last_error=reason)
+        except Exception:
+            log.warning("the wait of the session %s could not be written", session_id,
+                        exc_info=True)
+        return False, reason
+    supervisor().start(int(session_id), stop_when_idle=stop_when_idle)
+    return True, ""
+
+
+def _cap_of_the_day(st: SessionStore, session: dict) -> dict:
+    """Give a session that carries no budget the cap of the day.
+
+    A session opened before the person set the cap carries none (a budget of
+    zero means "no limit"), and it would spend without a cap. It gets what
+    is left of the cap of the day before it starts, so every session that
+    runs spends inside the cap — the sessions of today and the ones of
+    yesterday alike.
+
+    The session is returned as it is now: the one that was given the cap, or
+    the same one when it could not be given one (it already spent more than
+    what is left of the day: it waits).
+    """
+    if int(session.get("budget_cost_cents") or 0) > 0:
+        return session          # it already carries a budget of its own
+    if loop_budget.cap_cents() <= 0:
+        return session          # the person set no cap: nothing is capped
+    left = int(loop_budget.left_cents())
+    if left <= 0:
+        return session          # the day is over: it waits, with the reason
+    try:
+        st.update_session_limits(int(session["id"]), budget_cost_cents=left)
+    except Exception:
+        log.warning("the cap of the day could not be given to the session %s",
+                    session.get("id"), exc_info=True)
+        return session
+    return st.get_session(int(session["id"])) or session
 
 
 @route("GET", "/api/sessions/inbox")
@@ -752,10 +825,21 @@ def session_detail(handler, sid):
 
 @route("POST", "/api/sessions/<sid>/start")
 def start_session(handler, sid):
+    """POST /api/sessions/<sid>/start — start a session, or make it wait.
+
+    The cap of the app is the cap of the day (task #179): a session that
+    does not fit in what is left of it does not start. It waits, and the
+    answer says so (``started`` is false and ``reason`` says why): the work
+    is kept, and the session starts when there is money again.
+    """
     s = _session_or_404(sid)
     _preflight_provider(s)
-    supervisor().start(s["id"])
-    return 200, {"ok": True, "session": _public_session(_store().get_session(s["id"]) or {})}
+    started, reason = start_or_wait(s["id"])
+    out: dict[str, Any] = {"ok": True, "started": started,
+                            "session": _public_session(_store().get_session(s["id"]) or {})}
+    if not started:
+        out["reason"] = reason
+    return 200, out
 
 
 @route("POST", "/api/sessions/<sid>/stop")

@@ -322,6 +322,9 @@ _CODE_WORDS: dict[str, dict[str, str]] = {
                                 "in Connect AI first."),
         "refused_platform_unsupported": ("This is a change to the code, and code sessions are not "
                                          "available on Windows yet."),
+        "refused_budget_spent": ("This is a change to the code, but the budget of the day is spent: "
+                                  "the session is open and waiting, and it starts when there is "
+                                  "money again."),
         "metric": ("It moves **{metric}** — that is the number the session has to move."),
         "metric_asked": ("It names no number of the product yet, so the session will ask you which "
                          "one it moves before it starts working."),
@@ -344,6 +347,9 @@ _CODE_WORDS: dict[str, dict[str, str]] = {
                                 "configurada: añade antes una clave en Conectar IA."),
         "refused_platform_unsupported": ("Esto es un cambio en el código, y en Windows todavía no "
                                          "hay sesiones de código."),
+        "refused_budget_spent": ("Esto es un cambio en el código, pero el tope del día está gastado: "
+                                  "la sesión está abierta y esperando, y arranca cuando haya dinero "
+                                  "otra vez."),
         "metric": "Mueve **{metric}**: ese es el número que la sesión tiene que mover.",
         "metric_asked": ("Todavía no dice qué número del producto mueve, así que la sesión te "
                          "preguntará cuál es antes de empezar a trabajar."),
