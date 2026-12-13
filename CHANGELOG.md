@@ -22,6 +22,13 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The research of the person is one click away
+
+- **A star next to the address bar.** The page that is open is saved as a bookmark with one click, and taken away with one click more. The star says whether the page that is open is already saved.
+- **A bookmarks bar under the address bar.** The bookmarks of the person are a compact strip of chips under the bar: one click and the page is open again, and the discreet cross takes the bookmark away.
+- **The last searches, compact.** The last eight queries and addresses of the research are a strip of their own, with a button that takes them away with one click.
+- **Nothing of it stays on the server.** The bookmarks and the last searches live in the browser of the person, under two keys of their own. A browser that keeps nothing (a private window, a locked profile) shows an empty strip, never a broken page.
+
 ### The rules are inspected by their verdict, and one click turns them off
 
 - **The pills of the verdict.** The list of the rules of "Aprendizaje" has four pills — all, the ones that help, the ones that get in the way and the ones that are off — so the person sees at once which rules are carrying the tasks and which ones are only noise. The measurement is already on the page: the pills narrow the rules that are loaded and nothing is asked to the server again.

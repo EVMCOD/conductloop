@@ -242,6 +242,140 @@
     return writeBookmarks(kept);
   }
 
+  // ── The quick bar of the research ───────────────────────────────────────
+  // The star next to the address bar saves the page that is open, and the
+  // strip under the bar shows the bookmarks and the last searches: one
+  // click and the research of a minute ago is open again.
+  //
+  // They live in the browser of the person, under two keys of their own
+  // (never on the server), and every read and every write is inside a
+  // try: a storage that is off (a private window, a locked profile) is an
+  // empty bar, never a broken page.
+  var QUICK_BOOKMARKS_KEY = "cl.browser.quickbookmarks.v1";
+  var QUICK_RECENT_KEY = "cl.browser.quickrecent.v1";
+  var QUICK_BOOKMARKS_MAX = 12;   // how many bookmarks are kept
+  var QUICK_RECENT_MAX = 8;       // how many searches are kept
+
+  // The host of an address: the name of a bookmark when the page has no
+  // title of its own.
+  function quickHost(url) {
+    try { return new URL(url).hostname; } catch (e) { return String(url || ""); }
+  }
+
+  // The bookmarks of the star, read from the browser of the person.
+  function readQuickBookmarks() {
+    var raw = readStorage(QUICK_BOOKMARKS_KEY);
+    if (!raw) return [];
+    var list = null;
+    try { list = JSON.parse(raw); } catch (e) { return []; }
+    if (!list || typeof list.length !== "number") return [];
+    var out = [];
+    for (var i = 0; i < list.length && out.length < QUICK_BOOKMARKS_MAX; i++) {
+      var item = list[i];
+      if (!item || typeof item !== "object") continue;
+      var url = String(item.url || "").trim();
+      if (!/^https?:\/\//i.test(url)) continue;
+      var title = String(item.title || "").trim().slice(0, 60);
+      if (!title) title = quickHost(url);
+      out.push({ title: title, url: url });
+    }
+    return out;
+  }
+  function writeQuickBookmarks(list) {
+    try {
+      localStorage.setItem(QUICK_BOOKMARKS_KEY, JSON.stringify((list || []).slice(0, QUICK_BOOKMARKS_MAX)));
+      return true;
+    } catch (e) {
+      return false;   // the storage is off (a private window, a locked profile)
+    }
+  }
+  // One click on the star: the page goes into the bookmarks, and one click
+  // more takes it out of them.
+  function toggleQuickBookmark(url, title) {
+    var target = String(url == null ? "" : url).trim();
+    if (!/^https?:\/\//i.test(target)) return { ok: false, added: false, url: "", error: "url" };
+    var list = readQuickBookmarks();
+    var kept = list.filter(function (item) { return item.url !== target; });
+    if (kept.length !== list.length) {
+      if (!writeQuickBookmarks(kept)) return { ok: false, added: false, url: target, error: "storage" };
+      return { ok: true, added: false, url: target, error: "" };
+    }
+    if (list.length >= QUICK_BOOKMARKS_MAX) return { ok: false, added: false, url: target, error: "full" };
+    var name = String(title == null ? "" : title).trim().slice(0, 60);
+    if (!name) name = quickHost(target);
+    list.push({ title: name, url: target });
+    if (!writeQuickBookmarks(list)) return { ok: false, added: false, url: target, error: "storage" };
+    return { ok: true, added: true, url: target, error: "" };
+  }
+  // One bookmark goes away: the person takes it away with one click.
+  function removeQuickBookmark(url) {
+    var target = String(url == null ? "" : url).trim();
+    if (!target) return false;
+    var list = readQuickBookmarks();
+    var kept = list.filter(function (item) { return item.url !== target; });
+    if (kept.length === list.length) return false;
+    return writeQuickBookmarks(kept);
+  }
+
+  // The last searches of the person: the queries and the addresses of the
+  // research, the newest first. The list is short on purpose (eight at
+  // the most): it is a memory of the window, not an archive.
+  function readQuickRecent() {
+    var raw = readStorage(QUICK_RECENT_KEY);
+    if (!raw) return [];
+    var list = null;
+    try { list = JSON.parse(raw); } catch (e) { return []; }
+    if (!list || typeof list.length !== "number") return [];
+    var out = [];
+    for (var i = 0; i < list.length && out.length < QUICK_RECENT_MAX; i++) {
+      var item = list[i];
+      if (!item || typeof item !== "object") continue;
+      var url = String(item.url || "").trim();
+      if (!url) continue;
+      out.push({ text: String(item.text || url).slice(0, 80), url: url });
+    }
+    return out;
+  }
+  function writeQuickRecent(list) {
+    try {
+      localStorage.setItem(QUICK_RECENT_KEY, JSON.stringify((list || []).slice(0, QUICK_RECENT_MAX)));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+  // One search is one line of the strip: the same one goes to the top
+  // instead of being written twice.
+  function rememberQuickRecent(text, url) {
+    var target = String(url == null ? "" : url).trim();
+    if (!target) return;
+    var list = readQuickRecent().filter(function (item) { return item.url !== target; });
+    list.unshift({ text: String(text == null ? "" : text).trim().slice(0, 80) || target, url: target });
+    writeQuickRecent(list);
+  }
+  function clearQuickRecent() {
+    removeStorage(QUICK_RECENT_KEY);
+  }
+
+  // The page the star works on: the tab that is open, or the address that
+  // was written in the bar (outside the desktop app there are no tabs at
+  // all, and the bar is the only page there is). A blank tab and an
+  // address that is not http(s) are not pages to save.
+  function quickBookmarkTarget() {
+    var tab = activeTab();
+    if (tab && !isBlank(tab)) {
+      var address = String(tab.url || "").trim();
+      if (!/^https?:\/\//i.test(address)) return null;
+      return { url: address, title: String(tab.title || "").trim() };
+    }
+    var bar = $("url");
+    var raw = String(bar ? bar.value : "").trim();
+    if (!raw) return null;
+    var url = normalizeInputToUrl(raw, state.engine);
+    if (!/^https?:\/\//i.test(url)) return null;
+    return { url: url, title: "" };
+  }
+
   // ── The page as a lead ──────────────────────────────────────────────────
   // A prospect the person is looking at is one click away from the
   // Mini-CRM (/leads): the name of the page (its host when the page has no
@@ -306,6 +440,18 @@
     addBookmark: addBookmark,
     removeBookmark: removeBookmark,
     normalizeBookmarkUrl: normalizeBookmarkUrl,
+    quickBookmarksKey: QUICK_BOOKMARKS_KEY,
+    quickBookmarksLimit: QUICK_BOOKMARKS_MAX,
+    quickRecentKey: QUICK_RECENT_KEY,
+    quickRecentLimit: QUICK_RECENT_MAX,
+    readQuickBookmarks: readQuickBookmarks,
+    toggleQuickBookmark: toggleQuickBookmark,
+    removeQuickBookmark: removeQuickBookmark,
+    readQuickRecent: readQuickRecent,
+    rememberQuickRecent: rememberQuickRecent,
+    clearQuickRecent: clearQuickRecent,
+    quickBookmarkTarget: quickBookmarkTarget,
+    toggleQuickBookmarkButton: toggleQuickBookmarkButton,
     leadSource: LEAD_SOURCE,
     leadFor: leadFor,
     isLocalAddress: isLocalAddress,
@@ -485,6 +631,7 @@
     paintLeadButton();
     paintQaButton();
     paintCopyButton();
+    paintQuickBar();
     pollApprovals(cur && cur.agent);
   }
 
@@ -574,6 +721,106 @@
       chip.appendChild(drop);
       box.appendChild(chip);
     });
+  }
+  // The quick bar of the research: the bookmarks of the person and the
+  // last searches, under the address bar. The list is rebuilt only when
+  // it changes, so the bar of the window is not repainted every time the
+  // tabs are refreshed.
+  var quickSig = "";
+  function paintQuickBar() {
+    var bar = $("quickbar");
+    if (!bar) return;
+    var marks = readQuickBookmarks();
+    var recent = readQuickRecent();
+    var sig = marks.map(function (item) { return item.title + "\x1f" + item.url; }).join("\x1e") +
+      "\x1d" + recent.map(function (item) { return item.text + "\x1f" + item.url; }).join("\x1e");
+    if (sig !== quickSig) {
+      quickSig = sig;
+      // The bookmarks of the person: one click and the page is open again,
+      // and the discreet cross takes the bookmark away.
+      var mbox = $("qbmlist");
+      if (mbox) {
+        mbox.textContent = "";
+        marks.forEach(function (item) {
+          var chip = document.createElement("div");
+          chip.className = "qb-item";
+          var open = document.createElement("button");
+          open.type = "button";
+          open.className = "qb-open";
+          open.textContent = item.title;
+          open.title = item.url;
+          open.setAttribute("data-url", item.url);
+          var drop = document.createElement("button");
+          drop.type = "button";
+          drop.className = "qb-remove";
+          drop.textContent = "×";
+          drop.title = t("browser.qbm_remove");
+          drop.setAttribute("aria-label", t("browser.qbm_remove"));
+          drop.setAttribute("data-remove", item.url);
+          chip.appendChild(open);
+          chip.appendChild(drop);
+          mbox.appendChild(chip);
+        });
+      }
+      var mrow = $("qbmarksrow");
+      if (mrow) mrow.hidden = marks.length === 0;
+      // The last searches: one click and the research of a minute ago is
+      // open again.
+      var rbox = $("qbrecentlist");
+      if (rbox) {
+        rbox.textContent = "";
+        recent.forEach(function (item) {
+          var chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "qb-open";
+          chip.textContent = item.text;
+          chip.title = item.url;
+          chip.setAttribute("data-url", item.url);
+          rbox.appendChild(chip);
+        });
+      }
+      var rrow = $("qbrecentrow");
+      if (rrow) rrow.hidden = recent.length === 0;
+    }
+    bar.hidden = marks.length === 0 && recent.length === 0;
+    paintQuickBookmarkButton();
+  }
+  // The star of the address bar: it says if the page that is open is in
+  // the bookmarks of the person (and what the next click is going to do).
+  function paintQuickBookmarkButton() {
+    var btn = $("qbm");
+    if (!btn) return;
+    var target = quickBookmarkTarget();
+    var saved = false;
+    if (target) {
+      var marks = readQuickBookmarks();
+      for (var i = 0; i < marks.length; i++) {
+        if (marks[i].url === target.url) { saved = true; break; }
+      }
+    }
+    btn.textContent = saved ? "★" : "☆";
+    btn.setAttribute("aria-pressed", saved ? "true" : "false");
+    btn.disabled = !target;
+    if (!wordsReady) return;
+    var label = saved ? t("browser.qbm_title_saved") : t("browser.qbm_title");
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+  }
+  // One click on the star: the page that is open goes into the bookmarks
+  // of the person, and one click more takes it out of them.
+  function toggleQuickBookmarkButton() {
+    var target = quickBookmarkTarget();
+    if (!target) { say(t("browser.qbm_no_page")); return false; }
+    var result = toggleQuickBookmark(target.url, target.title);
+    if (!result.ok) {
+      if (result.error === "full") say(t("browser.qbm_full"));
+      else if (result.error === "storage") say(t("browser.bookmark_error_storage"));
+      else say(t("browser.qbm_no_page"));
+      return false;
+    }
+    paintQuickBar();
+    say(result.added ? t("browser.qbm_added") : t("browser.qbm_removed"));
+    return true;
   }
   // The keys of the browser, written the way the platform of the person
   // writes them: ⌘ on the Mac, Ctrl everywhere else. They are shown when
@@ -695,6 +942,8 @@
     if (!raw) { render(); return; }   // an empty bar goes nowhere
     var url = normalizeInputToUrl(raw, state.engine);
     rememberVisit(raw, url);
+    rememberQuickRecent(raw, url);
+    paintQuickBar();
     openAddress(url);
   }
 
@@ -1198,14 +1447,14 @@
   });
   // When the pointer enters the chrome, take the keyboard back from the page
   // webview so the next click is not spent only on focus.
-  ["tabs", "bar", "msg", "agentbar", "approvals"].forEach(function (id) {
+  ["tabs", "bar", "quickbar", "msg", "agentbar", "approvals"].forEach(function (id) {
     var el = $(id);
     if (!el) return;
     el.addEventListener("pointerenter", function () {
       quietly(inv("browser_focus_ui"));
     });
   });
-  $("url").addEventListener("input", function () { editing = true; paintLeadButton(); paintQaButton(); paintCopyButton(); });
+  $("url").addEventListener("input", function () { editing = true; paintLeadButton(); paintQaButton(); paintCopyButton(); paintQuickBookmarkButton(); });
   $("url").addEventListener("blur", function () { editing = false; });
   $("url").addEventListener("keydown", function (e) {
     if (e.key === "Enter") {
@@ -1229,6 +1478,8 @@
     $("startq").value = "";
     var url = normalizeInputToUrl(raw, state.engine);
     rememberVisit(raw, url);
+    rememberQuickRecent(raw, url);
+    paintQuickBar();
     openAddress(url);
   });
   $("startq").addEventListener("keydown", function (e) {
@@ -1273,6 +1524,45 @@
     var item = ev.target.closest("[data-url]");
     if (!item || !$("customlist").contains(item)) return;
     openAddress(item.getAttribute("data-url"));
+  });
+  // The star of the address bar: one click and the page that is open is in
+  // the bookmarks of the person, and one click more takes it out.
+  $("qbm").addEventListener("click", function () {
+    toggleQuickBookmarkButton();
+  });
+  // The bookmarks of the quick bar: one click and the page is open again,
+  // and the discreet cross takes the bookmark away.
+  $("qbmlist").addEventListener("click", function (ev) {
+    var drop = ev.target.closest("[data-remove]");
+    if (drop && $("qbmlist").contains(drop)) {
+      if (!removeQuickBookmark(drop.getAttribute("data-remove"))) return;
+      paintQuickBar();
+      say(t("browser.qbm_removed"));
+      return;
+    }
+    var item = ev.target.closest("[data-url]");
+    if (!item || !$("qbmlist").contains(item)) return;
+    var url = item.getAttribute("data-url");
+    if (!url) return;
+    rememberQuickRecent(item.textContent, url);
+    openAddress(url);
+  });
+  // The last searches of the quick bar: one click and the research of a
+  // minute ago is open again.
+  $("qbrecentlist").addEventListener("click", function (ev) {
+    var item = ev.target.closest("[data-url]");
+    if (!item || !$("qbrecentlist").contains(item)) return;
+    var url = item.getAttribute("data-url");
+    if (!url) return;
+    rememberQuickRecent(item.textContent, url);
+    openAddress(url);
+  });
+  // One click and the last searches are gone: the list of the person is
+  // theirs.
+  $("qrecentclear").addEventListener("click", function () {
+    clearQuickRecent();
+    paintQuickBar();
+    say(t("browser.qrecent_cleared"));
   });
   // The form of a shortcut: the button that opens it, the one that
   // closes it and the form itself.
@@ -1447,7 +1737,7 @@
           u.textContent = p.browser.message || t("browser.not_available");
           u.hidden = false;
         });
-        ["tabs", "bar", "msg", "agentbar", "approvals", "main"].forEach(function (id) {
+        ["tabs", "bar", "quickbar", "msg", "agentbar", "approvals", "main"].forEach(function (id) {
           var el = $(id); if (el) el.classList.add("gone");
         });
         return true;
@@ -1463,6 +1753,7 @@
     $("gate").hidden = false;
     $("tabs").classList.add("gone");
     $("bar").classList.add("gone");
+    $("quickbar").classList.add("gone");
     $("msg").classList.add("gone");
   }
   $("enable").addEventListener("click", function () {
@@ -1492,11 +1783,14 @@
       window._i18n.onLocaleChange(function () {
         tabsSig = "";   // the tab strip is rebuilt, so it says it in the new language
         bookmarksSig = "";   // and so are the shortcuts of the person
+        quickSig = "";   // and so are the bookmarks and the last searches
         render();
       });
     }
     paintEngines();
     paintShortcuts();
+    quickSig = "";   // the quick bar is painted again, in the language of the person
+    paintQuickBar();
   });
 
   checkPlatform().then(function (unsupported) {

@@ -24,6 +24,11 @@
     <button id="fwd" title="Forward" data-i18n-title="browser.forward">▶</button>
     <button id="reload" title="Reload" data-i18n-title="browser.reload">⟳</button>
     <input id="url" placeholder="Search the web or type a URL" autocomplete="off" spellcheck="false" data-i18n-ph="browser.url_ph">
+    <!-- The star next to the address bar: one click and the page that is
+         open is in the bookmarks of the person; one click more and it is
+         not. The words of the tooltip are written by the script, because
+         they say what the star is going to do. -->
+    <button id="qbm" class="qbm" type="button" title="Bookmark this page" aria-pressed="false">&#9734;</button>
     <select id="engine" aria-label="Search engine" data-i18n-label="browser.engines_label">
       <option value="google">Google</option>
       <option value="duckduckgo">DuckDuckGo</option>
@@ -47,6 +52,23 @@
          starts grey (there is no page of the web open yet) and the
          script of the page lights it when there is one. -->
     <button id="copyurl" class="copy" title="Copy the address of the page that is open" data-i18n-title="browser.copy_url_title" data-i18n="browser.copy_url" disabled>Copy URL</button>
+  </div>
+  <!-- The quick bar of the research: the bookmarks of the person and the
+       last searches, one click away and always under the address bar.
+       They live in the browser of the person and never on the server. The
+       page ships no inline code: the words are in the dictionary and the
+       look is in browser.css. -->
+  <div id="quickbar" hidden>
+    <div class="qb-row" id="qbmarksrow" hidden>
+      <span class="qb-label" data-i18n="browser.qbm_label">Bookmarks</span>
+      <div class="qb-list" id="qbmlist"></div>
+    </div>
+    <div class="qb-row" id="qbrecentrow" hidden>
+      <span class="qb-label" data-i18n="browser.qrecent_label">Recent</span>
+      <div class="qb-list" id="qbrecentlist"></div>
+      <button type="button" class="qb-clear" id="qrecentclear"
+              data-i18n="browser.qrecent_clear">Clear</button>
+    </div>
   </div>
   <div id="msg" role="status"></div>
   <div id="agentbar" hidden>
