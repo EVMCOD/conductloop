@@ -149,3 +149,5 @@ ops_dashboard/server_auth.py
 ops_dashboard/server_boot.py
 ops_dashboard/agent_jobs.py
 ops_dashboard/learning/timeline.py
+ops_dashboard/trend.py
+ops_dashboard/night.py

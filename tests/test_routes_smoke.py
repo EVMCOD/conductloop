@@ -68,6 +68,7 @@ API_ENDPOINTS = (
     "/api/agents",
     "/api/projects",
     "/api/learning/lessons",
+    "/api/learning/trend",
     "/api/leads",
     "/api/email/config",
     "/api/workflows",
