@@ -23,6 +23,15 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 ## Unreleased
 
 
+### The pairing of a phone is one click away, and the QR can be copied or saved
+
+- **A door of its own in the sidebar.** The page that pairs a phone (`/pair`) lived only in the palette (⌘K) and in the settings page: it is now in the sidebar of every page of the app, under Settings, as "Pair phone (QR)". One click and the phone is on its way to be paired.
+- **The QR, on the clipboard.** Next to the QR there is a button that copies the link of the pairing — the address of this computer, the one-time token and the other addresses, exactly what the QR carries — and says that it did.
+- **The QR, as a file.** The other button saves the QR as an SVG: to keep it, to send it to the phone, to print it.
+- **A way back.** The page says how to go back to ConductLoop: it stands on its own, without the sidebar of the app.
+- **Nothing of it is inline code.** The page carries no inline style and no inline handler any more (its styles are a file of their own, `pair.css`), so it is served with the strict policy of the app.
+
+
 ### The workflows and the email answer every body with a code, never with a crash
 
 - **A body nobody could send is a 400, never a 500.** A body that is not JSON, a body that is JSON but not an object, a body that carries `NaN`, `Infinity` or a number too big for the database to keep: the routes of the workflows and of the email refuse it with their own code (`bad_json`, `bad_number`) instead of letting the server fall over.

@@ -6,7 +6,7 @@ miss because the desktop app shows one window.
 | Policy | Where it lives | What it governs |
 |---|---|---|
 | `app.security.csp` | `desktop/src-tauri/tauri.conf.json` | The assets Tauri serves itself: `desktop/src-tauri/loading/index.html`, the page shown while the sidecar starts. |
-| `LEGACY_PAGE_CSP` and the strict `PAGE_CSP` | `ops_dashboard/server_static.py` (the policy of the legacy pages, re-exported by `ops_dashboard/server.py`), `routes_sessions.py`, `routes_connectors.py`, `routes_learning.py`, `routes_agents.py`, `routes_leads.py`, `routes_workflows.py` | The dashboard itself. After start-up the window navigates to `http://localhost:7777` (the bundled Python server), so the WebView applies **the server's `Content-Security-Policy` header**, not the one in `tauri.conf.json`. |
+| `LEGACY_PAGE_CSP` and the strict `PAGE_CSP` | `ops_dashboard/server_static.py` (the policy of the legacy pages, re-exported by `ops_dashboard/server.py`), `routes_sessions.py`, `routes_connectors.py`, `routes_learning.py`, `routes_agents.py`, `routes_leads.py`, `routes_workflows.py`, `routes_pairing.py` | The dashboard itself. After start-up the window navigates to `http://localhost:7777` (the bundled Python server), so the WebView applies **the server's `Content-Security-Policy` header**, not the one in `tauri.conf.json`. |
 
 Until now `tauri.conf.json` had `"csp": null` and the server sent only
 `object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`
@@ -24,7 +24,7 @@ Python-built pages:
 | Scripts | All `<script src="/...js">` are same-origin. No CDN, no `eval`, no `new Function`, no string `setTimeout`. | `script-src 'self'` |
 | Inline scripts | None: the script of every page is a file of its own (`ai.js`, `brain.js`, `media.js`, ...). | none needed |
 | Event handlers | None: the pages and the markup `app.js` builds use listeners (`addEventListener`), never `onclick=`. | none needed |
-| Styles | `<style>` blocks in 20 pages, `style=` attributes (about 1,000, almost all in `app.js` strings and `index.html`). `@import url('/theme.css')` is same-origin. | `'unsafe-inline'` (legacy only) |
+| Styles | `<style>` blocks in 17 pages, `style=` attributes (about 1,000, almost all in `app.js` strings and `index.html`). `@import url('/theme.css')` is same-origin. | `'unsafe-inline'` (legacy only) |
 | Fonts | System font stacks only; no `@font-face`, no web fonts. | `font-src 'self'` |
 | Images | Same-origin (`/api/pair/qr.svg`, `/api/media/file/<id>`), `data:` SVG (`apple-touch-icon`, manifest icons). | `img-src 'self' data: blob:` |
 | Media | Same-origin generated assets, `blob:` for the voice-note recorder (`URL.createObjectURL`). | `media-src 'self' blob:` |
@@ -67,7 +67,7 @@ and no remote origin is allowed anywhere. `script-src` needs no
 `'unsafe-inline'`: no page has an inline `<script>` block and no page has an
 `on*=` handler, so the scripts of the pages are files of their own and the
 handlers are listeners. The strict `PAGE_CSP` (sessions, connectors, learning,
-chat, agents, leads, workflows) is unchanged: no inline code at all.
+chat, agents, leads, workflows, pairing) is unchanged: no inline code at all.
 
 Behaviour changes to be aware of:
 

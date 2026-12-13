@@ -1,0 +1,71 @@
+/* The styles of the pairing page (/pair).
+ *
+ * They used to live in a <style> block inside pair.html. A block of styles
+ * in the page is inline code: the strict policy of the server (style-src
+ * self) does not allow it, so the page could not be served with the policy
+ * the other pages of the app use. The styles are a file of their own now,
+ * and pair.html carries no inline code at all.
+ *
+ * The colours come from /theme.css. #fff stays for the text on the accent
+ * fill and for the box of the QR: the system has no on-accent ink token,
+ * and the QR code must scan on a white box.
+ */
+* { box-sizing: border-box; }
+/* The hidden attribute decides what is not there: the rule of the browser
+   loses against any rule of a stylesheet, so it is written down here. */
+[hidden] { display:none !important; }
+body { margin:0; background:var(--cl-bg); color:var(--cl-ink); font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif; }
+.wrap { max-width:520px; margin:0 auto; padding:32px 20px 64px; }
+h1 { font-size:22px; margin:0 0 4px; }
+p.sub { color:var(--cl-ink-muted); margin:0 0 24px; font-size:14px; }
+
+/* The way back: the page stands on its own (no sidebar), so it says where
+   to go back to. */
+.back { display:inline-block; margin:0 0 18px; color:var(--cl-ink-muted); text-decoration:none; font-size:13px; }
+.back:hover { color:var(--cl-ink); }
+
+.card { background:var(--cl-bg-soft); border:1px solid var(--cl-border); border-radius:14px; padding:20px; margin-bottom:18px; }
+button { background:var(--cl-accent); color:#fff; border:0; border-radius:999px; padding:7px 18px; font-size:14px; font-weight:500; cursor:pointer; }
+button.ghost { background:transparent; border:1px solid var(--cl-border); color:var(--cl-ink); padding:6px 12px; font-size:12px; }
+button:disabled { opacity:.5; cursor:default; }
+
+/* The QR and the two buttons that do with it (copy the link, save the QR).
+   The row wraps on a narrow window: the QR keeps its size, the buttons
+   fall under it. */
+.qr-row { display:flex; flex-wrap:wrap; gap:16px; align-items:flex-start; }
+.qr { background:#fff; border-radius:12px; padding:14px; display:inline-block; }
+.qr img { display:block; width:220px; height:220px; }
+.qr-actions { display:flex; flex-direction:column; gap:8px; align-items:flex-start; }
+.qr-hint { margin:2px 0 0; font-size:12px; color:var(--cl-ink-muted); max-width:240px; }
+
+label { display:block; font-size:12px; color:var(--cl-ink-muted); margin:14px 0 4px; }
+label.flat { margin:0; }
+code { background:var(--cl-bg-2); border:1px solid var(--cl-border); border-radius:6px; padding:2px 6px; font-size:12px; word-break:break-all; }
+.hosts { font-size:13px; }
+.hosts div { padding:2px 0; }
+.warn { color:var(--cl-warn); font-size:12px; margin-top:10px; }
+.warn.ok { color:var(--cl-ok); }
+.warn.ok a { color:var(--cl-ok); }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+th,td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--cl-border); }
+th { color:var(--cl-ink-muted); font-weight:500; font-size:11px; text-transform:uppercase; letter-spacing:.5px; }
+.muted { color:var(--cl-ink-muted); }
+.net-row { justify-content:space-between; align-items:flex-start; gap:16px; }
+.net-title { font-size:14px; }
+.net-status { font-size:13px; margin-top:4px; }
+.net-toggle { white-space:nowrap; flex-shrink:0; }
+.net-note { font-size:12px; margin:10px 0 0; }
+.row { display:flex; gap:10px; align-items:center; }
+.row.between { justify-content:space-between; }
+.row.head { margin-bottom:8px; }
+
+/* The name of the phone and the button that mints the QR. */
+.dev-name { background:var(--cl-bg); border:1px solid var(--cl-border); color:var(--cl-ink); border-radius:8px; padding:8px 10px; font-size:14px; margin-top:4px; }
+.generate { align-self:flex-end; }
+/* The result of the minting: it is hidden until there is something to show. */
+.result { margin-top:18px; }
+/* The title of the table of the paired devices. */
+.title-sm { font-size:14px; }
+/* A field (or a link) that is there but not seen: the field the old
+   clipboard command copies from, the link that saves the QR. */
+.offscreen { position:fixed; top:-1000px; left:-1000px; width:1px; height:1px; opacity:0; }

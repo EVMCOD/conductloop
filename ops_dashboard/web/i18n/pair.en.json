@@ -35,6 +35,14 @@
     "net_turn_off": "Turn off network access",
     "net_unknown": "Could not read the network setting.",
     "net_could_not_save": "Could not save the network setting: {msg}",
-    "net_warn": "⚠ The phone can't reach this computer while network access is off. Turn it on above and restart ConductLoop."
+    "net_warn": "⚠ The phone can't reach this computer while network access is off. Turn it on above and restart ConductLoop.",
+    "back": "Back to ConductLoop",
+    "copy_link": "Copy pairing link",
+    "copied": "The pairing link is on the clipboard.",
+    "copy_failed": "This window has no clipboard to copy to.",
+    "download_qr": "Download QR (.svg)",
+    "downloaded": "The QR was saved.",
+    "download_failed": "The QR could not be saved: {msg}",
+    "qr_hint": "The link carries the address of this computer and the one-time token, exactly what the QR carries."
   }
 }

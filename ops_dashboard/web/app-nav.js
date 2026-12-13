@@ -66,7 +66,9 @@
     ['back', '<path d="m15 18-6-6 6-6"/>'],
     ['chevron', '<path d="m9 6 6 6-6 6"/>'],
     ['doc', '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>'],
-    ['send', '<path d="M21 3 3 10.5l7.5 3L14 21z"/><path d="m10.5 13.5 4-4"/>']
+    ['send', '<path d="M21 3 3 10.5l7.5 3L14 21z"/><path d="m10.5 13.5 4-4"/>'],
+    // The phone that pairs with this computer (the QR of /pair).
+    ['phone', '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 5.5h3"/>']
   ];
 
   // [section key, English label, section icon, items]. An item is
@@ -125,6 +127,10 @@
     ]],
     ['sidebar.settings', 'Settings', 'gear', [
       ['link', '/setup', 'nav.setup', 'Setup', 'approve'],
+      // Pairing a phone used to live only in the palette (⌘K) and in the
+      // settings page: a page nobody opens is a page nobody uses. It has a
+      // door of its own now, one click away, in the sidebar of every page.
+      ['link', '/pair', 'nav.pair', 'Pair phone (QR)', 'phone'],
       ['link', '/ai', 'nav.connect_ai', 'Connect AI', 'sparkle'],
       ['link', '/connectors', 'nav.connectors', 'Connectors', 'plug'],
       ['link', '/channels', 'nav.channels', 'Channels', 'send'],

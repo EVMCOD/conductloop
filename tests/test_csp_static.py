@@ -36,7 +36,8 @@ CONF_PATH = TAURI / "tauri.conf.json"
 # Pages served with the strict PAGE_CSP (default-src 'self', script-src 'self',
 # style-src 'self'): zero inline anything. Every other web/*.html is "legacy".
 STRICT_PAGES = {"sessions.html", "connectors.html", "learning.html", "chat.html", "welcome.html",
-                "jobs.html", "wizard.html", "agents.html", "leads.html", "workflows.html"}
+                "jobs.html", "wizard.html", "agents.html", "leads.html", "workflows.html",
+                "pair.html"}
 
 # Inline code that the legacy policy has to allow ('unsafe-inline') because the
 # pages still contain it. A RATCHET: lower a number when you refactor, never
@@ -75,7 +76,6 @@ LEGACY_INLINE = {
     "index.html": (0, 0, 6, 0),
     "media.html": (0, 0, 0, 1),
     "note.html": (0, 0, 5, 1),
-    "pair.html": (0, 0, 9, 1),
     "runs.html": (0, 0, 9, 1),
     "runs.js": (0, 0, 2, 0),
     "servers.html": (0, 0, 3, 1),
@@ -415,7 +415,7 @@ def _headers(url):
 def test_server_sends_the_legacy_policy_on_legacy_pages_and_strict_on_strict(server):
     legacy, stricts = _server_policies()
     checked = 0
-    for path in ("/", "/ai", "/setup", "/boardroom", "/browser", "/tour", "/pair", "/media"):
+    for path in ("/", "/ai", "/setup", "/boardroom", "/browser", "/tour", "/media"):
         try:
             h = _headers(server + path)
         except Exception:      # a route that needs auth/app token in this setup
@@ -425,5 +425,6 @@ def test_server_sends_the_legacy_policy_on_legacy_pages_and_strict_on_strict(ser
     assert checked >= 4
     h = _headers(server + "/")
     assert h.get_all("Content-Security-Policy") == [legacy]
-    for path in ("/sessions", "/connectors", "/learning", "/welcome", "/agents", "/leads", "/workflows"):
+    for path in ("/sessions", "/connectors", "/learning", "/welcome", "/agents", "/leads",
+                 "/workflows", "/pair"):
         assert set(_headers(server + path).get_all("Content-Security-Policy")) <= stricts, path

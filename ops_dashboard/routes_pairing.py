@@ -30,6 +30,7 @@ import json
 from pathlib import Path
 
 from . import db
+from .routes_learning import PAGE_CSP
 from .routing import router
 
 STATIC_DIR = Path(__file__).resolve().parent / "web"
@@ -124,10 +125,26 @@ def network_state(handler) -> dict:
 
 @router.get("/pair")
 def pair_page(handler) -> None:
-    """The page that pairs a phone: the QR and the switch for the network."""
+    """The page that pairs a phone: the QR and the switch for the network.
+
+    The page ships no inline code of its own (the styles are pair.css and
+    the script is pair.js), so it is served with the strict policy of the
+    app: style-src 'self' and script-src 'self', with nothing to allow.
+    """
     page = STATIC_DIR / "pair.html"
     if page.exists():
-        handler._send(200, page.read_bytes(), "text/html; charset=utf-8")
+        handler._send(200, page.read_bytes(), "text/html; charset=utf-8",
+                      headers={"Content-Security-Policy": PAGE_CSP})
+    else:
+        handler._send(404, b"not found", "text/plain")
+
+
+@router.get("/pair.css")
+def pair_css(handler) -> None:
+    """The styles of the pairing page (they are a file of their own now)."""
+    css = STATIC_DIR / "pair.css"
+    if css.exists():
+        handler._send(200, css.read_bytes(), "text/css; charset=utf-8")
     else:
         handler._send(404, b"not found", "text/plain")
 

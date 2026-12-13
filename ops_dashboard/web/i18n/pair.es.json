@@ -35,6 +35,14 @@
     "net_turn_off": "Quitar el acceso desde la red",
     "net_unknown": "No se pudo leer el ajuste de red.",
     "net_could_not_save": "No se pudo guardar el ajuste de red: {msg}",
-    "net_warn": "⚠ El móvil no puede llegar a este ordenador con el acceso desde la red apagado. Actívalo arriba y reinicia ConductLoop."
+    "net_warn": "⚠ El móvil no puede llegar a este ordenador con el acceso desde la red apagado. Actívalo arriba y reinicia ConductLoop.",
+    "back": "Volver a ConductLoop",
+    "copy_link": "Copiar el enlace de emparejamiento",
+    "copied": "El enlace de emparejamiento está en el portapapeles.",
+    "copy_failed": "Esta ventana no tiene portapapeles al que copiar.",
+    "download_qr": "Descargar el QR (.svg)",
+    "downloaded": "El QR se ha guardado.",
+    "download_failed": "No se pudo guardar el QR: {msg}",
+    "qr_hint": "El enlace lleva la dirección de este ordenador y el token de un solo uso, exactamente lo que lleva el QR."
   }
 }

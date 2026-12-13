@@ -174,7 +174,8 @@
     "channels": "Canales",
     "leads": "Leads",
     "workflows": "Workflows",
-    "night": "La noche"
+    "night": "La noche",
+    "pair": "Vincular móvil (QR)"
   },
   "command_palette": {
     "open": "Paleta de comandos",

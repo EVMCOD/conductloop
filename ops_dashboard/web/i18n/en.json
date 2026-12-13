@@ -174,7 +174,8 @@
     "channels": "Channels",
     "leads": "Leads",
     "workflows": "Workflows",
-    "night": "The night"
+    "night": "The night",
+    "pair": "Pair phone (QR)"
   },
   "command_palette": {
     "open": "Command palette",
