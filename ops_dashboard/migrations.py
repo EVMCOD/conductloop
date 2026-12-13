@@ -1937,7 +1937,7 @@ MIGRATIONS.append((54, "learning_rule_events: the timeline of a rule, and one ru
 
 
 # ── 55: the numbers of the loop, kept over time (task #178) ───────────────
-def _mig_55_loop_nights(conn: sqlite3.Connection) -> None:
+def _mig_56_loop_nights(conn: sqlite3.Connection) -> None:
     """The numbers of the loop for every night, so the loop can be measured.
 
     Every number of the loop was a snapshot: the share of the tasks that came
@@ -1978,5 +1978,5 @@ def _mig_55_loop_nights(conn: sqlite3.Connection) -> None:
         "  created_at INTEGER NOT NULL)")
 
 
-MIGRATIONS.append((55, "loop_nights: the numbers of the loop, kept night by night",
-                    _mig_55_loop_nights))
+MIGRATIONS.append((56, "loop_nights: the numbers of the loop, kept night by night",
+                    _mig_56_loop_nights))

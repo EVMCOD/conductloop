@@ -369,7 +369,7 @@ So the loop keeps its numbers:
 |---|---|
 | `ops_dashboard/trend.py` | the numbers of every night, and the trend week by week |
 | `ops_dashboard/night.py` (task #177) | the report of the night: the unit of the trend |
-| `loop_nights` (migration 55) | one row per night; a night is written once |
+| `loop_nights` (migration 56) | one row per night; a night is written once |
 | the tick `learning_maintenance` (`ops_dashboard/scheduler.py`) | writes down the night that is over, and catches up with the nights in between |
 | `/api/learning/trend` | the trend, for the panel |
 | the page of the learning | "La tendencia del bucle": the trend, week by week |
