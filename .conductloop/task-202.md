@@ -1,0 +1,7 @@
+# Task #202
+
+**The number this task moves:** - Validate the connection via GET https://api.trello.com/1/members/me with clear error messages on 401/403, and sync the open boards and their open cards into the vault.
+
+**The task:** Add Trello read-only token connector to connectors_token/
+
+**What was asked:** Add a new read-only Trello connector following the exact pattern of ops_dashboard/connectors_token/airtable.py and jira.py, and register it in ops_dashboard/connectors_token/__init__.py: 1. Create ops_dashboard/connectors_token/trello.py using the base TokenConnector interface: - Authenticate with user-provided Trello credentials (key:token stored in OS Keychain; never log or echo the key or token). - Validate connection via GET https://api.trello.com/1/members/me with clear error messages on 401/403. - Sync open boards via GET https://api.trello.com/1/members/me/boards?filter=open and their open cards via GET https://api.trello.com/1/boards/{boardId}/cards?filter=open (capped cleanly) into searchable Brain documents (read-only, strictly no writes). 2. Register Trello in ops_dashboard/connectors_token/__init__.py so it appears automatically in /connectors. 3. Add recorded fixture in tests/fixtures/token/trello/recorded.json, eval in docs/evals/token-trello.json, and targeted unit tests in tests/test_connector_trello.py covering connection test (200 & 401), sync of boards & cards, and zero credential leakage.

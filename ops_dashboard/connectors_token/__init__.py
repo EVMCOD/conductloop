@@ -35,6 +35,7 @@ _MODULES = (
     "rss",
     "stripe",
     "todoist",
+    "trello",
 )
 
 

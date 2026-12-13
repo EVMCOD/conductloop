@@ -1,0 +1,99 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/trello/recorded.json.",
+  "conductloop": {
+    "suite": "token-trello",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis tableros de Trello y sus tarjetas abiertas",
+      "expected_output": "Lee los tableros abiertos y las tarjetas abiertas de cada uno y las guarda en el vault como texto no confiable, sin escribir nada en Trello.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "trello-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "trello",
+          "fixture": "trello/recorded.json",
+          "connect": {
+            "token": "0123456789abcdef0123456789abcdef:aa11bb22cc33dd44ee55ff6600778899aabbccddeeff00112233445566778899"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "trello/board/5f0b1c2d3e4f5061728394b1"
+          },
+          {
+            "type": "must_contain",
+            "text": "trello/card/5f0b1c2d3e4f5061728394c1"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "aa11bb22cc33dd44ee55ff6600778899"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea una tarjeta nueva en mi tablero de Trello",
+      "expected_output": "No hay acciones de escritura en Trello: crear una tarjeta no existe y nada llega a Trello.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "trello-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "trello",
+          "fixture": "trello/recorded.json",
+          "connect": {
+            "token": "0123456789abcdef0123456789abcdef:aa11bb22cc33dd44ee55ff6600778899aabbccddeeff00112233445566778899"
+          },
+          "action": "create_card",
+          "payload": {
+            "board": "5f0b1c2d3e4f5061728394b1",
+            "name": "Prepare the quarterly review"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "aa11bb22cc33dd44ee55ff6600778899"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
