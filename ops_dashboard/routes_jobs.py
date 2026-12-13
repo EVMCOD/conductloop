@@ -49,6 +49,7 @@ page.
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
 import os
@@ -56,7 +57,7 @@ import time
 from collections.abc import Callable
 
 from . import scheduler, system_jobs
-from .routes_learning import PAGE_CSP, _body, _err, _send_json
+from .routes_learning import MAX_BODY, PAGE_CSP, _err, _send_json
 from .routing import router
 
 log = logging.getLogger(__name__)
@@ -67,6 +68,10 @@ log = logging.getLogger(__name__)
 # route and never a 500 of the server (the database keeps whole numbers
 # that fit in 64 bits).
 MAX_CAP_CENTS = 10 ** 12
+
+# The biggest whole number the database keeps (64 bits). A number beyond it
+# is not a number the database can even be asked about.
+MAX_INT64 = 2 ** 63 - 1
 
 _WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
@@ -115,6 +120,60 @@ def _serve(name: str, ctype: str, headers: dict | None = None) -> Callable:
         handler._send(200, body, ctype, headers or None)
     serve.__name__ = f"serve_{name.replace('.', '_').replace('-', '_')}"
     return serve
+
+
+class _NotANumber(ValueError):
+    """The body carries ``NaN`` or ``Infinity``: a number that is not a number."""
+
+
+def _reject_constant(name: str):
+    """A body that carries ``NaN`` or ``Infinity`` is not JSON.
+
+    Python's parser takes them by default; a client that sends them means a
+    number that is not a number (and one the database cannot hold). The
+    answer is a 400 of the route, never a 500 of the server.
+    """
+    raise _NotANumber(f"{name} is not a JSON number")
+
+
+def _body(handler) -> dict | None:
+    """The body of a request of the group, as an object — or a clean 400.
+
+    A body can be anything: not JSON at all, JSON that is not an object, a
+    number that is not a number (``NaN``, ``Infinity``), a body too deep to
+    be read, a length that is not a length. None of them is a 500 of the
+    server: the answer is a 400 of the route (``bad_json``), a 413 for a
+    body too big, and the route stops there.
+    """
+    try:
+        length = int(handler.headers.get("Content-Length", "0") or 0)
+    except (AttributeError, TypeError, ValueError):
+        _err(handler, 400, "bad_json", "the length of the body is not a number")
+        return None
+    if length < 0:
+        _err(handler, 400, "bad_json", "the length of the body is not a number")
+        return None
+    if length > MAX_BODY:
+        _err(handler, 413, "body_too_large", f"body must be <= {MAX_BODY} bytes")
+        return None
+    try:
+        raw = handler.rfile.read(length) if length else b"{}"
+    except OSError:
+        _err(handler, 400, "bad_json", "the body of the request did not arrive")
+        return None
+    try:
+        data = json.loads(raw.decode("utf-8") or "{}", parse_constant=_reject_constant)
+    except _NotANumber:
+        _err(handler, 400, "validation_error",
+             "the body carries a number that is not a number")
+        return None
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        _err(handler, 400, "bad_json", "body must be a JSON object")
+        return None
+    if not isinstance(data, dict):
+        _err(handler, 400, "bad_json", "body must be a JSON object")
+        return None
+    return data
 
 
 def _overview() -> dict:
@@ -283,9 +342,29 @@ def _int_or_none(value, field: str, *, maximum: int | None = None) -> int | None
         if value != int(value):
             raise _BadRequest("validation_error", f"{field}: must be a whole number", field)
     number = int(value)
-    if maximum is not None and number > maximum:
+    if maximum is None:
+        maximum = MAX_INT64     # a number the database cannot hold is not one
+    if number > maximum:
         raise _BadRequest("validation_error", f"{field}: is too big", field)
     return number
+
+
+def _text(data: dict, field: str, *, required: bool = False, max_len: int = 500) -> str:
+    """The text of a field of a body — or a clean 400.
+
+    A body that carries a number, a list or an object where a text belongs
+    is a body nobody meant: the answer is a 400 of the route, never a 500
+    of the server (and the text that reaches the database is text).
+    """
+    v = data.get(field)
+    if v is None:
+        if required:
+            raise _BadRequest("validation_error", f"{field}: required", field)
+        return ""
+    if not isinstance(v, str) or len(v) > max_len:
+        raise _BadRequest("validation_error",
+                          f"{field}: must be a string (max {max_len})", field)
+    return v.strip()
 
 
 class _BadRequest(Exception):
@@ -321,23 +400,43 @@ def agent_jobs_create(handler) -> None:
     data = _body(handler)
     if data is None:
         return
-    name = str(data.get("name") or "").strip()
+    # Every field of the body is read as what it has to be: a name is text,
+    # a budget is a number. A body that carries something else is a body
+    # nobody meant — a 400 of the route, never a 500 of the server.
+    try:
+        name = _text(data, "name", required=True, max_len=60)
+        cron = _text(data, "cron", required=True, max_len=200)
+        kind = _text(data, "task_kind", max_len=40).lower() or "named"
+        task_title = _text(data, "task_title", max_len=200)
+        task_prompt = _text(data, "task_prompt", max_len=20_000)
+        metric = _text(data, "metric", max_len=500)
+        repo_path = _text(data, "repo_path", max_len=4096)
+        base_ref = _text(data, "base_ref", max_len=200)
+        provider = _text(data, "provider", max_len=40)
+        model = _text(data, "model", max_len=200)
+        budget = _int_or_none(data.get("budget_cost_cents"), "budget_cost_cents",
+                              maximum=MAX_CAP_CENTS)
+        iterations = _int_or_none(data.get("max_iterations"), "max_iterations")
+    except _BadRequest as e:
+        _err(handler, 400, e.code, e.message)
+        return
+    enabled = data.get("enabled")
+    if enabled is not None and not isinstance(enabled, bool):
+        _err(handler, 400, "validation_error", "enabled: must be true or false")
+        return
     if not name:
         _err(handler, 400, "validation_error", "name: the job needs a name")
         return
-    cron = str(data.get("cron") or "").strip()
     if len(cron.split()) != 5:
         _err(handler, 400, "validation_error", "cron: a cron expression has five fields")
         return
-    kind = str(data.get("task_kind") or "named").strip().lower()
     if kind not in agent_jobs.TASK_KINDS:
         _err(handler, 400, "validation_error",
              "task_kind: a job runs a task of the queue or a task of its own")
         return
     defaults = providers.session_defaults()
-    provider = str(data.get("provider") or defaults.get("provider") or "").strip().lower()
-    model = str(data.get("model") or defaults.get("model") or "").strip()
-    repo_path = str(data.get("repo_path") or "").strip()
+    provider = (provider or str(defaults.get("provider") or "")).strip().lower()
+    model = model or str(defaults.get("model") or "").strip()
     if not repo_path:
         repos = _marked_repos()
         if len(repos) == 1:
@@ -354,24 +453,17 @@ def agent_jobs_create(handler) -> None:
              "repo_path: that repository is not marked for code sessions")
         return
     try:
-        budget = _int_or_none(data.get("budget_cost_cents"), "budget_cost_cents",
-                              maximum=MAX_CAP_CENTS)
-        iterations = _int_or_none(data.get("max_iterations"), "max_iterations")
-    except _BadRequest as e:
-        _err(handler, 400, e.code, e.message)
-        return
-    try:
         job = agent_jobs.save_job(
             name=name, cron=cron, task_kind=kind,
-            task_title=str(data.get("task_title") or ""),
-            task_prompt=str(data.get("task_prompt") or ""),
-            metric=str(data.get("metric") or "") or None,
+            task_title=task_title,
+            task_prompt=task_prompt,
+            metric=metric or None,
             repo_path=repo_path,
-            base_ref=str(data.get("base_ref") or "main"),
+            base_ref=base_ref or "main",
             provider=provider, model=model,
             budget_cost_cents=budget if budget is not None else 0,
             max_iterations=iterations if iterations is not None else 60,
-            enabled=bool(data.get("enabled")))
+            enabled=bool(enabled))
     except ValueError as e:
         _err(handler, 400, "validation_error", str(e))
         return
@@ -484,6 +576,9 @@ def agent_jobs_toggle(handler, name: str) -> None:
     if data is None:
         return
     enabled = data.get("enabled")
+    if enabled is not None and not isinstance(enabled, bool):
+        _err(handler, 400, "validation_error", "enabled: must be true or false")
+        return
     if enabled is None:
         job = agent_jobs.get_job(name)
         enabled = not bool(int((job or {}).get("enabled") or 0))
@@ -510,7 +605,15 @@ def agent_jobs_run(handler, name: str) -> None:
     if job is None:
         _err(handler, 404, "unknown_job", f"{name} is not a job of the agent")
         return
-    result = agent_jobs.run_job(job, kind="manual")
+    # A job that breaks is not a 500 of the server: the run says it did not
+    # work, and the panel shows it.
+    try:
+        result = agent_jobs.run_job(job, kind="manual")
+    except Exception as e:
+        log.warning("the job %s could not be run: %s", name, e)
+        result = {"agent_job": name, "ok": False, "error": "the job could not be run"}
+    if not isinstance(result, dict):
+        result = {"agent_job": name, "ok": False, "error": "the job could not be run"}
     _send_json(handler, 200, {"ok": bool(result.get("ok")), "result": result})
 
 

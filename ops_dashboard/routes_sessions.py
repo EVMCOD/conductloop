@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -149,19 +150,39 @@ def _csrf_ok(handler) -> bool:
     return handler.headers.get("X-CSRF-Token", "") == cookie
 
 
+class _NotANumber(ValueError):
+    """The body carries ``NaN`` or ``Infinity``: a number that is not a number."""
+
+
+def _reject_constant(name: str) -> Any:
+    """A body that carries ``NaN`` or ``Infinity`` is not JSON.
+
+    Python's parser takes them by default; a client that sends them means a
+    number the database cannot hold (or a number that is not a number at
+    all). The answer is a 400 of the route, never a 500 of the server.
+    """
+    raise _NotANumber(f"{name} is not a JSON number")
+
+
 def _body(handler) -> dict:
     try:
         n = int(handler.headers.get("Content-Length") or 0)
-    except ValueError:
+    except (TypeError, ValueError):
         raise ApiError(400, "bad_request", "invalid Content-Length") from None
+    if n < 0:
+        raise ApiError(400, "bad_request", "invalid Content-Length")
     if n > MAX_BODY:
         raise ApiError(413, "payload_too_large", "request body too large")
     raw = handler.rfile.read(n) if n else b""
     if not raw.strip():
         return {}
     try:
-        data = json.loads(raw)
-    except ValueError:
+        data = json.loads(raw, parse_constant=_reject_constant)
+    except _NotANumber:
+        raise ApiError(400, "validation_error",
+                       "the body carries a number that is not a number") from None
+    except (ValueError, RecursionError):
+        # Not JSON at all, or JSON too deep to be read: a body nobody meant.
         raise ApiError(400, "invalid_json", "body must be a JSON object") from None
     if not isinstance(data, dict):
         raise ApiError(400, "invalid_json", "body must be a JSON object")
@@ -174,19 +195,43 @@ def _qs(handler) -> dict[str, str]:
 
 def _int(value: Any, field: str, *, minimum: int | None = None, maximum: int | None = None,
          default: int | None = None, from_query: bool = False) -> int:
+    """The number of a request, as a whole number — or a clean 400.
+
+    A body that carries something that is not a number (a word, a boolean,
+    a list, ``NaN``, ``Infinity``, a number with cents left in it) is a body
+    nobody meant: the answer is a 400 of the route, never a 500 of the
+    server. The number that comes out of here always fits in the database
+    (64 bits), because a number the database cannot hold is not a row.
+    """
     if value is None or value == "":
         if default is not None:
             return default
         raise ApiError(400, "validation_error", f"{field}: required", field=field)
-    try:
-        if isinstance(value, bool) or (isinstance(value, str) and not from_query):
-            raise ValueError  # JSON bodies must carry real numbers
-        out = int(value)
-        if isinstance(value, float) and value != out:
-            raise ValueError
-    except (TypeError, ValueError):
+    if isinstance(value, bool):
         raise ApiError(400, "validation_error", f"{field}: must be an integer",
-                       field=field) from None
+                       field=field)
+    if isinstance(value, str):
+        if not from_query:
+            raise ApiError(400, "validation_error", f"{field}: must be an integer",
+                           field=field)   # JSON bodies must carry real numbers
+        try:
+            out = int(value.strip())
+        except (TypeError, ValueError):
+            raise ApiError(400, "validation_error", f"{field}: must be an integer",
+                           field=field) from None
+    elif isinstance(value, float):
+        if not math.isfinite(value):
+            raise ApiError(400, "validation_error", f"{field}: must be a finite number",
+                           field=field)
+        if value != int(value):
+            raise ApiError(400, "validation_error", f"{field}: must be a whole number",
+                           field=field)
+        out = int(value)
+    elif isinstance(value, int):
+        out = value
+    else:
+        raise ApiError(400, "validation_error", f"{field}: must be an integer",
+                       field=field)
     if maximum is None:
         maximum = _MAX_ID   # a number the database cannot hold is not one
     if (minimum is not None and out < minimum) or out > maximum:
@@ -294,10 +339,17 @@ def _preflight_provider(s: dict) -> None:
 
 
 def _public_session(s: dict) -> dict:
+    """The session of the wire.
+
+    It never raises: a row that is not there (or a row of an old copy of the
+    app, without every column) is a card with the numbers it has, not a 500
+    of the server.
+    """
     out = dict(s)
-    out["running"] = s["id"] in supervisor().running()
-    out["budget_eur"] = round(s["budget_cost_cents"] / 100, 2)
-    out["spent_eur_est"] = round(float(s["cost_cents_est"]) / 100, 4)
+    sid = s.get("id")
+    out["running"] = sid in supervisor().running() if sid is not None else False
+    out["budget_eur"] = round(float(s.get("budget_cost_cents") or 0) / 100, 2)
+    out["spent_eur_est"] = round(float(s.get("cost_cents_est") or 0) / 100, 4)
     # Which runner takes the turns of this session: the card shows the count
     # of steps of the built-in one, and only the steps of Claude Code (its
     # turns are not the iterations of the session).
@@ -385,7 +437,7 @@ def mark_repo(handler):
         raise ApiError(400, "validation_error", "path: directory not found", field="path")
     try:
         top = str(worktrees.repo_toplevel(p))
-    except worktrees.WorktreeError:
+    except (worktrees.WorktreeError, OSError):
         raise ApiError(400, "not_a_repo", "path is not a git repository", field="path") from None
     if os.path.realpath(top) != p:
         raise ApiError(400, "not_a_repo", f"path must be the repository root ({top})", field="path")
@@ -433,13 +485,19 @@ def set_price(handler):
     if provider not in KNOWN_PROVIDERS:
         raise ApiError(400, "validation_error", "provider: unknown", field="provider")
     model = _str(data, "model", max_len=200) or ""
+    currency = _str(data, "currency", required=False, max_len=10) or "EUR"
     vals = {}
     for f in ("in_cents_per_mtok", "out_cents_per_mtok"):
         v = data.get(f)
         if not isinstance(v, (int, float)) or isinstance(v, bool) or v < 0 or v > 10_000_000:
             raise ApiError(400, "validation_error", f"{f}: must be a number >= 0", field=f)
+        if isinstance(v, float) and not math.isfinite(v):
+            # NaN is not a price (and it is not even JSON: it would break the
+            # answer of the route on the way back).
+            raise ApiError(400, "validation_error", f"{f}: must be a finite number >= 0",
+                           field=f)
         vals[f] = float(v)
-    _store().set_model_price(provider, model, currency=str(data.get("currency") or "EUR"), **vals)
+    _store().set_model_price(provider, model, currency=currency, **vals)
     return 200, {"ok": True, "price": _store().model_price(provider, model)}
 
 
@@ -523,7 +581,7 @@ def open_code_session(*, name: str, role: str, provider: str, model: str, repo_p
     try:
         info = worktrees.create(st.get_session(sid)["repo_path"], base_ref,  # type: ignore[index]
                                 session_id=sid, role=role)
-    except worktrees.WorktreeError as e:
+    except (worktrees.WorktreeError, OSError) as e:
         st.set_session_status(sid, "failed", last_error=f"worktree: {e}"[:300])
         raise ApiError(400, "worktree_error", str(e), session_id=sid) from None
     st.set_session_worktree(sid, info.path, info.branch)
@@ -847,7 +905,7 @@ def session_detail(handler, sid):
             wt = {"path": info.path, "branch": info.branch, "dirty": info.dirty,
                   "changed": info.changed, "ahead": info.ahead,
                   "files_vs_base": info.files_vs_base}
-        except worktrees.WorktreeError as e:
+        except (worktrees.WorktreeError, OSError) as e:
             wt = {"error": str(e)}
     task = st.in_flight_task(s["id"])
     return 200, {"ok": True, "session": _public_session(s),
@@ -1004,7 +1062,7 @@ def session_diff(handler, sid):
     if os.path.isdir(s["worktree_path"]) and s["status"] not in ("closed", "failed"):
         try:
             uncommitted = worktrees.inspect(repo, s["worktree_path"], base).changed
-        except worktrees.WorktreeError:
+        except (worktrees.WorktreeError, OSError):
             uncommitted = []
     return 200, {"ok": True, "base_ref": base, "branch": branch, "stat": stat,
                  "diff": raw[:MAX_DIFF_BYTES].decode("utf-8", "replace"),
@@ -1088,7 +1146,7 @@ def _carry_trace(s: dict, task: dict | None) -> None:
             return
         worktrees.commit_paths(wt_path, [written],
                                commits.commit_message(task.get("id"), task.get("title")))
-    except worktrees.WorktreeError:
+    except (worktrees.WorktreeError, OSError):
         # The trace is a note, not the work: a branch that refuses it is
         # still applied, and the file left behind is taken away.
         if written:
@@ -1117,7 +1175,9 @@ def publish_session(handler, sid):
         raise ApiError(409, "still_running", "the session is still working; wait until it stops")
     try:
         info = worktrees.inspect(repo, s["worktree_path"], base)
-    except worktrees.WorktreeError as e:
+    except (worktrees.WorktreeError, OSError) as e:
+        # A repository that is gone (or a git that is not there) is a state of
+        # the machine, not a failure of the server.
         raise ApiError(409, "invalid_state", f"worktree: {e}") from None
     if info.dirty:
         raise ApiError(409, "uncommitted", "the session left changes it did not commit",
@@ -1173,7 +1233,7 @@ def apply_local(handler, sid):
     if s.get("worktree_path") and os.path.isdir(s["worktree_path"]):
         try:
             info = worktrees.inspect(repo, s["worktree_path"], base)
-        except worktrees.WorktreeError:
+        except (worktrees.WorktreeError, OSError):
             info = None
         if info is not None and info.dirty:
             raise ApiError(409, "uncommitted", "the session left changes it did not commit",
@@ -1184,7 +1244,12 @@ def apply_local(handler, sid):
     # branch carries the trace of the task, so the merge leaves it in the
     # local repository too.
     _carry_trace(s, task)
-    res = worktrees.apply_branch(repo, base, branch)
+    try:
+        res = worktrees.apply_branch(repo, base, branch)
+    except (worktrees.WorktreeError, OSError) as e:
+        # The repository of the session cannot be merged into (it is gone, or
+        # git is not there): the answer is a state of the machine, not a 500.
+        raise ApiError(409, "invalid_state", f"worktree: {e}") from None
     if not res.ok:
         raise ApiError(409, res.error, res.message, files=res.files)
     if task is not None and task["status"] == "needs_review":
