@@ -27,6 +27,7 @@ _SKIP = {"base"}
 _MODULES = (
     "github",
     "hubspot",
+    "jira",
     "linear",
     "notion",
     "readwise",

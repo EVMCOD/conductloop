@@ -19,6 +19,10 @@ A ``TokenConnector`` wraps a #40 ``ConnectorSpec`` (auth ``token``) and adds:
 * **TokenClient**: https only, only the connector's hosts (or, for RSS, the
   hosts the user configured, which must resolve to public IPs), no redirects,
   bounded response size, the token only in the Authorization header.
+* **A credential of more than one secret** (Jira: the site + the email + an
+  API token): the connector parses its own paste, the kit keeps the whole
+  credential in the keychain and sends only the header the connector asks
+  for.
 
 Writes are ordinary #40 write actions: they queue in "Pendiente de confirmar"
 and only run after the user confirms. Config and sync state (no secrets) are
@@ -113,6 +117,15 @@ class TokenConnector:
     # a complete sync, documents of these kinds that were not yielded are
     # removed from the vault (completed/deleted upstream, or filtered out).
     snapshot_kinds: tuple[str, ...] = ()
+    # Some providers need a credential made of more than one secret in a
+    # single paste (Jira: the site + the email + an API token). The
+    # connector parses its own paste with this callable and returns the
+    # parts the kit needs: ``header`` (the Authorization header, sent
+    # verbatim) and ``hosts`` (the hosts it may talk to, besides the ones
+    # in the spec). The raw credential stays in the keychain; only the
+    # derived header travels. A paste the connector cannot read is refused
+    # before anything is stored.
+    credential: Callable[[str], dict[str, Any]] | None = None
 
     @property
     def id(self) -> str:
@@ -294,10 +307,16 @@ def _public_host(host: str) -> None:
 
 
 class TokenClient:
-    def __init__(self, nc: TokenConnector, token: str, user_hosts: tuple[str, ...] = ()) -> None:
+    def __init__(self, nc: TokenConnector, token: str, user_hosts: tuple[str, ...] = (),
+                 *, auth_header: str = "", parts: dict[str, Any] | None = None) -> None:
         self.nc = nc
         self._token = token
         self._user_hosts = tuple(h.lower() for h in user_hosts)
+        # A provider whose credential is more than one secret (Jira: Basic
+        # auth) sends this header verbatim; the raw credential never travels.
+        self._auth_header = auth_header
+        # The parsed parts of the credential (Jira: the site, the account).
+        self.parts: dict[str, Any] = parts or {}
 
     def request(self, method: str, url: str, *, headers: dict | None = None, **kw: Any) -> httpx.Response:
         u = urlparse(url)
@@ -311,7 +330,9 @@ class TokenClient:
         else:
             raise TokenError("host_not_allowed", f"{self.nc.id} may not contact {host}", 400)
         h = {"User-Agent": "ConductLoop-connectors", **(headers or {})}
-        if self._token:
+        if self._auth_header:
+            h["Authorization"] = self._auth_header
+        elif self._token:
             # auth_scheme "" ⇒ raw key in the header (e.g. Linear personal API keys).
             h["Authorization"] = f"{self.nc.auth_scheme} {self._token}" if self.nc.auth_scheme else self._token
         with oauth._client() as c:
@@ -440,9 +461,36 @@ def token_for(nc: TokenConnector) -> str:
     return tok
 
 
+def credential_parts(nc: TokenConnector, raw: str) -> dict[str, Any]:
+    """The parts of a credential made of more than one secret (Jira: the
+    site + the email + an API token).
+
+    The connector owns the format of its own credential; the kit only
+    refuses a paste it cannot read, before anything is stored. Nothing from
+    the paste is echoed back: the message says what is wrong, never what
+    was pasted.
+    """
+    if nc.credential is None:
+        return {}
+    try:
+        parts = nc.credential(raw or "")
+    except ValueError as e:
+        raise TokenError("bad_token", str(e), 400) from None
+    return parts if isinstance(parts, dict) else {}
+
+
 def client_for(nc: TokenConnector, token: str | None = None) -> TokenClient:
     hosts = nc.hosts_from_config(config_of(nc)) if nc.hosts_from_config else ()
-    return TokenClient(nc, token_for(nc) if token is None else token, hosts)
+    tok = token_for(nc) if token is None else token
+    if nc.credential is not None:
+        # The credential is more than one secret: the connector derives the
+        # header it wants and the hosts it may talk to, and the raw
+        # credential stays in memory (and in the keychain).
+        parts = credential_parts(nc, tok)
+        extra = tuple(str(h).lower() for h in (parts.get("hosts") or ()))
+        return TokenClient(nc, "", tuple(hosts) + extra,
+                           auth_header=str(parts.get("header") or ""), parts=parts)
+    return TokenClient(nc, tok, hosts)
 
 
 def connections_for(nc: TokenConnector) -> list[dict]:
@@ -476,6 +524,11 @@ def connect(connector_id: str, *, token: str | None = None, connection_id: int |
         via["connection_id"] = int(connection_id)
     elif not token:
         raise TokenError("token_required", "paste a token or pick an existing connection")
+    if nc.credential is not None and token:
+        # A credential made of more than one secret (Jira: the site + the
+        # email + an API token). The connector reads its own format; a paste
+        # it cannot read is refused here, before anything is stored.
+        credential_parts(nc, token)
     if nc.token_mode == "keychain" and not tokens.available():
         raise TokenError("keychain_unavailable", "no OS keychain: the token can't be stored", 503)
     try:

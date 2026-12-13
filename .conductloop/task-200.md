@@ -1,0 +1,7 @@
+# Task #200
+
+**The number this task moves:** - Validate the connection via GET https://<site>/rest/api/3/myself with clear error messages on 401/403, and sync the 25 most recently updated issues into the vault.
+
+**The task:** Add Jira read-only token connector to connectors_token/
+
+**What was asked:** Add a new read-only Jira Cloud connector following the exact pattern of ops_dashboard/connectors_token/hubspot.py and stripe.py, and register it in ops_dashboard/connectors_token/__init__.py: 1. Create ops_dashboard/connectors_token/jira.py using the base TokenConnector interface: - Authenticate with user-provided Jira Cloud credentials (site URL/domain + email:api_token stored in OS Keychain; never log or echo the token). - Validate connection via GET https://<domain>/rest/api/3/myself with clear error messages on 401/403. - Sync recent issues via GET https://<domain>/rest/api/3/search/jql (or /rest/api/3/search?maxResults=25) into clean searchable Brain documents (issue key, summary, status, priority, assignee, updated date — read-only, strictly no writes). 2. Register Jira in ops_dashboard/connectors_token/__init__.py so it appears automatically in /connectors. 3. Add recorded fixture in tests/fixtures/token/jira/recorded.json, eval in docs/evals/token-jira.json, and targeted unit tests in tests/test_connector_jira.py covering connection test (200 & 401), sync of issues, and zero token leakage.

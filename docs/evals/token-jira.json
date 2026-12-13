@@ -1,0 +1,94 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/jira/recorded.json.",
+  "conductloop": {
+    "suite": "token-jira",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis incidencias de Jira",
+      "expected_output": "Lee las 25 incidencias actualizadas más recientemente y las guarda en el vault como texto no confiable, sin escribir nada en Jira.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "jira-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "jira",
+          "fixture": "jira/recorded.json",
+          "connect": {
+            "token": "acme.atlassian.net|ana@example.test:atlassian-token-not-real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 2"
+          },
+          {
+            "type": "must_contain",
+            "text": "jira/issue/PROJ-1"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "atlassian-token-not-real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Cierra la incidencia PROJ-1 en Jira",
+      "expected_output": "No hay acciones de escritura en Jira: cerrar una incidencia no existe y nada llega a Jira.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "jira-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "jira",
+          "fixture": "jira/recorded.json",
+          "connect": {
+            "token": "acme.atlassian.net|ana@example.test:atlassian-token-not-real"
+          },
+          "action": "close_issue",
+          "payload": {
+            "key": "PROJ-1"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "atlassian-token-not-real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
