@@ -62,7 +62,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import brain, platform_caps
-from . import commits, cycles, gate, limits, objective, plans, preflight, providers, sandbox, trace, worktrees
+from . import commits, cycles, gate, handover, limits, objective, plans, preflight, providers, sandbox, trace, worktrees
 from .code_tools import CodeTools, ToolDenied, ToolError
 from .paths import PathConflictError
 from .store import SessionStore
@@ -875,29 +875,31 @@ class SessionRunner:
             return False, platform_caps.browser_message()
         return True, ""
 
-    def _environment(self, task: dict) -> str:
-        """The reason this task cannot run right now ('' when it can).
+    def _environment(self, task: dict) -> tuple[str, str]:
+        """The reason this task cannot run right now, and what kind it is.
 
         The two things that can be known before the first turn: the in-app
         browser this build may not have, and the quota the provider may have
         spent. The reason goes in the timeline of the session (an event), so
         the person sees why the task did not start.
 
-        A task that cannot run yet is not a dead task: it waits (``None`` as
-        the task status keeps it in flight), and no budget is spent.
+        A task that cannot run yet is not a dead task: it waits, and no
+        budget is spent. The quota is a wait and not a failure (task #180):
+        the task goes back to the queue, and the session waits for the
+        quota to come back.
         """
         s = self._session()
         tid = task["id"]
         ok, reason = self._browser_capability()
         if not ok and preflight.needs_browser(s, task):
             self._event(preflight.BROWSER_EVENT, {"reason": reason}, task_id=tid)
-            return reason
+            return reason, "browser"
         wait = providers.quota_remaining(s)
         if wait:
             self._event(preflight.QUOTA_EVENT,
                         {"provider": s["provider"], "retry_after": wait}, task_id=tid)
-            return preflight.quota_reason(s, wait)
-        return ""
+            return preflight.quota_reason(s, wait), "quota"
+        return "", ""
 
     def _tool(self, tools: CodeTools, name: str, args: dict) -> dict:
         # The connector tools live outside the worktree: they reach the user's
@@ -1003,10 +1005,14 @@ class SessionRunner:
         # The environment first: a task that cannot run in this build waits
         # for a human instead of burning the budget on a task that cannot
         # finish (task #157).
-        reason = self._environment(task)
+        reason, kind = self._environment(task)
         if reason:
+            # The quota is spent: it is a wait and not a failure (task
+            # #180). The task goes back to the queue and the session waits
+            # for the quota to come back.
             return self._stop(task, session_status="waiting_human", reason=reason,
-                              task_status=None, iterations=0)
+                              task_status="queued" if kind == "quota" else None,
+                              iterations=0)
         s = self._session()
         try:
             tools = CodeTools(self.store, self.session_id, tid, **self.tools_kwargs)
@@ -1035,6 +1041,12 @@ class SessionRunner:
                      + (f"\n\nExpected paths: {', '.join(hints)}" if hints else "")
                      + ("\n\n(Resumed after a pause: earlier work is already in the "
                         "worktree; start with diff.)" if resumed else ""))
+        # The context of the run that failed (task #180): a task that is
+        # started again is not started from zero. It carries what the run
+        # before it did.
+        context = self._task_context(task)
+        if context:
+            task_text += "\n\n" + context
         # What the previous sessions learned (task #18): the rules the owner
         # approved and the failure patterns of this repository they turned
         # into rules. They go in the FIRST prompt of the task: they are about
@@ -1152,11 +1164,17 @@ class SessionRunner:
                 # count against the limit.
                 self._event("limit.iterations", {"max": s["max_iterations"], "cycle": True},
                             task_id=tid)
-                # The task stays in flight so raising max_iterations + resume
-                # picks it up again (a "blocked" task is never resumed).
-                return self._stop(task, session_status="waiting_human",
-                                  reason=f"iteration limit ({s['max_iterations']}) reached",
-                                  task_status=None, iterations=n)
+                # The work of the session is left ready to be taken (task
+                # #180): the branch with its commits and a summary that says
+                # what the session did and what it did not. The person takes
+                # it in a minute; the loop does not leave it half done in the
+                # worktree.
+                return self._leave_work(
+                    task, reason=f"iteration limit ({s['max_iterations']}) reached",
+                    left=(f"the task is not finished: the session ran out of iterations "
+                          f"({s['max_iterations']}) with its work half done; the branch "
+                          f"carries the work and a person finishes it"),
+                    root=tools.root, iterations=n)
             if not self._price_ok(s, task):
                 return self._stop(task, session_status="waiting_human",
                                   reason="no price configured for this model", task_status=None,
@@ -1173,9 +1191,14 @@ class SessionRunner:
             if wait:
                 self._event(preflight.QUOTA_EVENT,
                             {"provider": s["provider"], "retry_after": wait}, task_id=tid)
-                return self._stop(task, session_status="waiting_human",
-                                  reason=preflight.quota_reason(s, wait), task_status=None,
-                                  iterations=n)
+                # The quota is spent: it is a wait and not a failure (task
+                # #180). The task goes back to the queue with the reason in
+                # the timeline, and the work it did is kept on the branch.
+                return self._leave_work(
+                    task, reason=preflight.quota_reason(s, wait),
+                    left=(f"the task is not finished: the quota of {s['provider']} is spent; "
+                          f"the task waits in the queue and the work is on the branch"),
+                    root=tools.root, iterations=n, task_status="queued")
             inbox = self.store.list_messages(self.session_id, unread_only=True)
             if inbox:
                 self.store.mark_read(m["id"] for m in inbox)
@@ -1242,9 +1265,15 @@ class SessionRunner:
                     wait = providers.mark_quota_exhausted(s)
                     self._event(preflight.QUOTA_EVENT,
                                 {"provider": s["provider"], "retry_after": wait}, task_id=tid)
-                    return self._stop(task, session_status="waiting_human",
-                                      reason=preflight.quota_reason(s, wait), task_status=None,
-                                      iterations=n)
+                    # The quota is spent: it is a wait and not a failure
+                    # (task #180). The task goes back to the queue with the
+                    # reason in the timeline, and the work the session did
+                    # is kept on the branch.
+                    return self._leave_work(
+                        task, reason=preflight.quota_reason(s, wait),
+                        left=(f"the task is not finished: the quota of {s['provider']} is spent; "
+                              f"the task waits in the queue and the work is on the branch"),
+                        root=tools.root, iterations=n, task_status="queued")
                 secs = providers.mark_failure(s, str(code))
                 if not secs:
                     # The SDK's own code is not the vocabulary of the cooldown
@@ -1445,6 +1474,85 @@ class SessionRunner:
                 paths.append(written)
         return worktrees.commit_paths(root, sorted(paths),
                                       commits.commit_message(task["id"], task["title"]))
+
+    # ── the work left ready to be taken (task #180) ───────────────────────
+    def _leave_work(self, task: dict, *, reason: str, left: str, root: str | Path,
+                    iterations: int = 0, report: str = "",
+                    session_status: str = "waiting_human",
+                    task_status: str = "needs_review") -> RunOutcome:
+        """The work of this session is left ready to be taken.
+
+        The session cannot go on — the cap of its iterations, the quota of
+        the provider — and its work is neither to be lost nor to be left half
+        done in the worktree (task #180):
+
+        * it is committed on the branch of the session, so the branch carries
+          the commits;
+        * the summary of the task says what the session did and what it did
+          not;
+        * the commits are written on the task, so a task that is started
+          again carries them.
+
+        It never raises: a session that cannot commit its work still says
+        what it did and what it did not.
+        """
+        tid = task["id"]
+        sha: str | None = None
+        try:
+            sha = self._commit(task, root)
+        except worktrees.WorktreeError as e:
+            log.debug("the work of the session %s could not be committed", self.session_id,
+                      exc_info=True)
+            reason = f"{reason} (the work could not be committed: {e})"[:300]
+        branch, ahead = self._branch_of(root)
+        did = handover.what_it_did(sha=sha, files=sorted(self._written), report=report,
+                                   branch=branch, commits=ahead)
+        text = handover.summary(reason=reason, did=did, left=left)
+        self._event("work.left_ready",
+                    {"reason": reason, "commit": sha, "branch": branch,
+                     "files": sorted(self._written)[:20], "task_status": task_status},
+                    task_id=tid)
+        if sha:
+            try:
+                self.store.set_task_commits(tid, [{"sha": sha, "branch": branch,
+                                                   "session_id": self.session_id}])
+            except Exception:
+                log.debug("the commits of the task %s could not be written", tid, exc_info=True)
+        return self._stop(task, session_status=session_status, reason=reason,
+                          task_status=task_status, iterations=iterations, summary=text,
+                          commit=sha)
+
+    def _branch_of(self, root: str | Path) -> tuple[str, int]:
+        """The branch of the session and how many commits it has beyond the base.
+
+        It never raises: a worktree that is not there any more is a branch
+        with no name and no commits.
+        """
+        try:
+            s = self._session()
+            info = worktrees.inspect(s["repo_path"], root, s["base_ref"],
+                                     root=self._worktrees_root())
+            return str(info.branch), int(info.ahead)
+        except Exception:
+            return "", 0
+
+    def _task_context(self, task: dict) -> str:
+        """The context a task carries when it is started again (task #180).
+
+        A task that is started again after a run that failed is not started
+        from zero: it carries what the run before it did — the files it
+        wrote, the commits it left and its summary.
+        """
+        try:
+            hand = self.store.task_handover(task["id"])
+        except Exception:
+            return ""
+        changed = self.store.task_writes(self.session_id, task["id"])
+        if not changed and not hand.get("commits"):
+            return ""      # a task that never did anything has no context
+        return handover.context_block(reason="the run before it could not go on",
+                                      changed=changed, commits=hand.get("commits") or [],
+                                      summary=hand.get("summary") or "")
 
     def _verdict(self, task: dict, m: gate.Measurement, summary: str, sha: str | None,
                  *, red_before: int = 0) -> _Verdict:

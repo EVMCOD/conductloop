@@ -670,3 +670,45 @@ The rules it cannot break:
 | `ops_dashboard/routes_sessions.py` | the door of the sessions and the start that waits |
 | `ops_dashboard/agent_jobs.py` | the money of the day: the runs of the agent without a session |
 | `ops_dashboard/web/jobs.html`, `jobs.js` | the card of the cap of the day |
+
+
+## The work a session leaves when it cannot go on
+
+Three reasons end a session before its work is done, and none of them is a
+reason to lose the work: the **cap of its iterations** (the session ran out of
+turns with the work half done in the worktree), the **quota of the provider**,
+spent (the session stopped with an error of the provider, not with its work
+finished), and a **CLI that could not be resumed** (the task was started again
+from zero and the context of the run that failed was lost with it).
+
+**The number it moves:** 0 tasks of the loop that a hand had to carry (today:
+25 of the 75 measured tasks — a third — are rescues).
+
+What the loop does now, in this order, because the order is the point:
+
+1. **A session that runs out of iterations leaves its work ready to be
+   taken**: the branch with its commits and a summary that says what the
+   session did and what it did not. The person takes it in a minute; the loop
+   does not leave half a tree in the worktree.
+2. **The quota that is spent is a wait, not a failure**: the task goes back to
+   the queue, the reason is in the timeline and the work the session did is
+   kept on the branch.
+3. **A task that is started again carries the context of the one that
+   failed**: the files it wrote, the commits it left and its summary go in the
+   first prompt of the new run.
+
+The three reasons are three reasons: the cap, the quota and the CLI that
+cannot be resumed are fixed apart, and none of them is fixed by calling the
+other two fixed.
+
+**A hand is still a hand.** The number does not say that the loop does the
+work of a person: it says that the loop does not *leave* it half done. The
+work that is kept is the work of the branch (the commits), not a story of
+what the agent did.
+
+| Where | What |
+|---|---|
+| `ops_dashboard/sessions/handover.py` | the words of the handover: what it did, what it did not, the context of a restart |
+| `SessionRunner._leave_work` (`ops_dashboard/sessions/runner.py`) | the work left ready to be taken: the commit, the summary and the event |
+| `AgentCliRunner._restart_prompt` (`ops_dashboard/sessions/agent_cli.py`) | the prompt of a task that starts again after a CLI that could not be resumed |
+| `ops_dashboard/sessions/store.py` | the commits of the branch of a task (`session_tasks.commits`) and the context that travels with it |

@@ -7,8 +7,9 @@ this build does not have.
 
 The first two are now known before the first provider call: the task waits
 for a human, with the reason in the timeline, and no budget is spent. The
-third one is not a dead task either: the work of the task is kept and the
-task can be resumed.
+quota is a wait and not a failure (task #180): the task goes back to the
+queue and the work it did is kept. The third one is not a dead task
+either: the work of the task is kept and the task can be resumed.
 """
 from __future__ import annotations
 
@@ -190,11 +191,11 @@ def test_the_quota_of_the_provider_stops_the_session_before_the_first_call(env):
     tid = store.enqueue_task(title="t", prompt="do it", assigned_session_id=sid)
     runner = SessionRunner(store, sid, provider_factory=lambda s: prov)
     out = runner.run_task(store.claim_task(sid))
-    assert out.task_status is None                     # not blocked
+    assert out.task_status == "queued"                 # a wait, not a failure
     assert out.session_status == "waiting_human"
     assert "usage limit reached" in out.reason
     assert prov.calls == []                            # no provider call
-    assert store.get_task(tid)["status"] == "running"   # in flight: it can be resumed
+    assert store.get_task(tid)["status"] == "queued"   # it waits in the queue
     assert "environment.quota_exhausted" in _events(store, sid)
 
 
@@ -207,8 +208,8 @@ def test_a_provider_that_answers_usage_limit_reached_makes_the_next_sessions_wai
     tid = store.enqueue_task(title="t", prompt="do it", assigned_session_id=sid)
     runner = SessionRunner(store, sid, provider_factory=lambda s: prov)
     out = runner.run_task(store.claim_task(sid))
-    assert out.task_status is None and "usage limit reached" in out.reason
-    assert store.get_task(tid)["status"] == "running"
+    assert out.task_status == "queued" and "usage limit reached" in out.reason
+    assert store.get_task(tid)["status"] == "queued"
     assert "environment.quota_exhausted" in _events(store, sid)
     # The next session waits too, instead of starting a task that fails the
     # same way.
@@ -217,7 +218,7 @@ def test_a_provider_that_answers_usage_limit_reached_makes_the_next_sessions_wai
     store.enqueue_task(title="t2", prompt="do it", assigned_session_id=other)
     out2 = SessionRunner(store, other, provider_factory=lambda s: prov2).run_task(
         store.claim_task(other))
-    assert out2.task_status is None and prov2.calls == []
+    assert out2.task_status == "queued" and prov2.calls == []
     assert "environment.quota_exhausted" in _events(store, other)
 
 

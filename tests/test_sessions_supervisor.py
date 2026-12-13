@@ -210,18 +210,20 @@ def test_invalid_replies_are_fed_back_not_fatal(env):
 
 # ── limits ─────────────────────────────────────────────────────────────────
 
-def test_iteration_cap_blocks_task_and_waits_for_human(env):
+def test_iteration_cap_leaves_the_work_ready_and_waits_for_human(env):
     store = env["store"]
     prov = Scripted([], default=J("list_dir", path="."))
     sid = env["session"]("a", max_iterations=3, prov=prov)
     tid = env["task"](sid)
     out = SessionRunner(store, sid, provider_factory=env["factory"]).run_task(store.claim_task(sid))
     assert len(prov.calls) == 3 and out.iterations == 3
-    # The task stays in flight, so raising max_iterations and resuming continues it.
-    assert store.get_task(tid)["status"] == "running"
+    # The work of the session is left ready to be taken (task #180): the task
+    # is not failed, it says what the session did and what it did not.
+    assert store.get_task(tid)["status"] == "needs_review"
     assert store.in_flight_task(sid)["id"] == tid
     assert store.get_session(sid)["status"] == "waiting_human"
     assert "limit.iterations" in kinds(store, sid)
+    assert "What it did not:" in store.get_task(tid)["result_summary"]
 
 
 def test_budget_warns_at_80_and_pauses_at_100(env):

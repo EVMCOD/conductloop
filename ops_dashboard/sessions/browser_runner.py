@@ -181,10 +181,14 @@ class BrowserRunner(SessionRunner):
         # The environment first (task #157): a browser session whose browser
         # is not there waits for a human. It is not blocked: the task is
         # still there when the desktop app comes back.
-        reason = self._environment(task)
+        reason, kind = self._environment(task)
         if reason:
+            # The quota is spent: it is a wait and not a failure (task
+            # #180). The task goes back to the queue and the session waits
+            # for the quota to come back.
             return self._stop(task, session_status="waiting_human", reason=reason,
-                              task_status=None, iterations=0)
+                              task_status="queued" if kind == "quota" else None,
+                              iterations=0)
         tools = BrowserTools(self.store, self.session_id, bridge=self.bridge, cancel=self.cancel,
                              on_wait=lambda: self.store.heartbeat(self.session_id))
         tools.seed_sites(f"{task['title']}\n{task['prompt']}")   # sites the user named

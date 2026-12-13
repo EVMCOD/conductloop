@@ -889,6 +889,87 @@ class SessionStore:
             self._reconcile_dependencies(c, now)
             return True
 
+    # ── the work a task carries (task #180) ──────────────────────────────
+    def set_task_commits(self, task_id: int, commits: Iterable[Any]) -> bool:
+        """The commits of the branch of a task (the ``commits`` column).
+
+        They are the durable trace of the work of a session: a task that is
+        started again carries them, even when another session takes it
+        (task #180). The column is a JSON list and every entry is a dict
+        ``{"sha", "branch", "session_id"}``; a commit that is already there
+        is not written twice.
+        """
+        now = self._now()
+        items = [c for c in commits if c]
+        with self._tx() as c:
+            row = c.execute("SELECT commits FROM session_tasks WHERE id = ?",
+                            (int(task_id),)).fetchone()
+            if row is None:
+                return False
+            try:
+                old = json.loads(row[0] or "[]")
+            except (TypeError, ValueError):
+                old = []
+            if not isinstance(old, list):
+                old = []
+            seen = {str(x.get("sha")) for x in old if isinstance(x, dict)}
+            for item in items:
+                sha = str(item.get("sha") or "") if isinstance(item, dict) else str(item)
+                if not sha or sha in seen:
+                    continue
+                seen.add(sha)
+                old.append(item)
+            cur = c.execute("UPDATE session_tasks SET commits = ?, updated_at = ? WHERE id = ?",
+                            (json.dumps(old, default=str), now, int(task_id)))
+            return cur.rowcount == 1
+
+    def task_handover(self, task_id: int) -> dict:
+        """What a previous run of this task left behind.
+
+        The commits of its branch and its summary: the context that travels
+        with the task when it is started again (task #180). It is empty when
+        the task has never been run.
+        """
+        row = self.get_task(int(task_id))
+        if row is None:
+            return {"commits": [], "summary": ""}
+        try:
+            commits = json.loads(row.get("commits") or "[]")
+        except (TypeError, ValueError):
+            commits = []
+        if not isinstance(commits, list):
+            commits = []
+        return {"commits": commits, "summary": str(row.get("result_summary") or "")}
+
+    def task_writes(self, session_id: int, task_id: int) -> list[str]:
+        """The files a session wrote in a task (the timeline is the truth).
+
+        It is part of the context a task that is started again carries: what
+        the run that failed had already written (task #180).
+        """
+        out: list[str] = []
+        try:
+            with self._read() as c:
+                rows = c.execute(
+                    "SELECT payload FROM session_events WHERE session_id = ? AND task_id = ? "
+                    "AND kind IN ('tool.write', 'tool.edit') ORDER BY id",
+                    (int(session_id), int(task_id))).fetchall()
+        except Exception:
+            return out
+        for row in rows:
+            payload = row["payload"]
+            if isinstance(payload, str):
+                try:
+                    payload = json.loads(payload)
+                except (TypeError, ValueError):
+                    continue
+            if not isinstance(payload, dict):
+                continue
+            path = str(payload.get("path") or "")
+            if path and path not in out:
+                out.append(path)
+        return out
+
     # ── path claims (D3) ──────────────────────────────────────────────────
     @staticmethod
     def _active_claims_sql() -> str:

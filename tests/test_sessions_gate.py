@@ -171,9 +171,11 @@ def test_the_gate_does_not_judge_a_run_that_has_not_finished(env):
     """A run that is cut short is not a run that is judged: it is a run that
     is continued, and the gate never blocks it."""
     out, sid, tid = _run(env, [], max_iterations=2)
-    assert out.task_status is None
+    # The cap leaves the work ready to be taken (task #180): the run was not
+    # judged, it was cut short.
+    assert out.task_status == "needs_review"
     assert "run.measured" not in _kinds(env["store"], sid)
-    assert env["store"].get_task(tid)["status"] == "running"
+    assert env["store"].get_task(tid)["status"] == "needs_review"
 
 
 # ── a run that advanced the branch and left the gate red ───────────────────

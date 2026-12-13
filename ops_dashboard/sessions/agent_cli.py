@@ -114,7 +114,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import cycles, gate, limits, plans, preflight, providers, worktrees
+from . import cycles, gate, handover, limits, plans, preflight, providers, worktrees
 from .runner import RunOutcome, SessionRunner
 from .store import SessionStore
 
@@ -422,10 +422,14 @@ class AgentCliRunner(SessionRunner):
         # The environment first (task #157): a task that cannot run in this
         # build waits for a human instead of burning the budget on a task
         # that cannot finish.
-        reason = self._environment(task)
+        reason, kind = self._environment(task)
         if reason:
+            # The quota is spent: it is a wait and not a failure (task
+            # #180). The task goes back to the queue and the session waits
+            # for the quota to come back.
             return self._stop(task, session_status="waiting_human", reason=reason,
-                              task_status=None, iterations=0)
+                              task_status="queued" if kind == "quota" else None,
+                              iterations=0)
         binary = find_claude()
         base = _base_url(str(s["provider"]).lower())
         if binary is None or base is False:
@@ -449,6 +453,12 @@ class AgentCliRunner(SessionRunner):
                      + (f"\n\nExpected paths: {', '.join(hints)}" if hints else "")
                      + ("\n\n(Resumed: an earlier run of this task stopped. What it did is "
                         "already in the worktree; start with git diff.)" if resumed else ""))
+        # The context of the run that failed (task #180): a task that is
+        # started again is not started from zero. It carries what the run
+        # before it did.
+        context = self._task_context(task)
+        if context:
+            task_text += "\n\n" + context
         # What the previous sessions learned (task #18): the same block the
         # built-in runner puts in its first prompt, so both runners start
         # knowing what the last ones learned.
@@ -538,8 +548,18 @@ class AgentCliRunner(SessionRunner):
                     self._event(preflight.QUOTA_EVENT,
                                 {"provider": s["provider"], "retry_after": secs}, task_id=tid)
                     self._cycle_end()
-                    return self._stop(task, session_status="waiting_human", task_status=None,
-                                      reason=preflight.quota_reason(s, secs), iterations=turns)
+                    # The quota is spent: it is a wait and not a failure (task
+                    # #180). The task goes back to the queue with the reason
+                    # in the timeline, and the work the agent did is kept on
+                    # the branch.
+                    self._written = set(self._changed_files(s["worktree_path"]))
+                    return self._leave_work(
+                        task, reason=preflight.quota_reason(s, secs),
+                        left=(f"the task is not finished: the quota of {s['provider']} is "
+                              f"spent; the task waits in the queue and the work is on the "
+                              f"branch"),
+                        root=Path(s["worktree_path"]), iterations=turns, report=report,
+                        task_status="queued")
 
                 try:
                     info = worktrees.inspect(s["repo_path"], s["worktree_path"], s["base_ref"],
@@ -686,11 +706,16 @@ class AgentCliRunner(SessionRunner):
                     continue
                 if agent_session and not retried_fresh:
                     # The CLI could not continue the session it had (the
-                    # transcript was not there): the cycle starts again with
-                    # its prompt. What the agent wrote is still in the
-                    # worktree.
+                    # transcript was not there): the task is started again,
+                    # and it carries the context of the run that failed (task
+                    # #180). What the agent wrote is still in the worktree,
+                    # and the new run is told what it is.
                     retried_fresh = True
                     agent_session = None
+                    self._event("agent.resume_failed",
+                                {"reason": "the transcript of the CLI is not there"}, task_id=tid)
+                    prompt = self._restart_prompt(task, s, cycle_base, report,
+                                                  told_no_write=told_no_write)
                     continue
                 return {"stopped": self._stop(task, session_status="waiting_human",
                                               task_status="blocked",
@@ -763,6 +788,30 @@ class AgentCliRunner(SessionRunner):
         running them is working, not idle.
         """
         return _quiet_s()
+
+    def _restart_prompt(self, task: dict, s: dict, cycle_base: str, report: str, *,
+                        told_no_write: bool = False) -> str:
+        """The prompt of a task that is started again after a run that failed.
+
+        The CLI could not be resumed (its transcript is gone), so the task
+        starts again — but not from zero: the first prompt carries the
+        context of the run that failed (the files it wrote, the report it
+        gave and the commits it left). A task that starts again from zero
+        loses the work of the run before it (task #180).
+        """
+        changed = self._changed_files(s["worktree_path"])
+        try:
+            hand = self.store.task_handover(task["id"])
+        except Exception:
+            hand = {"commits": [], "summary": ""}
+        block = handover.context_block(
+            reason="the CLI could not be resumed (its transcript is gone)",
+            changed=changed, report=report, commits=hand.get("commits") or [],
+            summary=hand.get("summary") or "")
+        prompt = PREFACE + _tools_line(TOOLS) + "\n\n" + cycle_base + "\n\n" + block
+        if told_no_write:
+            prompt += "\n\n" + NO_WRITE_NOTICE
+        return prompt
 
     def _cli_session(self, task_id: int) -> str | None:
         """The Claude Code session a task was left with.
