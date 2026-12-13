@@ -37,6 +37,7 @@ _MODULES = (
     "intercom",
     "jira",
     "linear",
+    "monday",
     "notion",
     "pipedrive",
     "posthog",

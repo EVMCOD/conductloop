@@ -1,0 +1,106 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/monday/recorded.json.",
+  "conductloop": {
+    "suite": "token-monday",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa los tableros y los elementos recientes de mi Monday.com",
+      "expected_output": "Lee los 10 primeros tableros con sus 25 primeros elementos y los guarda en el vault como texto no confiable, sin escribir nada en Monday.com.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "monday-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "monday",
+          "fixture": "monday/recorded.json",
+          "connect": {
+            "token": "mon_TEST_token_not_real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "monday/board/1234567"
+          },
+          {
+            "type": "must_contain",
+            "text": "monday/board/2345678"
+          },
+          {
+            "type": "must_contain",
+            "text": "monday/item/987654321"
+          },
+          {
+            "type": "must_contain",
+            "text": "monday/item/987654323"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "mon_TEST_token_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un elemento nuevo en el tablero de Marketing de Monday.com",
+      "expected_output": "No hay acciones de escritura en Monday.com: crear un elemento no existe y nada llega a Monday.com.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "monday-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "monday",
+          "fixture": "monday/recorded.json",
+          "connect": {
+            "token": "mon_TEST_token_not_real"
+          },
+          "action": "create_item",
+          "payload": {
+            "name": "Campaña de octubre"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "mon_TEST_token_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
