@@ -335,7 +335,21 @@ def _js_value(src: str, name: str) -> str:
 
 
 def _node(code: str) -> str:
-    out = subprocess.run([NODE, "-e", code], capture_output=True, text=True, timeout=60)
+    """Run the snippet in node and answer with what it printed.
+
+    The code goes in a file, not in the command line: the snippets are built
+    from the scripts of the pages, and a script that grows (the trend of the
+    loop, for instance) pushes the command line over the limit of Windows
+    (the line is 32 767 characters there, and node was told "the file name
+    or the extension is too long").
+    """
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        script = Path(tmp) / "snippet.js"
+        script.write_text(code, encoding="utf-8")
+        out = subprocess.run([NODE, str(script)], capture_output=True, text=True,
+                             timeout=60)
     assert out.returncode == 0, out.stderr
     return out.stdout
 
