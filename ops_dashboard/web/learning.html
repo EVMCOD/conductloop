@@ -71,6 +71,26 @@
         <button type="button" role="tab" id="tab-evals" data-tab="evals" aria-controls="evals-card" aria-selected="false" data-i18n="learning.tab_evals">Evals</button>
         <button type="button" role="tab" id="tab-metrics" data-tab="metrics" aria-controls="metrics-card" aria-selected="false" data-i18n="learning.tab_metrics">¿Aprendo bien?</button>
       </nav>
+      <div class="card" id="trend-card">
+        <div class="row between">
+          <h2 data-i18n="learning.trend_title">La tendencia del bucle</h2>
+          <span class="hint" id="trend-status"></span>
+        </div>
+        <p class="hint" data-i18n="learning.trend_hint">Los números del bucle, semana a semana: cuántas tareas salieron por su cuenta, cuántas hubo que llevar a mano y lo que costó la semana. Una semana con más rescatas es una semana peor.</p>
+        <table class="tbl" id="trend-table">
+          <thead><tr>
+            <th data-i18n="learning.trend_week">Semana</th>
+            <th data-i18n="learning.trend_own">Salieron por su cuenta</th>
+            <th data-i18n="learning.trend_rescued">Rescatas a mano</th>
+            <th data-i18n="learning.trend_closed">Tareas cerradas</th>
+            <th data-i18n="learning.trend_cost">Coste</th>
+            <th data-i18n="learning.trend_direction">Tendencia</th>
+          </tr></thead>
+          <tbody id="trend-body"></tbody>
+        </table>
+        <p class="hint" id="trend-empty" data-i18n="learning.trend_none" hidden>El bucle todavía no ha escrito ninguna noche: empieza a medirse a partir de hoy.</p>
+        <p class="hint" id="trend-note" hidden></p>
+      </div>
       <div class="card" id="lessons-card" role="tabpanel" data-panel="lessons">
         <div class="row between">
           <h2 data-i18n="learning.lessons">Lo que he aprendido</h2>

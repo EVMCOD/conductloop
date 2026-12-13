@@ -204,8 +204,28 @@ def _system_jobs() -> list[tuple[str, str, object]]:
     def _learning():
         # L8: failure-log retention (D6) + skills curator that only PROPOSES
         # archiving skills unused for 60 days (D14). Never moves or deletes.
+        #
+        # The loop keeps its numbers (task #178): the same tick that already
+        # runs at night writes down the numbers of the night that is over,
+        # and the next night finds the ones of the last. The numbers are the
+        # ones of the report of the night (task #177) — the loop does not
+        # measure anything new.
+        #
+        # The night does not become a chore that can fail: a night that
+        # cannot be written says so in the run of the job, and the night
+        # still counts. The numbers are written before the learning runs, so
+        # a failure of the learning does not lose the night.
+        night_state: dict = {"written": False}
+        try:
+            from . import trend
+            night_state = trend.record_missing_nights()
+        except Exception as e:
+            log.warning("the numbers of the night could not be written", exc_info=True)
+            night_state = {"written": False, "note": str(e)}
         from .learning import metrics
-        return metrics.scheduled_maintenance()
+        out = metrics.scheduled_maintenance()
+        out["night"] = night_state
+        return out
 
     def _daily_note():
         # The daily note of the vault, with what happened in it. It runs

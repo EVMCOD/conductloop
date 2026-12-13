@@ -324,6 +324,50 @@ whatever was cheapest to do (a test per route), and the gate that was
 supposed to stop a bad merge had been closed for days. The table above is
 the starting point, not the goal.
 
+## The loop is measured over time
+
+Every number above is a snapshot: the share of the tasks that came through on
+their own (66.7 %), the evals that pass (60/60), the rules that are active
+(5). They are true today, and there is no "last month" to compare them with,
+so **nobody can say whether the loop is getting better or worse** — and a
+loop that cannot be measured over time cannot be improved on purpose.
+
+**The number it moves:** the numbers of the loop that have a number of the
+past next to them (today: 0 — every number of the loop is a snapshot, and
+none of them has the number of a month ago beside it).
+
+So the loop keeps its numbers:
+
+* **the night writes its numbers down** — the tick that already runs at
+  night (the maintenance of the learning, 04:15) writes down the numbers of
+  the night that is over, and the next night finds the ones of the last. The
+  numbers are the ones of the report of the night (task #177): the sessions
+  that ran, the tasks that closed, the ones a hand had to carry, the rules
+  that were retired, the jobs that ran and what the night cost. The batch
+  does not measure anything new: it measures the same thing over time.
+* **the numbers of the past are not rewritten** — a night is written once
+  (`INSERT OR IGNORE`). A task that was rescued by hand the week before last
+  is still a rescue the week before last.
+* **the panel says the trend, week by week** — the share of the tasks that
+  came through on their own, the rescues and the cost, and how each week is
+  against the one before: **more rescues is a worse week**, and the trend
+  says why.
+* **a week with nothing is a week with nothing** — not a rate of zero, and
+  not left out of the trend either. A night that could not be written is a
+  different thing, and the trend names the nights that are missing.
+* **the night does not become a chore that can fail** — the numbers are
+  written by the tick that already runs, and a night that cannot be written
+  says so (in the run of the job and in the trend): the night still counts.
+
+| Where | What |
+|---|---|
+| `ops_dashboard/trend.py` | the numbers of every night, and the trend week by week |
+| `ops_dashboard/night.py` (task #177) | the report of the night: the unit of the trend |
+| `loop_nights` (migration 56) | one row per night; a night is written once |
+| the tick `learning_maintenance` (`ops_dashboard/scheduler.py`) | writes down the night that is over, and catches up with the nights in between |
+| `/api/learning/trend` | the trend, for the panel |
+| the page of the learning | "La tendencia del bucle": the trend, week by week |
+
 ## Merging a branch that is not in `main`
 
 A branch that is not an ancestor of `main` is not a branch to merge: it is a
@@ -348,6 +392,7 @@ branch to read. Before it is applied:
 | Which tasks are still waiting for a verdict? | `session_tasks` by status |
 | Which failures keep coming back? | `/api/learning/observations` |
 | Which rules are worth keeping? | `/api/learning/impact` |
+| Is the loop getting better? | `/api/learning/trend` — the trend of the loop, week by week |
 | Did the product get better? | `python -m ops_dashboard.evals run` |
 
 ## A session never closes while its CLI is alive

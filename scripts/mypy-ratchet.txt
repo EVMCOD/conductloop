@@ -153,3 +153,4 @@ ops_dashboard/scheduler_daemon.py
 ops_dashboard/learning/timeline.py
 ops_dashboard/night.py
 ops_dashboard/routes_night.py
+ops_dashboard/trend.py
