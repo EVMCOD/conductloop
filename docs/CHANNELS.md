@@ -121,3 +121,56 @@ inbound POSTs to `/api/discord/webhook`. Free-text there still goes to the
 chosen Holding CEO (same rule as Telegram). Slash commands (`/inbox`,
 `/recap`, `/vault`, `/portfolio`) are unchanged. Keep using it for Boardroom
 broadcasts; use the Channels page Discord bot for paired chats and run results.
+
+## WhatsApp — the route is not decided yet (2026-12-13)
+
+There is no WhatsApp channel in the product. The three routes below are the
+real ones, and the difference between them is not the price: it is **whether
+the app has to open a door to the internet**, because every channel of
+ConductLoop so far is local only (Telegram polls from this machine, Discord
+opens a Gateway WebSocket from this machine: no webhook, no open port).
+
+| Route | Inbound | What it costs the product |
+|---|---|---|
+| **Meta Cloud API, direct** | **Webhook only** — Meta has no polling endpoint, so it needs a public HTTPS URL that calls the app | the first public door of the app: a route that cannot be local-only, with the signature of Meta (`X-Hub-Signature-256`) as its only door, a tunnel, and the retries of Meta to survive |
+| **Meta Cloud API through a BSP** (Twilio, MessageBird, Wati, Respond.io) | the BSP holds the public webhook and **its API can be listed** (Twilio: `GET /v1/Messages`, with the inbound messages in the log) | nothing exposed: the app polls the BSP the way it polls Telegram. A markup of roughly $0.003–$0.010 per message on top of Meta's rates, and the onboarding of the BSP |
+| **An unofficial bridge** (whatsapp-web.js, Baileys) | polling, easy | it goes against the terms of service of Meta: the number can be banned, and the account with it |
+
+**The facts, and where they come from** (read on 2026-12-13):
+
+- "The Cloud API delivers inbound messages and status updates to your server
+  via webhooks — there is no polling endpoint."
+  — [Meta's Cloud API documentation](https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks),
+  quoted by [Ubli's guide](https://ubli.io/en/whatsapp-cloud-api) (9 Nov 2026).
+- "Meta will not send webhooks to `http://localhost` or any plain HTTP
+  endpoint. It must be HTTPS with a valid SSL certificate." — [the guide to
+  set up the webhook](https://walinkapi.com/blog/setting-up-a-whatsapp-api-webhook-for-incoming-messages-without-breaking-your-production-server)
+  (21 Aug 2026), which points at Ngrok, Cloudflare Tunnels or Localtunnel as
+  the way to get one.
+- "Twilio's inbound WhatsApp webhooks use the same format as incoming SMS and
+  MMS messages", and the Messages resource can be listed and filtered
+  (`To`, `From`, `DateSent`) — the inbound messages are in the log of the
+  account. — [Twilio's WhatsApp guide](https://static0.twilio.com/docs/whatsapp/api)
+  and the [Messages resource](https://static0.twilio.com/docs/messaging/api/message-resource.md).
+- "No subscription or platform access fee; you pay per delivered template
+  message." A BSP "adds a reported $0.003–$0.010 per-message markup on top of
+  Meta's rates". — [Digital Applied](https://www.digitalapplied.com/blog/build-whatsapp-lead-capture-crm-agent-2026)
+  (15 Jul 2026).
+- A WhatsApp number has to be a number that is not registered in WhatsApp
+  already, and the business needs its verification papers.
+
+**What the rest of the product says about it:**
+
+- The **24-hour customer service window** decides the outbound side: a free
+  answer is only allowed inside the 24 hours after the last message of the
+  person; outside it, a template has to be approved by Meta.
+- The channel would have to be **off by default** and to answer **only the
+  chats that were paired from the app**, like Telegram and Discord: an
+  unpaired chat gets one fixed sentence and never reaches an agent.
+- The token (the one of the BSP, or the one of Meta) goes to the keychain or
+  the encrypted vault, never to the database and never to a log line, like
+  the token of Telegram.
+
+**The decision that is still open:** direct Meta (with a public door) or a BSP
+(without one). The unofficial bridge is out: it breaks the terms of service
+of Meta, and the number can be banned with it.
