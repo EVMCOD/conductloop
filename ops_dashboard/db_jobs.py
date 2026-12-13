@@ -13,7 +13,10 @@ history is what tells a broken job from a job that broke once.
 """
 from __future__ import annotations
 
+import sqlite3
 import time
+
+from . import ticker as ticker_module
 
 
 def _db():
@@ -36,7 +39,8 @@ KEEP_PER_JOB = 30
 def record_system_job_run(job: str, status: str, *, error: str | None = None,
                           duration_ms: int | None = None,
                           summary: str | None = None,
-                          kind: str = "scheduled") -> int:
+                          kind: str = "scheduled",
+                          ticker: str | None = None) -> int:
     """Write down that a job ran. ``status`` is "ok" or "error".
 
     ``summary`` is what the job said it did (its result as text): the rows
@@ -44,15 +48,56 @@ def record_system_job_run(job: str, status: str, *, error: str | None = None,
 
     ``kind`` is why it ran: "scheduled" (its cron said so), "catchup" (it
     missed a slot while the app was closed) or "manual" (the person asked).
+
+    ``ticker`` is **who ran it**: the thread of the app, the daemon that
+    launchd keeps alive (task #175) or a scheduled script of the machine.
+    Two processes can tick the same database, and a person has to be able
+    to tell where the work came from, so every run says it. It defaults to
+    the process that is writing the row.
     """
     now = int(time.time())
+    who = ticker if ticker is not None else ticker_module.current()
     with _db().db() as conn:
-        cur = conn.execute(
-            "INSERT INTO system_job_runs (job, status, error, duration_ms, ran_at, summary, kind) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (job, status, error, duration_ms, now, summary, kind),
-        )
+        try:
+            cur = conn.execute(
+                "INSERT INTO system_job_runs (job, status, error, duration_ms, ran_at, "
+                "summary, kind, ticker) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (job, status, error, duration_ms, now, summary, kind, who),
+            )
+        except sqlite3.OperationalError as e:
+            # A database that has not been migrated yet (the daemon found it
+            # before the app did): the run is written without the name of
+            # the ticker, not lost.
+            if "ticker" not in str(e):
+                raise
+            cur = conn.execute(
+                "INSERT INTO system_job_runs (job, status, error, duration_ms, ran_at, "
+                "summary, kind) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (job, status, error, duration_ms, now, summary, kind),
+            )
+        _prune(conn, job)
         return int(cur.lastrowid or 0)
+
+
+def _prune(conn, job: str, *, keep: int = KEEP_PER_JOB) -> None:
+    """Forget the runs of a job that are too old to be worth keeping.
+
+    The bound is the one the module already declares (``KEEP_PER_JOB``), and
+    it is applied when a run is written down: the tick of the scheduler
+    writes a row every minute (one per ticker), so without this the table
+    would grow by two rows a minute, forever.
+    """
+    try:
+        conn.execute(
+            "DELETE FROM system_job_runs WHERE job = ? AND id NOT IN ("
+            "  SELECT id FROM ("
+            "    SELECT id, ROW_NUMBER() OVER (PARTITION BY job ORDER BY ran_at DESC, id DESC) AS n"
+            "    FROM system_job_runs WHERE job = ?"
+            "  ) WHERE n <= ?)",
+            (job, job, int(keep)),
+        )
+    except sqlite3.Error:
+        pass
 
 
 def last_system_job_runs() -> dict[str, dict]:

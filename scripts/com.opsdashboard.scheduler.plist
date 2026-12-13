@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The daemon of the scheduler: the tick that runs without the app open.
+
+  scripts/install-scheduler-daemon.sh renders this file with the paths of
+  this machine and installs it in ~/Library/LaunchAgents, so launchd keeps
+  it alive as the user (and it comes back after a reboot).
+
+  It is a LaunchAgent and not a LaunchDaemon: it runs as the person who
+  owns the notes, so it reads the same database and the same keychain.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.opsdashboard.scheduler</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>__REPO_ROOT__/bin/ops_scheduler_daemon.sh</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>StandardOutPath</key>
+    <string>__LOG_DIR__/scheduler-daemon.log</string>
+    <key>StandardErrorPath</key>
+    <string>__LOG_DIR__/scheduler-daemon.err.log</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>OPS_TICKER</key>
+        <string>daemon</string>
+    </dict>
+</dict>
+</plist>

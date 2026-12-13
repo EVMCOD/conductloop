@@ -148,4 +148,6 @@ ops_dashboard/server_http.py
 ops_dashboard/server_auth.py
 ops_dashboard/server_boot.py
 ops_dashboard/agent_jobs.py
+ops_dashboard/ticker.py
+ops_dashboard/scheduler_daemon.py
 ops_dashboard/learning/timeline.py

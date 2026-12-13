@@ -5,8 +5,18 @@
 # for several agents (revenue, ga, digest) which silently never started.
 set -e
 OPS_HOME="$HOME/ops-dashboard"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AGENT_DIR="$HOME/Library/LaunchAgents"
 USER_GUI="gui/$(id -u)"
+
+# The daemon of the scheduler (task #175) is a LaunchAgent whose plist is
+# rendered with the paths of this machine, so it has its own installer. It
+# is installed here too: the person who installs the jobs of the machine
+# wants the tick that runs without the app open.
+if [ ! -f "$AGENT_DIR/com.opsdashboard.scheduler.plist" ]; then
+  "$REPO_ROOT/scripts/install-scheduler-daemon.sh" || \
+      echo "the daemon of the scheduler could not be installed (run scripts/install-scheduler-daemon.sh by hand)"
+fi
 
 # Patterns to (re)load — one plist per agent
 PLISTS=(
@@ -16,6 +26,10 @@ PLISTS=(
   com.opsdashboard.digest.plist
   com.opsdashboard.logrotate.plist
   com.opsdashboard.watchdog.plist
+  # The daemon of the scheduler (task #175): the tick that runs without the
+  # app open. Installed by scripts/install-scheduler-daemon.sh, which writes
+  # the plist with the paths of this machine.
+  com.opsdashboard.scheduler.plist
 )
 
 for plist in "${PLISTS[@]}"; do

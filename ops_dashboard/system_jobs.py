@@ -81,6 +81,15 @@ _WORDS: dict[str, dict[str, str]] = {
         "sum_assigned": "assigned",
         "sum_repos": "repositories",
         "sum_structure": "structure",
+        # What a tick of the scheduler did.
+        "sum_triggers": "triggers",
+        "sum_chores": "chores of the app",
+        "sum_agent_jobs": "jobs of the agent",
+        # Who ticked: the app or the daemon (task #175).
+        "ticker_app": "The app",
+        "ticker_daemon": "The daemon",
+        "ticker_late": "the daemon did not tick when it should have",
+        "ticker_closed": "the app is closed",
     },
     "es": {
         "script_ga_poll": "Consulta diaria de Analytics (script)",
@@ -133,6 +142,15 @@ _WORDS: dict[str, dict[str, str]] = {
         "sum_assigned": "asignadas",
         "sum_repos": "repositorios",
         "sum_structure": "estructura",
+        # Lo que hizo un tick del planificador.
+        "sum_triggers": "disparadores",
+        "sum_chores": "chores de la app",
+        "sum_agent_jobs": "trabajos del agente",
+        # Quién hizo el tick: la app o el demonio (task #175).
+        "ticker_app": "La app",
+        "ticker_daemon": "El demonio",
+        "ticker_late": "el demonio no hizo tick cuando debía",
+        "ticker_closed": "la app está cerrada",
     },
 }
 
@@ -275,6 +293,11 @@ def overview(*, now: int | None = None) -> dict:
 
     The jobs are read from the scheduler, so a job that is added there
     shows up here without anybody having to remember to add it twice.
+
+    The answer also says **who ticked** (``tickers``): two processes can
+    tick the same database (the thread of the app and the daemon that
+    launchd keeps alive), and a person has to be able to tell where the
+    work came from.
     """
     from . import scheduler
     from .db_jobs import last_system_job_runs, system_job_failure_count
@@ -326,6 +349,8 @@ def overview(*, now: int | None = None) -> dict:
         "ok": True,
         "generated_at": now,
         "jobs": jobs,
+        # Who is ticking: the app and the daemon (task #175).
+        "tickers": tickers(now=now, lasts=lasts),
         "counts": counts,
         # The jobs that want a look: the ones that failed and the ones that
         # stopped running. A job that never ran is not an alarm on a fresh
@@ -333,6 +358,57 @@ def overview(*, now: int | None = None) -> dict:
         "needs_attention": [j["name"] for j in jobs
                              if j["state"] in ("error", "overdue")],
     }
+
+
+# The job of the runs of each ticker. The tick of the scheduler writes one
+# row per minute under the name of the process that did it (task #175).
+TICKER_JOBS = {"app": "scheduler.app", "daemon": "scheduler.daemon"}
+
+# How long a ticker may be quiet before the panel says so. The tick happens
+# every thirty seconds: three misses are a process that is not there.
+TICKER_GRACE = 90
+
+
+def tickers(*, now: int | None = None, lasts: dict | None = None) -> list[dict]:
+    """Who is ticking, and when they did it last.
+
+    Two processes can tick the same database (task #175): the thread of the
+    app, and the daemon that launchd keeps alive, which ticks whether the
+    window is open or not. The panel says which one did the work, and a
+    daemon that stopped is a daemon that is late.
+
+    The state of the app is not judged like the state of a job: an app that
+    is closed is an app that is working as it should (the daemon is the one
+    that has to be always there). So a quiet app is "off", not "late".
+    """
+    from .db_jobs import last_system_job_runs
+
+    now = int(now if now is not None else time.time())
+    if lasts is None:
+        lasts = last_system_job_runs()
+    words = _words()
+    out: list[dict] = []
+    for who, job in TICKER_JOBS.items():
+        last = lasts.get(job)
+        ran_at = int((last or {}).get("ran_at") or 0)
+        state = "never"
+        if ran_at:
+            state = "ok" if now - ran_at <= TICKER_GRACE else (
+                "overdue" if who == "daemon" else "off")
+        entry = {
+            "name": who,
+            "label": words.get(f"ticker_{who}") or who,
+            "job": job,
+            "state": state,
+            "last": _last_view(last),
+        }
+        if state in ("overdue", "off"):
+            entry["message"] = words.get(f"ticker_{'late' if who == 'daemon' else 'closed'}", "")
+        did = summary_text((last or {}).get("summary"))
+        if did:
+            entry["did"] = did
+        out.append(entry)
+    return out
 
 
 def _last_view(last: dict | None) -> dict | None:
@@ -346,6 +422,9 @@ def _last_view(last: dict | None) -> dict | None:
         # Why it ran: its schedule, the slot it missed while the app was
         # closed, or the person asking for it.
         "kind": last.get("kind") or "scheduled",
+        # Who ran it: the thread of the app, the daemon that launchd keeps
+        # alive, or a scheduled script of the machine (task #175).
+        "ticker": last.get("ticker") or "app",
     }
 
 

@@ -9,6 +9,7 @@
   'use strict';
 
   var jobs = [];
+  var tickers = [];
   var listFailed = false;
 
   function t(key, vars) {
@@ -77,6 +78,22 @@
     return word === key ? '' : word;
   }
 
+  // Who did the run: the thread of the app, the daemon that launchd keeps
+  // alive, or a scheduled script of the machine. The keys are written out:
+  // a key built by concatenation would be a key nobody checks.
+  var TICKER_KEYS = {
+    app: 'jobs.ticker_by_app',
+    daemon: 'jobs.ticker_by_daemon',
+    script: 'jobs.ticker_by_script'
+  };
+
+  function tickerLabel(ticker) {
+    var key = TICKER_KEYS[ticker];
+    if (!key) return '';
+    var word = t(key);
+    return word === key ? '' : word;
+  }
+
   // "3 minutes ago" in the language the person chose, without a word of our
   // own: the browser knows how to say it.
   function ago(ts) {
@@ -100,7 +117,34 @@
     return (ms / 1000).toFixed(1) + ' s';
   }
 
+  // Who is ticking: the app and the daemon (task #175). The daemon ticks
+  // whether the window is open or not, so the panel can say which process
+  // did the work.
+  function renderTickers() {
+    var el = document.getElementById('tickers');
+    if (!el) return;
+    if (!tickers.length) {
+      el.innerHTML = '<span class="hint">' + esc(t('jobs.no_tickers')) + '</span>';
+      return;
+    }
+    el.innerHTML = tickers.map(function (tk) {
+      var last = tk.last || {};
+      var meta = last.ran_at
+        ? esc(t('jobs.last_tick')) + ' ' + esc(ago(last.ran_at))
+        : esc(t('jobs.never'));
+      var did = tk.did ? '<div class="job-did">' + esc(tk.did) + '</div>' : '';
+      var msg = tk.message ? '<div class="job-error">' + esc(tk.message) + '</div>' : '';
+      return '<div class="job"><div>' +
+        '<div class="job-name">' + esc(tk.label || tk.name) + '</div>' +
+        '<div class="job-meta">' + meta + '</div>' + did + msg +
+        '</div><div class="job-side">' +
+        '<span class="badge ' + esc(tk.state) + '">' + esc(stateLabel(tk.state)) + '</span>' +
+        '</div></div>';
+    }).join('');
+  }
+
   function render() {
+    renderTickers();
     var counts = { ok: 0, error: 0, never: 0, overdue: 0 };
     jobs.forEach(function (j) { counts[j.state] = (counts[j.state] || 0) + 1; });
     document.getElementById('c-ok').textContent = counts.ok;
@@ -129,6 +173,9 @@
       if (j.failures_7d) meta += ' &middot; ' + esc(t('jobs.failed_n_times', { n: j.failures_7d }));
       var why = (last && last.kind) ? kindLabel(last.kind) : '';
       if (why) meta += ' &middot; ' + esc(why);
+      // Who ran it: the app, the daemon or a script of the machine.
+      var who = (last && last.ticker) ? tickerLabel(last.ticker) : '';
+      if (who) meta += ' &middot; ' + esc(who);
       var err = (last && last.error) ? '<div class="job-error">' + esc(last.error) + '</div>' : '';
       // What the run said it did: "rows saved: 12". The words are the
       // server's, in the language of the person.
@@ -164,6 +211,7 @@
       var r = await fetch('/api/system-jobs');
       var d = await r.json();
       jobs = (d && d.jobs) ? d.jobs : [];
+      tickers = (d && d.tickers) ? d.tickers : [];
       listFailed = false;
       render();
     } catch (e) {

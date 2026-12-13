@@ -40,6 +40,7 @@ recovery of the slots missed while the app was not looking.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import threading
@@ -47,6 +48,7 @@ import time
 from datetime import datetime
 
 from . import brain, db, provider_errors, scheduler_cron, scheduler_execution
+from . import ticker as ticker_module
 
 log = logging.getLogger("scheduler")
 
@@ -82,6 +84,18 @@ _summary_of = scheduler_execution.summary_of
 _record_run = scheduler_execution.record_run
 _run_and_record = scheduler_execution.run_and_record
 
+
+def _run_as(name: str, fn, *, kind: str = "scheduled", ticker: str | None = None) -> dict:
+    """Run a built-in job, saying who is running it when there is someone.
+
+    The name of the ticker is only passed when there is one: the runner is
+    also replaced in the tests, and a stand-in that does not know about the
+    ticker must not break the job it stands in for.
+    """
+    if ticker:
+        return _run_and_record(name, fn, kind=kind, ticker=ticker)
+    return _run_and_record(name, fn, kind=kind)
+
 # "Did this cron already fire this minute?" The scheduler ticks every 30s, so
 # a matching minute is seen twice. The mark that counts is the row in
 # ``scheduler_fires`` (see ``_claim_minute``): it survives a restart inside
@@ -89,6 +103,7 @@ _run_and_record = scheduler_execution.run_and_record
 # are only the fallback for when that row cannot be written.
 _fired_this_minute: dict[int, str] = {}  # trigger_id -> minute string
 _sys_fired: dict[str, str] = {}          # system-job name -> minute string
+_tick_fired: dict[str, str] = {}         # ticker name -> minute string
 
 _FIRES_DDL = (
     "CREATE TABLE IF NOT EXISTS scheduler_fires ("
@@ -225,7 +240,8 @@ def _system_jobs() -> list[tuple[str, str, object]]:
 RECOVERED_FIRST = ("analytics_poll", "library_index")
 
 
-def catch_up_system_jobs(now: datetime | None = None, *, limit: int = 1) -> list[dict]:
+def catch_up_system_jobs(now: datetime | None = None, *, limit: int = 1,
+                         ticker: str | None = None) -> list[dict]:
     """Run the jobs that missed their slot while the app was not looking.
 
     A cron only fires in its own minute: if the Mac was asleep at 08:00,
@@ -247,6 +263,8 @@ def catch_up_system_jobs(now: datetime | None = None, *, limit: int = 1) -> list
 
     A job that has never run is not caught up: a fresh installation has
     nothing to catch up on, and the person has not asked for any of it yet.
+
+    ``ticker`` says who is catching up: the app or the daemon (task #175).
     """
     now = now or datetime.now()
     try:
@@ -277,7 +295,7 @@ def catch_up_system_jobs(now: datetime | None = None, *, limit: int = 1) -> list
                              slot_key):
             continue
         log.info("catching up the system job %s: it missed its slot", name)
-        out.append(_run_and_record(name, fn, kind="catchup"))
+        out.append(_run_as(name, fn, kind="catchup", ticker=ticker))
     return out
 
 
@@ -311,9 +329,13 @@ def run_system_job(name: str) -> dict:
     return {"system_job": name, "ok": False, "error": "unknown job"}
 
 
-def run_system_jobs(now: datetime | None = None, *, force: bool = False) -> list[dict]:
+def run_system_jobs(now: datetime | None = None, *, force: bool = False,
+                    ticker: str | None = None) -> list[dict]:
     """Run any system job whose cron matches `now` (or all, if force). Deduped
-    per minute like agent triggers."""
+    per minute like agent triggers.
+
+    ``ticker`` says who is running them: the app or the daemon (task #175).
+    """
     now = now or datetime.now()
     minute_key = now.strftime("%Y-%m-%d %H:%M")
     out = []
@@ -325,7 +347,7 @@ def run_system_jobs(now: datetime | None = None, *, force: bool = False) -> list
                 continue
             if not _should_fire(f"system:{name}", _sys_fired, name, minute_key):
                 continue
-        out.append(_run_and_record(name, fn))
+        out.append(_run_as(name, fn, ticker=ticker))
     return out
 
 
@@ -478,9 +500,19 @@ def _wake_agent(agent_id: int, prompt: str, trigger_id: int | None = None) -> di
         return {"ok": False, "error": str(e), "log_id": log_id}
 
 
-def tick(now: datetime | None = None) -> list[dict]:
-    """Run one scheduler pass. Returns the list of fired triggers."""
+def tick(now: datetime | None = None, *, ticker: str | None = None) -> list[dict]:
+    """Run one scheduler pass. Returns the list of fired triggers.
+
+    This is the whole truth of the schedule, and there is only one of it:
+    the thread of the app calls it, and the daemon that launchd keeps alive
+    (task #175) calls it too. The tick writes down who did it, so a person
+    can tell where the work came from.
+
+    ``ticker`` says who is ticking: the app (the default: the process that
+    runs the tick says it in its environment) or the daemon.
+    """
     now = now or datetime.now()
+    who = ticker or ticker_module.current()
     minute_key = now.strftime("%Y-%m-%d %H:%M")
     results = []
     triggers = db.list_all_enabled_triggers()
@@ -503,19 +535,19 @@ def tick(now: datetime | None = None) -> list[dict]:
             db.record_trigger_fire(t["id"], status="error", error=r.get("error"))
         results.append({"trigger_id": t["id"], "agent_id": t["agent_id"], **r})
     # Built-in system jobs (briefing, vault export) on their own crons.
-    results.extend(run_system_jobs(now))
+    results.extend(run_system_jobs(now, ticker=who))
     # The jobs that missed their slot while the app was not looking (the Mac
     # asleep, the app closed): one per tick, so they do not all pile up at
     # once when it wakes up.
-    results.extend(catch_up_system_jobs(now))
+    results.extend(catch_up_system_jobs(now, ticker=who))
     # The jobs of the agent (task #171): the work of an agent on a schedule,
     # without the person in front of the screen. They start a session the
     # same way the director does, and the rules of the loop apply to them.
     try:
         from . import agent_jobs
 
-        results.extend(agent_jobs.tick(now))
-        results.extend(agent_jobs.catch_up(now))
+        results.extend(agent_jobs.tick(now, ticker=who))
+        results.extend(agent_jobs.catch_up(now, ticker=who))
     except Exception:
         log.exception("the jobs of the agent failed")
     # Media jobs: a video render that nobody polls is paid for and lost, so
@@ -528,7 +560,54 @@ def tick(now: datetime | None = None) -> list[dict]:
             results.append({"media": reaped})
     except Exception:
         log.debug("media reaper failed", exc_info=True)
+    _record_tick(now, results, ticker=who)
     return results
+
+
+def _tick_summary(results: list[dict]) -> dict:
+    """What the tick did, in numbers the panel can show.
+
+    Three things can happen in a tick: a trigger of an agent fires, a
+    chore of the app runs, a job of the agent starts its session. The
+    counts are what the person reads: "1 job of the agent, 2 chores".
+    """
+    counts = {"triggers": 0, "chores": 0, "agent_jobs": 0}
+    for item in results or []:
+        if not isinstance(item, dict):
+            continue
+        if "trigger_id" in item:
+            counts["triggers"] += 1
+        elif "system_job" in item:
+            counts["chores"] += 1
+        elif "agent_job" in item:
+            counts["agent_jobs"] += 1
+    return {name: number for name, number in counts.items() if number}
+
+
+def _record_tick(now: datetime, results: list[dict], *, ticker: str | None = None) -> None:
+    """Write down that this process ticked, and what the tick did.
+
+    Two processes can tick the same database: the thread of the app and the
+    daemon that launchd keeps alive. A person has to be able to tell where
+    the work came from, so the tick leaves a row: ``scheduler.app`` or
+    ``scheduler.daemon``, with what it did.
+
+    **Once a minute**, not once every thirty seconds: the tick happens
+    twice in a minute, and a row per tick would bury the history of the
+    jobs. The claim of the minute is the same one the jobs use, so two
+    processes that tick at the same time do not both write the row.
+    """
+    who = ticker or ticker_module.current()
+    minute_key = now.strftime("%Y-%m-%d %H:%M")
+    if not _should_fire(f"scheduler:{who}", _tick_fired, who, minute_key):
+        return
+    summary = _tick_summary(results)
+    kind = ticker_module.kind(who)
+    try:
+        _record_run(f"scheduler.{who}", "ok", kind=kind, ticker=who,
+                    summary=json.dumps(summary, ensure_ascii=False) if summary else None)
+    except Exception:
+        log.warning("the tick of %s could not be written down", who, exc_info=True)
 
 
 def run_loop(stop_event: threading.Event, interval: float = 30.0) -> None:

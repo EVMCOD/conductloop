@@ -156,6 +156,18 @@ def _event(api, sid, kind):  # noqa: F811
     return next((e for e in _events(api, sid) if e["kind"] == kind), None)
 
 
+def _idle(api, sid):  # noqa: F811
+    """The session is not working any more: its thread is gone.
+
+    A session that is finishing its run is still working (it runs the CLI or
+    it measures its gate), and it is not given a second runner on the same
+    worktree (task #170). The tests that resume a session wait for this.
+    """
+    from ops_dashboard import routes_sessions
+
+    return not routes_sessions.supervisor().running()
+
+
 def test_a_code_session_runs_its_task_with_claude_code(api, claude):  # noqa: F811
     call = api["call"]
     sid, tid = _session(api)
@@ -408,6 +420,9 @@ def test_the_task_left_in_flight_is_resumed_with_the_context_it_had(api, claude,
     api["call"]("POST", f"/api/sessions/{sid}/start")
     _until(lambda: _event(api, sid, "agent.idle"))
     assert _task(api, tid)["status"] == "running"
+    # The run that left the task in flight has to finish before the session
+    # is resumed: while it is working, it is not given a second runner.
+    _until(lambda: _idle(api, sid))
     st, r = api["call"]("POST", f"/api/sessions/{sid}/resume", {})
     assert st == 200, r
     _until(lambda: _task(api, tid)["status"] == "needs_review")
@@ -427,6 +442,8 @@ def test_a_cli_that_cannot_be_resumed_starts_the_task_again_with_its_prompt(api,
     sid, tid = _session(api)
     api["call"]("POST", f"/api/sessions/{sid}/start")
     _until(lambda: _event(api, sid, "agent.idle"))
+    # The same: the run has to finish before the session is resumed.
+    _until(lambda: _idle(api, sid))
     st, r = api["call"]("POST", f"/api/sessions/{sid}/resume", {})
     assert st == 200, r
     _until(lambda: _task(api, tid)["status"] == "needs_review")
