@@ -46,101 +46,77 @@ A task that moves no number is not an improvement: it is a cost.
 
 ## The current objective
 
-**A session keeps working until its gate is green.**
+**A rule that never helps stops being injected.**
 
-The objective before this one is closed: the measurement of the rules can say
-no now (the verdict of the session and the rescue are two different facts, and
-the report says 58.3 % where it used to say 100 %). What the loop learned from
-it is the objective of this batch.
+The loop already measures the rules that go into the first prompt of every
+task: for each rule, the report says in how many tasks it was and how many of
+them came through. That measurement has **no consequence**. A rule that was
+measured and did not help keeps being injected into every task of every
+session, and the report is a page the owner has to read by hand: nothing in
+the product acts on it.
 
-A session stops when its CLI exits, and the only thing it measures is whether
-the worktree is dirty. A session that wrote three files that do not solve the
-task, one that left a conflict with the base and one that broke a required
-eval stop exactly like one that did the right thing — and a session that is
-not done has no way to say "I am not done". Three of the eleven tasks of the
-batch before this one failed in their session and the director had to finish
-them by hand.
+And the measurement cannot even say anything: the report needs 20 tasks per
+rule before it reads a rate as a signal, and the biggest sample of any rule
+today is 15. Every rule says "not enough tasks", so no rule can ever be
+judged, and the threshold is further away than the loop's own volume of work.
 
-**The number of this batch:** 0 runs that spend budget without advancing the
-branch go on (today: nothing measures what a run moved, and 25 of the 60
-verdicts of the batch were rescued by hand).
+**The number of this batch:** 0 rules that were measured and did not help are
+still injected into every task (today: 5 active rules; the report says 66.7 %
+— 50 of the 75 verdicts came through on their own and 25 had to be carried by
+hand — and no rule can ever be judged: the biggest sample is 15 and the
+threshold is 20, so `enough` is false for every rule and nothing is retired).
 
 The three tasks of the batch, in this order, because the order is the point:
 
 | Task | The number it moves |
 |---|---|
-| A session measures what its run moved before it stops (the gate: did the branch advance, does it integrate, do the evals hold) | 0 runs that spend budget without advancing the branch go on (today: the loop does not know what a run moved) |
-| A session that leaves the gate red goes on, and its limits are per cycle | 0 sessions end in a verdict of failure while their gate was red and their work was kept (today: 1 of the 3 sessions the director had to finish by hand) |
-| A session that lives for hours holds its slot, beats and reports like a session that lives for minutes | 0 persistent sessions are marked stalled while they are in a cycle (today: the product cannot tell a session that is measuring its gate from a dead one) |
+| A rule that was measured and did not help is retired, and the panel says which one and why | 0 measured rules are still injected into every task (today: 5 active rules, none of them ever retired) |
+| The sample of a rule can reach the threshold with the volume of tasks the loop really runs | 0 rules whose verdict can be read (today: the biggest sample is 15 and the threshold is 20, so every rule says "not enough") |
+| One rule, one identity: the rule that came from an observation is measured once, not twice | 0 rules measured under two identities (today: the two rules of the repository are measured as observations 2 and 5 and as lessons 1 and 2, so neither lesson has a verdict of its own) |
 
-The gate comes first because persistence amplifies whatever is already there:
-an agent that explores without writing does not become a better agent because
-it is given twenty-four hours. What makes a long session safe is that every
-cycle has to answer whether it moved the task.
+The retirement comes first because a measurement that cannot be read cannot
+retire anything: a rule retired on a sample of three tasks is not a rule that
+did not help, it is noise with a delete button.
 
-The limits of a session become the limits of a cycle: 45 minutes, two
-resumes and 120 iterations per cycle, and the budget — which is already the
-limit the product enforces — for the task.
+The identity comes last because it is an accounting defect and not a behaviour:
+until a rule has one name in the report, the retirement could retire the
+wrong thing — the observation that produced it, or the lesson that became it.
 
 ## The batch before this one
 
-**Coding.** While this is the objective, every task of the queue is about the
-coding path of the product: the sessions that write code, their worktrees,
-their commits, their diffs and the way they reach a PR.
-
-**The number of that batch:** *the number a coding task declares travels to its
-deliverable.*
-
-A task that declares the number of the product it moves keeps that number in
-the database and in the card of the chat, and it stops there: the deliverable
-of a session is a branch, and the pull request the owner opens in GitHub says
-nothing about what the task was for. The number is the thing that tells
-whether the work was worth it, and the deliverable is where that question is
-asked.
-
-The tasks of that batch, each with the number it moved:
-
-| Task | The number it moves |
-|---|---|
-| The number of a task travels to the deliverable (the URL of the comparison, the branch, the local apply) | 100% of the branches of a task that declares a number carry it (today: they do — the session writes the trace of the task with its work) |
-| An evals suite of the path the owner walks (chat, task, session, branch, pull request) | the path of the owner is measured by the gate (today: it is — the suite `owner-path`, 5 cases, one per link) |
-
+It was *the work of an agent is a job of the scheduler*, and it is closed.
 What it moved, measured:
 
-- the number a task declares reaches its deliverable: the comparison URL the
-  product hands to the owner carries the title and the body of the pull
-  request, the branch carries `.conductloop/task-<id>.md`, and `apply-local`
-  leaves that file in the repository of the owner. The seven coding tasks of
-  the loop that declare a number get back exactly the number they declare
-  (today: 7 of 7 — before this batch, 1 of 7).
-- the path of the owner is measured by the gate: the suite `owner-path` has
-  one case per link (the chat, the task, the session, the branch, the pull
-  request), and the whole run goes from 55/55 to 60/60.
-- three defects of the loop itself, found by the loop: a session no longer
-  closes while its CLI is alive (and its verdict never contradicts its own
-  timeline), the agent of a session can create a file again (`--tools`
-  decides the set of tools and `--allowedTools` the permissions, and the
-  product was passing only the second one), and the report of the rules can
-  say "this one did not help" (the verdict of the session and the rescue of
-  the owner are two different facts).
+- **the job of the agent.** A job says what it runs (a task of the queue, or a
+  task it carries itself) and when (a cron), and it opens a session the way the
+  director does, with the rules of the loop: the number of the product that
+  the task moves, the gate that decides whether the session goes on, and the
+  budget that caps it. Three things make it different from a chore of the app:
+  it costs money (no price, no budget, no start, and it does not start when
+  the budget of the app is spent), it is recovered (a job that missed its slot
+  runs when the app wakes, and it does not run for a slot that came before it
+  existed), and the person can turn it off with a switch that is visible in
+  the panel of the jobs.
+- **the loop never nests.** A job starts a session, and that session never
+  starts a job: while a job of the agent is running, no other one starts.
+- **the panel of the jobs of the agent** sits next to the chores of the app
+  (`/jobs`), with the state of every job, what it moved and what it cost.
+- **a defect of the product, found by reading the work of the agent:**
+  `scheduler.cron_matches` did not exist — the module re-exported the match of
+  a cron as `_cron_matches` and the jobs of the agent asked for it by its
+  public name, so every tick of a job raised an `AttributeError` and no job
+  ever ran. The name is public now, and the suite of the jobs (27 cases, which
+  the agent did not write) pins the tick that runs a job.
 
-The batch before this one was *the Windows build of the product passes its
-own CI*: the job had been red for three weeks with 44 failures nobody read,
-because the two required checks were green and the loop kept merging. It
-found that the agent could not write a single file on Windows (the atomic
-write used `O_DIRECTORY` and `dir_fd`, which only POSIX has), that a session
-could not stop its own CLI (`os.killpg`, also POSIX only), and that the
-paths of the product came out with the separator of Windows. The job reports
-0 failures.
-
-Before that one: *the routes the owner uses do not answer 500* — nineteen
-routes answered 500 to a body that was not a JSON object, and the family was
-closed once, in the request layer, with a sweep test that enumerates the
-routes from the registry. And before that: *the tasks that end in a verdict
-instead of blocking on the environment*, which landed the suite of evals that
-measures the coding path (the gate now measures coding: 60/60), the preflight
-that checks the environment before the first turn, the rule that a task says
-which number it moves, and the detection of a CLI that says nothing.
+The batch before that one was *a session keeps working until its gate is
+green*: the gate (every run measures what it moved — did the branch advance,
+does it integrate, do the evals hold), the cycle (a red gate no longer ends
+the session), and the session that lives for hours (it holds its slot, beats
+and reports like a session of minutes). And before that one: *the number a
+coding task declares travels to its deliverable*, and the measurement of the
+rules that can say no (a verdict of the session and the rescue of the owner
+are two different facts: the report said 58.3 % when it was repaired, and it
+says 66.7 % today — 50 of the 75 verdicts came through on their own).
 
 ## The rules that go into every task
 
@@ -304,22 +280,24 @@ never confused: the task goes back to the queue.
 ## The state of the loop
 
 Measured on the live database on 11 Dec 2026, after the first batch of the
-objective (coding), and on 12 Dec 2026, after the second one:
+objective (coding), on 12 Dec 2026, after the second one, and on 13 Dec 2026,
+after the third one (the persistence of the loop) and the fourth (the work of
+an agent as a job of the scheduler):
 
 | Number | Value |
 |---|---|
-| tasks run | 159 (159 commits on `main`) |
-| tasks with a verdict | 128 `done` |
+| tasks run | 173 (239 commits on `main`) |
+| tasks with a verdict | 140 `done` |
 | tasks still waiting for a review | 0 |
 | tasks blocked | 23 (the failures are learned from) |
 | tasks cancelled | 2 (no objective; the in-app browser does not exist in this build) |
 | tasks free in the queue | 5 |
-| failures learned from | 6 observations of 28 failures (12 usage-limit, 5 malformed answer, 5 timeout, 4 interrupted, 1 browser unavailable) |
+| failures learned from | 7 observations of 32 failures (12 usage-limit, 6 other, 5 malformed answer, 5 timeout, 2 session crashed, 1 browser unavailable, 1 empty diff) |
 | active rules | 5 (3 global, 2 of this repository) |
-| outcomes measured | 15 — the 5 rules of the 3 tasks that started with them, all of them `helpful` |
+| outcomes measured | 75 — the 5 rules of the 15 tasks that started with them: 50 `helpful` and 25 rescued by hand (a rate of 66.7 %, and the report says the sample of 15 of each rule is too small to read anything into) |
 | outcomes measured after the batch of 12 Dec | 55 — the 5 rules of the 11 tasks that started with them: 30 `helpful`, 25 rescued by hand (a rate of 54.5 %, and the report says the sample of 11 is too small to read anything into) |
 | evals | 60/60, 100.00, equal to the baseline (the `coding` suite is 7 of the 60 and the `owner-path` suite is 5 of them) |
-| sessions holding a slot | 0 of 159 |
+| sessions holding a slot | 1 of 173 |
 | files locked by a dead session | 0 |
 | checks that could merge | green since 11 Dec (the CI of `main` had been red from 8 to 11 Dec: the mypy ratchet, and eight tests that had been broken on `main`) |
 

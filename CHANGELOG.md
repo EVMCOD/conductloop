@@ -2,6 +2,48 @@
 
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
+
+## 1.2.42 — 2026-12-13 — A session knows what its run moved, and the work of an agent is a job of the scheduler
+
+### The gate: every run says what it moved
+
+- **At the end of every run, the session measures three things** and writes them in its timeline (the event `run.measured`): did the branch advance, does it integrate with the base (the dry-merge, with the files that clash), and do the offline evals of the repository hold (a required case that fails, or a drop of more than 5 points).
+- **The verdict is built on them.** A run that advanced the branch and left the gate green ends as before. A run that advanced it and left the gate red ends saying **what is red, with the evidence**. A run that did not advance it ends the task: the session never starts another run of it.
+- **The evals cost no provider call** and only run when the repository has them; a measurement that cannot be taken says so instead of guessing.
+
+### The cycle: a session that goes on
+
+- **When the gate is red, the session does not stop: it goes on.** The next cycle resumes the CLI with its transcript, and its first prompt carries what the gate said: which of the three things is red, the evidence, and the instruction to fix it before doing anything else.
+- **The three limits are per cycle** now: the 45 minutes of a run, the two resumes of a run and the 120 iterations of a session are the limits of one cycle. The cap of the session is the number of cycles (`code_agent_max_cycles`, one by default — today's behaviour — and ten at most).
+- **The session ends** when the gate is green, when a cycle did not advance the branch, when two cycles in a row left the gate red, when the budget is spent (paused, with the work kept) or when the person cancels it.
+
+### A session that lives for hours
+
+- **A session in a cycle is working, not dead.** It holds its slot, it beats and it reports like a session that lives for minutes: it is never marked `stalled` while it is in a cycle (the CLI alive, or the gate being measured), and it never gets a second CLI.
+- **The cost is in the timeline and in the task.** Every cycle says what it cost, and the summary of the task carries the cost of the whole task under the report of the agent.
+
+### The app has a door to the pairing QR
+
+- **The page that shows the pairing QR had no door anywhere in the app**: it was reachable only by typing `http://127.0.0.1:7777/pair`. Now there are three: `Go → Pair a Phone…` in the native menu, a link in the settings page, and the command palette (⌘K).
+- **The QR, the hosts it can reach (the LAN address and the Tailscale one) and the switch that lets devices on the network reach this computer** are the ones that were already there; nothing that is local-only became reachable.
+
+### The jobs of the agent
+
+- **A job says what it runs and when, and it starts a session by itself.** The scheduler of the app ran seven chores and no work of an agent: every session of the loop waited for the director to launch it, so the loop only worked when the person was in front of it. Now a job carries a task (its own, or the next one of the queue) and a cron, and it opens its session the same way the director does — with the rules of the loop: the number of the product that the task moves, the gate that decides whether the session goes on, and the budget that caps it.
+- **It costs money, so it says so.** A job needs the price of its model and a budget of its own, and it does not start when the budget of the app is spent. A job with no price or no budget does not start at all, and the panel says why.
+- **It is recovered.** A job that missed its slot (the Mac was asleep) runs when the app wakes. A job of the agent that never ran is worse than one that ran late, because the person was told it would happen. A job does not run for a slot that came before it existed.
+- **The person can turn it off**, and the switch is visible in the panel of the jobs, next to the chores of the app.
+- **The loop never nests:** a job starts a session, and that session never starts a job.
+
+### The panel
+
+- **The jobs of the agent sit next to the chores of the app** (`/jobs`), with the state of every job (off, never, overdue, error, ok), what it moved and what it cost. The timeline of the session says which job opened it and what the run moved.
+- A job that the person turned off is not a job that is failing: it does not count as an alarm.
+
+### A defect found on the way
+
+- **`scheduler.cron_matches` did not exist.** The module re-exported the match of a cron as `_cron_matches`, and the jobs of the agent asked for it by its public name: every tick of a job raised an `AttributeError` and no job ever ran. The name is public now, and the suite of the jobs of the agent (27 cases) pins it.
+
 ## 1.2.41 — 2026-12-12 — The number of a task reaches its deliverable, and it is the right number
 
 ### The pull request says what the task moved
