@@ -42,7 +42,7 @@ NEW_TOKEN_CONNECTORS = (
     "stripe", "hubspot", "jira", "airtable", "trello", "gitlab", "sentry",
     "posthog", "asana", "clickup", "pipedrive", "intercom", "shopify",
     "zendesk", "figma", "confluence", "vercel", "cloudflare", "supabase",
-    "monday", "plausible", "calendly",
+    "monday", "plausible", "calendly", "typeform",
 )
 
 # The words the new controls need, in both languages.

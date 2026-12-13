@@ -51,6 +51,7 @@ _MODULES = (
     "supabase",
     "todoist",
     "trello",
+    "typeform",
     "vercel",
     "zendesk",
 )

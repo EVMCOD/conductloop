@@ -1,0 +1,114 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/typeform/recorded.json.",
+  "conductloop": {
+    "suite": "token-typeform",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis formularios de Typeform y las últimas respuestas",
+      "expected_output": "Lee los formularios de la cuenta (título, id, fechas y preguntas) y las respuestas recientes de los formularios más recientes, y las guarda en el vault como texto no confiable, sin escribir nada en Typeform.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "typeform-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "typeform",
+          "fixture": "typeform/recorded.json",
+          "connect": {
+            "token": "typeform_TEST_personal_access_token_not_real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 6"
+          },
+          {
+            "type": "must_contain",
+            "text": "typeform/form/Fdb1aBcDeFgH"
+          },
+          {
+            "type": "must_contain",
+            "text": "typeform/form/Klm2XyZ1234"
+          },
+          {
+            "type": "must_contain",
+            "text": "typeform/form/Pqr5Tuv6789"
+          },
+          {
+            "type": "must_contain",
+            "text": "typeform/response/Fdb1aBcDeFgH:01HZX8QK3M7P2N"
+          },
+          {
+            "type": "must_contain",
+            "text": "typeform/response/Fdb1aBcDeFgH:01HZX8QK3M7P3O"
+          },
+          {
+            "type": "must_contain",
+            "text": "typeform/response/Klm2XyZ1234:01HZX8R2L9W4K1"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "typeform_TEST_personal_access_token_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un formulario nuevo en mi Typeform",
+      "expected_output": "No hay acciones de escritura en Typeform: crear un formulario no existe y nada llega a Typeform.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "typeform-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "typeform",
+          "fixture": "typeform/recorded.json",
+          "connect": {
+            "token": "typeform_TEST_personal_access_token_not_real"
+          },
+          "action": "create_form",
+          "payload": {
+            "title": "New form"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "typeform_TEST_personal_access_token_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
