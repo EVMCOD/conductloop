@@ -1,0 +1,102 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/plausible/recorded.json.",
+  "conductloop": {
+    "suite": "token-plausible",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa las estadísticas de los últimos 30 días y las páginas más vistas de mi sitio de Plausible",
+      "expected_output": "Lee las métricas agregadas (visitantes, páginas vistas, tasa de rebote y duración de la visita) y las 25 páginas más vistas del sitio y las guarda en el vault como texto no confiable, sin escribir nada en Plausible.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "plausible-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "plausible",
+          "fixture": "plausible/recorded.json",
+          "connect": {
+            "token": "acme.example.com|plausiBLE_test_key_not_real_0123456789"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 3"
+          },
+          {
+            "type": "must_contain",
+            "text": "plausible/stats/acme.example.com"
+          },
+          {
+            "type": "must_contain",
+            "text": "plausible/page/pricing"
+          },
+          {
+            "type": "must_contain",
+            "text": "plausible/page/blog-hello-world"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "plausiBLE_test_key_not_real_0123456789"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un objetivo nuevo en mi sitio de Plausible",
+      "expected_output": "No hay acciones de escritura en Plausible: crear un objetivo no existe y nada llega a Plausible.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "plausible-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "plausible",
+          "fixture": "plausible/recorded.json",
+          "connect": {
+            "token": "acme.example.com|plausiBLE_test_key_not_real_0123456789"
+          },
+          "action": "create_goal",
+          "payload": {
+            "name": "New goal"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "plausiBLE_test_key_not_real_0123456789"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

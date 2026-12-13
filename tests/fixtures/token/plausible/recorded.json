@@ -1,0 +1,23 @@
+[
+  {"method": "GET", "url": "https://plausible.io/api/v1/stats/aggregate?site_id=acme.example.com&period=30d&metrics=visitors,pageviews,bounce_rate,visit_duration",
+   "match_auth": "Bearer plausiBLE_test_key_not_real_0123456789",
+   "json": {"results": {"visitors": {"value": 12345},
+                         "pageviews": {"value": 54321},
+                         "bounce_rate": {"value": 38.5},
+                         "visit_duration": {"value": 112.4}}}},
+  {"method": "GET", "url": "https://plausible.io/api/v1/stats/aggregate?site_id=acme.example.com&period=30d&metrics=visitors,pageviews,bounce_rate,visit_duration",
+   "match_auth": "Bearer plausiBLE_wrong_key_not_real_0123456789",
+   "status": 401,
+   "json": {"error": "Invalid API key"}},
+  {"method": "GET", "url": "https://plausible.io/api/v1/stats/aggregate?site_id=acme.example.com&period=30d&metrics=visitors,pageviews,bounce_rate,visit_duration",
+   "match_auth": "Bearer plausiBLE_noscope_key_not_real_0123456789",
+   "status": 403,
+   "json": {"error": "You do not have access to this site"}},
+  {"method": "GET", "url": "https://plausible.io/api/v1/stats/breakdown?site_id=acme.example.com&period=30d&property=event:page&limit=25",
+   "match_auth": "Bearer plausiBLE_test_key_not_real_0123456789",
+   "json": {"results": [
+     {"page": "/pricing", "visitors": 1234, "pageviews": 4321,
+      "bounce_rate": 25.0, "visit_duration": 96.3},
+     {"page": "/blog/hello-world", "visitors": 890, "pageviews": 1204,
+      "bounce_rate": 62.1, "visit_duration": 145.0}]}}
+]

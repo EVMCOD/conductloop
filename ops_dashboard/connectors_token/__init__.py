@@ -40,6 +40,7 @@ _MODULES = (
     "monday",
     "notion",
     "pipedrive",
+    "plausible",
     "posthog",
     "readwise",
     "rss",
