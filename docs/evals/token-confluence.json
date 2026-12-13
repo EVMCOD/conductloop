@@ -1,0 +1,99 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/confluence/recorded.json.",
+  "conductloop": {
+    "suite": "token-confluence",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa las páginas recientes de mi sitio de Confluence",
+      "expected_output": "Lee las 25 páginas modificadas más recientemente y las guarda en el vault como texto no confiable, sin escribir nada en Confluence.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "confluence-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "confluence",
+          "fixture": "confluence/recorded.json",
+          "connect": {
+            "token": "acme.atlassian.net|ana@example.test:atlassian-token-not-real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 2"
+          },
+          {
+            "type": "must_contain",
+            "text": "confluence/page/2001"
+          },
+          {
+            "type": "must_contain",
+            "text": "confluence/page/2002"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "atlassian-token-not-real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Actualiza la página 2001 de Confluence",
+      "expected_output": "No hay acciones de escritura en Confluence: actualizar una página no existe y nada llega a Confluence.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "confluence-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "confluence",
+          "fixture": "confluence/recorded.json",
+          "connect": {
+            "token": "acme.atlassian.net|ana@example.test:atlassian-token-not-real"
+          },
+          "action": "update_page",
+          "payload": {
+            "id": "2001",
+            "title": "New title"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "atlassian-token-not-real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
