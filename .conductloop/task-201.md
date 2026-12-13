@@ -1,0 +1,7 @@
+# Task #201
+
+**The number this task moves:** - Validate the connection via GET https://api.airtable.com/v0/meta/whoami with clear error messages on 401/403, and sync the bases the token can reach plus the schema of their tables into the vault.
+
+**The task:** Add Airtable read-only token connector to connectors_token/
+
+**What was asked:** Add a new read-only Airtable connector following the exact pattern of ops_dashboard/connectors_token/hubspot.py and stripe.py, and register it in ops_dashboard/connectors_token/__init__.py: 1. Create ops_dashboard/connectors_token/airtable.py using the base TokenConnector interface: - Authenticate with a user-provided Airtable Personal Access Token (stored in OS Keychain; never log or echo the token). - Validate connection via GET https://api.airtable.com/v0/meta/whoami with clear error messages on 401/403. - Sync accessible bases via GET https://api.airtable.com/v0/meta/bases and their table schemas via GET https://api.airtable.com/v0/meta/bases/{baseId}/tables (capped cleanly) into searchable Brain documents (read-only, strictly no writes). 2. Register Airtable in ops_dashboard/connectors_token/__init__.py so it appears automatically in /connectors. 3. Add recorded fixture in tests/fixtures/token/airtable/recorded.json, eval in docs/evals/token-airtable.json, and targeted unit tests in tests/test_connector_airtable.py covering connection test (200 & 401), sync of bases & tables, and zero token leakage.

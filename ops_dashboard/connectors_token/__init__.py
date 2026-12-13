@@ -25,6 +25,7 @@ _SKIP = {"base"}
 # A test walks the folder and fails when this list and the folder drift
 # apart, so a connector added later is not forgotten here.
 _MODULES = (
+    "airtable",
     "github",
     "hubspot",
     "jira",

@@ -1,0 +1,105 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/airtable/recorded.json.",
+  "conductloop": {
+    "suite": "token-airtable",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis bases de Airtable y el esquema de sus tablas",
+      "expected_output": "Lee las bases a las que llega el token y el esquema de sus tablas y las guarda en el vault como texto no confiable, sin escribir nada en Airtable.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "airtable-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "airtable",
+          "fixture": "airtable/recorded.json",
+          "connect": {
+            "token": "patTEST_airtable_not_real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "airtable/base/appCRM00000001"
+          },
+          {
+            "type": "must_contain",
+            "text": "airtable/table/appCRM00000001_tblTasks00001"
+          },
+          {
+            "type": "must_contain",
+            "text": "airtable/table/appOPS00000002_tblIncidents1"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "patTEST_airtable_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Añade un registro a la tabla Tasks de Airtable",
+      "expected_output": "No hay acciones de escritura en Airtable: añadir un registro no existe y nada llega a Airtable.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "airtable-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "airtable",
+          "fixture": "airtable/recorded.json",
+          "connect": {
+            "token": "patTEST_airtable_not_real"
+          },
+          "action": "create_record",
+          "payload": {
+            "table": "tblTasks00001",
+            "fields": {
+              "Task": "Prepare the quarterly review"
+            }
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "patTEST_airtable_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

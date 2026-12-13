@@ -148,7 +148,8 @@ def test_guard_allows_same_origin_browser_request(server):
 def test_end_to_end_connect_write_confirm(server):
     base, provider = server
     st, _h, body = _req(base + "/api/connectors")
-    c = json.loads(body)["connectors"][0]
+    # The catalogue grows: look the fake connector up by id, not by position.
+    c = next(x for x in json.loads(body)["connectors"] if x["id"] == "fakechat")
     assert c["id"] == "fakechat" and c["status"] == "disconnected" and c["client_id_set"] is False
 
     r = _json(_req(base + "/api/connectors/fakechat/connect", "POST", {"permission": "write"}))

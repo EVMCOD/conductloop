@@ -1,0 +1,32 @@
+[
+  {"method": "GET", "url": "https://api.airtable.com/v0/meta/whoami", "match_auth": "Bearer patTEST_airtable_not_real",
+   "json": {"id": "usrAna0000001", "email": "ana@example.test",
+            "scopes": ["data.records:read", "schema.bases:read", "schema.bases:write"]}},
+  {"method": "GET", "url": "https://api.airtable.com/v0/meta/whoami", "match_auth": "Bearer patNOSCOPE_airtable_test",
+   "status": 403,
+   "json": {"error": {"type": "FORBIDDEN", "message": "Insufficient authentication scope"}}},
+  {"method": "GET", "url": "https://api.airtable.com/v0/meta/whoami", "status": 401,
+   "json": {"error": {"type": "AUTHENTICATION_REQUIRED", "message": "Invalid authentication token"}}},
+  {"method": "GET", "url": "https://api.airtable.com/v0/meta/bases", "match_auth": "Bearer patTEST_airtable_not_real",
+   "json": {"bases": [{"id": "appCRM00000001", "name": "CRM", "permissionLevel": "create"},
+                      {"id": "appOPS00000002", "name": "Operations", "permissionLevel": "read"}]}},
+  {"method": "GET", "url": "https://api.airtable.com/v0/meta/bases/appCRM00000001/tables",
+   "match_auth": "Bearer patTEST_airtable_not_real",
+   "json": {"tables": [
+     {"id": "tblTasks00001", "name": "Tasks", "primaryFieldId": "fldName00001",
+      "fields": [{"id": "fldName00001", "name": "Task", "type": "singleLineText"},
+                 {"id": "fldStat00001", "name": "Status", "type": "singleSelect"},
+                 {"id": "fldDue00001", "name": "Due date", "type": "date"}],
+      "views": [{"id": "viwGrid00001", "name": "Grid view", "type": "grid"}]},
+     {"id": "tblDeals00001", "name": "Deals", "primaryFieldId": "fldDeal00001",
+      "fields": [{"id": "fldDeal00001", "name": "Deal", "type": "singleLineText"},
+                 {"id": "fldAmnt00001", "name": "Amount", "type": "currency"}],
+      "views": [{"id": "viwGrid00002", "name": "Grid view", "type": "grid"}]}]}},
+  {"method": "GET", "url": "https://api.airtable.com/v0/meta/bases/appOPS00000002/tables",
+   "match_auth": "Bearer patTEST_airtable_not_real",
+   "json": {"tables": [
+     {"id": "tblIncidents1", "name": "Incidents", "primaryFieldId": "fldTitle00001",
+      "fields": [{"id": "fldTitle00001", "name": "Title", "type": "singleLineText"},
+                 {"id": "fldSev000001", "name": "Severity", "type": "singleSelect"}],
+      "views": []}]}}
+]
