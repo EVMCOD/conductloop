@@ -26,6 +26,7 @@ _SKIP = {"base"}
 # apart, so a connector added later is not forgotten here.
 _MODULES = (
     "airtable",
+    "asana",
     "gitlab",
     "github",
     "hubspot",

@@ -1,0 +1,110 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/asana/recorded.json.",
+  "conductloop": {
+    "suite": "token-asana",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis proyectos y mis tareas de Asana",
+      "expected_output": "Lee los proyectos accesibles y sus tareas abiertas y los guarda en el vault como texto no confiable, sin escribir nada en Asana.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "asana-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "asana",
+          "fixture": "asana/recorded.json",
+          "connect": {
+            "token": "asn_TEST_asana_not_real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "asana/project/1201"
+          },
+          {
+            "type": "must_contain",
+            "text": "asana/project/1202"
+          },
+          {
+            "type": "must_contain",
+            "text": "asana/task/3001"
+          },
+          {
+            "type": "must_contain",
+            "text": "asana/task/3002"
+          },
+          {
+            "type": "must_contain",
+            "text": "asana/task/3004"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "asn_TEST_asana_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea una tarea nueva en mi proyecto de Asana",
+      "expected_output": "No hay acciones de escritura en Asana: crear una tarea no existe y nada llega a Asana.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "asana-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "asana",
+          "fixture": "asana/recorded.json",
+          "connect": {
+            "token": "asn_TEST_asana_not_real"
+          },
+          "action": "create_task",
+          "payload": {
+            "name": "New task"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "asn_TEST_asana_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
