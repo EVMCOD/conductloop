@@ -173,7 +173,8 @@
     "connectors": "Connectors",
     "channels": "Channels",
     "leads": "Leads",
-    "workflows": "Workflows"
+    "workflows": "Workflows",
+    "night": "The night"
   },
   "command_palette": {
     "open": "Command palette",
@@ -188,6 +189,7 @@
     "view_chat": "Chat",
     "view_sessions": "Sessions",
     "view_learning": "Learning",
+    "view_night": "The night",
     "view_projects": "Projects",
     "view_wizard": "Setup wizard",
     "view_settings": "Settings",
@@ -199,6 +201,7 @@
     "desc_chat": "The conversations with the agents.",
     "desc_sessions": "The sessions of the agents, each one on its own.",
     "desc_learning": "What the agents have learned.",
+    "desc_night": "What the loop did while you were asleep.",
     "desc_projects": "The dashboard of the company.",
     "desc_wizard": "The install, step by step.",
     "desc_settings": "The connections, the models and the look.",

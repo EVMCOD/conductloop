@@ -551,10 +551,16 @@ def digest(
                 ai_result = ai_mod.run(target_date=target)
             except Exception as e:
                 console.print(f"[yellow]AI summary failed: {e}[/yellow]")
-                done["ai_summary"] = {"ok": False, "error": str(e) or e.__class__.__name__}
+                # The AI summary is an extra, not the job: a provider that
+                # is not there does not make the digest a failure (the
+                # digest was built and saved, and it carries the report of
+                # the night). The note says it in the log of the job.
+                done["ai_summary"] = {"written": False,
+                                       "note": str(e) or e.__class__.__name__}
             else:
                 if ai_result and ai_result.get("model") == "error":
-                    done["ai_summary"] = {"ok": False, "error": "the AI summary could not be written"}
+                    done["ai_summary"] = {"written": False,
+                                           "note": "the AI summary could not be written"}
         if send:
             send_result = digest_mod.send_digest(md, target_date=target)
             done["send"] = send_result
