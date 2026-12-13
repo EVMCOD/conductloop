@@ -44,6 +44,27 @@ MAX_REPORT_CHARS = 600
 # How long the summary of the task may be inside the context of a restart.
 MAX_SUMMARY_CHARS = 800
 
+# The three reasons a session leaves its work ready to be taken (task #183).
+# They are the words of the card of the session: the person has to see, in
+# one line, why the session stopped before reading what it left.
+KIND_TURN_CAP = "turn_cap"          # the session ran out of turns
+KIND_PROVIDER_QUOTA = "provider_quota"   # the quota of the provider is spent
+KIND_CLI_RESTART = "cli_restart"    # the CLI could not be resumed
+KIND_OTHER = "other"                # it stopped for another reason
+KIND_NONE = "none"                  # it never stopped: there is no handover
+
+# The words of each reason, in the language of the runners. They are matched
+# in lower case and never in a sentence of their own: the reason is written
+# by the runner and by the events of the session, and the card only has to
+# know which of the three it is.
+_TURN_CAP_WORDS = ("iteration limit", "max iterations", "cap of the iterations",
+                   "ran out of turns", "turn cap")
+_QUOTA_WORDS = ("usage limit", "quota", "rate limit", "429", "token plan usage")
+_CLI_WORDS = ("could not be resumed", "transcript", "resume_failed")
+
+# The first line of the summary a task that left its work ready carries.
+STOPPED_PREFIX = "The session stopped: "
+
 
 def _sha(entry: Any) -> str:
     """The sha of a commit of the ``commits`` column of a task."""
@@ -136,3 +157,47 @@ def context_block(*, reason: str, changed: Sequence[str] = (), report: str = "",
         lines.append("- its summary: " + text[:MAX_SUMMARY_CHARS])
     lines.append("Do not start from zero: continue from what it left.")
     return "\n".join(lines)
+
+
+def reason_kind(reason: str) -> str:
+    """Which of the three reasons stopped the session (task #183).
+
+    The card of the session shows it in one word ("turn cap", "provider
+    quota", "CLI restart") so the person knows what to do without reading
+    the whole reason. A reason that is none of the three is ``other``: it is
+    shown as it is, and nobody has to guess.
+    """
+    text = str(reason or "").lower()
+    if not text.strip():
+        return KIND_NONE
+    if any(word in text for word in _TURN_CAP_WORDS):
+        return KIND_TURN_CAP
+    if any(word in text for word in _QUOTA_WORDS):
+        return KIND_PROVIDER_QUOTA
+    if any(word in text for word in _CLI_WORDS):
+        return KIND_CLI_RESTART
+    return KIND_OTHER
+
+
+def summary_reason(summary: str) -> str:
+    """The reason of the stop, read back from the summary of the task.
+
+    The summary of a task that left its work ready begins with the reason
+    ("The session stopped: iteration limit (3) reached."). Reading it back
+    from there is the way to know why a task waits when the event that wrote
+    it is not in the timeline any more.
+    """
+    text = str(summary or "").strip()
+    if not text.startswith(STOPPED_PREFIX):
+        return ""
+    rest = text[len(STOPPED_PREFIX):]
+    return rest.split("\n", 1)[0].strip().rstrip(".")
+
+
+def branch_of(commits: Sequence[Any]) -> str:
+    """The branch the commits of a handover were made on."""
+    for entry in commits or ():
+        branch = _branch(entry)
+        if branch:
+            return branch
+    return ""

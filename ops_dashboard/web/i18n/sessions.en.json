@@ -155,6 +155,20 @@
     "no_sessions_filtered": "No sessions match this filter.",
     "search_ph": "Search by name, branch, model or id",
     "search_label": "Search sessions",
-    "no_sessions_search": "No session matches your search."
+    "no_sessions_search": "No session matches your search.",
+    "handover": "Handover",
+    "handover_why": "Why it stopped",
+    "handover_files": "Files it touched",
+    "handover_no_files": "It changed no file.",
+    "handover_commits": "Commits left on the branch",
+    "handover_no_commits": "It committed nothing.",
+    "handover_branch": "Branch: {0}",
+    "handover_task": "Task #{0}",
+    "handover_resume": "Resume with context",
+    "handover_resumed": "Task #{0} is back in the queue with its context.",
+    "kind_turn_cap": "Turn cap",
+    "kind_provider_quota": "Provider quota",
+    "kind_cli_restart": "CLI restart",
+    "kind_other": "Stopped"
   }
 }

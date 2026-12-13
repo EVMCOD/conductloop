@@ -22,7 +22,7 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from . import limits, paths
+from . import handover, limits, paths
 from .limits import SessionLimitError, SessionValidationError
 from .paths import PathConflictError
 
@@ -84,6 +84,55 @@ def _metric_text(value: Any) -> str | None:
     if not text:
         return None
     return text[:objective.MAX_METRIC_CHARS]
+
+
+def empty_handover() -> dict:
+    """The handover of a session that left nothing: the same shape, empty."""
+    return {"session_id": 0, "task_id": None, "task_title": "", "task_status": "",
+            "reason": "", "kind": handover.KIND_NONE, "summary": "", "files": [],
+            "commits": [], "branch": ""}
+
+
+def _json_commits(value: Any) -> list[dict]:
+    """The commits of a task, as a list of dicts.
+
+    A column that is empty, that is not JSON or that holds something else is
+    not a reason for the server to fail: it is a task that committed
+    nothing.
+    """
+    if isinstance(value, (list, tuple)):
+        raw = list(value)
+    else:
+        try:
+            raw = json.loads(value or "[]")
+        except (TypeError, ValueError):
+            return []
+    if not isinstance(raw, list):
+        return []
+    out: list[dict] = []
+    for item in raw:
+        if isinstance(item, dict):
+            sha = str(item.get("sha") or "")
+            if not sha:
+                continue
+            out.append({"sha": sha, "branch": str(item.get("branch") or ""),
+                        "session_id": item.get("session_id")})
+        else:
+            sha = str(item or "")
+            if sha:
+                out.append({"sha": sha, "branch": "", "session_id": None})
+    return out
+
+
+def _event_payload(event: dict) -> dict:
+    """The payload of an event, as a dict: never raises, never a 500."""
+    payload = (event or {}).get("payload")
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except (TypeError, ValueError):
+            return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 class SessionStore:
@@ -940,6 +989,198 @@ class SessionStore:
         if not isinstance(commits, list):
             commits = []
         return {"commits": commits, "summary": str(row.get("result_summary") or "")}
+
+    # ── the work a session leaves ready to be taken (task #183) ───────────
+    # The events that say a session left its work ready: the first one says
+    # why it stopped (the cap of the turns, the quota of the provider), the
+    # second one says that the CLI could not continue the session it had.
+    HANDOVER_EVENTS = ("work.left_ready", "agent.resume_failed")
+
+    def session_handover(self, session_id: int) -> dict:
+        """What this session left ready to be taken (task #183).
+
+        The reason it stopped, the summary of the run, the files it touched
+        and the commits it left on its branch: the four things the card of
+        the session shows, and the context a task that starts again carries.
+
+        It never raises: a session that left nothing has an empty handover,
+        not an error. The person must see the card of a session that has
+        work waiting, and never a 500 of the server.
+        """
+        found = self.handover_map([session_id])
+        return found.get(int(session_id)) or empty_handover()
+
+    def handover_map(self, session_ids: Iterable[int] | None = None) -> dict[int, dict]:
+        """The handover of every session of the list (task #183).
+
+        One query for the tasks that left something, one for the events that
+        say why: the list of the sessions is not asked the database once per
+        session. Every value of the query is a parameter: nothing the person
+        types reaches the SQL.
+        """
+        wanted: list[int] | None = None
+        if session_ids is not None:
+            wanted = []
+            for sid in session_ids:
+                try:
+                    wanted.append(int(sid))
+                except (TypeError, ValueError):
+                    continue
+        tasks = self._handover_tasks(wanted)
+        if not tasks:
+            return {}
+        by_session: dict[int, list[dict]] = {}
+        for row in tasks:
+            for owner in (row.get("assigned_session_id"), row.get("owner_session_id")):
+                if owner is None:
+                    continue
+                by_session.setdefault(int(owner), []).append(row)
+        events = self._handover_events(sorted(by_session))
+        out: dict[int, dict] = {}
+        for sid, rows in by_session.items():
+            rows.sort(key=lambda r: int(r.get("id") or 0))
+            hand = self._build_handover(sid, rows, events.get(sid, []))
+            if hand["task_id"] or hand["reason"] or hand["summary"] \
+                    or hand["files"] or hand["commits"]:
+                out[sid] = hand
+        return out
+
+    def _handover_tasks(self, session_ids: list[int] | None) -> list[dict]:
+        """The tasks that left something ready to be taken.
+
+        A task is one of them when it carries the commits of its branch or
+        the summary of a session that stopped: the two things a handover is
+        made of. A task that finished well has neither, and it is not a
+        handover.
+        """
+        sql = ("SELECT id, title, status, result_summary, commits, assigned_session_id, "
+               "owner_session_id FROM session_tasks WHERE "
+               "(COALESCE(commits, '') NOT IN ('', '[]') "
+               "OR result_summary LIKE ?)")
+        args: list[Any] = [handover.STOPPED_PREFIX + "%"]
+        if session_ids is not None:
+            if not session_ids:
+                return []
+            marks = ",".join("?" * len(session_ids))
+            sql += (f" AND (assigned_session_id IN ({marks}) "
+                    f"OR owner_session_id IN ({marks}))")
+            args += list(session_ids) * 2
+        try:
+            with self._read() as c:
+                return [dict(r) for r in c.execute(sql + " ORDER BY id", args)]
+        except Exception:
+            log.debug("the handover tasks could not be read", exc_info=True)
+            return []
+
+    def _handover_events(self, session_ids: list[int]) -> dict[int, list[dict]]:
+        """The events that say why a session stopped, newest first."""
+        out: dict[int, list[dict]] = {}
+        if not session_ids:
+            return out
+        kinds = ",".join("?" * len(self.HANDOVER_EVENTS))
+        # SQLite has a limit of parameters per statement: the ids go in
+        # batches, so the query never asks for more than the database gives.
+        for start in range(0, len(session_ids), 200):
+            chunk = session_ids[start:start + 200]
+            marks = ",".join("?" * len(chunk))
+            sql = (f"SELECT session_id, kind, task_id, payload FROM session_events "
+                   f"WHERE session_id IN ({marks}) AND kind IN ({kinds}) ORDER BY id DESC")
+            try:
+                with self._read() as c:
+                    rows = [dict(r) for r in c.execute(sql, [*chunk, *self.HANDOVER_EVENTS])]
+            except Exception:
+                log.debug("the handover events could not be read", exc_info=True)
+                return out
+            for row in rows:
+                out.setdefault(int(row["session_id"]), []).append(row)
+        return out
+
+    def _build_handover(self, session_id: int, tasks: list[dict],
+                        events: list[dict]) -> dict:
+        """The handover of one session, out of its tasks and its events."""
+        left = None            # the event that says the work is ready
+        cli = None             # the event that says the CLI could not go on
+        for ev in events:
+            kind = str(ev.get("kind") or "")
+            if kind == "work.left_ready" and left is None:
+                left = ev
+            elif kind == "agent.resume_failed" and cli is None:
+                cli = ev
+        # The newest of the two is the one that says why the session is
+        # where it is now.
+        primary = left
+        if cli is not None and (primary is None
+                                or int(cli.get("id") or 0) > int(primary.get("id") or 0)):
+            primary = cli
+        task = None
+        if primary is not None and primary.get("task_id"):
+            tid = int(primary["task_id"])
+            for row in tasks:
+                if int(row.get("id") or 0) == tid:
+                    task = row
+                    break
+            if task is None:
+                task = self.get_task(tid)
+        if task is None and tasks:
+            task = tasks[-1]
+        commits = _json_commits(task.get("commits") if task else None)
+        summary = str((task or {}).get("result_summary") or "")
+        reason = ""
+        if primary is not None:
+            reason = str(_event_payload(primary).get("reason") or "")
+        if not reason:
+            reason = handover.summary_reason(summary)
+        files: list[str] = []
+        if left is not None:
+            for path in _event_payload(left).get("files") or ():
+                text = str(path or "")
+                if text and text not in files:
+                    files.append(text)
+        task_id = int((task or {}).get("id") or 0) or None
+        if task_id:
+            for path in self.task_writes(session_id, task_id):
+                if path not in files:
+                    files.append(path)
+        branch = handover.branch_of(commits)
+        if not branch and left is not None:
+            branch = str(_event_payload(left).get("branch") or "")
+        return {
+            "session_id": int(session_id),
+            "task_id": task_id,
+            "task_title": str((task or {}).get("title") or ""),
+            "task_status": str((task or {}).get("status") or ""),
+            "reason": reason,
+            "kind": handover.reason_kind(reason),
+            "summary": summary,
+            "files": files[:handover.MAX_FILES],
+            "commits": commits,
+            "branch": branch,
+        }
+
+    def requeue_task(self, task_id: int) -> bool:
+        """Give a task back to the queue so a session can pick it up again.
+
+        The work of the task is not lost: the task keeps its commits and its
+        summary, and the runner reads them as the context of the new run
+        (task #180). A task that is already in the queue is left there: the
+        quota of the provider leaves it waiting, and the 1-click of the card
+        only has to start the session again.
+
+        Only a task that is not finished can go back to the queue: a task
+        that is done, cancelled or failed stays as it is.
+        """
+        now = self._now()
+        with self._tx() as c:
+            cur = c.execute(
+                "UPDATE session_tasks SET status = 'queued', owner_session_id = NULL, "
+                "updated_at = ? WHERE id = ? AND status IN ('needs_review', 'blocked', 'queued')",
+                (now, int(task_id)))
+            if cur.rowcount != 1:
+                return False
+            c.execute("UPDATE path_claims SET released_at = ? "
+                      "WHERE task_id = ? AND released_at IS NULL", (now, int(task_id)))
+            self._reconcile_dependencies(c, now)
+            return True
 
     def task_writes(self, session_id: int, task_id: int) -> list[str]:
         """The files a session wrote in a task (the timeline is the truth).

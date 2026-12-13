@@ -43,7 +43,7 @@ from .routing import router
 from .sessions import commits, limits, objective, providers, trace, worktrees
 from .sessions.limits import SessionLimitError, SessionValidationError
 from .sessions.paths import PathConflictError
-from .sessions.store import SessionStore
+from .sessions.store import SessionStore, empty_handover
 from .sessions.supervisor import ResumeBlocked, Supervisor, SupervisorError
 
 log = logging.getLogger("conductloop.routes_sessions")
@@ -332,6 +332,30 @@ def _public_task(t: dict) -> dict:
     return out
 
 
+def _handover_of(st: SessionStore, session_id: int) -> dict:
+    """What a session left ready to be taken (task #183).
+
+    It never raises: a session with nothing left has an empty handover, and
+    a card that cannot be built is not a 500 of the server.
+    """
+    try:
+        hand = st.session_handover(int(session_id))
+    except Exception:
+        log.warning("the handover of the session %s could not be read", session_id,
+                    exc_info=True)
+        return empty_handover()
+    return hand or empty_handover()
+
+
+def _handover_map(st: SessionStore, session_ids: list[int]) -> dict[int, dict]:
+    """The handover of every session of a list (task #183)."""
+    try:
+        return st.handover_map(session_ids)
+    except Exception:
+        log.warning("the handovers of the sessions could not be read", exc_info=True)
+        return {}
+
+
 def _decode_payload(rows: list[dict]) -> list[dict]:
     out = []
     for r in rows:
@@ -424,9 +448,17 @@ def set_price(handler):
 @route("GET", "/api/sessions")
 def list_sessions(handler):
     active = _qs(handler).get("active") in ("1", "true")
-    return 200, {"ok": True, "items": [_public_session(s)
-                                       for s in _store().list_sessions(active_only=active)],
-                 "max_running": supervisor().max_running}
+    st = _store()
+    sessions = st.list_sessions(active_only=active)
+    # The handover of every session that left work ready (task #183): one
+    # query for the whole list, not one per session.
+    hands = _handover_map(st, [s["id"] for s in sessions])
+    items = []
+    for s in sessions:
+        pub = _public_session(s)
+        pub["handover"] = hands.get(s["id"]) or empty_handover()
+        items.append(pub)
+    return 200, {"ok": True, "items": items, "max_running": supervisor().max_running}
 
 
 @route("POST", "/api/sessions")
@@ -820,6 +852,7 @@ def session_detail(handler, sid):
     task = st.in_flight_task(s["id"])
     return 200, {"ok": True, "session": _public_session(s),
                  "task": _public_task(task) if task else None,
+                 "handover": _handover_of(st, s["id"]),
                  "claims": st.active_claims(session_id=s["id"]), "worktree": wt}
 
 
@@ -875,6 +908,57 @@ def resume_session(handler, sid):
     _preflight_provider(s)
     supervisor().resume(s["id"], confirm_stalled=confirm)
     return 200, {"ok": True, "session": _public_session(_store().get_session(s["id"]) or {})}
+
+
+@route("POST", "/api/sessions/<sid>/handover/resume")
+def resume_with_context(handler, sid):
+    """POST /api/sessions/<sid>/handover/resume — the 1-click of the card.
+
+    The task that carries the work goes back to the queue and the session
+    starts again. The runner reads the handover — the files it wrote, the
+    commits it left and its summary — as the context of the new run: the
+    work is continued, not done again from zero (task #180, task #183).
+
+    The task goes back to the queue before the session is resumed, so a
+    session that cannot start yet (its cap of turns is spent, its budget is
+    gone) leaves the work waiting instead of losing it.
+    """
+    s = _session_or_404(sid)
+    data = _body(handler)
+    st = _store()
+    hand = _handover_of(st, s["id"])
+    task_id = hand.get("task_id")
+    if data.get("task_id") is not None:
+        task_id = _int(data["task_id"], "task_id", minimum=1)
+    if not task_id:
+        raise ApiError(409, "invalid_state", "this session left no work to resume")
+    task = st.get_task(int(task_id))
+    if task is None:
+        raise ApiError(404, "not_found", "no such task")
+    if int(task.get("assigned_session_id") or 0) != int(s["id"]) \
+            and int(task.get("owner_session_id") or 0) != int(s["id"]):
+        raise ApiError(404, "not_found", "no such task")
+    if not st.requeue_task(int(task_id)):
+        raise ApiError(409, "invalid_state",
+                       f"task {task_id} is not waiting for a person")
+    try:
+        st.record_event(s["id"], "handover.resumed",
+                        {"task_id": int(task_id), "kind": hand.get("kind") or ""},
+                        task_id=int(task_id))
+    except Exception:
+        log.warning("the handover of the session %s could not be written", s["id"],
+                    exc_info=True)
+    status = str(s.get("status") or "")
+    if status in ("paused", "waiting_human", "stalled"):
+        supervisor().resume(s["id"], confirm_stalled=(status == "stalled"
+                                                       and data.get("confirm_stalled") is True))
+    elif status in ("created", "idle"):
+        supervisor().start(s["id"])
+    else:
+        raise ApiError(409, "invalid_state", f"session is {status}")
+    return 200, {"ok": True, "task_id": int(task_id),
+                 "session": _public_session(st.get_session(s["id"]) or {}),
+                 "handover": _handover_of(st, s["id"])}
 
 
 @route("GET", "/api/sessions/<sid>/events")

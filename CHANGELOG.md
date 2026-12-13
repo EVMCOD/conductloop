@@ -22,6 +22,12 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The work that is ready to be taken is visible, and one click takes it
+
+- **The page of the sessions says what a session left ready to be taken.** A session that stopped — it hit the cap of its turns, the quota of its provider was spent, or its CLI could not be resumed — shows a card with why it stopped, the files it touched and the commits it left on its branch.
+- **One click continues the work.** "Resume with context" puts the task back in the queue and starts the session again: the new run carries what the run that stopped did (the files, the commits and the summary), so the work is continued and not done again from zero.
+- **Nothing is lost on the way.** The card is built out of what the session really left (its timeline and its commits), and a session that left nothing shows no card at all.
+
 ### The loop has a budget: it stops when the cap is reached
 
 - **The sessions of the loop carry the budget of the app.** They were created with a budget of zero, which means "no limit", so the only thing that stopped the work was the answer of the provider — on the night of the 12th of December the limit of the provider was hit twice. Now every session of the loop carries the cap of the day: the day cannot cost more than the person allowed.

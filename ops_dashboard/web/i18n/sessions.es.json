@@ -155,6 +155,20 @@
     "no_sessions_filtered": "Ninguna sesión coincide con este filtro.",
     "search_ph": "Busca por nombre, rama, modelo o id",
     "search_label": "Buscar sesiones",
-    "no_sessions_search": "Ninguna sesión coincide con tu búsqueda."
+    "no_sessions_search": "Ninguna sesión coincide con tu búsqueda.",
+    "handover": "Traspaso",
+    "handover_why": "Por qué se paró",
+    "handover_files": "Ficheros que tocó",
+    "handover_no_files": "No cambió ningún fichero.",
+    "handover_commits": "Commits que dejó en la rama",
+    "handover_no_commits": "No dejó ningún commit.",
+    "handover_branch": "Rama: {0}",
+    "handover_task": "Tarea #{0}",
+    "handover_resume": "Reanudar con contexto",
+    "handover_resumed": "La tarea #{0} vuelve a la cola con su contexto.",
+    "kind_turn_cap": "Límite de turnos",
+    "kind_provider_quota": "Cuota del proveedor",
+    "kind_cli_restart": "Reinicio del CLI",
+    "kind_other": "Parada"
   }
 }

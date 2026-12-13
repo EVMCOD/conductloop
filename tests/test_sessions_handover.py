@@ -29,8 +29,16 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
+import socket
 import subprocess
 import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -376,3 +384,277 @@ def test_a_task_that_a_hand_carried_after_a_failure_is_still_a_rescue(env, tmp_p
     report = night.build_report(dt.date.today(), store=store)
     assert report["tasks"]["closed"] == 1
     assert report["tasks"]["rescued"] == 1
+
+
+# ── 6. the card of the handover in the API and the 1-click (task #183) ─────
+#
+# The work a session leaves ready to be taken is only useful if the person
+# can see it and act on it: the API says why the session stopped, what it
+# wrote and what it left on the branch, and one click puts the task back in
+# the queue with its context.
+
+
+@pytest.fixture()
+def api(tmp_path, monkeypatch):
+    """The real local HTTP server, on the database of the test.
+
+    The API is answered by the same code the app runs: the store of the
+    supervisor is the store of the test, and the provider is a script.
+    """
+    dbp = tmp_path / "handover.db"
+    monkeypatch.setenv("CONDUCTLOOP_DB_PATH", str(dbp))
+    from ops_dashboard import db
+
+    monkeypatch.setattr(db, "DB_PATH", dbp)
+    db.init_db()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    (repo / "src").mkdir()
+    (repo / "src" / "app.py").write_text("x = 1\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "init")
+    monkeypatch.setenv(W.WORKTREES_ENV, str(tmp_path / "wt-root"))
+    from ops_dashboard import routes_sessions
+
+    prov = Scripted()
+    routes_sessions.configure(provider_factory=lambda s: prov)
+    from ops_dashboard.server import DashboardHandler
+
+    class Quiet(DashboardHandler):
+        def log_message(self, *a):
+            pass
+
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Quiet)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:" + str(port)
+
+    def call(method, path, body=None):
+        data = json.dumps(body).encode() if body is not None else None
+        headers = dict([("Content-Type", "application/json")])
+        req = urllib.request.Request(base + path, data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                raw, status = r.read(), r.status
+        except urllib.error.HTTPError as e:
+            raw, status = e.read(), e.code
+        try:
+            return status, json.loads(raw)
+        except ValueError:
+            return status, dict(raw=raw.decode("utf-8", "replace"))
+
+    yield dict(call=call, repo=repo, prov=prov, tmp=tmp_path)
+    routes_sessions.configure()
+    srv.shutdown()
+
+
+def _store_of(api) -> SessionStore:
+    return SessionStore()
+
+
+def _handover(api, *, reason="iteration limit (3) reached", task_status="needs_review",
+              session_status="waiting_human"):
+    """A session that stopped and left its work ready to be taken."""
+    store = _store_of(api)
+    repo = str(api["repo"])
+    store.mark_repo(repo)
+    store.set_model_price("openai", "m", in_cents_per_mtok=0, out_cents_per_mtok=10_000)
+    sid = store.create_session(name="a", role="a", provider="openai", model="m",
+                               repo_path=repo, base_ref="main", budget_cost_cents=10_000,
+                               max_iterations=3)
+    info = W.create(repo, "main", session_id=sid, role="a")
+    store.set_session_worktree(sid, info.path, info.branch)
+    tid = store.enqueue_task(title="t", prompt="do it", assigned_session_id=sid)
+    store.claim_task(sid)
+    store.set_task_commits(tid, [dict(sha="abcdef1234567890", branch=info.branch,
+                                      session_id=sid)])
+    store.set_task_status(tid, sid, task_status, result_summary=(
+        "The session stopped: " + reason + ".\n\nWhat it did: it changed src/app.py."))
+    store.set_session_status(sid, session_status, last_error=reason)
+    store.record_event(sid, "work.left_ready",
+                       dict(reason=reason, commit="abcdef1234567890", branch=info.branch,
+                            files=["src/app.py"], task_status=task_status), task_id=tid)
+    store.record_event(sid, "tool.write", dict(ok=True, path="src/app.py"), task_id=tid)
+    return sid, tid
+
+
+def _until(fn, timeout=20.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        value = fn()
+        if value:
+            return value
+        time.sleep(0.05)
+    raise AssertionError("the condition was not reached")
+
+
+def test_the_api_shows_the_handover_of_a_session_that_stopped(api):
+    """The card of the session: why it stopped, what it wrote, what is on
+    the branch (task #183)."""
+    call = api["call"]
+    sid, tid = _handover(api)
+
+    st, r = call("GET", "/api/sessions")
+    assert st == 200
+    item = next(s for s in r["items"] if s["id"] == sid)
+    hand = item["handover"]
+    assert hand["task_id"] == tid
+    assert hand["kind"] == "turn_cap"                      # the cap of the turns
+    assert "iteration limit" in hand["reason"]
+    assert hand["files"] == ["src/app.py"]
+    assert hand["commits"][0]["sha"].startswith("abcdef12")
+    assert hand["commits"][0]["branch"].startswith("cl/")
+    assert hand["branch"].startswith("cl/")
+    assert "The session stopped" in hand["summary"]
+
+    # The panel of the session says the same thing.
+    st, r = call("GET", "/api/sessions/" + str(sid))
+    assert st == 200
+    assert r["handover"]["task_id"] == tid
+    assert r["handover"]["kind"] == "turn_cap"
+
+
+def test_a_session_that_left_nothing_has_no_handover_and_no_500(api):
+    """A session that never ran has an empty handover, not an error."""
+    call = api["call"]
+    store = _store_of(api)
+    store.mark_repo(str(api["repo"]))
+    sid = store.create_session(name="b", role="b", provider="openai", model="m",
+                                repo_path=str(api["repo"]), base_ref="main",
+                                budget_cost_cents=10_000)
+    st, r = call("GET", "/api/sessions")
+    assert st == 200
+    item = next(s for s in r["items"] if s["id"] == sid)
+    hand = item["handover"]
+    assert hand["kind"] == "none"
+    assert hand["task_id"] is None
+    assert hand["files"] == [] and hand["commits"] == [] and hand["summary"] == ""
+
+
+def test_the_handover_survives_empty_and_broken_fields(api):
+    """A task with nothing in its columns is not a 500 of the server."""
+    call = api["call"]
+    sid, tid = _handover(api)
+    from ops_dashboard import db
+
+    conn = db.get_connection()
+    try:
+        conn.execute("UPDATE session_tasks SET commits = ?, result_summary = ? WHERE id = ?",
+                     ("not json at all", None, tid))
+        conn.commit()
+    finally:
+        conn.close()
+
+    st, r = call("GET", "/api/sessions/" + str(sid))
+    assert st == 200
+    assert r["handover"]["commits"] == []
+    assert r["handover"]["summary"] == ""
+    # The reason is still there: it is in the timeline of the session.
+    assert r["handover"]["kind"] == "turn_cap"
+
+
+def test_one_click_puts_the_task_back_in_the_queue_with_its_context(api):
+    """The 1-click of the card: the task goes back to the queue and the
+    session continues the work instead of starting from zero (task #183)."""
+    call = api["call"]
+    sid, tid = _handover(api)
+
+    st, r = call("POST", "/api/sessions/" + str(sid) + "/handover/resume", dict())
+    assert st == 200, r
+    assert r["ok"] is True
+    assert r["task_id"] == tid
+
+    # The handover of the session is in its timeline.
+    st, r = call("GET", "/api/sessions/" + str(sid) + "/events")
+    assert st == 200
+    resumed = [e for e in r["items"] if e["kind"] == "handover.resumed"]
+    assert resumed and resumed[0]["payload"]["task_id"] == tid
+
+    # The session starts again and the new run carries the context of the
+    # run that stopped: the files it wrote and the commits it left.
+    prompt = _until(lambda: api["prov"].first_prompt() or None)
+    assert "AN EARLIER RUN OF THIS TASK COULD NOT GO ON" in prompt
+    assert "it changed: src/app.py" in prompt
+    assert "it left these commits" in prompt
+
+
+def test_the_resume_of_a_handover_refuses_a_task_of_another_session(api):
+    """The card of a session never resumes the work of another one."""
+    call = api["call"]
+    sid, tid = _handover(api)
+    _other_sid, other_tid = _handover(api, reason="the quota of the provider is spent")
+
+    st, r = call("POST", "/api/sessions/" + str(sid) + "/handover/resume",
+                 dict(task_id=other_tid))
+    assert st == 404
+    st, r = call("POST", "/api/sessions/" + str(sid) + "/handover/resume",
+                 dict(task_id=999_999))
+    assert st == 404
+
+
+def test_a_session_without_a_handover_has_nothing_to_resume(api):
+    """The 1-click of a card that does not exist is refused, not a crash."""
+    call = api["call"]
+    store = _store_of(api)
+    store.mark_repo(str(api["repo"]))
+    sid = store.create_session(name="c", role="c", provider="openai", model="m",
+                                repo_path=str(api["repo"]), base_ref="main",
+                                budget_cost_cents=10_000)
+    st, r = call("POST", "/api/sessions/" + str(sid) + "/handover/resume", dict())
+    assert st == 409 and r["error"] == "invalid_state"
+
+
+def test_the_page_of_the_sessions_shows_the_card_and_the_one_click():
+    """The /sessions page has the card of the handover and its 1-click.
+
+    The card is built by the page out of the handover of the API: the words
+    are in the two dictionaries (English and Spanish) and there is no inline
+    code in the page (the strict policy of the server).
+    """
+    root = Path(__file__).resolve().parent.parent
+    js = (root / "ops_dashboard" / "web" / "sessions.js").read_text(encoding="utf-8")
+    html = (root / "ops_dashboard" / "web" / "sessions.html").read_text(encoding="utf-8")
+    assert "handoverCard" in js
+    assert "/handover/resume" in js
+    assert 'id="handover"' in html
+    # The strict policy of the server: no inline handler, no inline style.
+    assert not re.search(r"\son[a-z]+\s*=", html, re.I)
+    assert not re.search(r"\sstyle\s*=", html, re.I)
+    # The card is in the page's own dictionary, in both languages.
+    en = json.loads((root / "ops_dashboard" / "web" / "i18n" / "sessions.en.json")
+                    .read_text(encoding="utf-8"))["sessions"]
+    es = json.loads((root / "ops_dashboard" / "web" / "i18n" / "sessions.es.json")
+                    .read_text(encoding="utf-8"))["sessions"]
+    for key in ("handover", "handover_resume", "handover_files", "handover_commits",
+                "kind_turn_cap", "kind_provider_quota", "kind_cli_restart"):
+        assert en.get(key), key
+        assert es.get(key), key
+
+
+def test_the_one_click_works_when_the_task_is_already_waiting_in_the_queue(api):
+    """The quota of the provider leaves the task in the queue.
+
+    The card of the session says so, and the 1-click starts the session
+    again: the task is picked up with the context of the run that stopped
+    (task #183).
+    """
+    call = api["call"]
+    sid, tid = _handover(api, reason="openai: usage limit reached; wait 60s",
+                         task_status="queued", session_status="waiting_human")
+
+    st, r = call("GET", "/api/sessions/" + str(sid))
+    assert st == 200
+    assert r["handover"]["kind"] == "provider_quota"
+    assert r["handover"]["task_id"] == tid
+
+    st, r = call("POST", "/api/sessions/" + str(sid) + "/handover/resume", dict())
+    assert st == 200, r
+    assert r["task_id"] == tid
+
+    prompt = _until(lambda: api["prov"].first_prompt() or None)
+    assert "AN EARLIER RUN OF THIS TASK COULD NOT GO ON" in prompt
+    assert "it left these commits" in prompt

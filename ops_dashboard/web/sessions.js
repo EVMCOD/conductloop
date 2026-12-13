@@ -92,7 +92,14 @@
       st_waiting_human: 'waiting for you', st_paused: 'paused', st_stalled: 'stalled',
       st_closing: 'closing', st_closed: 'closed', st_failed: 'failed',
       ts_queued: 'queued', ts_claimed: 'claimed', ts_running: 'running', ts_needs_review: 'needs review',
-      ts_done: 'done', ts_blocked: 'blocked', ts_failed: 'failed', ts_cancelled: 'cancelled'
+      ts_done: 'done', ts_blocked: 'blocked', ts_failed: 'failed', ts_cancelled: 'cancelled',
+      handover: 'Handover', handover_why: 'Why it stopped', handover_files: 'Files it touched',
+      handover_no_files: 'It changed no file.', handover_commits: 'Commits left on the branch',
+      handover_no_commits: 'It committed nothing.', handover_branch: 'Branch: {0}',
+      handover_task: 'Task #{0}', handover_resume: 'Resume with context',
+      handover_resumed: 'Task #{0} is back in the queue with its context.',
+      kind_turn_cap: 'Turn cap', kind_provider_quota: 'Provider quota',
+      kind_cli_restart: 'CLI restart', kind_other: 'Stopped'
     },
     es: {
       title: 'Sesiones de agentes',
@@ -172,7 +179,14 @@
       st_waiting_human: 'esperando por ti', st_paused: 'en pausa', st_stalled: 'atascada',
       st_closing: 'cerrando', st_closed: 'cerrada', st_failed: 'fallida',
       ts_queued: 'en cola', ts_claimed: 'reclamada', ts_running: 'en curso', ts_needs_review: 'pendiente de revisión',
-      ts_done: 'hecha', ts_blocked: 'bloqueada', ts_failed: 'fallida', ts_cancelled: 'cancelada'
+      ts_done: 'hecha', ts_blocked: 'bloqueada', ts_failed: 'fallida', ts_cancelled: 'cancelada',
+      handover: 'Traspaso', handover_why: 'Por qué se paró', handover_files: 'Ficheros que tocó',
+      handover_no_files: 'No cambió ningún fichero.', handover_commits: 'Commits que dejó en la rama',
+      handover_no_commits: 'No dejó ningún commit.', handover_branch: 'Rama: {0}',
+      handover_task: 'Tarea #{0}', handover_resume: 'Reanudar con contexto',
+      handover_resumed: 'La tarea #{0} vuelve a la cola con su contexto.',
+      kind_turn_cap: 'Límite de turnos', kind_provider_quota: 'Cuota del proveedor',
+      kind_cli_restart: 'Reinicio del CLI', kind_other: 'Parada'
     }
   };
   var LANG = 'en';
@@ -573,8 +587,106 @@
           h('span', { text: t('heartbeat') + ': ' + ago(s.heartbeat_at), title: when(s.heartbeat_at) })),
         budgetBar(s),
         s.last_error && s.status !== 'closed' ? h('div', { class: 'last-error', text: s.last_error }) : null,
+        handoverCard(s.handover, s, { target: $('action-error') }),
         h('div', { class: 'row actions' }, sessionActions(s))));
     });
+  }
+
+  // ── the card of the work a session left ready to be taken (task #183) ────
+  // The person has to see, in one card, why the session stopped, what it
+  // wrote and what is waiting on the branch — and to be able to continue
+  // it with one click: the task goes back to the queue and the session
+  // starts again carrying the context of the run that stopped (task #180).
+  function hasHandover(hand) {
+    if (!hand) return false;
+    return !!(hand.reason || hand.summary || (hand.files || []).length
+      || (hand.commits || []).length);
+  }
+  function handoverCard(hand, session, opts) {
+    if (!hasHandover(hand)) return null;
+    opts = opts || {};
+    var target = opts.target || $('detail-error');
+    var files = hand.files || [], commits = hand.commits || [];
+    // The reason it stopped, in one word: the cap of the turns, the quota
+    // of the provider or a CLI that could not be resumed.
+    var kind = (hand.kind && hand.kind !== 'none') ? hand.kind : 'other';
+    var card = h('div', { class: 'handover', dataset: { kind: kind } });
+    card.appendChild(h('div', { class: 'row between' },
+      h('strong', { text: t('handover') }),
+      h('span', { class: 'row' },
+        hand.task_id ? h('span', { class: 'hint', text: t('handover_task', hand.task_id) }) : null,
+        h('span', { class: 'pill', text: t('kind_' + kind) }))));
+    if (hand.reason) {
+      card.appendChild(h('div', { class: 'handover-reason' },
+        h('span', { class: 'hint', text: t('handover_why') + ': ' }),
+        h('span', { text: hand.reason })));
+    }
+    if (hand.summary) {
+      card.appendChild(h('div', { class: 'summary', text: hand.summary }));
+    }
+    var touched = h('div', { class: 'handover-block' },
+      h('span', { class: 'hint', text: t('handover_files') }));
+    if (files.length) {
+      var ul = h('ul', { class: 'list handover-files' });
+      files.forEach(function (f) { ul.appendChild(h('li', null, h('code', { text: f }))); });
+      touched.appendChild(ul);
+    } else {
+      touched.appendChild(h('span', { class: 'hint', text: t('handover_no_files') }));
+    }
+    card.appendChild(touched);
+    var left = h('div', { class: 'handover-block' },
+      h('span', { class: 'hint', text: t('handover_commits') }));
+    if (commits.length) {
+      if (hand.branch) {
+        left.appendChild(h('div', { class: 'hint', text: t('handover_branch', hand.branch) }));
+      }
+      var cul = h('ul', { class: 'list handover-commits' });
+      commits.forEach(function (c) {
+        var sha = (c && c.sha) ? String(c.sha) : String(c || '');
+        cul.appendChild(h('li', null, h('code', { text: sha.slice(0, 8) }),
+          c && c.branch ? h('span', { class: 'hint', text: c.branch }) : null));
+      });
+      left.appendChild(cul);
+    } else {
+      left.appendChild(h('span', { class: 'hint', text: t('handover_no_commits') }));
+    }
+    card.appendChild(left);
+    if (session && hand.task_id && !session.running
+      && ['paused', 'waiting_human', 'stalled', 'idle'].indexOf(session.status) >= 0) {
+      card.appendChild(h('div', { class: 'row actions' },
+        h('button', { type: 'button', class: 'small', text: t('handover_resume'),
+          dataset: { act: 'handover-resume' },
+          on: { click: guarded(target, async function () {
+            await resumeWithContext(session, hand, target);
+          }) } })));
+    }
+    return card;
+  }
+  // The 1-click: the task that carries the work goes back to the queue and
+  // the session starts again. The runner reads the handover as the context
+  // of the new run, so the work is continued and not done again from zero.
+  async function resumeWithContext(session, hand, target) {
+    var body = {};
+    if (session.status === 'stalled') {
+      // A session that stalled waits for a person: it says so before.
+      if (!(await confirmBox(t('confirm_stalled_dialog', session.id)))) return;
+      body.confirm_stalled = true;
+    }
+    try {
+      await api('POST', '/api/sessions/' + session.id + '/handover/resume', body);
+    } catch (e) {
+      var f = asFailure(e);
+      // The cap of the turns is what stops it: the work is already in the
+      // queue, and the person raises the cap in the form of the session.
+      if (f.status === 409 && (f.data || {}).error === 'iteration_limit') {
+        await select(session.id, true);
+        showError(target, f);
+        return;
+      }
+      throw f;
+    }
+    showInfo(target, t('handover_resumed', hand.task_id));
+    await refresh(true);
   }
 
   // ── detail ───────────────────────────────────────────────────────────────
@@ -585,6 +697,7 @@
     clear($('events')); clear($('messages')); clear($('diff')); clear($('diff-stat'));
     show($('diff'), false); show($('diff-stat'), false); $('diff-meta').textContent = '';
     show($('review'), false);
+    clear($('handover')); show($('handover'), false);
   }
   async function select(sid, openResume) {
     if (S.selected !== sid) { S.selected = sid; resetFeeds(sid); }
@@ -615,8 +728,19 @@
     else if (!$('resume-form').hidden) fillResumeReason(s);
     var active = s.status !== 'closed' && s.status !== 'failed';
     show($('task-form'), active); show($('message-form'), active);
+    renderHandover(d.handover, s);
     renderClaims(d.claims || []);
     await Promise.all([loadTasks(), loadFeed('events'), loadFeed('messages')]);
+  }
+  // The card of the handover, in the panel of the session (task #183).
+  function renderHandover(hand, session) {
+    var box = $('handover');
+    if (!box) return;
+    clear(box);
+    var card = handoverCard(hand, session, { target: $('detail-error') });
+    if (!card) { show(box, false); return; }
+    box.appendChild(card);
+    show(box, true);
   }
   function fillResumeReason(s) {
     var why = s.status === 'stalled' ? t('reason_stalled')

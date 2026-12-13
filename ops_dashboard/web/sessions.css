@@ -76,6 +76,19 @@ code.path { flex:1; overflow-wrap:anywhere; }
 .st-stalled, .st-failed, .ts-failed, .ts-blocked { background:var(--cl-danger-soft); color:var(--cl-danger); }
 .st-closed, .ts-done { background:var(--cl-ok-soft); color:var(--cl-ok); }
 .ts-cancelled { background:var(--cl-bg-3); color:var(--cl-ink-soft); }
+/* The card of the work a session left ready to be taken (task #183): the
+   reason it stopped, the files it wrote and the commits on the branch. */
+.handover { display:flex; flex-direction:column; gap:6px; padding:9px 10px; margin:2px 0;
+  border:1px solid var(--cl-border); border-left:3px solid var(--cl-warn);
+  border-radius:10px; background:var(--cl-bg-soft); }
+.handover[data-kind="provider_quota"] { border-left-color:var(--cl-danger); }
+.handover[data-kind="cli_restart"] { border-left-color:var(--cl-info); }
+.handover-reason { font-size:12px; overflow-wrap:anywhere; }
+.handover .summary { font-size:12px; color:var(--cl-ink-muted); white-space:pre-wrap;
+  overflow-wrap:anywhere; max-height:120px; overflow:auto; }
+.handover-block { display:flex; flex-direction:column; gap:2px; }
+.handover-files, .handover-commits { list-style:none; margin:0; padding:0; }
+.handover-files li, .handover-commits li { padding:1px 0; border:0; gap:6px; }
 .budget-text { display:flex; justify-content:space-between; gap:8px; font-size:12px; }
 .bar { height:6px; background:var(--cl-bg-3); border:1px solid var(--cl-border); border-radius:99px; overflow:hidden; margin-top:4px; }
 .fill { height:100%; background:var(--cl-accent); }
