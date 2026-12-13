@@ -46,90 +46,84 @@ A task that moves no number is not an improvement: it is a cost.
 
 ## The current objective
 
-**The work of an agent runs at its hour, whether the app is open or not.**
+**The loop is measured over time: the number that says whether it gets
+better.**
 
-The scheduler of the app is a thread of the app's process: the server
-starts it and the server stops it with the window. Every job of the app
-that lives in it — the backup, the maintenance of the learning, the
-briefing, the daily note — and every **job of the agent** (the presence of
-the last batch) runs only while the app is open. A job of the agent at
-three in the morning runs at three in the morning only if the window was
-open; otherwise it runs late, when the app wakes, and the person was told
-it would happen.
+Every number of the loop is a snapshot: 66.7 % of the tasks came through
+on their own, 60 of 60 evals pass, five rules are active, 140 tasks are
+`done`. Those are true today. There is no "last month" to compare them
+with, so **nobody can say whether the loop is getting better or worse** —
+and a loop that cannot be measured over time cannot be improved on
+purpose: the directive can only say what the batch of tonight moved, never
+whether the batches before it moved anything.
 
-This is the last gap against the agents that live with you: they are
-daemons. Hermes runs 24/7 as a service; OpenClaw hosts its own gateway.
-ConductLoop runs its chores around the clock **in a window**.
+This is the last piece of the loop's own bookkeeping. The loop already
+writes down everything it does (the sessions, the tasks and their verdicts,
+the rules and their verdicts, the runs of the jobs, the cost of every
+night). What it does not do is **keep the numbers of the past** and put
+the ones of today next to them.
 
-**The number of this batch:** 0 jobs of the agent that wait for the app to
-be open (today: the scheduler is a thread of the app's process — a job of
-the agent at 03:00 runs at 03:00 only if the app was open, and otherwise
-it runs late, when the app wakes; the recovery exists, but it is a
-recovery: the work happened, late).
+**The number of this batch:** 0 numbers of the loop that say whether it
+gets better (today: every number is a snapshot — the share of the tasks
+that came through on their own (66.7 %), the number of evals that pass
+(60/60), the rules that are active (5) — and none of them has the number
+of a month ago next to it).
 
 The three tasks of the batch, in this order, because the order is the
 point:
 
 | Task | The number it moves |
 |---|---|
-| The tick of the scheduler runs without the window: the same code, headless, every thirty seconds | 0 jobs that wait for the app to be open (today: the scheduler is a thread of the app's process) |
-| Two schedulers on one database never start two sessions for the same slot | 0 slots started twice (today: the claim of the minute exists — `scheduler_fires` — and it is the app's scheduler that takes it) |
-| The panel says which process did the tick, so a person can tell where the work came from | 0 ticks whose origin is unknown (today: the panel says what a job did, never who did it) |
+| The loop keeps its numbers: every night it writes down the ones of that night, and the next night finds the ones of the last | 0 nights without their numbers (today: the report of the night exists, but it is built from the database every time and nothing is kept) |
+| The panel says the trend: the share of the tasks that came through, week by week, and what it cost | 0 trends of the loop (today: there is no trend anywhere: one number, one day) |
+| The trend is honest: a week with more rescues is a worse week, and it says so | 0 trends that flatter the loop (today: nothing to flatter or to condemn) |
 
-The daemon comes first because a daemon that starts two sessions for one
-slot is worse than a job that waits for the window: the claim of the
-minute already exists, and the daemon has to use it like the app does.
+The keeping comes first because a trend is a comparison, and a comparison
+needs the other side of it.
+
+The honesty comes last because it is the easy thing to get wrong: a trend
+that counts a task rescued by hand as a task the loop carried is a trend
+that goes up every time the loop needs more help, which is exactly
+backwards.
 
 Careful:
 
-- the daemon is **the same code** (`scheduler.tick()`), not a second
-  implementation of the schedule: two implementations are two truths, and
-  the one that is wrong is the one nobody reads;
-- the daemon runs **as the same user** (the launchd script of the machine,
-  like the ones the app already installs: `scripts/install-launchd.sh`);
-- the daemon must not open a window, and it must not double the network
-  calls of the app (the channels are off by default; the claim of the
-  minute covers the rest);
-- the daemon writes its own runs in the panel, like the scheduled scripts
-  the app already runs outside itself.
+- the numbers of the loop are **the numbers it already keeps** (the share
+  of the tasks that came through on their own, the rescues, the rules that
+  were retired, the evals, the cost): the batch is not about measuring
+  something new, it is about measuring the same thing over time;
+- the trend is **of the loop**, not of the product: the sessions, the
+  tasks, the rules, the jobs and the cost;
+- a week with nothing is a week with nothing: it is not a week with a
+  rate of zero, and it is not left out of the trend either;
+- the numbers of the past are **not rewritten**: the trend is what
+  happened, and a task that was rescued by hand the week before last is
+  still a rescue the week before last.
 
 ## The batch before this one
 
-It was *a rule that never helps stops being injected*, and it is closed.
-What it moved, measured:
+It was *the morning says what the loop did while the person was asleep*,
+and it is closed. What it moved, measured:
 
-- **the measurement retires.** A rule that was measured in at least 10
-  tasks and came through on its own in less than half of them is retired:
-  it stops being injected into the first prompt of the next task, and the
-  panel says which rule was retired, why (the tasks, the rate, the
-  rescues) and when. The retirement is an event of the timeline of the
-  rule (`learning_rule_events`), never a silent `UPDATE`, and the person
-  can undo it with one button: the rule goes back to the prompt and is
-  measured again from the undo.
-- **the threshold is reachable.** The report read a rate as a signal with 20
-  tasks per rule, and the biggest sample of any rule was 15: no rule could
-  ever be judged. The threshold is **10 tasks** now, the smallest sample
-  that tells a rule that never carried a task (0-2 of 10) from one that
-  usually does (8-10 of 10), and the loop writes about 15 verdicts per
-  rule. The sample pools over the life of the rule: a verdict is never
-  dropped because it is old.
-- **one rule, one identity.** The rule that came from an observation was
-  measured twice (as the observation and as the lesson it became), so the
-  lessons 1 and 2 had no verdict of their own while the observations 2 and
-  5 did. Every verdict now has one name — the rule — and the migration 54
-  moves the rows the loop wrote under the other name.
-- **the verdict is a taxonomy, not a rate to read by eye**: `helps`,
-  `does_not_help`, `not_enough_tasks` and `not_measured`. A rule that was
-  never measured is never retired: no verdict is not a bad verdict.
+- **the report of the night** (`ops_dashboard/night.py`): one report with
+  the numbers of the loop — the sessions that ran, the tasks that closed
+  (and the ones a hand had to carry, which are a number of their own), the
+  rules that were retired, the jobs that ran and what the night cost. It is
+  built out of what the loop already wrote down, so it cannot fail on its
+  own, and it is honest: a night with nothing is a night with nothing, a
+  failure of the night is a failure and it is named.
+- **it reaches the person**: the page `/night`, the answer of
+  `/api/night-report`, and the first thing of the digest of the morning.
+  There is one report of the night, and the digest is how it reaches him.
 
-The batch before that one was *the work of an agent is a job of the
-scheduler*, and it is closed: a job says what it runs and when, it starts
-a session the way the director does, it costs money (no price, no budget,
-no start), it is recovered when it missed its slot, the person can turn it
-off, and the loop never nests. And before that one: *a session keeps
-working until its gate is green* (the gate, the cycle and the session of
-hours), and before that one: *the number a coding task declares travels to
-its deliverable*.
+The batch before that one was *the work of an agent runs at its hour,
+whether the app is open or not*: the same tick in a process of its own, the
+daemon that launchd keeps alive, the claim of the minute that keeps two
+schedulers apart, and the panel that says who did the tick. And before
+that one: *a rule that never helps stops being injected* (the measurement
+of the rules has a consequence, the threshold is reachable and every
+verdict has one name), and before that one: *the work of an agent is a job
+of the scheduler*.
 
 ## The rules that go into every task
 
