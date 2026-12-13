@@ -10,8 +10,10 @@ reachable through a tunnel or from a paired device. Remote requests get 403
 from __future__ import annotations
 
 import json
+import math
 import os
 from collections.abc import Callable
+from typing import Any
 
 from . import learning
 from .routing import router
@@ -38,28 +40,71 @@ def _err(handler, status: int, code: str, message: str) -> None:
 
 
 def _local_only(fn: Callable) -> Callable:
-    def wrapper(handler) -> None:
+    def wrapper(handler, **kwargs) -> None:
         if not handler._is_local():
             _err(handler, 403, "local_only", "learning data is only available on this Mac")
             return
-        fn(handler)
+        fn(handler, **kwargs)
     wrapper.__name__ = fn.__name__
     wrapper.__doc__ = fn.__doc__
     return wrapper
 
 
+class _NotANumber(ValueError):
+    """The body carries ``NaN`` or ``Infinity``: a number that is not one."""
+
+
+def _reject_constant(name: str) -> Any:
+    """A body that carries ``NaN`` or ``Infinity`` is not JSON.
+
+    Python's parser takes them by default; a client that sends them means
+    a number the database cannot hold (or a number that is not a number
+    at all). The answer is a 400 of the route, never a 500 of the server.
+    """
+    raise _NotANumber(f"{name} is not a JSON number")
+
+
+def _finite_float(text: str) -> float:
+    """A number of a body, as a number the database can hold.
+
+    ``1e400`` is valid JSON but not a number anybody can keep: Python
+    reads it as an infinity, and an infinity in an id is a crash of the
+    query that asks for it. It is refused here, at the door of the body.
+    """
+    value = float(text)
+    if not math.isfinite(value):
+        raise _NotANumber("the number of the body is too big")
+    return value
+
+
 def _body(handler) -> dict | None:
+    """The body of the request, as the object the routes read.
+
+    Everything that is not a JSON object is refused here, once, with a
+    code the client can read:
+
+    * a body that is not JSON (or not the UTF-8 of a JSON), a body that
+      is JSON but not an object, a body too deep to be read: a 400;
+    * a body that carries ``NaN``, ``Infinity`` or a number too big to
+      be a number: a 400 (``bad_number``) — those are numbers the
+      database cannot hold, and a route that asked for one used to
+      answer with a 500 of the server.
+    """
     try:
         length = int(handler.headers.get("Content-Length", "0") or 0)
-    except ValueError:
+    except (TypeError, ValueError):
         length = -1
     if length < 0 or length > MAX_BODY:
         _err(handler, 413, "body_too_large", f"body must be <= {MAX_BODY} bytes")
         return None
     raw = handler.rfile.read(length) if length else b"{}"
     try:
-        data = json.loads(raw.decode("utf-8") or "{}")
-    except (UnicodeDecodeError, ValueError):
+        data = json.loads(raw.decode("utf-8") or "{}", parse_constant=_reject_constant,
+                          parse_float=_finite_float)
+    except _NotANumber:
+        _err(handler, 400, "bad_number", "body carries a number that is not a number")
+        return None
+    except (UnicodeDecodeError, ValueError, RecursionError):
         _err(handler, 400, "bad_json", "body must be a JSON object")
         return None
     if not isinstance(data, dict):
@@ -76,8 +121,47 @@ def _qs(handler) -> dict:
 def _int_arg(qs: dict, name: str, default: int) -> int:
     try:
         return int((qs.get(name) or [str(default)])[0])
-    except ValueError:
+    except (TypeError, ValueError):
         return default
+
+
+def _opt_id(data: dict, name: str, *, code: str = "bad_id") -> int | None:
+    """The id a body carries, as a number the database can hold.
+
+    ``None`` when the body says nothing about it (the caller decides what
+    to do then). A value that is not an id — a text, a boolean, a number
+    with cents left in it, a number the database cannot hold — is refused
+    with a ``LearningError``: the route answers that with a 400 of its
+    own, never with a 500 of the server.
+
+    ``code`` is the code of the refusal: an id of a message is a
+    ``bad_target`` (the message is not the one the client means), the id
+    of a rule is a ``bad_id``.
+    """
+    value = data.get(name)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise learning.LearningError(code, f"{name} must be an integer")
+    if abs(value) > _MAX_ID:
+        raise learning.LearningError(code, f"{name} is out of range")
+    return value
+
+
+def _opt_text(data: dict, name: str) -> str | None:
+    """The text a body carries, or None when the body carries none.
+
+    A value that is not text (a number, an object, a list) is refused
+    with a ``LearningError``: a column of TEXT cannot hold it, and the
+    refusal is a 400 of the route — never a 500 of the server, and never
+    a value that is quietly dropped.
+    """
+    value = data.get(name)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise learning.LearningError("bad_text", f"{name} must be text")
+    return value
 
 
 # ---------- page ----------
@@ -201,13 +285,20 @@ def learning_observation_approve(handler) -> None:
 
     The click IS the approval (D3): the lesson is created active, and the
     next session of that repository starts with it.
+
+    The scope is checked before the observation is looked for: a scope that
+    is not text is a 400 of the route, never a 500 of the server.
     """
     data = _body(handler)
     if data is None:
         return
+    scope = data.get("scope") or "global"
+    if not isinstance(scope, str):
+        _err(handler, 400, "bad_scope", "scope must be a string")
+        return
     try:
         lesson = learning.observations.approve_as_lesson(
-            _observation_id(data), scope=data.get("scope") or "global")
+            _observation_id(data), scope=scope)
     except learning.LearningError as e:
         _err(handler, e.status, e.code, e.message)
         return
@@ -258,7 +349,13 @@ def learning_settings_set(handler) -> None:
 @_local_only
 def learning_feedback_post(handler) -> None:
     """Body: {target_kind:'brain_message'|'team_message', message_id | (answer [, conversation_id]),
-    rating: 1|-1, reason_code?, comment?}"""
+    rating: 1|-1, reason_code?, comment?}
+
+    Every field of the body is checked before it is used: an id that is
+    not an id, a rating that is not 1 or -1, a reason that is not one of
+    the reasons, a comment that is not text. Each of them is a 400 of the
+    route with its code — never a 500 of the server.
+    """
     data = _body(handler)
     if data is None:
         return
@@ -270,12 +367,16 @@ def learning_feedback_post(handler) -> None:
         rating = data.get("rating")
         if not isinstance(rating, int) or isinstance(rating, bool):
             raise learning.LearningError("bad_rating", "rating must be 1 or -1")
-        target_id = learning.resolve_brain_message(message_id=data.get("message_id"),
-                                                   conversation_id=data.get("conversation_id"),
+        message_id = _opt_id(data, "message_id", code="bad_target")
+        conversation_id = _opt_id(data, "conversation_id", code="bad_target")
+        reason_code = _opt_text(data, "reason_code")
+        comment = _opt_text(data, "comment")
+        target_id = learning.resolve_brain_message(message_id=message_id,
+                                                   conversation_id=conversation_id,
                                                    answer=data.get("answer"))
         row = learning.record_feedback(target_kind=kind, target_id=target_id, rating=rating,
-                                       reason_code=data.get("reason_code") or None,
-                                       comment=data.get("comment"))
+                                       reason_code=reason_code or None,
+                                       comment=comment)
     except learning.LearningError as e:
         _err(handler, e.status, e.code, e.message)
         return
@@ -293,6 +394,11 @@ def brain_citation_open(handler) -> None:
     one, so it has to survive the navigation that follows the click. It never
     errors on the UI: an answer that cannot be resolved is still recorded with
     its path, and the response says so.
+
+    What the body carries is checked before it is written: a path that is
+    not text, a source that is not text, an id that is not an id and a
+    kind of event that is not one of the three. Each of them is a 400 of
+    the route with its code — never a 500 of the server.
     """
     from . import db as _db
     from .learning import ranker
@@ -305,8 +411,19 @@ def brain_citation_open(handler) -> None:
         _err(handler, 400, "bad_path", "path is required")
         return
 
-    message_id = data.get("message_id")
-    conversation_id = data.get("conversation_id")
+    try:
+        source = _opt_text(data, "source")
+        message_id = _opt_id(data, "message_id", code="bad_target")
+        conversation_id = _opt_id(data, "conversation_id", code="bad_target")
+    except learning.LearningError as e:
+        _err(handler, e.status, e.code, e.message)
+        return
+
+    event_kind = data.get("event_kind") or "open"
+    if not isinstance(event_kind, str) or event_kind not in ("open", "copy", "followup"):
+        _err(handler, 400, "bad_kind", "event_kind must be open, copy or followup")
+        return
+
     try:
         resolved = learning.resolve_brain_message(message_id=message_id,
                                                    conversation_id=conversation_id,
@@ -320,10 +437,10 @@ def brain_citation_open(handler) -> None:
     anchor = ranker.anchor_message(resolved, conversation_id)
 
     try:
-        row = ranker.record_event(path=path, source=data.get("source"),
+        row = ranker.record_event(path=path, source=source,
                                   message_id=anchor if anchor is not None else resolved,
                                   conversation_id=conversation_id,
-                                  event_kind=data.get("event_kind") or "open")
+                                  event_kind=event_kind)
     except ranker.RankerError as e:
         _err(handler, e.status, e.code, e.message)
         return
@@ -468,6 +585,55 @@ def learning_trend(handler) -> None:
     except ValueError:
         weeks = trend.DEFAULT_WEEKS
     _send_json(handler, 200, {"ok": True, **trend.weekly_trend(weeks=weeks)})
+
+
+def _answer_every_method(path: str) -> None:
+    """Register the methods a path does not have, with a JSON answer.
+
+    The API of the group speaks JSON on every answer: a path that is
+    asked with a method it does not have is a 404 of the route (with its
+    code), not the plain text of the legacy chain ("not found"), which a
+    client cannot read.
+
+    The registration happens at the end of the module, so the route that
+    really answers a path always comes first: the registry answers with
+    the first route that matches.
+    """
+    for method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        def handler(h, _method: str = method, _path: str = path, **_kwargs) -> None:
+            _err(h, 404, "not_found", f"{_method} {_path} is not an endpoint")
+        handler.__name__ = ("no_" + method.lower() + "_"
+                            + path.replace("/", "_").replace("<", "").replace(">", "")
+                            .replace(".", "_"))
+        router.add(method, path, _local_only(handler))
+
+
+# The paths of the group answer JSON on every method (see
+# ``_answer_every_method``): the method a path does not have is a 404 of
+# the route, not the plain text of the legacy chain.
+for _path in (
+    "/api/learning/summary",
+    "/api/learning/recent-lessons",
+    "/api/learning/impact",
+    "/api/learning/impact/retire",
+    "/api/learning/rules/toggle",
+    "/api/learning/observations/approve",
+    "/api/learning/observations/dismiss",
+    "/api/learning/settings",
+    "/api/learning/feedback",
+    "/api/learning/feedback/delete",
+    "/api/learning/failures",
+    "/api/learning/failures/clear",
+    "/api/learning/export",
+    "/api/learning/ranker",
+    "/api/learning/ranker/train",
+    "/api/learning/evals",
+    "/api/learning/metrics",
+    "/api/learning/metrics/settings",
+    "/api/learning/trend",
+    "/api/brain/citation-open",
+):
+    _answer_every_method(_path)
 
 
 from . import (

@@ -22,6 +22,13 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The leads and the learning answer every body with a code, never with a crash
+
+- **A body nobody could send is a 400, never a 500.** A body that is not JSON, a body that is JSON but not an object, a body that carries `NaN`, `Infinity` or a number too big for the database to keep: the routes of the leads and of the learning refuse it with their own code (`bad_json`, `bad_number`, `bad_id`, `bad_target`, `bad_setting`, `bad_text`) instead of letting the server fall over.
+- **An id that is not an id is a 400; an id of a row that is not there is a 404.** A name where a number belongs, a boolean, a number with cents left in it, a negative id and an id too big for SQLite are refused before they reach a query — the number the database cannot hold was a crash of the query, not a missing row.
+- **Every answer of these two APIs is JSON.** A path asked with a method it does not have answers with the JSON of the group (a 404 with its code) and not with the plain text of the legacy chain: a client can read every answer.
+- **The work of the pages is unchanged.** A lead is still captured, changed, moved along the workflow and removed; a rule is still turned off and on with one click; an observation is still turned into a lesson. Only the corners changed: they answer with a code instead of a crash.
+
 ### The command palette knows the working views, in the two languages
 
 - **Six working views are one keystroke away.** The palette (⌘K / Ctrl+K) opens the sessions and the handover they leave, the jobs and the morning summary, the self-measured learning, the mini-CRM of the leads, the twenty business workflows and the smart browser. Each one says under its name what it is.

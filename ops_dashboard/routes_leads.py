@@ -35,12 +35,13 @@ other pages that do the same (script-src 'self', style-src 'self').
 from __future__ import annotations
 
 import functools
+import math
 import os
 from collections.abc import Callable
 
 from . import csv_export, db_leads
 from .db_leads import STATUSES as LEAD_STATUSES
-from .routes_learning import PAGE_CSP, _body, _err, _qs, _send_json
+from .routes_learning import _MAX_ID, PAGE_CSP, _answer_every_method, _body, _err, _qs, _send_json
 from .routing import router
 
 _WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -64,12 +65,25 @@ def _lead_id(handler, raw: str) -> int | None:
 
     Returns None when the id is not a number: the answer has already been
     sent, so the caller only has to stop.
+
+    A number is a number: only the digits (a negative id, an id with a
+    sign, an id with a decimal point and an id in another script are not
+    ids) — everything else is a 400 of the route.
+
+    A number the database cannot hold is not a row that is missing: it is
+    a number SQLite cannot even be asked about (the query of it
+    overflows, and the answer was a 500 of the server). It is a 404 of
+    the route: no lead has that id.
     """
-    try:
-        return int(raw)
-    except (TypeError, ValueError):
+    text = str(raw).strip()
+    if not (text.isascii() and text.isdigit()):
         _err(handler, 400, "bad_id", "id must be an integer")
         return None
+    lead_id = int(text)
+    if lead_id > _MAX_ID:
+        _err(handler, 404, "not_found", "no such lead")
+        return None
+    return lead_id
 
 
 def _field(key: str, value: object) -> str:
@@ -79,9 +93,16 @@ def _field(key: str, value: object) -> str:
     object, a list) is refused with a ValueError: a column of TEXT
     cannot hold it, and the refusal is a 400 of the API — never a 500 of
     the server, and never a value that is quietly dropped.
+
+    A boolean is not text either: ``true`` is not a name, and it is not
+    a company. It is refused the same way.
     """
     if value is None:
         return ""
+    if isinstance(value, bool):
+        raise ValueError(f"{key} must be text")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError(f"{key} must be a finite number")
     if isinstance(value, (str, int, float)):
         return str(value)
     raise ValueError(f"{key} must be text")
@@ -338,11 +359,13 @@ def leads_update(handler, lead_id: str) -> None:
     lid = _lead_id(handler, lead_id)
     if lid is None:
         return
-    if not db_leads.get_lead(lid):
-        _err(handler, 404, "not_found", "no such lead")
-        return
+    # The body is read before the row is looked for: a body nobody could
+    # send is a 400 of the route, whatever the row is.
     data = _body(handler)
     if data is None:
+        return
+    if not db_leads.get_lead(lid):
+        _err(handler, 404, "not_found", "no such lead")
         return
     fields: dict[str, str] = {}
     for key, value in data.items():
@@ -404,11 +427,13 @@ def leads_status(handler, lead_id: str) -> None:
     lid = _lead_id(handler, lead_id)
     if lid is None:
         return
-    if not db_leads.get_lead(lid):
-        _err(handler, 404, "not_found", "no such lead")
-        return
+    # The body is read before the row is looked for: a body nobody could
+    # send is a 400 of the route, whatever the row is.
     data = _body(handler)
     if data is None:
+        return
+    if not db_leads.get_lead(lid):
+        _err(handler, 404, "not_found", "no such lead")
         return
     state = _status(data.get("status"))
     if state is None:
@@ -468,3 +493,16 @@ router.add("GET", "/leads", _serve_web("leads.html", "text/html; charset=utf-8",
                                        {"Content-Security-Policy": PAGE_CSP}))
 router.add("GET", "/leads.css", _serve_web("leads.css", "text/css; charset=utf-8"))
 router.add("GET", "/leads.js", _serve_web("leads.js", "text/javascript; charset=utf-8"))
+
+
+# The paths of the API answer JSON on every method (see
+# ``_answer_every_method``): the method a path does not have is a 404 of
+# the route, not the plain text of the legacy chain.
+for _path in (
+    "/api/leads",
+    "/api/leads/export.csv",
+    "/api/leads/import",
+    "/api/leads/<lead_id>",
+    "/api/leads/<lead_id>/status",
+):
+    _answer_every_method(_path)
