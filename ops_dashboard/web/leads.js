@@ -132,15 +132,54 @@ function waitingDays(lead) {
 // Does this lead need a follow-up? A sent lead that has waited at least
 // the number of days the server says (three days by default).
 //
+// The server says it too: the answer of the list carries the flag of
+// every row, so the badge of a card follows it.
+//
 // The line is the same one the server draws ("three days or more"), and it
 // has to be: this pill narrows the list of the screen, and the export of
 // the file is filtered by the server with the same number. A lead that
 // waited exactly three days is in both of them, or in neither.
 function needsFollowup(lead) {
+  if (lead && lead.needs_followup === true) return true;
   if (String((lead && lead.status) || '') !== 'sent') return false;
   const ms = updatedMs(lead);
   if (!ms) return false;
   return (Date.now() - ms) >= followupDays * 86400000;
+}
+
+// ---- The next stage of the workflow ----
+// The steps of the workflow, in the order they come. The server sends the
+// step that follows each lead (the row carries it), and the page keeps a
+// copy of them for the rows that come without it.
+const NEXT_STAGES = {new: 'draft_ready', draft_ready: 'approved', approved: 'sent', sent: 'replied'};
+
+// The step that follows this lead, or nothing when it is at the end of the
+// road: it was answered, or it was written off.
+function nextStage(lead) {
+  const said = lead && lead.next_status;
+  if (said) return String(said);
+  return NEXT_STAGES[String((lead && lead.status) || '')] || '';
+}
+
+// The button of the next stage: one click and the lead is one step
+// further. Its word says where the lead goes (the approval of the
+// draft, the sending, the answer of the prospect), and the action of
+// the button is the state it goes to.
+function stageButton(lead, stage) {
+  const id = esc(String(lead.id));
+  if (stage === 'draft_ready') {
+    return '<button type="button" class="next" data-action="draft_ready" data-id="'+id+'">'+esc(t('leads.next_draft_ready'))+'</button>';
+  }
+  if (stage === 'approved') {
+    return '<button type="button" class="next" data-action="approved" data-id="'+id+'">'+esc(t('leads.approve'))+'</button>';
+  }
+  if (stage === 'sent') {
+    return '<button type="button" class="next" data-action="sent" data-id="'+id+'">'+esc(t('leads.next_sent'))+'</button>';
+  }
+  if (stage === 'replied') {
+    return '<button type="button" class="next" data-action="replied" data-id="'+id+'">'+esc(t('leads.mark_replied'))+'</button>';
+  }
+  return '';
 }
 
 // What the search looks at: the things that tell one prospect from another —
@@ -179,6 +218,14 @@ function countLeads() {
   return c;
 }
 
+// How many of the leads wait for an answer: the number of the chip of the
+// summary and the number of the badges of the list are the same question.
+function countFollowup() {
+  let n = 0;
+  leads.forEach(l => { if (needsFollowup(l)) n += 1; });
+  return n;
+}
+
 function renderSummary() {
   const c = countLeads();
   document.getElementById('stat-total').textContent = String(c.total);
@@ -187,6 +234,8 @@ function renderSummary() {
   document.getElementById('stat-approved').textContent = String(c.approved);
   document.getElementById('stat-sent').textContent = String(c.sent);
   document.getElementById('stat-replied').textContent = String(c.replied);
+  const due = document.getElementById('stat-followup');
+  if (due) due.textContent = String(countFollowup());
 }
 
 // The chosen pill says so (aria-pressed), so the filter is not only a
@@ -197,6 +246,10 @@ function renderFilters() {
     const chosen = pills[i].getAttribute('data-filter') === FILTER.pill;
     pills[i].setAttribute('aria-pressed', chosen ? 'true' : 'false');
   }
+  // The chip of the follow-up asks the same question as the pill of the
+  // quick filter, so it says so too when it is the chosen one.
+  const chip = document.getElementById('followup-chip');
+  if (chip) chip.setAttribute('aria-pressed', FILTER.pill === 'needs_followup' ? 'true' : 'false');
 }
 
 // The word of a state of the workflow, in the language of the person.
@@ -232,26 +285,26 @@ function renderList(){
       (l.website ? ' · '+esc(l.website) : '')+'</div></div>';
     const fit = l.icp_fit ? '<div class="lead-fit">'+esc(l.icp_fit)+'</div>' : '';
     const draft = l.draft_subject ? '<div class="lead-draft">'+esc(l.draft_subject)+'</div>' : '';
-    const tag = '<span class="pill state">'+esc(statusWord(l.status))+'</span>';
+    // The state of the lead and the badge of the follow-up: the two
+    // things the eye reads first on the card.
+    const due = needsFollowup(l)
+      ? '<span class="pill followup">'+esc(t('leads.followup_due'))+'</span>'
+      : '';
+    const tag = '<div class="lead-tags"><span class="pill state">'+esc(statusWord(l.status))+'</span>'+due+'</div>';
     // The lead that waits for an answer: the page says how long it has
     // been waiting, so the row says why it is in the list.
     const waiting = needsFollowup(l)
       ? '<div class="lead-waiting">'+esc(t('leads.followup_wait', {days: String(waitingDays(l))}))+'</div>'
       : '';
-    // The actions of a lead, one click each: edit the draft, send it (only
-    // when the draft is written and the owner approved it), approve it,
-    // mark that the prospect answered, write it off, or remove it.
+    // The actions of a lead, one click each: the next stage of the
+    // workflow, send the draft (only when it is written and the owner
+    // approved it), edit the draft, write the lead off, or remove it.
     const send = canSend(l)
       ? '<button type="button" class="send" data-action="send" data-id="'+esc(String(l.id))+'">'+esc(t('leads.send'))+'</button>'
       : '';
-    // The answer of the prospect: only a sent lead can have one.
-    const replied = String(l.status || '') === 'sent'
-      ? '<button type="button" class="ok" data-action="replied" data-id="'+esc(String(l.id))+'">'+esc(t('leads.mark_replied'))+'</button>'
-      : '';
-    const actions = '<div class="lead-actions">'+send+
+    const next = stageButton(l, nextStage(l));
+    const actions = '<div class="lead-actions">'+next+send+
       '<button type="button" class="ghost" data-action="edit" data-id="'+esc(String(l.id))+'">'+esc(t('leads.edit_draft'))+'</button>'+
-      '<button type="button" class="ok" data-action="approve" data-id="'+esc(String(l.id))+'">'+esc(t('leads.approve'))+'</button>'+
-      replied+
       '<button type="button" class="ghost" data-action="dismiss" data-id="'+esc(String(l.id))+'">'+esc(t('leads.dismiss'))+'</button>'+
       '<button type="button" class="danger" data-action="delete" data-id="'+esc(String(l.id))+'">'+esc(t('leads.delete'))+'</button>'+
       '</div>';
@@ -283,10 +336,17 @@ async function load(){
 }
 
 // ---- The actions of a lead ----
-// Send posts the draft of the lead, approve moves it to "approved", mark
-// replied says that the prospect answered, dismiss writes it off
-// ("dismissed") and delete removes it. Every one of them is a write to the
-// server: a row that is not there any more is a 404, and the page says so.
+// The moves of the workflow that are a change of state: the next stage of
+// the lead (the button of the card) and the write-off. The action of the
+// button is the state the lead goes to.
+const STAGE_ACTIONS = {draft_ready: 'draft_ready', approved: 'approved', sent: 'sent', replied: 'replied'};
+const STAGE_MESSAGES = {draft_ready: 'leads.draft_ready_done', approved: 'leads.approved',
+                        sent: 'leads.sent_marked', replied: 'leads.replied'};
+
+// Send posts the draft of the lead, the button of the next stage moves it
+// along the workflow, dismiss writes it off ("dismissed") and delete
+// removes it. Every one of them is a write to the server: a row that is
+// not there any more is a 404, and the page says so.
 async function act(btn){
   const action = btn.getAttribute('data-action');
   const id = btn.getAttribute('data-id');
@@ -307,17 +367,23 @@ async function act(btn){
       // show the count of the day without asking for it again.
       const data = await apiWithReason('/api/leads/'+encodeURIComponent(id)+'/send', {method: 'POST'});
       notify(t('leads.sent', {sent: String((data && data.sent_today) || 0)}));
-    } else {
-      // The three moves of the workflow that are a change of state: the
-      // approval, the answer of the prospect and the write-off.
-      const states = {approve: 'approved', replied: 'replied', dismiss: 'dismissed'};
-      const words = {approve: 'leads.approved', replied: 'leads.replied', dismiss: 'leads.dismissed'};
+    } else if (action === 'dismiss') {
+      // The write-off: the owner decided that this prospect is not one.
       await api('/api/leads/'+encodeURIComponent(id), {
         method: 'PATCH',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({status: states[action] || 'dismissed'})
+        body: JSON.stringify({status: 'dismissed'})
       });
-      notify(t(words[action] || 'leads.dismissed'));
+      notify(t('leads.dismissed'));
+    } else if (STAGE_ACTIONS[action]) {
+      // The next stage of the workflow, one click: the button of the card
+      // says where the lead goes, and the server writes that state.
+      await api('/api/leads/'+encodeURIComponent(id)+'/status', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({status: STAGE_ACTIONS[action]})
+      });
+      notify(t(STAGE_MESSAGES[action] || 'leads.moved'));
     }
     await load();
     await loadEmailConfig();
@@ -406,6 +472,14 @@ function focusLeadAction(id, action){
     if(String(btn.getAttribute('data-id')) !== String(id)) continue;
     if(btn.getAttribute('data-action') !== action) continue;
     btn.focus();
+    return true;
+  }
+  // The row is still there but the button is not (the lead moved to the
+  // next stage): the focus goes to the first button of the row, so the
+  // keyboard stays where the person was working.
+  for(let i = 0; i < buttons.length; i++){
+    if(String(buttons[i].getAttribute('data-id')) !== String(id)) continue;
+    buttons[i].focus();
     return true;
   }
   // The row is not there any more (a lead that was deleted): the focus
@@ -536,6 +610,15 @@ document.getElementById('reset-filters').addEventListener('click', () => {
   FILTER.query = '';
   const field = document.getElementById('lead-search');
   if(field) field.value = '';
+  renderList();
+});
+// The chip of the follow-up: one click and the list shows the leads that
+// wait for an answer — the same question the pill of the quick filter
+// asks, and the same number the badges of the cards show. A second click
+// brings the whole list back.
+const followupChip = document.getElementById('followup-chip');
+if(followupChip) followupChip.addEventListener('click', () => {
+  FILTER.pill = FILTER.pill === 'needs_followup' ? 'all' : 'needs_followup';
   renderList();
 });
 

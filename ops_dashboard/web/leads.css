@@ -43,6 +43,14 @@ a{color:var(--cl-accent-ink)}
 .stat[data-stat="approved"] .stat-value{color:var(--cl-ok)}
 .stat[data-stat="sent"] .stat-value{color:var(--cl-warn)}
 .stat[data-stat="replied"] .stat-value{color:var(--cl-accent-ink)}
+/* The chip of the follow-up: how many leads wait for an answer. It is a
+   button (one click and the list shows them), but it looks like the other
+   counters of the bar: the number of the chip and the badges of the
+   cards are the same question. */
+button.stat{margin-top:0;background:var(--cl-bg);color:var(--cl-ink);text-align:left;font-weight:400;padding:6px 10px;border:1px solid var(--cl-border);border-radius:10px}
+button.stat:hover{background:var(--cl-bg-3)}
+button.stat[aria-pressed="true"]{border-color:var(--cl-warn);box-shadow:inset 0 0 0 1px var(--cl-warn)}
+.stat[data-stat="followup"] .stat-value{color:var(--cl-warn)}
 /* The quick filter of the page: the pills and the search narrow the list
    that is already loaded (same look as the pills of /sessions). */
 .filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0 0}
@@ -70,8 +78,14 @@ a{color:var(--cl-accent-ink)}
    the eye and not only to the filter. */
 .pill{font-size:11px;color:var(--cl-ink-soft);background:var(--cl-bg-3);border:1px solid var(--cl-border);border-radius:999px;padding:2px 8px}
 .pill.state{background:var(--cl-bg-3);color:var(--cl-ink-soft)}
+/* The badge of the follow-up: the outreach went out and nobody answered
+   it yet. It sits with the state of the lead, so the eye sees it at once. */
+.pill.followup{background:var(--cl-warn-soft);color:var(--cl-warn);border-color:var(--cl-warn)}
+.lead-tags{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .lead-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .lead-actions button{margin-top:0;padding:4px 11px;font-size:12px;font-weight:600;border-radius:999px}
+/* The button of the next stage: the step the lead goes to, one click away. */
+button.next{background:var(--cl-accent-soft);color:var(--cl-accent-ink)}
 /* The export: a quiet button under the filters, with a word that says what
    the file is. */
 .export-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}

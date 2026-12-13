@@ -18,6 +18,9 @@ The API:
 * ``POST /api/leads`` — capture a lead (the name is required);
 * ``PATCH /api/leads/<id>`` — change a lead: the draft (its subject and its
   body) or its place in the workflow;
+* ``POST /api/leads/<id>/status`` — move a lead to the next stage of the
+  workflow (the button of the card): the state to go to in
+  ``{"status": "approved"}``;
 * ``DELETE /api/leads/<id>`` — remove it.
 
 The ``?status=`` of the list is a state of the workflow, and one question
@@ -127,6 +130,23 @@ def _lead_rows(handler, qs) -> list[dict] | None:
     return db_leads.list_leads(status=status or None, q=(q or "").strip() or None)
 
 
+def _with_stages(rows: list[dict]) -> list[dict]:
+    """The rows of the list with the two things the table does not have.
+
+    ``next_status`` is the step that follows the state of the lead: the
+    button of the next stage of the card, and the page does not have to
+    know the steps of the workflow by heart. ``needs_followup`` says
+    whether the lead waits for an answer: the badge of the card.
+
+    Both are computed here and not in the query, so the row of the
+    database stays what it is.
+    """
+    for row in rows:
+        row["next_status"] = db_leads.next_status(row.get("status"))
+        row["needs_followup"] = db_leads.needs_followup(row)
+    return rows
+
+
 # ── the API ────────────────────────────────────────────────────────────────
 
 @router.get("/api/leads")
@@ -142,7 +162,7 @@ def leads_list(handler) -> None:
     rows = _lead_rows(handler, _qs(handler))
     if rows is None:
         return
-    _send_json(handler, 200, {"ok": True, "leads": rows,
+    _send_json(handler, 200, {"ok": True, "leads": _with_stages(rows),
                                "counts": db_leads.lead_counts(),
                                "followup_days": db_leads.FOLLOWUP_DAYS})
 
@@ -361,6 +381,53 @@ def leads_update(handler, lead_id: str) -> None:
         _err(handler, 404, "not_found", "no such lead")
         return
     _send_json(handler, 200, {"ok": True, "lead": db_leads.get_lead(lid)})
+
+
+@router.post("/api/leads/<lead_id>/status")
+@_local_only
+def leads_status(handler, lead_id: str) -> None:
+    """POST /api/leads/<id>/status — move a lead along the workflow.
+
+    The body is ``{"status": "approved"}``: the state the lead goes to.
+    It is what the button of the card does — "Approve draft", "Mark
+    sent", "Mark replied" — so the answer of a refusal has to say what
+    was wrong: a state that is not part of the workflow is a 400, and a
+    lead that is not there is a 404. Never a 500 of the server.
+
+    The row is written by the same helper the PATCH uses, and the value
+    travels as a parameter of the query: nothing a person types becomes
+    part of the SQL.
+
+    The answer is the lead as it is now, with the step that follows it:
+    the page paints the card again with the button of the next stage.
+    """
+    lid = _lead_id(handler, lead_id)
+    if lid is None:
+        return
+    if not db_leads.get_lead(lid):
+        _err(handler, 404, "not_found", "no such lead")
+        return
+    data = _body(handler)
+    if data is None:
+        return
+    state = _status(data.get("status"))
+    if state is None:
+        _err(handler, 400, "bad_status",
+             f"status must be one of {', '.join(LEAD_STATUSES)}")
+        return
+    try:
+        ok = db_leads.update_lead(lid, status=state)
+    except ValueError as exc:
+        _err(handler, 400, "bad_status", str(exc))
+        return
+    if not ok:
+        _err(handler, 404, "not_found", "no such lead")
+        return
+    lead = db_leads.get_lead(lid)
+    if not lead:
+        _err(handler, 404, "not_found", "no such lead")
+        return
+    _send_json(handler, 200, {"ok": True, "lead": _with_stages([lead])[0]})
 
 
 @router.delete("/api/leads/<lead_id>")

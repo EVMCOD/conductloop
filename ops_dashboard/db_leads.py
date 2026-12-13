@@ -22,6 +22,11 @@ it along the workflow, ``delete_lead`` removes it, ``lead_counts`` gives the
 numbers the page shows and ``existing_emails`` says which prospects are
 already in the pipeline.
 
+Two of them answer a question about the workflow instead of touching a row:
+``next_status`` says the step that follows a state (the button of the next
+stage of the card) and ``needs_followup`` says whether a lead waits for an
+answer (the badge of the card and the chip of the summary).
+
 Split out of ``db.py``. ``db.py`` re-exports the names, so a caller that
 reaches for ``db.list_leads`` keeps working.
 """
@@ -43,6 +48,16 @@ FOLLOWUP_FILTER = "needs_followup"
 
 # How many days a sent lead waits before it needs a follow-up.
 FOLLOWUP_DAYS = 3
+
+# The step that follows a state of the workflow: the one a lead takes with a
+# single click. "replied" and "dismissed" are the end of the road — the
+# owner decided, and there is no step after them.
+NEXT_STATUS: dict[str, str] = {
+    "new": "draft_ready",
+    "draft_ready": "approved",
+    "approved": "sent",
+    "sent": "replied",
+}
 
 # The columns a caller may write. Anything else is ignored, so a key that is
 # not a column of the table never reaches the SQL.
@@ -87,6 +102,34 @@ def _check_status(status: str) -> str:
     if status not in STATUSES:
         raise ValueError(f"status must be one of {', '.join(STATUSES)}")
     return status
+
+
+def next_status(status: str) -> str | None:
+    """The step that follows a state of the workflow, or None.
+
+    It is the step the page offers with one click ("Approve draft", "Mark
+    sent", "Mark replied"). A lead that was answered or written off has
+    no step after it: None, so the page shows no button of the next
+    stage.
+    """
+    return NEXT_STATUS.get(str(status or ""))
+
+
+def needs_followup(lead: Mapping[str, object], days: int | None = None) -> bool:
+    """Does this lead wait for an answer?
+
+    A lead that was sent and has not been touched for ``days`` days
+    (three by default) needs a follow-up. The line is the same one the
+    quick filter of the page draws, so the badge of a card and the pill
+    of the filter always agree.
+    """
+    if str(lead.get("status") or "") != "sent":
+        return False
+    wait = int(days if days is not None else FOLLOWUP_DAYS)
+    updated = int(lead.get("updated_at") or 0)
+    if updated <= 0:
+        return False
+    return updated <= _now() - wait * 86400
 
 
 def _text_value(value: object) -> str:

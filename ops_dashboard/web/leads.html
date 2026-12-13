@@ -50,6 +50,15 @@
           <span class="stat-value" id="stat-replied">0</span>
           <span class="stat-label" data-i18n="leads.stat_replied">Replied</span>
         </div>
+        <!-- The chip of the follow-up: how many leads wait for an answer.
+             It is a button: one click and the list shows them (the same
+             question the pill of the quick filter asks). -->
+        <button type="button" class="stat stat-followup" id="followup-chip"
+                data-stat="followup" aria-pressed="false"
+                data-i18n-title="leads.filter_needs_followup_title">
+          <span class="stat-value" id="stat-followup">0</span>
+          <span class="stat-label" data-i18n="leads.followup_due">Follow-up due</span>
+        </button>
       </div>
       <!-- The quick filter of the page: the pills and the search narrow the
            list that is already loaded. Nothing is asked to the server. -->
