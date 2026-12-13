@@ -22,6 +22,13 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The command palette knows the working views, in the two languages
+
+- **Six working views are one keystroke away.** The palette (⌘K / Ctrl+K) opens the sessions and the handover they leave, the jobs and the morning summary, the self-measured learning, the mini-CRM of the leads, the twenty business workflows and the smart browser. Each one says under its name what it is.
+- **A word in either language finds the right page.** Every command of the palette carries its aliases in English and in Spanish: "presupuesto" or "budget" opens the jobs, "handover" or "traspaso" opens the sessions, "clientes" or "leads" opens the mini-CRM, "navegador" or "browser" opens the browser. The accents do not stop the search.
+- **The names of the views say what they are.** "Sessions & Handover", "Jobs & Morning Summary", "Self-Measured Learning", "Mini-CRM & Leads", "20 Business Workflows" and "Smart Browser" — written in English and in Spanish, with the same words on both sides.
+- **Nothing of it breaks the policy of the page.** The palette is still built with classes and listeners: no inline script, no inline style, no inline handler.
+
 ### The research of the person is one click away
 
 - **A star next to the address bar.** The page that is open is saved as a bookmark with one click, and taken away with one click more. The star says whether the page that is open is already saved.

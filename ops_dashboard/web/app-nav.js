@@ -335,25 +335,32 @@
   // The line is part of what the search matches too, so a word of it finds
   // the command in the language of the person.
   //
+  // The words of every command are written in the two languages of the app:
+  // the person types "presupuesto" or "budget", "navegador" or "browser",
+  // and the same door opens either way. The aliases live here, in the code,
+  // because the word the person remembers is not always the word of the
+  // dictionary — and a word that finds nothing is a word that is lost.
+  //
   // The browser is in the list even when the desktop app is not there: the
   // page says what is missing and opens the web all the same.
   var CMDK_COMMANDS = [
-    { group: 'views', icon: 'chat', key: 'command_palette.view_chat', label: 'Chat', desc: 'command_palette.desc_chat', descText: 'The conversations with the agents.', words: 'chat conversations', href: '/chat' },
-    { group: 'views', icon: 'sessions', key: 'command_palette.view_sessions', label: 'Sessions', desc: 'command_palette.desc_sessions', descText: 'The sessions of the agents, each one on its own.', words: 'sessions', href: '/sessions' },
-    { group: 'views', icon: 'book', key: 'command_palette.view_learning', label: 'Learning', desc: 'command_palette.desc_learning', descText: 'What the agents have learned.', words: 'learning', href: '/learning' },
-    { group: 'views', icon: 'moon', key: 'command_palette.view_night', label: 'The night', desc: 'command_palette.desc_night', descText: 'What the loop did while you were asleep.', words: 'night report overnight dormir', href: '/night' },
-    { group: 'views', icon: 'card', key: 'command_palette.view_leads', label: 'Leads', desc: 'command_palette.desc_leads', descText: 'The list of prospects: the mini-CRM.', words: 'leads prospects crm pipeline', href: '/leads' },
-    { group: 'views', icon: 'sparkle', key: 'command_palette.view_workflows', label: 'Workflows', desc: 'command_palette.desc_workflows', descText: 'Business agents that are ready to use.', words: 'workflows business agents sales catalog prompts', href: '/workflows' },
-    { group: 'views', icon: 'globe', key: 'command_palette.view_browser', label: 'Browser', desc: 'command_palette.desc_browser', descText: 'The web, inside the app.', words: 'browser web internet tabs url navegador', href: '/browser' },
+    { group: 'views', icon: 'chat', key: 'command_palette.view_chat', label: 'Chat', desc: 'command_palette.desc_chat', descText: 'The conversations with the agents.', words: 'chat conversations chats conversacion conversaciones', href: '/chat' },
+    { group: 'views', icon: 'sessions', key: 'command_palette.view_sessions', label: 'Sessions & Handover', desc: 'command_palette.desc_sessions', descText: 'The sessions of the agents, each one on its own, and the handover it leaves.', words: 'sessions session handover hand-off traspaso relevo entrega entregas', href: '/sessions' },
+    { group: 'views', icon: 'calendar', key: 'command_palette.view_jobs', label: 'Jobs & Morning Summary', desc: 'command_palette.desc_jobs', descText: 'The jobs of the agents and the summary of the morning.', words: 'jobs job morning summary resumen presupuesto budget morning', href: '/jobs' },
+    { group: 'views', icon: 'book', key: 'command_palette.view_learning', label: 'Self-Measured Learning', desc: 'command_palette.desc_learning', descText: 'What the agents have learned, and how well they are learning it.', words: 'learning learn self-measured measured aprendizaje aprender formacion medido', href: '/learning' },
+    { group: 'views', icon: 'moon', key: 'command_palette.view_night', label: 'The night', desc: 'command_palette.desc_night', descText: 'What the loop did while you were asleep.', words: 'night report overnight dormir noche', href: '/night' },
+    { group: 'views', icon: 'card', key: 'command_palette.view_leads', label: 'Mini-CRM & Leads', desc: 'command_palette.desc_leads', descText: 'The list of prospects and clients: the mini-CRM.', words: 'leads lead prospects crm pipeline clientes contactos mini-crm', href: '/leads' },
+    { group: 'views', icon: 'sparkle', key: 'command_palette.view_workflows', label: '20 Business Workflows', desc: 'command_palette.desc_workflows', descText: 'Business agents that are ready to use.', words: 'workflows workflow business agents sales catalog prompts flujos flujo negocio', href: '/workflows' },
+    { group: 'views', icon: 'globe', key: 'command_palette.view_browser', label: 'Smart Browser', desc: 'command_palette.desc_browser', descText: 'The web, inside the app.', words: 'browser web internet tabs url smart navegador navegacion', href: '/browser' },
     { group: 'views', icon: 'agent', key: 'command_palette.view_agents', label: 'Agents', desc: 'command_palette.desc_agents', descText: 'The team of agents.', words: 'agents team roster agentes equipo', href: '/agents' },
     { group: 'views', icon: 'landmark', key: 'command_palette.view_boardroom', label: 'Boardroom', desc: 'command_palette.desc_boardroom', descText: 'The council of the company.', words: 'boardroom council ceo company consejo', href: '/boardroom' },
     { group: 'views', icon: 'folder', key: 'command_palette.view_projects', label: 'Projects', desc: 'command_palette.desc_projects', descText: 'The dashboard of the company.', words: 'projects dashboard', href: '/' },
     { group: 'views', icon: 'sparkle', key: 'command_palette.view_wizard', label: 'Setup wizard', desc: 'command_palette.desc_wizard', descText: 'The install, step by step.', words: 'wizard setup start', href: '/wizard' },
     { group: 'views', icon: 'gear', key: 'command_palette.view_settings', label: 'Settings', desc: 'command_palette.desc_settings', descText: 'The connections, the models and the look.', words: 'settings setup configuration', href: '/setup' },
-    { group: 'actions', icon: 'plus', key: 'command_palette.action_new_chat', label: 'New chat', desc: 'command_palette.desc_new_chat', descText: 'Start a new conversation.', words: 'new chat', href: '/chat' },
-    { group: 'actions', icon: 'link', key: 'command_palette.action_pair_phone', label: 'Pair a phone', desc: 'command_palette.desc_pair_phone', descText: 'The QR code the app scans to reach this computer.', words: 'pair phone qr code emparejar movil', href: '/pair' },
-    { group: 'actions', icon: 'sessions', key: 'command_palette.action_close_idle', label: 'Close idle sessions', desc: 'command_palette.desc_close_idle', descText: 'Close the sessions that wait for a person.', words: 'close idle sessions', action: 'closeIdle', confirm: true },
-    { group: 'actions', icon: 'search', key: 'command_palette.action_search_chats', label: 'Search chats', desc: 'command_palette.desc_search_chats', descText: 'Look for a conversation.', words: 'search chats conversations', href: '/chat?search=1' },
+    { group: 'actions', icon: 'plus', key: 'command_palette.action_new_chat', label: 'New chat', desc: 'command_palette.desc_new_chat', descText: 'Start a new conversation.', words: 'new chat nuevo nueva', href: '/chat' },
+    { group: 'actions', icon: 'link', key: 'command_palette.action_pair_phone', label: 'Pair a phone', desc: 'command_palette.desc_pair_phone', descText: 'The QR code the app scans to reach this computer.', words: 'pair phone qr code emparejar movil telefono', href: '/pair' },
+    { group: 'actions', icon: 'sessions', key: 'command_palette.action_close_idle', label: 'Close idle sessions', desc: 'command_palette.desc_close_idle', descText: 'Close the sessions that wait for a person.', words: 'close idle sessions cerrar inactivas', action: 'closeIdle', confirm: true },
+    { group: 'actions', icon: 'search', key: 'command_palette.action_search_chats', label: 'Search chats', desc: 'command_palette.desc_search_chats', descText: 'Look for a conversation.', words: 'search chats conversations buscar', href: '/chat?search=1' },
     { group: 'actions', icon: 'sun', key: 'command_palette.action_theme_light', label: 'Theme: Light', desc: 'command_palette.desc_theme_light', descText: 'The light look of the app.', words: 'theme light appearance claro', action: 'theme:light' },
     { group: 'actions', icon: 'moon', key: 'command_palette.action_theme_dark', label: 'Theme: Dark', desc: 'command_palette.desc_theme_dark', descText: 'The dark look of the app.', words: 'theme dark appearance oscuro', action: 'theme:dark' },
     { group: 'actions', icon: 'appearance', key: 'command_palette.action_theme_system', label: 'Theme: System', desc: 'command_palette.desc_theme_system', descText: 'Let the system pick the look.', words: 'theme system auto automatico', action: 'theme:system' },
