@@ -1876,7 +1876,7 @@ MIGRATIONS.append((53, "agent_jobs: the work of an agent, on a schedule (task #1
                     _mig_53_agent_jobs))
 
 
-def _mig_54_run_ticker(conn: sqlite3.Connection) -> None:
+def _mig_55_run_ticker(conn: sqlite3.Connection) -> None:
     """Who did the run: the app, the daemon or a script of the machine.
 
     Two processes can tick the same database (task #175): the thread of the
@@ -1899,5 +1899,5 @@ def _mig_54_run_ticker(conn: sqlite3.Connection) -> None:
             conn.execute("ALTER TABLE " + table + " ADD COLUMN ticker TEXT NOT NULL DEFAULT 'app'")
 
 
-MIGRATIONS.append((54, "runs: who did them (the app, the daemon or a script)",
-                   _mig_54_run_ticker))
+MIGRATIONS.append((55, "runs: who did them (the app, the daemon or a script)",
+                   _mig_55_run_ticker))
