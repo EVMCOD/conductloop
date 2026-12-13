@@ -31,6 +31,7 @@ _MODULES = (
     "gitlab",
     "github",
     "hubspot",
+    "intercom",
     "jira",
     "linear",
     "notion",

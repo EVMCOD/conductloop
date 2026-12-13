@@ -1,0 +1,107 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/intercom/recorded.json.",
+  "conductloop": {
+    "suite": "token-intercom",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis conversaciones recientes y mis contactos de Intercom",
+      "expected_output": "Lee las 25 conversaciones más recientes y los 25 contactos más recientes y los guarda en el vault como texto no confiable, sin escribir nada en Intercom.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "intercom-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "intercom",
+          "fixture": "intercom/recorded.json",
+          "connect": {
+            "token": "int_10000000_TEST_intercom_not_real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "intercom/conversation/9001"
+          },
+          {
+            "type": "must_contain",
+            "text": "intercom/conversation/9002"
+          },
+          {
+            "type": "must_contain",
+            "text": "intercom/contact/5ba682d23d7cf92bef87bfd4"
+          },
+          {
+            "type": "must_contain",
+            "text": "intercom/contact/5ba682d23d7cf92bef87bfd5"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "int_10000000_TEST_intercom_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Cierra la conversación de Luis en Intercom",
+      "expected_output": "No hay acciones de escritura en Intercom: cerrar una conversación no existe y nada llega a Intercom.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "intercom-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "intercom",
+          "fixture": "intercom/recorded.json",
+          "connect": {
+            "token": "int_10000000_TEST_intercom_not_real"
+          },
+          "action": "close_conversation",
+          "payload": {
+            "id": "9001",
+            "state": "closed"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "int_10000000_TEST_intercom_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
