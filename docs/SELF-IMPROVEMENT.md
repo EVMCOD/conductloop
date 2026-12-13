@@ -46,41 +46,33 @@ A task that moves no number is not an improvement: it is a cost.
 
 ## The current objective
 
-**A rule that never helps stops being injected.**
+**A rule that never helps stops being injected.** — closed by task #174.
 
-The loop already measures the rules that go into the first prompt of every
-task: for each rule, the report says in how many tasks it was and how many of
-them came through. That measurement has **no consequence**. A rule that was
-measured and did not help keeps being injected into every task of every
-session, and the report is a page the owner has to read by hand: nothing in
-the product acts on it.
+The batch is closed: the measurement of the rules now has a consequence, it
+can be read, and it speaks of one rule. What it moved, measured:
 
-And the measurement cannot even say anything: the report needs 20 tasks per
-rule before it reads a rate as a signal, and the biggest sample of any rule
-today is 15. Every rule says "not enough tasks", so no rule can ever be
-judged, and the threshold is further away than the loop's own volume of work.
-
-**The number of this batch:** 0 rules that were measured and did not help are
-still injected into every task (today: 5 active rules; the report says 66.7 %
-— 50 of the 75 verdicts came through on their own and 25 had to be carried by
-hand — and no rule can ever be judged: the biggest sample is 15 and the
-threshold is 20, so `enough` is false for every rule and nothing is retired).
-
-The three tasks of the batch, in this order, because the order is the point:
-
-| Task | The number it moves |
-|---|---|
-| A rule that was measured and did not help is retired, and the panel says which one and why | 0 measured rules are still injected into every task (today: 5 active rules, none of them ever retired) |
-| The sample of a rule can reach the threshold with the volume of tasks the loop really runs | 0 rules whose verdict can be read (today: the biggest sample is 15 and the threshold is 20, so every rule says "not enough") |
-| One rule, one identity: the rule that came from an observation is measured once, not twice | 0 rules measured under two identities (today: the two rules of the repository are measured as observations 2 and 5 and as lessons 1 and 2, so neither lesson has a verdict of its own) |
-
-The retirement comes first because a measurement that cannot be read cannot
-retire anything: a rule retired on a sample of three tasks is not a rule that
-did not help, it is noise with a delete button.
-
-The identity comes last because it is an accounting defect and not a behaviour:
-until a rule has one name in the report, the retirement could retire the
-wrong thing — the observation that produced it, or the lesson that became it.
+- **the measurement retires.** A rule that was measured in at least 10 tasks
+  and came through on its own in less than half of them is retired: it stops
+  being injected into the first prompt of the next task, and the panel says
+  which rule was retired, why (the tasks, the rate, the rescues) and when.
+  The retirement is an event of the timeline of the rule (`learning_rule_events`),
+  never a silent `UPDATE`, and the person can undo it with one button: the
+  rule goes back to the prompt and is measured again from the undo.
+- **the threshold is reachable.** The report read a rate as a signal with 20
+  tasks per rule, and the biggest sample of any rule was 15: no rule could
+  ever be judged. The threshold is **10 tasks** now, the smallest sample that
+  tells a rule that never carried a task (0-2 of 10) from one that usually
+  does (8-10 of 10), and the loop writes about 15 verdicts per rule. The
+  sample pools over the life of the rule: a verdict is never dropped because
+  it is old.
+- **one rule, one identity.** The rule that came from an observation was
+  measured twice (as the observation and as the lesson it became), so the
+  lessons 1 and 2 had no verdict of their own while the observations 2 and 5
+  did. Every verdict now has one name — the rule — and the migration 54
+  moves the rows the loop wrote under the other name.
+- **the verdict is a taxonomy, not a rate to read by eye**: `helps`,
+  `does_not_help`, `not_enough_tasks` and `not_measured`. A rule that was
+  never measured is never retired: no verdict is not a bad verdict.
 
 ## The batch before this one
 
@@ -216,7 +208,17 @@ carried. On the live database of 12 Dec 2026 that moves the share of the
 rules that helped from 100% (55 of 55) to 54.5% (30 of 55).
 
 A rate over three tasks is a trend, not a rule: the report says when the
-sample is too small to read anything into it (`enough`, 20 tasks).
+sample is too small to read anything into it (`enough`, 10 tasks since task
+#174 — the biggest sample of any rule was 15, so a threshold of 20 could
+never be reached).
+
+And the rate has a consequence: a rule that was measured in at least 10 tasks
+and came through on its own in less than half of them is **retired**. It
+leaves the first prompt of the next task, the panel says which rule was
+retired and why (the tasks, the rate, the rescues) and when, and the person
+can undo it. The verdict of a rule is one of four: `helps`, `does_not_help`,
+`not_enough_tasks` and `not_measured` — a rule that was never measured is
+never retired, because no verdict is not a bad verdict.
 
 ## When the CLI of a session says nothing
 
@@ -294,7 +296,7 @@ an agent as a job of the scheduler):
 | tasks free in the queue | 5 |
 | failures learned from | 7 observations of 32 failures (12 usage-limit, 6 other, 5 malformed answer, 5 timeout, 2 session crashed, 1 browser unavailable, 1 empty diff) |
 | active rules | 5 (3 global, 2 of this repository) |
-| outcomes measured | 75 — the 5 rules of the 15 tasks that started with them: 50 `helpful` and 25 rescued by hand (a rate of 66.7 %, and the report says the sample of 15 of each rule is too small to read anything into) |
+| outcomes measured | 75 — the 5 rules of the 15 tasks that started with them: 50 `helpful` and 25 rescued by hand (a rate of 66.7 %; with the threshold of task #174 the sample of 15 of each rule is a sample that can be read) |
 | outcomes measured after the batch of 12 Dec | 55 — the 5 rules of the 11 tasks that started with them: 30 `helpful`, 25 rescued by hand (a rate of 54.5 %, and the report says the sample of 11 is too small to read anything into) |
 | evals | 60/60, 100.00, equal to the baseline (the `coding` suite is 7 of the 60 and the `owner-path` suite is 5 of them) |
 | sessions holding a slot | 1 of 173 |

@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import db
+from . import timeline
 from .store import LearningError, _get_setting, _set_setting
 
 log = logging.getLogger("conductloop.learning.lessons")
@@ -221,6 +222,62 @@ def archive(lesson_id: int) -> dict:
             raise LearningError("bad_status", f"cannot archive a {row['status']} lesson", 409)
         conn.execute("UPDATE lessons SET status = 'archived', updated_at = ? WHERE id = ?", (now, lesson_id))
         out = _row(conn, lesson_id)
+    # The archive of the person is an event of the timeline of the rule too
+    # (task #174): what happened to a rule is written down, never a silent
+    # UPDATE.
+    timeline.record("lesson", int(lesson_id), "archived", {"by": "person"})
+    sync_vault_mirror()
+    return out
+
+
+def retire(lesson_id: int, *, reason: str | None = None, detail: dict | None = None) -> dict:
+    """Archive a rule that was measured and did not help (task #174).
+
+    The rule keeps its history: it is archived, not deleted, and the report
+    still says what it was worth. The retirement is an event of the
+    timeline of the rule, with the numbers that said so, so the person can
+    read why it happened and undo it.
+    """
+    now = int(time.time())
+    note = str(reason)[:500] if reason else None
+    with db.db() as conn:
+        row = _row(conn, lesson_id)
+        if row["status"] != "active":
+            raise LearningError("bad_status", f"cannot retire a {row['status']} lesson", 409)
+        conn.execute("UPDATE lessons SET status = 'archived', review_note = ?, reviewed_at = ?,"
+                     " updated_at = ? WHERE id = ?", (note, now, now, lesson_id))
+        out = _row(conn, lesson_id)
+    payload = {"by": "measurement"}
+    if note:
+        payload["reason"] = note
+    if detail:
+        payload.update(detail)
+    timeline.record("lesson", int(lesson_id), "retired", payload)
+    sync_vault_mirror()
+    return out
+
+
+def restore(lesson_id: int) -> dict:
+    """Undo a retirement: the rule goes back into the prompt (task #174).
+
+    Only a rule that the measurement retired can be brought back: a rule
+    the person archived by hand stays archived (that was their decision,
+    not the verdict of a rate).
+
+    The rule is measured again from here: the verdicts it gets from now on
+    are the ones that can retire it a second time.
+    """
+    now = int(time.time())
+    last = timeline.last("lesson", int(lesson_id))
+    if not last or str(last.get("event")) != "retired":
+        raise LearningError("not_retired", "this rule was not retired by the measurement", 409)
+    with db.db() as conn:
+        row = _row(conn, lesson_id)
+        if row["status"] != "archived":
+            raise LearningError("bad_status", f"cannot restore a {row['status']} lesson", 409)
+        conn.execute("UPDATE lessons SET status = 'active', updated_at = ? WHERE id = ?", (now, lesson_id))
+        out = _row(conn, lesson_id)
+    timeline.record("lesson", int(lesson_id), "restored", {"by": "person"})
     sync_vault_mirror()
     return out
 

@@ -25,11 +25,20 @@ from pathlib import Path
 WEB = Path(__file__).resolve().parent.parent / "ops_dashboard" / "web"
 
 # What the server sends and what the page draws.
-IMPACT_KEYS = {"total", "helpful", "neutral", "rescued", "rate", "enough", "items"}
-IMPACT_ITEM_KEYS = {"kind", "id", "helpful", "neutral", "rescued", "total", "rate", "enough"}
+IMPACT_KEYS = {"total", "helpful", "neutral", "rescued", "rate", "enough", "items",
+               "rules", "min_sample", "retire_rate", "retired"}
+IMPACT_ITEM_KEYS = {"kind", "id", "helpful", "neutral", "rescued", "total", "rate", "enough",
+                    "sample", "sample_rate", "verdict", "status", "text", "retired",
+                    "retired_at", "restored_at", "timeline"}
+# The keys of a rule that the page reads (the numbers it draws).
+READ_KEYS = {"kind", "id", "helpful", "neutral", "rescued", "total", "rate", "enough",
+             "verdict", "retired", "retired_at"}
 # The words of the new panel, in both languages.
 IMPACT_WORDS = ("impact_hint", "impact_summary", "impact_summary_rescued", "impact_none",
-                "impact_badge", "impact_badge_rescued", "impact_rate", "impact_low")
+                "impact_badge", "impact_badge_rescued", "impact_rate", "impact_low",
+                "impact_retired", "rule_retired", "rule_retired_why", "rule_undo",
+                "verdict_helps", "verdict_does_not_help", "verdict_not_enough_tasks",
+                "verdict_not_measured")
 
 
 def _js() -> str:
@@ -66,7 +75,7 @@ def test_the_numbers_of_the_badge_come_from_the_report():
     """The badge reads the report the server sends: ``helpful``, ``neutral``
     and the total, next to the lesson they belong to."""
     js = _js()
-    for key in IMPACT_ITEM_KEYS:
+    for key in READ_KEYS:
         assert re.search(r"\b(?:it|d)\." + key + r"\b", js), key
     assert "impactBadge(l)" in js
     # Only the active rules are measured: a proposal has not been used yet.
