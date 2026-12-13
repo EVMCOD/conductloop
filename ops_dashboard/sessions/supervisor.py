@@ -351,17 +351,56 @@ class Supervisor:
 
     # ── recovery / health ───────────────────────────────────────────────
     def recover(self) -> list[int]:
-        """Mark sessions left live by a previous process as ``stalled``."""
+        """Mark sessions left live by a previous process as ``stalled``.
+
+        A session that **another live process** is working on is not left by
+        a previous process, and marking it stalled kills the work of a
+        session that is running: the agent of the director, while the app
+        starts, for instance. The truth about a session of another process
+        is in the database — the runner of that session is not in this one —
+        and it is the heartbeat (it beats between the iterations of the
+        runner) and the cycle (a session that is in a cycle runs the CLI or
+        measures its gate, and that takes minutes with no beat in between).
+        """
         mine = set(self.running())
+        now = int(self._clock())
         out = []
         for s in self.store.list_sessions(active_only=True):
             if s["status"] in LIVE_STATUSES and s["id"] not in mine:
+                if self._alive_elsewhere(s, now):
+                    continue
                 self.store.set_session_status(s["id"], "stalled",
                                               last_error="process restarted while running; "
                                                          "not relaunched automatically")
                 self.store.record_event(s["id"], "session.stalled", {"reason": "restart"})
                 out.append(s["id"])
         return out
+
+    def _alive_elsewhere(self, session: dict, now: int) -> bool:
+        """Whether a session that this process does not own is alive anyway.
+
+        Two facts in the database, because the runner of another process is
+        not in this one:
+
+        * the **heartbeat**: only a live supervisor beats it (between the
+          iterations of its runner), so a session that beats is a session
+          that another process is working on;
+        * the **cycle** that has not ended: the session is running the CLI
+          or measuring its gate, and the heartbeat does not beat while it
+          does (task #170).
+        """
+        sid = int(session.get("id") or 0)
+        hb = session.get("heartbeat_at")
+        try:
+            if hb and (now - int(hb)) < self.stale_after_s:
+                return True
+        except (TypeError, ValueError):
+            pass
+        try:
+            return bool(self.store.cycle_progress(sid, now=now).get("in_cycle"))
+        except Exception:
+            log.debug("the cycle of the session %s could not be read", sid, exc_info=True)
+            return False
 
     def check_heartbeats(self) -> list[int]:
         now = int(self._clock())
