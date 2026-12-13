@@ -412,6 +412,28 @@ def learning_metrics_settings(handler) -> None:
     _send_json(handler, 200, {"ok": True, "settings": out})
 
 
+@router.get("/api/learning/trend")
+@_local_only
+def learning_trend(handler) -> None:
+    """The trend of the loop, week by week (task #178).
+
+    The numbers of the loop kept night by night: the share of the tasks that
+    came through on their own, the ones a hand had to carry and what the week
+    cost. A week with more rescues is a worse week, and a week with nothing
+    is a week with nothing (not a rate of zero).
+
+    Local only, like the rest of /api/learning: it says how the loop of the
+    owner goes, not what the repository contains.
+    """
+    from . import trend
+    raw = (_qs(handler).get("weeks") or [str(trend.DEFAULT_WEEKS)])[0]
+    try:
+        weeks = int(raw) if raw.isdigit() else trend.DEFAULT_WEEKS
+    except ValueError:
+        weeks = trend.DEFAULT_WEEKS
+    _send_json(handler, 200, {"ok": True, **trend.weekly_trend(weeks=weeks)})
+
+
 from . import (
     routes_lessons,  # noqa: E402,F401  (L4: registers /api/learning/lessons*)
     routes_skill_proposals,  # noqa: E402,F401  (L6: registers /api/learning/skills/proposals*)

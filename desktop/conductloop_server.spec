@@ -253,6 +253,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.templates",
     "ops_dashboard.ticker",
     "ops_dashboard.tools",
+    "ops_dashboard.trend",
     "ops_dashboard.url_qa",
     "ops_dashboard.vault_conventions",
     "ops_dashboard.vault_pages",

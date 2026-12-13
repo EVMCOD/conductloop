@@ -150,7 +150,26 @@
       verdict_helps: 'ayuda',
       verdict_does_not_help: 'no ayuda',
       verdict_not_enough_tasks: 'poca señal',
-      verdict_not_measured: 'sin medir'
+      verdict_not_measured: 'sin medir',
+      trend_title: 'La tendencia del bucle',
+      trend_hint: 'Los números del bucle, semana a semana: cuántas tareas salieron por su cuenta, cuántas hubo que llevar a mano y lo que costó la semana. Una semana con más rescatas es una semana peor.',
+      trend_week: 'Semana', trend_own: 'Salieron por su cuenta', trend_rescued: 'Rescatas a mano',
+      trend_closed: 'Tareas cerradas', trend_cost: 'Coste', trend_direction: 'Tendencia',
+      trend_none: 'El bucle todavía no ha escrito ninguna noche: empieza a medirse a partir de hoy.',
+      trend_status: '{0} noches escritas, del {1} al {2}.',
+      trend_one_week: 'Una sola semana no es una tendencia: hace falta otra.',
+      trend_better: 'Mejor', trend_worse: 'Peor', trend_flat: 'Igual',
+      trend_nothing: 'Nada', trend_unknown: 'Sin comparación',
+      trend_reason_nothing: 'esa semana no pasó nada',
+      trend_reason_nocomparison: 'no hay una semana anterior con la que comparar',
+      trend_reason_more_rescues: 'más rescatas que la semana anterior ({0} frente a {1})',
+      trend_reason_fewer_rescues: 'menos rescatas que la semana anterior ({0} frente a {1})',
+      trend_reason_higher_share: 'más tareas salieron por su cuenta ({0} % frente a {1} %)',
+      trend_reason_lower_share: 'menos tareas salieron por su cuenta ({0} % frente a {1} %)',
+      trend_reason_same: 'igual que la semana anterior',
+      trend_missing: 'Estas noches no se pudieron escribir, así que no tienen números: {0}.',
+      trend_week_label: 'del {0} al {1}',
+      trend_nights: '{0} noches'
     },
     en: {
       tab_metrics: 'Am I learning?', m_title: 'Am I learning well?', m_7: '7 days', m_30: '30 days', m_90: '90 days',
@@ -290,7 +309,26 @@
       verdict_helps: 'helps',
       verdict_does_not_help: 'does not help',
       verdict_not_enough_tasks: 'too little signal',
-      verdict_not_measured: 'not measured'
+      verdict_not_measured: 'not measured',
+      trend_title: 'The trend of the loop',
+      trend_hint: 'The numbers of the loop, week by week: how many tasks came through on their own, how many had to be carried by hand and what the week cost. A week with more rescues is a worse week.',
+      trend_week: 'Week', trend_own: 'Came through on their own', trend_rescued: 'Rescued by hand',
+      trend_closed: 'Tasks closed', trend_cost: 'Cost', trend_direction: 'Trend',
+      trend_none: 'The loop has not written down a night yet: it starts measuring from today.',
+      trend_status: '{0} nights written down, from {1} to {2}.',
+      trend_one_week: 'One week alone is not a trend: it needs another one.',
+      trend_better: 'Better', trend_worse: 'Worse', trend_flat: 'The same',
+      trend_nothing: 'Nothing', trend_unknown: 'Nothing to compare with',
+      trend_reason_nothing: 'nothing happened that week',
+      trend_reason_nocomparison: 'there is no week before it to compare with',
+      trend_reason_more_rescues: 'more rescues than the week before ({0} vs {1})',
+      trend_reason_fewer_rescues: 'fewer rescues than the week before ({0} vs {1})',
+      trend_reason_higher_share: 'more tasks came through on their own ({0} % vs {1} %)',
+      trend_reason_lower_share: 'fewer tasks came through on their own ({0} % vs {1} %)',
+      trend_reason_same: 'the same as the week before',
+      trend_missing: 'These nights could not be written, so they have no numbers: {0}.',
+      trend_week_label: 'from {0} to {1}',
+      trend_nights: '{0} nights'
     }
   };
   var T = L.en;
@@ -885,6 +923,80 @@
     $('m-curator').checked = !!d.settings.curator_enabled;
   }
 
+  // ---- The trend of the loop (task #178) ----
+  // The numbers of the loop kept night by night, read week by week: the
+  // share of the tasks that came through on their own, the ones a hand had
+  // to carry and what the week cost.
+  //
+  // It is honest: a week with nothing is a week with nothing (it has no
+  // rate, and it is in the trend anyway), and a week with more rescues than
+  // the one before is a worse week.
+  function euros(cents) {
+    var v = Number(cents || 0) / 100;
+    return '€' + v.toFixed(2);
+  }
+  function trendReason(w) {
+    var r = w.reason;
+    if (r === 'more_rescues') return t('trend_reason_more_rescues', num(w.rescued), num(w.rescued_previous));
+    if (r === 'fewer_rescues') return t('trend_reason_fewer_rescues', num(w.rescued), num(w.rescued_previous));
+    if (r === 'higher_share') return t('trend_reason_higher_share', num(w.share), num(w.share_previous));
+    if (r === 'lower_share') return t('trend_reason_lower_share', num(w.share), num(w.share_previous));
+    if (r === 'nothing') return t('trend_reason_nothing');
+    if (r === 'same') return t('trend_reason_same');
+    return t('trend_reason_nocomparison');
+  }
+  function trendPill(w) {
+    if (w.direction === 'better') return el('span', 'pill pass', t('trend_better'));
+    if (w.direction === 'worse') return el('span', 'pill fail', t('trend_worse'));
+    if (w.direction === 'flat') return el('span', 'pill', t('trend_flat'));
+    if (w.direction === 'nothing') return el('span', 'pill', t('trend_nothing'));
+    return el('span', 'pill', t('trend_unknown'));
+  }
+  async function loadTrend() {
+    var d = await api('GET', '/api/learning/trend');
+    var body = $('trend-body');
+    clear(body);
+    var weeks = d.weeks || [];
+    $('trend-empty').hidden = weeks.length > 0;
+    var st = $('trend-status');
+    if (!weeks.length) {
+      st.textContent = '';
+      return d;
+    }
+    st.textContent = t('trend_status', d.nights_count, d.first_night || '—', d.last_night || '—');
+    weeks.forEach(function (w) {
+      var tr = el('tr');
+      var tdWeek = el('td');
+      tdWeek.appendChild(el('span', null, t('trend_week_label', w.start, w.end)));
+      if (w.nights_count) tdWeek.appendChild(el('div', 'hint', t('trend_nights', w.nights_count)));
+      tr.appendChild(tdWeek);
+      // The share of the tasks that came through on their own. A week with
+      // nothing to measure has no share: it is not a rate of zero.
+      var share = (w.share === null || w.share === undefined) ? '—' : num(w.share) + ' %';
+      tr.appendChild(el('td', null, share));
+      tr.appendChild(el('td', null, num(w.rescued)));
+      tr.appendChild(el('td', null, num(w.closed)));
+      tr.appendChild(el('td', null, euros(w.cost_cents)));
+      var tdDir = el('td');
+      tdDir.appendChild(trendPill(w));
+      tdDir.appendChild(el('div', 'hint', trendReason(w)));
+      tr.appendChild(tdDir);
+      body.appendChild(tr);
+    });
+    // The nights that could not be written are said out loud: a night that
+    // is missing is not a night with nothing.
+    var note = $('trend-note');
+    clear(note);
+    var missing = [];
+    weeks.forEach(function (w) {
+      (w.missing_nights || []).forEach(function (n) { missing.push(n); });
+    });
+    if (missing.length) note.appendChild(el('span', null, t('trend_missing', missing.join(', '))));
+    if (weeks.length < 2) note.appendChild(el('div', 'hint', t('trend_one_week')));
+    note.hidden = !note.firstChild;
+    return d;
+  }
+
   // ---- Citation re-ranker ----
   // It only knows as much as the clicks it has seen, so the panel says plainly
   // whether it is still collecting, ready, or already reordering.
@@ -1109,6 +1221,7 @@
           loadFailures().catch(function (e) { reportOnce(e); }),
           loadEvals().catch(function (e) { reportOnce(e); }),
           loadMetrics().catch(function (e) { reportOnce(e); }),
+          loadTrend().catch(function (e) { reportOnce(e); }),
           loadRanker().catch(function (e) { reportOnce(e); }),
           loadImpact().catch(function (e) { reportOnce(e); })
         ]);

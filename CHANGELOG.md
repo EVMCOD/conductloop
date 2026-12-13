@@ -11,6 +11,16 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - **A session that does not fit does not start, and the loop waits.** A session that would pass the cap of the day waits for the money of the next one: it is not a failure. The reason is in its timeline, its task stays in the queue and the work in its worktree is kept.
 - **The person sees the numbers.** The page of the jobs says the cap of the day, what has been spent today and what is left, and the cap is set from there.
 
+
+## 1.2.44 — 2026-12-13 — The loop is measured over time
+
+### The loop keeps its numbers
+
+- **Every night the same tick that already runs writes down the numbers of that night**, out of the report of the night: the sessions that ran, the tasks that closed (and the ones a hand had to carry, which are a number of their own), the rules that were retired, the jobs that ran and what the night cost. The loop measures nothing new: it measures the same thing over time.
+- **The past is never rewritten.** A night is written once, and a night that was missed (the app was asleep) is caught up. A task that was rescued by hand the week before last is still a rescue the week before last.
+- **The panel says the trend, week by week**: the share of the tasks that came through on their own, the rescues, the cost, and the direction against the week before — with the reason named.
+- **The trend is honest**: a week with nothing is a week with nothing (not a rate of zero, and not left out of the trend either), and a week with more rescues is a worse week and it says so.
+
 ## 1.2.43 — 2026-12-13 — The rules that never help are retired, and the loop works while the person sleeps
 
 ### A rule that never helps stops being injected

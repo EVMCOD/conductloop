@@ -1963,6 +1963,52 @@ MIGRATIONS.append((55, "runs: who did them (the app, the daemon or a script)",
                    _mig_55_run_ticker))
 
 
+# ── 55: the numbers of the loop, kept over time (task #178) ───────────────
+def _mig_56_loop_nights(conn: sqlite3.Connection) -> None:
+    """The numbers of the loop for every night, so the loop can be measured.
+
+    Every number of the loop was a snapshot: the share of the tasks that came
+    through on their own, the number of evals that pass, the rules that are
+    active. They were true today and there was no "last month" next to them,
+    so nobody could say whether the loop was getting better.
+
+    This table keeps the numbers of every night: one row per night (the day
+    the report of the night is about), with the sessions that ran, the tasks
+    that closed, the ones a hand had to carry, the rules that were retired,
+    the jobs that ran and what the night cost.
+
+    The row of a night is written once (``INSERT OR IGNORE`` in
+    ``ops_dashboard/trend.py``): the numbers of a night that is over are not
+    rewritten, so a task that was rescued by hand the week before last is
+    still a rescue the week before last.
+
+    ``empty`` says that the night had nothing in it — which is not the same
+    thing as a night that could not be written (a night that is missing is
+    not in the table at all, and the trend says which one is missing).
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS loop_nights ("
+        "  night TEXT PRIMARY KEY,"              # the day of the night (YYYY-MM-DD)
+        "  sessions_ran INTEGER NOT NULL DEFAULT 0,"
+        "  sessions_closed INTEGER NOT NULL DEFAULT 0,"
+        "  sessions_failed INTEGER NOT NULL DEFAULT 0,"
+        "  tasks_closed INTEGER NOT NULL DEFAULT 0,"
+        "  tasks_rescued INTEGER NOT NULL DEFAULT 0,"
+        "  tasks_failed INTEGER NOT NULL DEFAULT 0,"
+        "  tasks_waiting INTEGER NOT NULL DEFAULT 0,"
+        "  rules_retired INTEGER NOT NULL DEFAULT 0,"
+        "  rules_measured INTEGER NOT NULL DEFAULT 0,"
+        "  jobs_ran INTEGER NOT NULL DEFAULT 0,"
+        "  jobs_failed INTEGER NOT NULL DEFAULT 0,"
+        "  cost_cents REAL NOT NULL DEFAULT 0,"
+        "  empty INTEGER NOT NULL DEFAULT 0,"
+        "  created_at INTEGER NOT NULL)")
+
+
+MIGRATIONS.append((56, "loop_nights: the numbers of the loop, kept night by night",
+                    _mig_56_loop_nights))
+
+
 def _mig_57_money_of_the_day(conn: sqlite3.Connection) -> None:
     """The money of the day, and an index to find it.
 
@@ -1984,4 +2030,5 @@ def _mig_57_money_of_the_day(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((57, "sessions: the money of the day (the cap of the app)",
                    _mig_57_money_of_the_day))
+
 
