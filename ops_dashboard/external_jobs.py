@@ -157,7 +157,7 @@ def track(command: str, fn):
 
     def record(status: str, **kw) -> None:
         try:
-            record_system_job_run(name, status, kind="external",
+            record_system_job_run(name, status, kind="external", ticker="script",
                                   duration_ms=int((time.monotonic() - started) * 1000), **kw)
         except Exception:
             log.warning("could not record the run of %s", name, exc_info=True)

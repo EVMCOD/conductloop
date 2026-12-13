@@ -33,6 +33,7 @@ JOB_SCRIPTS = [
     ROOT / "bin" / "poll_revenue.sh",
     ROOT / "bin" / "check_urls.sh",
     ROOT / "scripts" / "poll_analytics.sh",
+    ROOT / "bin" / "ops_scheduler_daemon.sh",
 ]
 
 

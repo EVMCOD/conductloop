@@ -105,18 +105,29 @@ def summary_of(result) -> str | None:
 def record_run(name: str, status: str, *, error: str | None = None,
                duration_ms: int | None = None,
                summary: str | None = None,
-               kind: str = "scheduled") -> None:
-    """Write the run down. A failure to write must not break the job."""
+               kind: str = "scheduled",
+               ticker: str | None = None) -> None:
+    """Write the run down. A failure to write must not break the job.
+
+    ``ticker`` says who ran the job: the thread of the app or the daemon
+    that launchd keeps alive (task #175). It defaults to the process that
+    writes the row.
+    """
     try:
         from .db_jobs import record_system_job_run
 
+        # The name of the ticker is only passed when there is one: the
+        # writer that does not know about it (an old database, a test that
+        # stands in for it) must not break the run it is writing down.
+        extra = {"ticker": ticker} if ticker else {}
         record_system_job_run(name, status, error=error, duration_ms=duration_ms,
-                              summary=summary, kind=kind)
+                              summary=summary, kind=kind, **extra)
     except Exception:
         log.warning("could not record the run of the system job %s", name, exc_info=True)
 
 
-def run_and_record(name: str, fn, kind: str = "scheduled") -> dict:
+def run_and_record(name: str, fn, kind: str = "scheduled",
+                   ticker: str | None = None) -> dict:
     """Run one built-in job and write down what happened.
 
     A job that fails is not lost: the failure is recorded, so the panel can
@@ -138,15 +149,17 @@ def run_and_record(name: str, fn, kind: str = "scheduled") -> dict:
         log.exception("system job %s failed", name)
         duration = int((time.monotonic() - started) * 1000)
         error = str(e) or e.__class__.__name__
-        record_run(name, "error", error=error, duration_ms=duration, kind=kind)
+        record_run(name, "error", error=error, duration_ms=duration, kind=kind,
+                   ticker=ticker)
         return {"system_job": name, "ok": False, "error": error}
     duration = int((time.monotonic() - started) * 1000)
     summary = summary_of(result)
     problem = problem_in(result)
     if problem:
         record_run(name, "error", error=problem, duration_ms=duration,
-                   summary=summary, kind=kind)
+                   summary=summary, kind=kind, ticker=ticker)
         return {"system_job": name, "ok": False, "error": problem,
                 "duration_ms": duration}
-    record_run(name, "ok", duration_ms=duration, summary=summary, kind=kind)
+    record_run(name, "ok", duration_ms=duration, summary=summary, kind=kind,
+               ticker=ticker)
     return {"system_job": name, "ok": True, "duration_ms": duration}

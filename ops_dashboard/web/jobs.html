@@ -35,6 +35,12 @@
     </div>
 
     <div class="card">
+      <strong class="section-title" data-i18n="jobs.the_tickers">Who is ticking</strong>
+      <p class="hint" data-i18n="jobs.tickers_hint">The app and the daemon tick the same schedule. The daemon runs whether the window is open or not, so a job of the agent does not wait for you.</p>
+      <div id="tickers"><span class="hint" data-i18n="jobs.loading">Loading…</span></div>
+    </div>
+
+    <div class="card">
       <strong class="section-title" data-i18n="jobs.agent_jobs">The jobs of the agent</strong>
       <p class="hint" data-i18n="jobs.agent_jobs_hint">A job of the agent runs work on a schedule, without you: it starts a session with the rules of the loop (the number the task moves, the gate, the budget). It needs a price for its model and a budget, and you can turn it off.</p>
       <form id="new-job">

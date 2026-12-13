@@ -39,10 +39,13 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 import threading
 import time
 from datetime import datetime
 from typing import Any
+
+from . import ticker as ticker_module
 
 log = logging.getLogger("conductloop.agent_jobs")
 
@@ -246,21 +249,41 @@ def record_run(job: dict, *, status: str, kind: str = "scheduled", error: str | 
                session_id: int | None = None, task_id: int | None = None,
                metric: str | None = None, summary: str | None = None,
                cost_cents: float = 0.0, duration_ms: int | None = None,
-               started: bool = False) -> int:
+               started: bool = False, ticker: str | None = None) -> int:
     """Write down the run of a job of the agent.
 
     A run that leaves no trace is a run nobody can see: the panel shows the
     last run of every job, and a failure that is not recorded is a failure
     that never happened.
+
+    ``ticker`` says **who started it**: the thread of the app or the
+    daemon that launchd keeps alive (task #175). Two processes can tick the
+    same database, and a person has to be able to tell where the work came
+    from: a job that ran at 03:00 was run by the daemon, not by an app that
+    was closed.
     """
+    who = ticker if ticker is not None else ticker_module.current()
     with _db().db() as conn:
-        cur = conn.execute(
-            "INSERT INTO agent_job_runs (job_id, job_name, status, error, kind, session_id, "
-            "task_id, metric, summary, cost_cents, duration_ms, started, ran_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (int(job.get("id") or 0), str(job.get("name") or ""), str(status), error, kind,
-             session_id, task_id, metric, summary, float(cost_cents or 0.0), duration_ms,
-             1 if started else 0, _now()))
+        try:
+            cur = conn.execute(
+                "INSERT INTO agent_job_runs (job_id, job_name, status, error, kind, session_id, "
+                "task_id, metric, summary, cost_cents, duration_ms, started, ran_at, ticker) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (int(job.get("id") or 0), str(job.get("name") or ""), str(status), error, kind,
+                 session_id, task_id, metric, summary, float(cost_cents or 0.0), duration_ms,
+                 1 if started else 0, _now(), who))
+        except sqlite3.OperationalError as e:
+            # A database that has not been migrated yet: the run is written
+            # without the name of the ticker, not lost.
+            if "ticker" not in str(e):
+                raise
+            cur = conn.execute(
+                "INSERT INTO agent_job_runs (job_id, job_name, status, error, kind, session_id, "
+                "task_id, metric, summary, cost_cents, duration_ms, started, ran_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (int(job.get("id") or 0), str(job.get("name") or ""), str(status), error, kind,
+                 session_id, task_id, metric, summary, float(cost_cents or 0.0), duration_ms,
+                 1 if started else 0, _now()))
         run_id = int(cur.lastrowid or 0)
         conn.execute(
             "DELETE FROM agent_job_runs WHERE job_id = ? AND id NOT IN ("
@@ -578,34 +601,115 @@ def _open_session(job: dict, task: dict, *, metric: str) -> tuple[int | None, st
 
 # ── running a job ───────────────────────────────────────────────────────────
 
-def busy() -> bool:
+def busy(ticker: str | None = None) -> bool:
     """Whether a job of the agent is running right now.
 
     While one runs, no other starts: the loop never nests (a job that starts
     a session that starts a job).
+
+    The question is asked of the whole machine, not of this process: the
+    daemon and the app share the database (task #175), and a job that the
+    app started is still working when the daemon ticks a minute later.
+
+    ``ticker`` says who is asking: the thread of the app or the daemon.
+    Each process knows its own jobs (the sessions it drives are in its
+    memory), so it only looks at the runs of the **other** one.
     """
+    who = ticker if ticker is not None else ticker_module.current()
     with _lock:
         if _starting:
             return True
         sessions = set(_sessions)
-    if not sessions:
-        return False
+    if sessions:
+        try:
+            from . import routes_sessions as rs
+
+            live = set(rs.supervisor().running())
+        except Exception:
+            live = set()
+        if live & sessions:
+            return True
+    return _running_elsewhere(who)
+
+
+# A run that is older than this is not working any more: the process that
+# wrote it is gone (the machine slept, the app was closed). Without this a
+# crash would keep the daemon from ever starting a job again.
+STALE_RUN_SECONDS = 12 * 3600
+
+# The statuses of a session that is working (or about to): the ones that
+# mean the CLI of the session is alive. A session that waits for a human, or
+# that is paused, is not working, and the next job may start.
+_WORKING_SESSION_STATUSES = ("created", "provisioning", "running")
+
+
+def _running_elsewhere(who: str) -> bool:
+    """Whether a job of the agent is running in another process.
+
+    The in-memory marks of a process say nothing about the other one: the
+    daemon cannot see the sessions the app is driving, and the app cannot
+    see the ones of the daemon. The database can: the run of the job says
+    that it started, who started it, and the session it names says whether
+    it is alive.
+
+    The runs of the process that asks are not counted: it knows them (it
+    drives those sessions), and a job it started a moment ago must not
+    block itself.
+    """
     try:
-        from . import routes_sessions as rs
-
-        live = set(rs.supervisor().running())
+        with _db().db() as conn:
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(agent_job_runs)")}
+            if "ticker" in cols:
+                rows = conn.execute(
+                    "SELECT session_id, ran_at FROM agent_job_runs "
+                    "WHERE started = 1 AND status = 'running' AND finished_at IS NULL "
+                    "AND (ticker IS NULL OR ticker != ?)", (str(who),)).fetchall()
+            else:
+                # A database that has not been migrated yet: every run may
+                # belong to the other process.
+                rows = conn.execute(
+                    "SELECT session_id, ran_at FROM agent_job_runs "
+                    "WHERE started = 1 AND status = 'running' AND finished_at IS NULL"
+                ).fetchall()
     except Exception:
-        live = set()
-    return bool(live & sessions)
+        return False
+    if not rows:
+        return False
+    store = _store()
+    now = _now()
+    try:
+        holders = {int(s["id"]) for s in store.slot_holders()}
+    except Exception:
+        holders = set()
+    for row in rows:
+        if now - int(row["ran_at"] or 0) > STALE_RUN_SECONDS:
+            continue        # a run left behind by a process that is gone
+        sid = row["session_id"]
+        if not sid:
+            continue
+        if holders and int(sid) in holders:
+            # The session holds a slot: it is working (or waiting for a
+            # human with work in flight), and the job is still running.
+            return True
+        try:
+            session = store.get_session(int(sid)) or {}
+        except Exception:
+            continue
+        if str(session.get("status") or "") in _WORKING_SESSION_STATUSES:
+            return True
+    return False
 
 
-def run_job(job: dict, *, kind: str = "scheduled") -> dict:
+def run_job(job: dict, *, kind: str = "scheduled", ticker: str | None = None) -> dict:
     """Run a job of the agent now: open its session and let the loop work.
 
     The rules of the loop apply to it: the task declares the number it
     moves, the gate decides whether the session goes on, and the budget caps
     it. What the job does not have, it does not start with: no price, no
     budget, no task, no number.
+
+    ``ticker`` says who started it: the thread of the app or the daemon
+    that launchd keeps alive (task #175).
     """
     name = str(job.get("name") or "")
     if not int(job.get("enabled") or 0):
@@ -616,54 +720,57 @@ def run_job(job: dict, *, kind: str = "scheduled") -> dict:
                         error="the job is already starting")
         _starting.add(name)
     try:
-        return _run_job_locked(job, kind=kind)
+        return _run_job_locked(job, kind=kind, ticker=ticker)
     finally:
         with _lock:
             _starting.discard(name)
 
 
-def _run_job_locked(job: dict, *, kind: str) -> dict:
+def _run_job_locked(job: dict, *, kind: str, ticker: str | None = None) -> dict:
     name = str(job.get("name") or "")
     reason = _money_reason(job)
     if reason:
-        record_run(job, status="skipped", kind=kind, error=reason)
+        record_run(job, status="skipped", kind=kind, error=reason, ticker=ticker)
         return dict(agent_job=name, ok=False, error=reason)
     task, why = _task_of(job)
     if task is None:
-        record_run(job, status="skipped", kind=kind, error=why or NO_TASK)
+        record_run(job, status="skipped", kind=kind, error=why or NO_TASK, ticker=ticker)
         return dict(agent_job=name, ok=False, error=why or NO_TASK)
     metric = _metric_of(job, task)
     if not metric:
-        record_run(job, status="skipped", kind=kind, error=NO_METRIC)
+        record_run(job, status="skipped", kind=kind, error=NO_METRIC, ticker=ticker)
         return dict(agent_job=name, ok=False, error=NO_METRIC)
     started = time.monotonic()
     sid, error = _open_session(job, task, metric=metric)
     duration = int((time.monotonic() - started) * 1000)
     if sid is None:
         record_run(job, status="error", kind=kind, error=error, metric=metric,
-                   duration_ms=duration)
+                   duration_ms=duration, ticker=ticker)
         return dict(agent_job=name, ok=False, error=error, duration_ms=duration)
     tid = task.get("id")
     if error:
         # The session was opened but it cannot work: the run says so, and the
         # panel shows it next to the chores.
         record_run(job, status="error", kind=kind, error=error, session_id=sid,
-                   task_id=tid, metric=metric, duration_ms=duration)
+                   task_id=tid, metric=metric, duration_ms=duration, ticker=ticker)
         return dict(agent_job=name, ok=False, error=error, session_id=sid)
     record_run(job, status="running", kind=kind, session_id=sid, task_id=tid,
-               metric=metric, duration_ms=duration, started=True)
+               metric=metric, duration_ms=duration, started=True, ticker=ticker)
     return dict(agent_job=name, ok=True, session_id=sid, task_id=tid,
                 metric=metric, duration_ms=duration)
 
 
 # ── the schedule ─────────────────────────────────────────────────────────────
 
-def tick(now: datetime | None = None) -> list[dict]:
+def tick(now: datetime | None = None, *, ticker: str | None = None) -> list[dict]:
     """Run the jobs of the agent whose cron matches this minute.
 
     The claim of the minute is taken before the job runs, like the chores
     do: two schedulers on one database must not both start a session for the
     same slot.
+
+    ``ticker`` says who is ticking: the thread of the app or the daemon
+    that launchd keeps alive (task #175).
     """
     from . import scheduler
 
@@ -681,17 +788,18 @@ def tick(now: datetime | None = None) -> list[dict]:
             continue
         if not scheduler.claim_minute("agentjob:" + str(job["name"]), minute_key):
             continue
-        if busy():
+        if busy(ticker):
             log.info("the job %s waits: a job of the agent is already running", job["name"])
             out.append(dict(agent_job=job["name"], ok=False, skipped=True,
                             error="a job of the agent is already running"))
             continue
         log.info("the job of the agent %s runs", job["name"])
-        out.append(run_job(job))
+        out.append(run_job(job, ticker=ticker))
     return out
 
 
-def catch_up(now: datetime | None = None, *, limit: int = 1) -> list[dict]:
+def catch_up(now: datetime | None = None, *, limit: int = 1,
+             ticker: str | None = None) -> list[dict]:
     """Run the jobs of the agent that missed their slot while the app was away.
 
     A cron only fires in its own minute: if the Mac was asleep at 03:00,
@@ -709,6 +817,8 @@ def catch_up(now: datetime | None = None, *, limit: int = 1) -> list[dict]:
     happen, and a job that never ran is worse than one that ran late. The
     slot it is caught up for is one that came after the job was created: a
     job does not run for a slot that was before it existed.
+
+    ``ticker`` says who is catching up: the app or the daemon (task #175).
     """
     from . import scheduler
 
@@ -736,11 +846,11 @@ def catch_up(now: datetime | None = None, *, limit: int = 1) -> list[dict]:
         slot_key = "catchup:" + str(int(slot.timestamp()))
         if not scheduler.claim_minute("agentjob:" + str(job["name"]), slot_key):
             continue
-        if busy():
+        if busy(ticker):
             log.info("the job %s waits: a job of the agent is already running", job["name"])
             continue
         log.info("catching up the job of the agent %s: it missed its slot", job["name"])
-        out.append(run_job(job, kind="catchup"))
+        out.append(run_job(job, kind="catchup", ticker=ticker))
     return out
 
 
@@ -807,6 +917,8 @@ def overview(now: int | None = None) -> list[dict]:
                 duration_ms=last.get("duration_ms"),
                 ran_at=last.get("ran_at"),
                 kind=last.get("kind") or "scheduled",
+                # Who ran it: the thread of the app or the daemon (task #175).
+                ticker=last.get("ticker") or "app",
             )
             cost = float(last.get("cost_cents") or 0.0)
             entry["cost_cents"] = cost

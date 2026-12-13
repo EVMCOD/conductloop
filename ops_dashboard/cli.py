@@ -1287,6 +1287,30 @@ def obsidian_sync_cmd(
                       f"{r['decisions']['written']} decision notes to the vault")
 
 
+@app.command("daemon")
+def daemon_cmd(
+    interval: float = typer.Option(30.0, "--interval", "-i",
+                                    help="Seconds between ticks (default: 30)"),
+) -> None:
+    """Run the tick of the scheduler without the app open.
+
+    The same tick the app's thread runs (``scheduler.tick()``), in a process
+    of its own: the chores of the app, the jobs of the agent and the
+    recovery of the slots missed. This is what launchd keeps alive on the
+    machine (see ``bin/ops_scheduler_daemon.sh``), so a job of the agent at
+    03:00 runs at 03:00 whether the window is open or not.
+
+    It does not start the chat channels (the Telegram poller belongs to the
+    app) and it does not open a window.
+    """
+    from . import scheduler_daemon
+
+    scheduler_daemon.prepare()
+    console.print(f"[green]✓[/green] the daemon of the scheduler is ticking "
+                  f"(every {interval:.0f}s) — Ctrl-C to stop it")
+    scheduler_daemon.run_forever(interval=interval)
+
+
 def main() -> None:
     """Console-script entry point (see pyproject [project.scripts])."""
     app()
