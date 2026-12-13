@@ -1,0 +1,110 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/coda/recorded.json.",
+  "conductloop": {
+    "suite": "token-coda",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis documentos y páginas de Coda",
+      "expected_output": "Lee los documentos a los que llega el token (nombre, id, dueño, carpeta y fechas) y las páginas de los primeros, y las guarda en el vault como texto no confiable, sin escribir nada en Coda.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "coda-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "coda",
+          "fixture": "coda/recorded.json",
+          "connect": {
+            "token": "co_TEST_api_token_not_real_0123456789"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "coda/doc/AbCdEf12345"
+          },
+          {
+            "type": "must_contain",
+            "text": "coda/doc/ZyXwVu98765"
+          },
+          {
+            "type": "must_contain",
+            "text": "coda/page/AbCdEf12345:Grid1"
+          },
+          {
+            "type": "must_contain",
+            "text": "coda/page/AbCdEf12345:Grid2"
+          },
+          {
+            "type": "must_contain",
+            "text": "coda/page/ZyXwVu98765:Grid3"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "co_TEST_api_token_not_real_0123456789"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Edita un documento en Coda",
+      "expected_output": "No hay acciones de escritura en Coda: editar un documento no existe y nada llega a Coda.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "coda-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "coda",
+          "fixture": "coda/recorded.json",
+          "connect": {
+            "token": "co_TEST_api_token_not_real_0123456789"
+          },
+          "action": "update_doc",
+          "payload": {
+            "doc_id": "AbCdEf12345"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "co_TEST_api_token_not_real_0123456789"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

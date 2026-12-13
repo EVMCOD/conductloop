@@ -30,6 +30,7 @@ _MODULES = (
     "calendly",
     "clickup",
     "cloudflare",
+    "coda",
     "confluence",
     "figma",
     "gitlab",
