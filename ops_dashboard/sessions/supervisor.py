@@ -25,7 +25,9 @@ No API/UI here; the process that hosts the dashboard owns one Supervisor.
 """
 from __future__ import annotations
 
+import json
 import logging
+import os
 import threading
 import time
 from collections.abc import Callable
@@ -42,6 +44,36 @@ log = logging.getLogger("conductloop.sessions.supervisor")
 STARTABLE_STATUSES = ("created", "idle")
 RESUMABLE_STATUSES = ("paused", "waiting_human", "stalled")
 LIVE_STATUSES = ("provisioning", "running", "closing")
+
+# The event the owner of a session writes when its thread takes it: the pid
+# of the process that owns it. A pid that is still alive is a process that
+# is still working on the session (task #173).
+OWNER_EVENT = "session.owner"
+
+
+def _process_alive(pid: int) -> bool:
+    """Whether a process with that pid is still running.
+
+    ``os.kill(pid, 0)`` asks the kernel without sending anything: a process
+    that is not there answers with ``ProcessLookupError``, and a process of
+    another user answers with ``PermissionError`` — which means it is
+    there.
+    """
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except Exception:
+        return False
+    return True
 
 
 @dataclass
@@ -74,6 +106,10 @@ class Supervisor:
         self.tools_kwargs = dict(tools_kwargs or {})
         self.tools_kwargs.pop("allow_unsandboxed", None)  # D2: never
         self._clock = clock
+        # When this process began (the supervisor is created once, and the
+        # recovery runs once with it): a session created after this moment
+        # belongs to a process that started later.
+        self._born_at = int(self._clock())
         self._lock = threading.Lock()
         self._handles: dict[int, _Handle] = {}
         # The runners of every session that has one, by session: the runner
@@ -295,6 +331,15 @@ class Supervisor:
         # its thread lives, and it is forgotten when it does not.
         with self._lock:
             self._runners.setdefault(session_id, []).append((threading.current_thread(), runner))
+        # This process owns the session from now on: it writes its pid, so
+        # another process that recovers the sessions knows that this one is
+        # alive and does not steal the work (task #173).
+        try:
+            self.store.record_event(session_id, OWNER_EVENT,
+                                    {"pid": os.getpid(), "born_at": self._born_at})
+        except Exception:
+            log.debug("the owner of the session %s could not be written", session_id,
+                      exc_info=True)
         try:
             while not cancel.is_set():
                 self.store.heartbeat(session_id)
@@ -356,11 +401,20 @@ class Supervisor:
         A session that **another live process** is working on is not left by
         a previous process, and marking it stalled kills the work of a
         session that is running: the agent of the director, while the app
-        starts, for instance. The truth about a session of another process
-        is in the database — the runner of that session is not in this one —
-        and it is the heartbeat (it beats between the iterations of the
-        runner) and the cycle (a session that is in a cycle runs the CLI or
-        measures its gate, and that takes minutes with no beat in between).
+        starts, for instance.
+
+        The truth about a session of another process is in the database —
+        the runner of that session is not in this one — and it is the
+        **process that owns it** (the owner writes its pid when it takes
+        the session, and a pid that is still alive is a process that is
+        still working), the **cycle** that has not ended (the session runs
+        the CLI or measures its gate, and that takes minutes) and the
+        **order** (a session created after this process began belongs to a
+        process that started later).
+
+        The heartbeat is not one of them: it beats between the iterations
+        of the runner, so a session that just started beats too, and a
+        session left by a dead process looks alive for a few seconds.
         """
         mine = set(self.running())
         now = int(self._clock())
@@ -379,28 +433,61 @@ class Supervisor:
     def _alive_elsewhere(self, session: dict, now: int) -> bool:
         """Whether a session that this process does not own is alive anyway.
 
-        Two facts in the database, because the runner of another process is
-        not in this one:
+        Three facts, because the runner of another process is not in this
+        one:
 
-        * the **heartbeat**: only a live supervisor beats it (between the
-          iterations of its runner), so a session that beats is a session
-          that another process is working on;
+        * the **process that owns it**: the owner writes its pid when it
+          takes the session, and a pid that is still alive is a process
+          that is still working on it;
         * the **cycle** that has not ended: the session is running the CLI
-          or measuring its gate, and the heartbeat does not beat while it
-          does (task #170).
+          or measuring its gate, and that takes minutes with no beat of the
+          heartbeat in between (task #170);
+        * the **order**: a session created after this process began belongs
+          to a process that started later.
         """
         sid = int(session.get("id") or 0)
-        hb = session.get("heartbeat_at")
         try:
-            if hb and (now - int(hb)) < self.stale_after_s:
-                return True
+            created = int(session.get("created_at") or 0)
+            if created and created > self._born_at:
+                return True   # a process that started after this one
         except (TypeError, ValueError):
             pass
         try:
-            return bool(self.store.cycle_progress(sid, now=now).get("in_cycle"))
+            if self.store.cycle_progress(sid, now=now).get("in_cycle"):
+                return True
         except Exception:
             log.debug("the cycle of the session %s could not be read", sid, exc_info=True)
-            return False
+        pid = self._owner_pid(sid)
+        if pid and _process_alive(pid):
+            return True
+        return False
+
+    def _owner_pid(self, session_id: int) -> int:
+        """The pid of the process that took the session (0 when there is none).
+
+        The owner writes it when its thread takes the session. It is the
+        truth about a session of another process: a pid that is still alive
+        is a process that is still working on it.
+        """
+        try:
+            rows = self.store.list_events(int(session_id), limit=50)
+        except Exception:
+            return 0
+        for ev in rows:
+            if ev.get("kind") != OWNER_EVENT:
+                continue
+            payload = ev.get("payload")
+            if isinstance(payload, str):
+                try:
+                    payload = json.loads(payload)
+                except (TypeError, ValueError):
+                    payload = {}
+            if isinstance(payload, dict):
+                try:
+                    return int(payload.get("pid") or 0)
+                except (TypeError, ValueError):
+                    return 0
+        return 0
 
     def check_heartbeats(self) -> list[int]:
         now = int(self._clock())
