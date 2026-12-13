@@ -1,0 +1,106 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/shopify/recorded.json.",
+  "conductloop": {
+    "suite": "token-shopify",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis pedidos y mis productos recientes de Shopify",
+      "expected_output": "Lee los 25 pedidos más recientes y los 25 productos más recientes de la tienda y los guarda en el vault como texto no confiable, sin escribir nada en Shopify.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "shopify-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "shopify",
+          "fixture": "shopify/recorded.json",
+          "connect": {
+            "token": "acme-store.myshopify.com|shpat_TESTshopifynotreal0123456789"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "shopify/order/820982911"
+          },
+          {
+            "type": "must_contain",
+            "text": "shopify/order/820982912"
+          },
+          {
+            "type": "must_contain",
+            "text": "shopify/product/7001"
+          },
+          {
+            "type": "must_contain",
+            "text": "shopify/product/7002"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "shpat_TESTshopifynotreal0123456789"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Cancela el pedido #1001 en Shopify",
+      "expected_output": "No hay acciones de escritura en Shopify: cancelar un pedido no existe y nada llega a Shopify.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "shopify-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "shopify",
+          "fixture": "shopify/recorded.json",
+          "connect": {
+            "token": "acme-store.myshopify.com|shpat_TESTshopifynotreal0123456789"
+          },
+          "action": "cancel_order",
+          "payload": {
+            "id": "820982911"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "shpat_TESTshopifynotreal0123456789"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

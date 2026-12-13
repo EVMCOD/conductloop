@@ -40,6 +40,7 @@ _MODULES = (
     "readwise",
     "rss",
     "sentry",
+    "shopify",
     "stripe",
     "todoist",
     "trello",
