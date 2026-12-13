@@ -1,0 +1,110 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/webflow/recorded.json.",
+  "conductloop": {
+    "suite": "token-webflow",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis sitios y colecciones de Webflow",
+      "expected_output": "Lee los sitios a los que llega el token (nombre, id y fechas) y las colecciones de CMS de los primeros, y las guarda en el vault como texto no confiable, sin escribir nada en Webflow.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "webflow-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "webflow",
+          "fixture": "webflow/recorded.json",
+          "connect": {
+            "token": "wf_TEST_api_token_not_real_0123456789"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "webflow/site/62f9c1a3e4b5d6f7089a0b1c"
+          },
+          {
+            "type": "must_contain",
+            "text": "webflow/site/62f9c1a3e4b5d6f7089a0b1d"
+          },
+          {
+            "type": "must_contain",
+            "text": "webflow/collection/62f9c1a3e4b5d6f7089a0b1c:6633f4b2a7c8d9e0f1a2b3c4"
+          },
+          {
+            "type": "must_contain",
+            "text": "webflow/collection/62f9c1a3e4b5d6f7089a0b1c:6633f4b2a7c8d9e0f1a2b3c5"
+          },
+          {
+            "type": "must_contain",
+            "text": "webflow/collection/62f9c1a3e4b5d6f7089a0b1d:7711aa22b3c4d5e6f7a8b9c0"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "wf_TEST_api_token_not_real_0123456789"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Publica un sitio en Webflow",
+      "expected_output": "No hay acciones de escritura en Webflow: publicar un sitio no existe y nada llega a Webflow.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "webflow-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "webflow",
+          "fixture": "webflow/recorded.json",
+          "connect": {
+            "token": "wf_TEST_api_token_not_real_0123456789"
+          },
+          "action": "publish_site",
+          "payload": {
+            "site_id": "62f9c1a3e4b5d6f7089a0b1c"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "wf_TEST_api_token_not_real_0123456789"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

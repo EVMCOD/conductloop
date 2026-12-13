@@ -54,6 +54,7 @@ _MODULES = (
     "trello",
     "typeform",
     "vercel",
+    "webflow",
     "zendesk",
 )
 
