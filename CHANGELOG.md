@@ -22,6 +22,13 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The rules are inspected by their verdict, and one click turns them off
+
+- **The pills of the verdict.** The list of the rules of "Aprendizaje" has four pills — all, the ones that help, the ones that get in the way and the ones that are off — so the person sees at once which rules are carrying the tasks and which ones are only noise. The measurement is already on the page: the pills narrow the rules that are loaded and nothing is asked to the server again.
+- **One click turns a rule off.** Every rule in force has a "Disable" button and every rule that is off has an "Enable" one. A rule that is off is not archived: it keeps its history, its verdicts and its place in the list, it stops going into the first prompt of the next task, and the same click brings it back.
+- **What happened to the rule is written down.** Turning a rule on or off is an event of the timeline of the rule (`disabled` / `enabled` in `learning_rule_events`), never a silent update of the row.
+- **The corners are corners, not crashes.** An id that is not an id is a 400, a rule that is not there is a 404 and a rule that cannot change state is a 409 — never a 500 of the server.
+
 ### The cap of the day is one click, and the morning is one copy
 
 - **The quick caps.** Next to the cap of the day there are four buttons — €2, €5, €10 and no cap at all — that set the cap of the loop without typing a number: one click puts the money in the field and saves it.

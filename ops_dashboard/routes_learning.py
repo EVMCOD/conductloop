@@ -156,6 +156,42 @@ def _observation_id(data: dict) -> int:
     return oid
 
 
+@router.post("/api/learning/rules/toggle")
+@_local_only
+def learning_rule_toggle(handler) -> None:
+    """Turn a learning rule on or off with one click (task #185).
+
+    Body: {id, enabled}
+
+    The rule that is turned off stops going into the first prompt of the
+    next task, keeps its history and can be turned back on with the same
+    click. What happened to it is written down in the timeline of the rule.
+
+    The corners are corners: an id that is not an id is a 400, a rule that
+    does not exist is a 404 and a rule that cannot change state is a 409 —
+    never a 500 of the server.
+    """
+    from .learning import lessons as L
+
+    data = _body(handler)
+    if data is None:
+        return
+    rid = data.get("id")
+    if not isinstance(rid, int) or isinstance(rid, bool) or abs(rid) > _MAX_ID:
+        _err(handler, 400, "bad_id", "id must be an integer")
+        return
+    enabled = data.get("enabled")
+    if not isinstance(enabled, bool):
+        _err(handler, 400, "bad_setting", "enabled must be true or false")
+        return
+    try:
+        rule = L.set_enabled(rid, enabled)
+    except learning.LearningError as e:
+        _err(handler, e.status, e.code, e.message)
+        return
+    _send_json(handler, 200, {"ok": True, "rule": rule})
+
+
 @router.post("/api/learning/observations/approve")
 @_local_only
 def learning_observation_approve(handler) -> None:

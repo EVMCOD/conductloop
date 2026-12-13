@@ -33,7 +33,7 @@ from .store import LearningError, _get_setting, _set_setting
 
 log = logging.getLogger("conductloop.learning.lessons")
 
-STATUSES = ("proposed", "active", "rejected", "archived")
+STATUSES = ("proposed", "active", "rejected", "archived", "disabled")
 SOURCES = ("feedback", "session_review", "correction", "manual")
 MAX_TEXT = 600
 DEFAULT_MAX_INJECT = 5        # D12
@@ -218,7 +218,7 @@ def archive(lesson_id: int) -> dict:
     now = int(time.time())
     with db.db() as conn:
         row = _row(conn, lesson_id)
-        if row["status"] != "active":
+        if row["status"] not in ("active", "disabled"):
             raise LearningError("bad_status", f"cannot archive a {row['status']} lesson", 409)
         conn.execute("UPDATE lessons SET status = 'archived', updated_at = ? WHERE id = ?", (now, lesson_id))
         out = _row(conn, lesson_id)
@@ -226,6 +226,39 @@ def archive(lesson_id: int) -> dict:
     # (task #174): what happened to a rule is written down, never a silent
     # UPDATE.
     timeline.record("lesson", int(lesson_id), "archived", {"by": "person"})
+    sync_vault_mirror()
+    return out
+
+
+def set_enabled(lesson_id: int, enabled: bool) -> dict:
+    """Turn a rule on or off with one click (task #185).
+
+    A rule that is off is **not** archived: it keeps its history, its
+    verdicts and its place in the list, and the same click turns it back on.
+    Archiving means "this rule is done"; turning it off means "not now".
+
+    What happened to the rule is written down in the timeline of the rule
+    (``disabled`` / ``enabled``), never a silent UPDATE — and the rule stops
+    going into the first prompt of the next task while it is off.
+    """
+    now = int(time.time())
+    with db.db() as conn:
+        row = _row(conn, lesson_id)
+        status = str(row["status"])
+        if enabled:
+            if status != "disabled":
+                raise LearningError("bad_status", f"cannot enable a {status} lesson", 409)
+            conn.execute("UPDATE lessons SET status = 'active', updated_at = ? WHERE id = ?",
+                         (now, lesson_id))
+            event = "enabled"
+        else:
+            if status != "active":
+                raise LearningError("bad_status", f"cannot disable a {status} lesson", 409)
+            conn.execute("UPDATE lessons SET status = 'disabled', updated_at = ? WHERE id = ?",
+                         (now, lesson_id))
+            event = "disabled"
+        out = _row(conn, lesson_id)
+    timeline.record("lesson", int(lesson_id), event, {"by": "person"})
     sync_vault_mirror()
     return out
 
@@ -283,11 +316,15 @@ def restore(lesson_id: int) -> dict:
 
 
 def edit(lesson_id: int, *, text: Any = None, scope: Any = None) -> dict:
-    """Editing an active lesson creates a new active version and archives the old one."""
+    """Editing an active lesson creates a new active version and archives the old one.
+
+    A rule that is off (task #185) is edited in place: it stays off, with
+    the text the person wrote, until the same click turns it back on.
+    """
     now = int(time.time())
     with db.db() as conn:
         row = _row(conn, lesson_id)
-        if row["status"] == "proposed":
+        if row["status"] in ("proposed", "disabled"):
             t = _norm_text(text) if text is not None else row["text"]
             sc = normalize_scope(scope) if scope is not None else row["scope"]
             conn.execute("UPDATE lessons SET text = ?, scope = ?, updated_at = ? WHERE id = ?", (t, sc, now, lesson_id))
@@ -331,7 +368,8 @@ def list_lessons(*, status: str | None = None, scope: str | None = None, limit: 
         params.append(scope)
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)
-    sql += " ORDER BY CASE status WHEN 'proposed' THEN 0 WHEN 'active' THEN 1 ELSE 2 END, updated_at DESC, id DESC LIMIT ?"
+    sql += (" ORDER BY CASE status WHEN 'proposed' THEN 0 WHEN 'active' THEN 1"
+            " WHEN 'disabled' THEN 2 ELSE 3 END, updated_at DESC, id DESC LIMIT ?")
     params.append(max(1, min(int(limit), 1000)))
     with db.db() as conn:
         return [dict(r) for r in conn.execute(sql, params).fetchall()]

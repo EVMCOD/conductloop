@@ -2032,3 +2032,65 @@ MIGRATIONS.append((57, "sessions: the money of the day (the cap of the app)",
                    _mig_57_money_of_the_day))
 
 
+
+
+def _mig_58_lessons_can_be_disabled(conn: sqlite3.Connection) -> None:
+    """A rule the person turns off is not archived (task #185).
+
+    A rule had four states: ``proposed``, ``active``, ``rejected`` and
+    ``archived``. Archiving meant "this rule is done" — the retirement of
+    the measurement and the decision of the person. Turning a rule off is
+    neither: the person wants it to stop going into the first prompt *for
+    now*, and to bring it back with one click, with its history intact.
+
+    SQLite cannot alter a CHECK, so the table is rebuilt with the same shape
+    plus ``disabled`` and the rows are copied over. The copy keeps the
+    self-reference (``supersedes_id``) out of the way until every row is in
+    the new table, so the foreign key is never broken while it is copied.
+    Idempotent: if the new value is already accepted, nothing is done.
+    """
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='lessons'").fetchone()
+    if not row or not row[0]:
+        return
+    if "'disabled'" in row[0]:
+        return
+    conn.execute("ALTER TABLE lessons RENAME TO lessons_old")
+    conn.execute(
+        "CREATE TABLE lessons ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  text TEXT NOT NULL CHECK (length(trim(text)) BETWEEN 1 AND 600),"
+        "  scope TEXT NOT NULL DEFAULT 'global' CHECK (scope = 'global' OR scope LIKE 'project:_%' OR scope LIKE 'repo:/%'),"
+        "  status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','active','rejected','archived','disabled')),"
+        "  source_kind TEXT NOT NULL CHECK (source_kind IN ('feedback','session_review','correction','manual')),"
+        "  source_ref TEXT,"
+        "  supersedes_id INTEGER REFERENCES lessons(id),"
+        "  provider TEXT, model TEXT,"
+        "  cost_cents_est REAL NOT NULL DEFAULT 0,"
+        "  use_count INTEGER NOT NULL DEFAULT 0,"
+        "  last_used_at INTEGER,"
+        "  created_at INTEGER NOT NULL,"
+        "  reviewed_at INTEGER,"
+        "  review_note TEXT,"
+        "  updated_at INTEGER NOT NULL)")
+    conn.execute(
+        "INSERT INTO lessons (id, text, scope, status, source_kind, source_ref,"
+        " supersedes_id, provider, model, cost_cents_est, use_count, last_used_at,"
+        " created_at, reviewed_at, review_note, updated_at)"
+        " SELECT id, text, scope, status, source_kind, source_ref, NULL, provider,"
+        " model, cost_cents_est, use_count, last_used_at, created_at, reviewed_at,"
+        " review_note, updated_at FROM lessons_old")
+    # The versions point at each other: the links are restored when every
+    # row of the new table is already there (the foreign key is checked on
+    # every write, and the parent is the row itself).
+    conn.execute(
+        "UPDATE lessons SET supersedes_id = (SELECT o.supersedes_id FROM lessons_old o"
+        " WHERE o.id = lessons.id)"
+        " WHERE EXISTS (SELECT 1 FROM lessons_old o WHERE o.id = lessons.id"
+        " AND o.supersedes_id IS NOT NULL)")
+    conn.execute("DROP TABLE lessons_old")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_lessons_active ON lessons(status, scope)")
+
+
+MIGRATIONS.append((58, "lessons: a rule the person turns off is not archived (task #185)",
+                   _mig_58_lessons_can_be_disabled))

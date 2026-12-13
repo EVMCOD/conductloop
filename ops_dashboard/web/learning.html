@@ -109,6 +109,17 @@
                  data-i18n-ph="learning.search_ph" placeholder="Busca por texto, regla o categoría" />
         </div>
         <p class="hint" data-i18n="learning.filter_hint">El filtro estrecha las lecciones de abajo y las observaciones de la izquierda.</p>
+        <!-- The verdict of the rules (task #185): which ones are helping and
+             which ones are getting in the way. The pills narrow the rules
+             that are already loaded: nothing is asked to the server. -->
+        <div class="filters" id="rule-verdicts" role="group" aria-label="Filtrar reglas por veredicto"
+             data-i18n-label="learning.verdict_filter_label">
+          <button type="button" class="filter" data-verdict="all" aria-pressed="true" data-i18n="learning.verdict_all">Todas</button>
+          <button type="button" class="filter" data-verdict="helpful" aria-pressed="false" data-i18n="learning.verdict_helpful">Ayudan</button>
+          <button type="button" class="filter" data-verdict="hurting" aria-pressed="false" data-i18n="learning.verdict_hurting">Estorban</button>
+          <button type="button" class="filter" data-verdict="disabled" aria-pressed="false" data-i18n="learning.verdict_disabled">Desactivadas</button>
+        </div>
+        <p class="hint" data-i18n="learning.verdict_filter_hint">El filtro dice qué reglas están trabajando: las que ayudan, las que estorban y las que has apagado.</p>
         <p class="hint" data-i18n="learning.lessons_hint">Reglas que tú apruebas. Nada se activa solo: cada propuesta espera tu aprobación y solo se crean cuando pulsas un botón.</p>
         <p class="hint" data-i18n="learning.impact_hint">Impacto: de las tareas que llevaron cada regla, cuántas salieron bien. Con menos de 10 tareas es una tendencia, no una estadística.</p>
         <p class="hint" id="impact-summary"></p>

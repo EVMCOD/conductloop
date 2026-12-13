@@ -10,6 +10,10 @@ The timeline is also what makes the undo possible: the person can bring a
 retired rule back, and that undo is an event too. The rule keeps its
 history either way — it is archived, never deleted.
 
+**A rule the person turns off is an event too (task #185).** Turning a rule
+on or off with one click is not a silent ``UPDATE``: the timeline says that
+the rule was disabled and, later, that it was enabled again.
+
 Only ids, a code and the numbers of the measurement: no text of a task, no
 path and no secret.
 """
@@ -25,7 +29,7 @@ from .. import db
 log = logging.getLogger("conductloop.learning.timeline")
 
 # What can happen to a rule.
-EVENTS = ("retired", "restored", "archived")
+EVENTS = ("retired", "restored", "archived", "disabled", "enabled")
 # The kinds a rule can have. A rule is a lesson; an observation is what it
 # came from, and it keeps its own name in the table for the history.
 KINDS = ("lesson", "observation")

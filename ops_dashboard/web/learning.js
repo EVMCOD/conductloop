@@ -151,6 +151,17 @@
       verdict_does_not_help: 'no ayuda',
       verdict_not_enough_tasks: 'poca señal',
       verdict_not_measured: 'sin medir',
+      verdict_filter_label: 'Filtrar reglas por veredicto',
+      verdict_all: 'Todas',
+      verdict_helpful: 'Ayudan',
+      verdict_hurting: 'Estorban',
+      verdict_disabled: 'Desactivadas',
+      verdict_filter_hint: 'El filtro dice qué reglas están trabajando: las que ayudan, las que estorban y las que has apagado.',
+      rule_disable: 'Desactivar',
+      rule_enable: 'Activar',
+      st_disabled: 'desactivada',
+      rule_disabled_msg: 'Regla desactivada: ya no entra en el prompt.',
+      rule_enabled_msg: 'Regla activada: vuelve al prompt.',
       trend_title: 'La tendencia del bucle',
       trend_hint: 'Los números del bucle, semana a semana: cuántas tareas salieron por su cuenta, cuántas hubo que llevar a mano y lo que costó la semana. Una semana con más rescatas es una semana peor.',
       trend_week: 'Semana', trend_own: 'Salieron por su cuenta', trend_rescued: 'Rescatas a mano',
@@ -310,6 +321,17 @@
       verdict_does_not_help: 'does not help',
       verdict_not_enough_tasks: 'too little signal',
       verdict_not_measured: 'not measured',
+      verdict_filter_label: 'Filter rules by verdict',
+      verdict_all: 'All',
+      verdict_helpful: 'Helpful',
+      verdict_hurting: 'Hurting',
+      verdict_disabled: 'Disabled',
+      verdict_filter_hint: 'The filter says which rules are working: the ones that help, the ones that get in the way and the ones you turned off.',
+      rule_disable: 'Disable',
+      rule_enable: 'Enable',
+      st_disabled: 'disabled',
+      rule_disabled_msg: 'Rule disabled: it no longer goes into the prompt.',
+      rule_enabled_msg: 'Rule enabled: it goes into the prompt again.',
       trend_title: 'The trend of the loop',
       trend_hint: 'The numbers of the loop, week by week: how many tasks came through on their own, how many had to be carried by hand and what the week cost. A week with more rescues is a worse week.',
       trend_week: 'Week', trend_own: 'Came through on their own', trend_rescued: 'Rescued by hand',
@@ -437,6 +459,39 @@
   var VIEW = { lessons: [], review: [], observations: [] };
   // What the person chose: the pill and what was typed.
   var FILTER = { pill: 'all', query: '' };
+
+  // ---- The verdict of the rules (task #185) ----
+  // Which rules are helping and which ones are getting in the way. The
+  // measurement is already on the page (the report of the impact), so the
+  // pills narrow the rules that are loaded: nothing is asked to the server.
+  //
+  // The pills, in the order they are shown (and the only ones the page
+  // knows: a pill with any other name does nothing):
+  //   all      — every rule.
+  //   helpful  — the rules the measurement says carry the tasks.
+  //   hurting  — the rules the measurement says do not carry them (the noise).
+  //   disabled — the rules the person turned off with one click.
+  var VERDICTS = ['all', 'helpful', 'hurting', 'disabled'];
+  // The verdict the person chose.
+  var VERDICT = { pill: 'all' };
+
+  // The category of a rule: what the measurement says about it and whether
+  // it is in force. A rule that is off is not helping and not hurting: it
+  // is off. A rule the measurement retired is the noise it was.
+  function ruleCategory(l) {
+    if (l.status === 'disabled') return 'disabled';
+    var it = IMPACT.byKey['lesson:' + l.id];
+    var verdict = it ? it.verdict : '';
+    if (verdict === 'does_not_help') return 'hurting';
+    if (verdict === 'helps') return 'helpful';
+    return 'other';
+  }
+
+  // Does the rule belong to the verdict the person chose?
+  function ruleVerdictMatches(l) {
+    if (VERDICT.pill === 'all') return true;
+    return ruleCategory(l) === VERDICT.pill;
+  }
 
   // The lessons the page shows: the ones of the chosen pill that also match
   // what was typed. The server sends them ordered (proposed first, then
@@ -584,6 +639,18 @@
     return api('POST', path, body).then(refresh).catch(function (e) { showError(e); });
   }
 
+  // The one click that turns a rule on or off (task #185). The rule keeps
+  // its history, it stops (or starts again) going into the prompt, and the
+  // server writes down what happened to it.
+  function toggleRule(id, enabled) {
+    return api('POST', '/api/learning/rules/toggle', { id: id, enabled: enabled })
+      .then(function () {
+        refresh();
+        notify(enabled ? t('rule_enabled_msg') : t('rule_disabled_msg'));
+      })
+      .catch(function (e) { showError(e); });
+  }
+
   function proposeRow(f) {
     var row = el('div', 'row');
     function go(mode) {
@@ -702,9 +769,14 @@
       if (badge) meta.appendChild(badge);
       var verdict = verdictPill(IMPACT.byKey['lesson:' + l.id]);
       if (verdict) meta.appendChild(verdict);
+    } else if (l.status === 'disabled') {
+      // A rule that is off keeps the verdict it had: the person wants to
+      // know whether the rule they turned off was the noise (task #185).
+      var offVerdict = verdictPill(IMPACT.byKey['lesson:' + l.id]);
+      if (offVerdict) meta.appendChild(offVerdict);
     }
     li.appendChild(meta);
-    if (l.status === 'proposed' || l.status === 'active') {
+    if (l.status === 'proposed' || l.status === 'active' || l.status === 'disabled') {
       var ta = el('textarea', 'lesson'); ta.value = l.text; ta.maxLength = 600; ta.rows = 2;
       var sc = el('input'); sc.type = 'text'; sc.value = l.scope;
       li.appendChild(ta);
@@ -713,9 +785,17 @@
       if (l.status === 'proposed') {
         row.appendChild(btn(t('approve'), 'small', function () { act('/api/learning/lessons/approve', { id: l.id, text: ta.value, scope: sc.value }); }));
         row.appendChild(btn(t('reject'), 'danger small', function () { act('/api/learning/lessons/reject', { id: l.id }); }));
-      } else {
+      } else if (l.status === 'active') {
         row.appendChild(btn(t('save_version'), null, function () { act('/api/learning/lessons/edit', { id: l.id, text: ta.value, scope: sc.value }); }));
         row.appendChild(btn(t('archive'), null, function () { act('/api/learning/lessons/archive', { id: l.id }); }));
+        // One click to turn the rule off: it stops going into the prompt and
+        // keeps its history (task #185).
+        row.appendChild(btn(t('rule_disable'), 'ghost small', function () { toggleRule(l.id, false); }));
+      } else {
+        // A rule that is off: the person can fix its text and turn it back
+        // on with one click (task #185).
+        row.appendChild(btn(t('save'), null, function () { act('/api/learning/lessons/edit', { id: l.id, text: ta.value, scope: sc.value }); }));
+        row.appendChild(btn(t('rule_enable'), 'small', function () { toggleRule(l.id, true); }));
       }
       row.appendChild(btn(t('delete'), 'danger small', function () { act('/api/learning/lessons/delete', { id: l.id }); }));
       li.appendChild(row);
@@ -745,7 +825,9 @@
     var ul = $('lessons-list');
     if (!ul) return;
     clear(ul);
-    var list = visibleLessons();
+    // The rules of the list: the ones the quick filter leaves and the ones
+    // the verdict of the measurement leaves (task #185).
+    var list = visibleLessons().filter(ruleVerdictMatches);
     // Two different "there is nothing here": no lesson at all, or one that the
     // filter left out.
     $('lessons-empty').hidden = VIEW.lessons.length > 0;
@@ -765,6 +847,7 @@
   // the tab and the observations of the summary card.
   function renderFiltered() {
     renderFilters();
+    renderVerdictFilters();
     renderLessons();
     renderObservations();
   }
@@ -774,6 +857,15 @@
     var pills = document.querySelectorAll('#learning-filters .filter');
     for (var i = 0; i < pills.length; i++) {
       var on = pills[i].getAttribute('data-filter') === FILTER.pill;
+      pills[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
+  // The same for the verdict of the rules (task #185).
+  function renderVerdictFilters() {
+    var pills = document.querySelectorAll('#rule-verdicts .filter');
+    for (var i = 0; i < pills.length; i++) {
+      var on = pills[i].getAttribute('data-verdict') === VERDICT.pill;
       pills[i].setAttribute('aria-pressed', on ? 'true' : 'false');
     }
   }
@@ -1239,6 +1331,16 @@
       FILTER.pill = btn.getAttribute('data-filter');
       renderFiltered();
     });
+    // The pills of the verdict of the rules (task #185): they narrow the
+    // rules that are already on the page (the measurement is loaded with
+    // them). Nothing is asked to the server.
+    $('rule-verdicts').addEventListener('click', function (ev) {
+      var btn = (ev.target && ev.target.closest) ? ev.target.closest('.filter') : null;
+      if (!btn || !$('rule-verdicts').contains(btn)) return;
+      if (VERDICTS.indexOf(btn.getAttribute('data-verdict')) < 0) return;   // a pill we do not know
+      VERDICT.pill = btn.getAttribute('data-verdict');
+      renderFiltered();
+    });
     // The quick search, next to the pills: it narrows the same lists as the
     // person types (the text of the rule, its scope, the category), and it
     // combines with the chosen pill — both have to match.
@@ -1408,6 +1510,7 @@
     });
     // The pills of the page start on "all": the state and the page agree.
     renderFilters();
+    renderVerdictFilters();
   }
 
   // The words arrive over the network: the page paints when they are here,

@@ -60,6 +60,8 @@ input[type=number] { background:var(--cl-bg); color:var(--cl-ink); border:1px so
 textarea.lesson { width:100%; background:var(--cl-bg); color:var(--cl-ink); border:1px solid var(--cl-border); border-radius:8px; padding:6px 9px; font:inherit; font-size:13px; resize:vertical; }
 .pill.st-proposed { background:var(--cl-warn-soft); color:var(--cl-warn); border-color:transparent; }
 .pill.st-active { background:var(--cl-ok-soft); color:var(--cl-ok); border-color:transparent; }
+/* A rule the person turned off: it is not in force, but it is not gone. */
+.pill.st-disabled { background:var(--cl-bg-3); color:var(--cl-ink-soft); border-color:transparent; }
 pre.skill { background:var(--cl-bg); border:1px solid var(--cl-border); border-radius:8px; padding:8px; font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:320px; overflow:auto; margin:0; }
 textarea.skill { width:100%; min-height:220px; background:var(--cl-bg); color:var(--cl-ink); border:1px solid var(--cl-border); border-radius:8px; padding:6px 9px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; resize:vertical; }
 .pill.st-pending { background:var(--cl-warn-soft); color:var(--cl-warn); border-color:transparent; }
