@@ -45,28 +45,42 @@ STRICT_PAGES = {"sessions.html", "connectors.html", "learning.html", "chat.html"
 # attributes inside string literals).
 # browser.html is not here any more: its script and its styles are files of
 # their own (browser.js, browser.css), so the page carries no inline code.
+# The pages that had an inline <script> block now have a file of their own
+# (ai.js, brain.js, ...): the script moved, the page did not grow, and the
+# style= attributes it writes travel with it. No page has an inline script or
+# an on*= handler any more, so script-src needs no 'unsafe-inline'.
 LEGACY_INLINE = {
     # file: (inline <script> blocks, on*= handlers, style= attributes, <style> blocks)
-    "ai.html": (1, 0, 11, 1),
-    "app.js": (0, 16, 833, 0),
-    "boardroom-autonomy.html": (1, 0, 3, 1),
-    "boardroom-create.html": (1, 1, 6, 1),
-    "boardroom-directory.html": (1, 0, 1, 1),
-    "boardroom-portfolio.html": (1, 0, 0, 1),
-    "boardroom-recap.html": (1, 0, 8, 1),
-    "boardroom-thread.html": (1, 0, 7, 1),
-    "boardroom-vault.html": (1, 0, 0, 1),
-    "boardroom.html": (1, 0, 0, 1),
-    "brain.html": (1, 0, 2, 1),
-    "credentials.html": (1, 0, 1, 1),
+    "ai.html": (0, 0, 11, 1),
+    "ai.js": (0, 0, 2, 0),
+    "app.js": (0, 0, 833, 0),
+    "boardroom-autonomy.html": (0, 0, 3, 1),
+    "boardroom-autonomy.js": (0, 0, 2, 0),
+    "boardroom-create.html": (0, 0, 6, 1),
+    "boardroom-create.js": (0, 0, 1, 0),
+    "boardroom-directory.html": (0, 0, 1, 1),
+    "boardroom-directory.js": (0, 0, 2, 0),
+    "boardroom-portfolio.html": (0, 0, 0, 1),
+    "boardroom-portfolio.js": (0, 0, 5, 0),
+    "boardroom-recap.html": (0, 0, 8, 1),
+    "boardroom-recap.js": (0, 0, 4, 0),
+    "boardroom-thread.html": (0, 0, 7, 1),
+    "boardroom-thread.js": (0, 0, 3, 0),
+    "boardroom-vault.html": (0, 0, 0, 1),
+    "boardroom.html": (0, 0, 0, 1),
+    "boardroom.js": (0, 0, 1, 0),
+    "brain.html": (0, 0, 2, 1),
+    "credentials.html": (0, 0, 1, 1),
     "dialog.js": (0, 0, 13, 0),
-    "index.html": (0, 9, 6, 0),
-    "media.html": (1, 0, 0, 1),
-    "note.html": (1, 0, 5, 1),
-    "pair.html": (1, 0, 9, 1),
-    "runs.html": (1, 1, 9, 1),
-    "servers.html": (1, 0, 3, 1),
-    "status.html": (1, 0, 0, 1),
+    "index.html": (0, 0, 6, 0),
+    "media.html": (0, 0, 0, 1),
+    "note.html": (0, 0, 5, 1),
+    "pair.html": (0, 0, 9, 1),
+    "runs.html": (0, 0, 9, 1),
+    "runs.js": (0, 0, 2, 0),
+    "servers.html": (0, 0, 3, 1),
+    "status.html": (0, 0, 0, 1),
+    "status.js": (0, 0, 1, 0),
     "tour.html": (0, 0, 0, 1),
 }
 

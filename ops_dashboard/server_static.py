@@ -100,18 +100,23 @@ SECURITY_HEADERS: dict[str, str] = {
 # that policy to the assets it serves itself, i.e. the loading page): this
 # header is the policy that governs the real UI. See docs/CSP.md.
 #
-# 'unsafe-inline' stays in script-src and style-src ONLY because these pages
-# still have inline <script> blocks, onclick= handlers and style= attributes
-# (tests/test_csp_static.py counts them and fails if a page gets more). The
-# settings page (/setup) ships no inline code of its own, but it stays here:
-# its folder picker calls the Tauri IPC (window.__TAURI_INTERNALS__.invoke),
-# and the strict policy allows no ipc: in connect-src. Nothing
+# script-src has no 'unsafe-inline': no page of the dashboard has an inline
+# <script> block or an on*= handler any more (the scripts are files of their
+# own and the handlers are listeners, see tests/test_csp_static.py and
+# tests/test_i18n_and_csp_global.py).
+#
+# 'unsafe-inline' stays in style-src ONLY because these pages still have
+# <style> blocks and style= attributes (tests/test_csp_static.py counts them
+# and fails if a page gets more). The settings page (/setup) ships no inline
+# code of its own, but it stays here: its folder picker calls the Tauri IPC
+# (window.__TAURI_INTERNALS__.invoke), and the strict policy allows no ipc: in
+# connect-src. Nothing
 # else is open: no external origins, no eval, no frames, no plugins. `ipc:` and
 # `http://ipc.localhost` are the Tauri IPC transports used by the in-app
 # browser tab bar (window.__TAURI_INTERNALS__.invoke).
 LEGACY_PAGE_CSP: str = "; ".join((
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
+    "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "media-src 'self' blob:",

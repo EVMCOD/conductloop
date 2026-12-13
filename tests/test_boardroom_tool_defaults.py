@@ -65,7 +65,8 @@ def test_a_broken_config_file_is_ignored(tmp_path, monkeypatch):
 @pytest.mark.parametrize("page", ["boardroom-create.html", "boardroom-autonomy.html"])
 def test_every_category_of_the_catalog_is_shown_by_the_pages(page):
     """A tool whose category the page does not list would silently disappear."""
-    html = (WEB / page).read_text(encoding="utf-8")
-    listed = set(re.findall(r"'([a-z\-]+)'", re.search(r"const cats = \[(.*?)\];", html).group(1)))
+    # The script of the page is a file of its own (it used to be an inline block).
+    script = (WEB / page.replace(".html", ".js")).read_text(encoding="utf-8")
+    listed = set(re.findall(r"'([a-z\-]+)'", re.search(r"const cats = \[(.*?)\];", script).group(1)))
     categories = {t["category"] for t in boardroom.all_tool_catalog()}
     assert categories <= listed, categories - listed

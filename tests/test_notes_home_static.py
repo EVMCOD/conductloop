@@ -55,14 +55,17 @@ def test_note_ai_actions_answer_in_the_language_of_the_app_not_always_spanish():
     """The AI answers in the language of the app — the one the person chose.
     The browser's language is only the starting point for somebody who has
     not chosen yet."""
+    # The buttons are in the page; the code that answers them is in the
+    # script of the page, a file of its own (it used to be an inline block).
     html = (WEB / "note.html").read_text()
+    script = (WEB / "note.js").read_text()
     for action in ("key_points", "summarize", "action_items", "expand"):
         assert f'data-action="{action}" data-lang="auto"' in html, action
     # the app's language, and the browser only as the fallback
-    assert "navigator.language" not in html
-    assert "function uiLang(){" in html
-    assert "getLocale" in html
-    assert "b.dataset.lang || uiLang()" in html
+    assert "navigator.language" not in script
+    assert "function uiLang(){" in script
+    assert "getLocale" in script
+    assert "b.dataset.lang || uiLang()" in script
     # The Translate buttons keep their own target.
     assert 'data-action="translate" data-lang="es"' in html and 'data-action="translate" data-lang="en"' in html
 

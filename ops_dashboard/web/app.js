@@ -111,6 +111,43 @@ function _promptLabels(opts) {
   return Object.assign({ ok: tr('dashboard.dlg_ok'), cancel: tr('dashboard.dlg_cancel') }, opts || {});
 }
 
+// ---- The actions of the markup the panels write ----
+// The buttons and the cards the panels write into the page used to carry an
+// inline handler (onclick="zoomBy(1.2)"). An inline handler only runs if the
+// policy of the page allows 'unsafe-inline' in script-src, and the strict one
+// does not: the action is named in a data attribute and this listener runs
+// it. It listens on the document because every panel replaces its markup
+// when it renders again.
+document.addEventListener('click', function (e) {
+  var el = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
+  if (!el) return;
+  var id = parseInt(el.getAttribute('data-id'), 10);
+  switch (el.getAttribute('data-act')) {
+    case 'zoom-in': zoomBy(1.2); break;
+    case 'zoom-out': zoomBy(1 / 1.2); break;
+    case 'zoom-fit': fitToScreen(); break;
+    case 'new-doc':
+      openDocEditor(null, { source: 'manual', path: 'untitled.md', title: 'Untitled' }, el.getAttribute('data-key'));
+      break;
+    case 'open-doc': openDocByPath(el.getAttribute('data-path'), el.getAttribute('data-key')); break;
+    case 'ask-brain': askBrain(); break;
+    case 'briefing': loadBriefing(); break;
+    case 'export-chat': exportCurrentChat(); break;
+    case 'clear-chat': clearChat(); break;
+    case 'add-todo': addUserTodo(); break;
+    case 'edit-todo': editUserTodo(id); break;
+    case 'delete-todo': deleteUserTodo(id); break;
+    case 'add-idea': addIdea(); break;
+  }
+});
+
+// The checkbox of a todo is a change, not a click.
+document.addEventListener('change', function (e) {
+  var el = e.target && e.target.closest ? e.target.closest('[data-act="toggle-todo"]') : null;
+  if (!el) return;
+  toggleUserTodo(parseInt(el.getAttribute('data-id'), 10));
+});
+
 // ---- Theme ----
 // Light or dark follows the system until the person picks one; appearance.js
 // keeps that choice and applies it on every page (theme.css reads the class).
@@ -630,7 +667,7 @@ function notesHomeCount(total) {
 function renderOrgChart() {
   var main = document.getElementById('main-content');
   document.getElementById('breadcrumb').innerHTML = '<span>' + esc(tr(_view === 'graph' ? 'sidebar.graph' : 'sidebar.files')) + '</span>';
-  main.innerHTML = '<div class="canvas-wrap" id="canvas-wrap"><div class="canvas" id="canvas"><svg class="lines" id="lines" xmlns="http://www.w3.org/2000/svg"></svg></div><div class="zoom-controls"><button onclick="zoomBy(1.2)">+</button><span class="zoom-level" id="zoom-level">100%</span><button onclick="zoomBy(1/1.2)">−</button><button onclick="fitToScreen()">' + esc(tr('dashboard.fit')) + '</button></div></div>';
+  main.innerHTML = '<div class="canvas-wrap" id="canvas-wrap"><div class="canvas" id="canvas"><svg class="lines" id="lines" xmlns="http://www.w3.org/2000/svg"></svg></div><div class="zoom-controls"><button data-act="zoom-in">+</button><span class="zoom-level" id="zoom-level">100%</span><button data-act="zoom-out">−</button><button data-act="zoom-fit">' + esc(tr('dashboard.fit')) + '</button></div></div>';
   var canvas = document.getElementById('canvas');
   var svg = document.getElementById('lines');
   svg.setAttribute('width', CANVAS_W); svg.setAttribute('height', CANVAS_H); svg.setAttribute('viewBox', '0 0 ' + CANVAS_W + ' ' + CANVAS_H);
@@ -1167,17 +1204,17 @@ async function renderProject(key) {
     if (d.docs && d.docs.length) {
       html += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">';
       html += '<h2 style="margin:0">' + esc(tr('dashboard.documents')) + ' <span style="font-size:13px;color:var(--muted);font-weight:400">— ' + d.docs.length + '</span></h2>';
-      html += '<button onclick="openDocEditor(null, {source:\'manual\', path:\'untitled.md\', title:\'Untitled\'}, \'' + esc(key) + '\')" style="background:var(--blue);color:white;border:0;padding:4px 10px;border-radius:4px;cursor:pointer;font-size:11px">' + esc(tr('dashboard.new_doc')) + '</button>';
+      html += '<button data-act="new-doc" data-key="' + esc(key) + '" style="background:var(--blue);color:white;border:0;padding:4px 10px;border-radius:4px;cursor:pointer;font-size:11px">' + esc(tr('dashboard.new_doc')) + '</button>';
       html += '</div>';
       d.docs.slice(0, 30).forEach(function(doc) {
-        html += '<div class="repo-card" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center" onclick="openDocByPath(\'' + esc(doc.path.replace(/'/g, "\\'")) + '\', \'' + esc(key) + '\')">';
+        html += '<div class="repo-card" data-act="open-doc" data-path="' + esc(doc.path) + '" data-key="' + esc(key) + '" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center">';
         html += '<span>📄 ' + esc(doc.title || doc.path.split("/").pop()) + '</span>';
         html += '<span style="font-size:10px;color:var(--muted)">' + esc(tr('dashboard.click_to_edit')) + '</span>';
         html += '</div>';
       });
     } else {
       html += '<div style="text-align:center;padding:20px">';
-      html += '<button onclick="openDocEditor(null, {source:\'manual\', path:\'untitled.md\', title:\'Untitled\'}, \'' + esc(key) + '\')" style="background:var(--blue);color:white;border:0;padding:8px 16px;border-radius:4px;cursor:pointer;font-size:13px">' + esc(tr('dashboard.create_first_doc', { project: p.name })) + '</button>';
+      html += '<button data-act="new-doc" data-key="' + esc(key) + '" style="background:var(--blue);color:white;border:0;padding:8px 16px;border-radius:4px;cursor:pointer;font-size:13px">' + esc(tr('dashboard.create_first_doc', { project: p.name })) + '</button>';
       html += '</div>';
     }
     html += '</div>';
@@ -1713,14 +1750,14 @@ function mountOriginalBrainChat(mount) {
     '<div class="chat" id="brain-chat"></div>' +
     '<div class="chat-input">' +
     '<input id="brain-q" type="text" placeholder="' + esc(tr('dashboard.brain_input_ph')) + '" style="flex:1;background:var(--bg);border:1px solid var(--border);padding:8px 12px;border-radius:4px;font-size:14px;color:var(--ink)"/>' +
-    '<button onclick="askBrain()" style="background:var(--blue);color:white;border:0;padding:8px 18px;border-radius:4px;cursor:pointer;font-weight:500">' + esc(tr('dashboard.ask')) + '</button>' +
+    '<button data-act="ask-brain" style="background:var(--blue);color:white;border:0;padding:8px 18px;border-radius:4px;cursor:pointer;font-weight:500">' + esc(tr('dashboard.ask')) + '</button>' +
     '</div>' +
     '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;font-size:12px">' +
     '<select id="brain-provider" style="padding:4px 8px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--ink)"><option value="">' + esc(tr('dashboard.auto')) + '</option>' + (_providers || []).map(function(p){ return '<option value="' + esc(p.name) + '">' + esc(p.name) + (p.available ? ' ✓' : ' ✗') + '</option>'; }).join('') + '</select>' +
     '<label style="display:flex;align-items:center;gap:4px;color:var(--muted)"><input type="checkbox" id="brain-tools" checked /> ' + esc(tr('dashboard.tools')) + '</label>' +
-    '<button onclick="loadBriefing()" style="padding:4px 10px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--ink);cursor:pointer">' + esc(tr('dashboard.briefing_btn')) + '</button>' +
-    '<button onclick="exportCurrentChat()" style="padding:4px 10px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--ink);cursor:pointer">' + esc(tr('dashboard.save_btn')) + '</button>' +
-    '<button onclick="clearChat()" style="padding:4px 10px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--ink);cursor:pointer">' + esc(tr('dashboard.clear')) + '</button>' +
+    '<button data-act="briefing" style="padding:4px 10px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--ink);cursor:pointer">' + esc(tr('dashboard.briefing_btn')) + '</button>' +
+    '<button data-act="export-chat" style="padding:4px 10px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--ink);cursor:pointer">' + esc(tr('dashboard.save_btn')) + '</button>' +
+    '<button data-act="clear-chat" style="padding:4px 10px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--ink);cursor:pointer">' + esc(tr('dashboard.clear')) + '</button>' +
     '</div>';
   var input = document.getElementById('brain-q');
   if (input) input.addEventListener('keydown', function(e) { if (e.key === 'Enter') askBrain(); });
@@ -2182,7 +2219,7 @@ async function renderTodoView() {
   html += '<input id="new-todo-input" type="text" placeholder="' + esc(tr('dashboard.new_todo_ph')) + '" style="flex:1;min-width:200px;background:var(--bg);border:1px solid var(--border);padding:8px 12px;border-radius:4px;font-size:14px;color:var(--ink)">';
   html += '<select id="new-todo-project" style="background:var(--bg);border:1px solid var(--border);padding:6px 8px;border-radius:4px;font-size:12px;color:var(--ink)"><option value="">' + esc(tr('common.qc_no_project')) + '</option>' + _projects.map(function(p){ return '<option value="' + esc(p.key) + '">' + esc(p.name) + '</option>'; }).join('') + '</select>';
   html += '<select id="new-todo-assignee" style="background:var(--bg);border:1px solid var(--border);padding:6px 8px;border-radius:4px;font-size:12px;color:var(--ink)"><option value="">' + esc(tr('dashboard.unassigned')) + '</option>' + (_members || []).map(function(m){ return '<option value="' + m.id + '">' + (m.type === 'ai_agent' ? '🤖 ' : '👤 ') + esc(m.name) + (m.workload ? ' (' + m.workload + ')' : '') + '</option>'; }).join('') + '</select>';
-  html += '<button onclick="addUserTodo()" style="background:var(--blue);color:white;border:0;padding:6px 14px;border-radius:4px;cursor:pointer;font-weight:500">' + esc(tr('dashboard.add')) + '</button>';
+  html += '<button data-act="add-todo" style="background:var(--blue);color:white;border:0;padding:6px 14px;border-radius:4px;cursor:pointer;font-weight:500">' + esc(tr('dashboard.add')) + '</button>';
   html += '</div>';
 
   // Stats
@@ -2205,8 +2242,8 @@ async function renderTodoView() {
     _userTodos.forEach(function(t) {
       var prio = t.priority === 1 ? '<span class="pill" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 5px;border-radius:3px;margin-left:6px">!</span>' : '';
       html += '<div class="md-todo-item" data-id="' + t.id + '" style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--bg)">';
-      html += '<input type="checkbox" data-id="' + t.id + '" ' + (t.status === 'done' ? 'checked' : '') + ' onchange="toggleUserTodo(' + t.id + ')" style="width:16px;height:16px;cursor:pointer">';
-      html += '<span style="flex:1;color:var(--ink);font-size:14px;cursor:pointer" onclick="editUserTodo(' + t.id + ')">' + esc(t.content) + '</span>';
+      html += '<input type="checkbox" data-id="' + t.id + '" ' + (t.status === 'done' ? 'checked' : '') + ' data-act="toggle-todo" style="width:16px;height:16px;cursor:pointer">';
+      html += '<span data-act="edit-todo" data-id="' + t.id + '" style="flex:1;color:var(--ink);font-size:14px;cursor:pointer">' + esc(t.content) + '</span>';
       html += projectBadge(t.project_key);
       var assign = (t.assignee_id && _members) ? (_members.find(function(m){ return m.id === t.assignee_id; })) : null;
       if (assign) {
@@ -2217,7 +2254,7 @@ async function renderTodoView() {
       }
       html += prio;
       html += '<span style="color:var(--muted);font-size:11px">' + formatTime(t.created_at) + '</span>';
-      html += '<button onclick="deleteUserTodo(' + t.id + ')" style="background:transparent;border:0;color:var(--muted);cursor:pointer;font-size:14px;padding:2px 6px" title="' + esc(tr('dashboard.delete_title')) + '">×</button>';
+      html += '<button data-act="delete-todo" data-id="' + t.id + '" style="background:transparent;border:0;color:var(--muted);cursor:pointer;font-size:14px;padding:2px 6px" title="' + esc(tr('dashboard.delete_title')) + '">×</button>';
       html += '</div>';
     });
     html += '</div>';
@@ -2382,7 +2419,7 @@ async function renderIdeasView() {
   html += '<div style="display:flex;gap:6px;margin:12px 0 18px;padding:10px;background:var(--bg-soft);border:1px dashed var(--blue-soft);border-radius:6px">';
   html += '<input id="new-idea-input" type="text" placeholder="' + esc(tr('dashboard.new_idea_ph')) + '" style="flex:1;background:var(--bg);border:1px solid var(--border);padding:8px 12px;border-radius:4px;font-size:14px;color:var(--ink);font-style:italic">';
   html += '<select id="new-idea-project" style="background:var(--bg);border:1px solid var(--border);padding:6px 8px;border-radius:4px;font-size:12px;color:var(--ink)"><option value="">' + esc(tr('common.qc_no_project')) + '</option>' + _projects.map(function(p){ return '<option value="' + esc(p.key) + '">' + esc(p.name) + '</option>'; }).join('') + '</select>';
-  html += '<button onclick="addIdea()" style="background:var(--blue);color:white;border:0;padding:6px 14px;border-radius:4px;cursor:pointer;font-weight:500">' + esc(tr('dashboard.capture')) + '</button>';
+  html += '<button data-act="add-idea" style="background:var(--blue);color:white;border:0;padding:6px 14px;border-radius:4px;cursor:pointer;font-weight:500">' + esc(tr('dashboard.capture')) + '</button>';
   html += '</div>';
 
   // Stats
@@ -3523,6 +3560,12 @@ function renderHierarchy(mount, data) {
       openAddReportDrawer(parseInt(btn.dataset.addReport), btn.dataset.addName);
     });
   });
+  // The actions of a card stop the click of the card. They used to carry an
+  // inline handler (onclick="event.stopPropagation()"), which does not run
+  // under a strict CSP.
+  mount.querySelectorAll('[data-stop]').forEach(function(el) {
+    el.addEventListener('click', function(e) { e.stopPropagation(); });
+  });
   // Wire profile clicks
   mount.querySelectorAll('[data-profile-member]').forEach(function(el) {
     el.addEventListener('click', function(e) {
@@ -3570,7 +3613,7 @@ function renderHierNode(node, depth) {
   html += '  <span style="color:' + wlColor + ';margin-left:8px">☑ ' + (node.workload || 0) + '</span>';
   html += '</div>';
   // Actions
-  html += '<div style="display:flex;gap:4px;margin-left:8px" onclick="event.stopPropagation()">';
+  html += '<div data-stop style="display:flex;gap:4px;margin-left:8px">';
   html += '  <button data-chat-member="' + node.id + '" data-chat-name="' + esc(node.name) + '" title="' + esc(tr('dashboard.chat_with_title', { name: node.name })) + '" style="background:' + c.bg + ';border:1px solid ' + c.border + ';color:' + c.fg + ';padding:4px 10px;border-radius:4px;cursor:pointer;font-size:12px">💬</button>';
   if (lv === 'ceo' || lv === 'vp' || lv === 'director' || lv === 'manager') {
     html += '  <button data-add-report="' + node.id + '" data-add-name="' + esc(node.name) + '" title="' + esc(tr('dashboard.add_subagent_title')) + '" style="background:' + c.bg + ';border:1px solid ' + c.border + ';color:' + c.fg + ';padding:4px 10px;border-radius:4px;cursor:pointer;font-size:12px">➕</button>';

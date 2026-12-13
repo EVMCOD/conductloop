@@ -21,13 +21,14 @@ from ops_dashboard import db_media, media
 
 WEB = Path(__file__).resolve().parent.parent / "ops_dashboard" / "web"
 HTML = (WEB / "media.html").read_text(encoding="utf-8")
+# The script of the page is a file of its own (it used to be an inline block).
+SCRIPT = WEB / "media.js"
 
 
 def _script() -> str:
-    """The page's JavaScript, without the CSS block and the HTML comments."""
-    body = re.search(r"<script>\n(.*?)\n</script>", HTML, re.S)
-    assert body, "the page has no inline script"
-    return body.group(1)
+    """The page's JavaScript, now in a file of its own."""
+    assert SCRIPT.exists(), "the page has no script file"
+    return SCRIPT.read_text(encoding="utf-8")
 
 
 # ── no markup sinks ────────────────────────────────────────────────────────

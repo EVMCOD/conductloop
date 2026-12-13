@@ -114,7 +114,8 @@ def test_no_page_relies_on_notifications_or_beforeunload():
 
 
 def test_the_note_copy_button_reports_on_itself():
-    note = (WEB / "note.html").read_text(encoding="utf-8")
+    # The script of the page is a file of its own (it used to be an inline block).
+    note = (WEB / "note.js").read_text(encoding="utf-8")
     start = note.index("querySelector('[data-copy]')")
     block = note[start: start + 800]
     assert "copyBtn.textContent = '✓ Copied'" in block

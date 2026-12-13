@@ -43,7 +43,7 @@
           <option value="en">EN</option>
           <option value="es">ES</option>
         </select>
-        <button onclick="openPalette()" title="Search (Cmd+P)" data-i18n="common.search_palette" data-i18n-title="common.search_palette">⌘P search</button>
+        <button id="palette-btn" title="Search (Cmd+P)" data-i18n="common.search_palette" data-i18n-title="common.search_palette">⌘P search</button>
         <button id="watch-btn" title="Auto-refresh" data-i18n="common.watch" data-i18n-title="common.watch">◉ watch</button>
         <button class="outline-reopen" id="outline-reopen" title="Show outline (⌘.)" aria-label="Show outline"><svg class="cl-icon" aria-hidden="true"><use href="#i-inspector"/></svg></button>
       </div>
@@ -97,20 +97,20 @@
 </div>
 
 <!-- Quick capture modal -->
-<div id="qc" class="qc-overlay hidden" onclick="if(event.target.id==='qc')closeQuickCapture()">
+<div id="qc" class="qc-overlay hidden">
   <div class="qc-box">
     <div class="qc-tabs">
-      <div class="qc-tab active" data-tab="todo" onclick="qcSwitchTab('todo')" data-i18n="common.qc_todo">☑ Todo</div>
-      <div class="qc-tab" data-tab="idea" onclick="qcSwitchTab('idea')" data-i18n="common.qc_idea">✦ Idea</div>
-      <div class="qc-tab" data-tab="note" onclick="qcSwitchTab('note')" data-i18n="common.qc_note">📝 Note</div>
+      <div class="qc-tab active" data-tab="todo" data-i18n="common.qc_todo">☑ Todo</div>
+      <div class="qc-tab" data-tab="idea" data-i18n="common.qc_idea">✦ Idea</div>
+      <div class="qc-tab" data-tab="note" data-i18n="common.qc_note">📝 Note</div>
     </div>
     <div class="qc-body">
-      <input id="qc-input" type="text" placeholder="new todo...  (Enter to add, Esc to close)" onkeydown="if(event.key==='Enter')qcSubmit(); if(event.key==='Escape')closeQuickCapture();" data-i18n-ph="common.qc_placeholder" />
+      <input id="qc-input" type="text" placeholder="new todo...  (Enter to add, Esc to close)" data-i18n-ph="common.qc_placeholder" />
       <select id="qc-project"><option value="" data-i18n="common.qc_no_project">no project</option></select>
     </div>
     <div class="qc-actions">
-      <button onclick="closeQuickCapture()" data-i18n="common.qc_cancel">cancel</button>
-      <button class="primary" style="margin-left:auto" onclick="qcSubmit()" data-i18n="common.qc_add">add</button>
+      <button id="qc-cancel" data-i18n="common.qc_cancel">cancel</button>
+      <button id="qc-add" class="primary" style="margin-left:auto" data-i18n="common.qc_add">add</button>
     </div>
   </div>
 </div>
@@ -130,7 +130,7 @@
       <div><span class="kbd">Esc</span> <span data-i18n="common.help_back">— back / close</span></div>
     </div>
     <div style="padding: 12px 24px; border-top: 1px solid var(--border); background: var(--bg-soft); color: var(--muted); font-size: 12px; text-align: right">
-      <button class="refresh" onclick="document.getElementById('help').classList.add('hidden')" data-i18n="common.help_close">close</button>
+      <button id="help-close" class="refresh" data-i18n="common.help_close">close</button>
     </div>
   </div>
 </div>
@@ -144,6 +144,7 @@
 <script src="/confirm.js"></script>
 <script src="/agent-new.js"></script>
 <script src="/app.js"></script>
+<script src="/index-actions.js"></script>
 <script src="feedback-buttons.js" defer></script>
 <script src="first-run.js" defer></script>
 </body>

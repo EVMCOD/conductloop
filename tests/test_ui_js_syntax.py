@@ -8,7 +8,9 @@ the pages' JavaScript.
 
 This runs ``node --check`` on
 
-* every inline ``<script>`` (no ``src``) of every page in ``ops_dashboard/web``,
+* every inline ``<script>`` (no ``src``) of every page in ``ops_dashboard/web``
+  (there is none left: the script of a page is a file of its own, so that
+  the strict policy of the page, ``script-src 'self'``, lets it run),
 * every static ``.js`` of the UI, and the scripts the desktop app injects
   into the WebView (``desktop/src-tauri/src/*.js``),
 
@@ -108,9 +110,18 @@ def _need_node():
 
 
 def test_there_is_something_to_check():
-    inline = sum(1 for p in _pages() for _l, k, c in _parse(p).inline if c.strip() and k in JS_TYPES)
-    assert len(_pages()) >= 20
-    assert inline >= 15, "the scan found almost no inline scripts: the parser is broken"
+    """The scan has to see something, or the other checks prove nothing.
+
+    No page carries an inline script any more: the script of a page is a
+    file of its own, so that the strict policy (``script-src 'self'``) lets
+    it run. The scripts the pages load are what the scan has to find now.
+    """
+    pages = _pages()
+    inline = sum(1 for p in pages for _l, k, c in _parse(p).inline if c.strip() and k in JS_TYPES)
+    scripts = sum(1 for p in pages for r in _parse(p).resources if r.endswith(".js"))
+    assert len(pages) >= 20
+    assert inline == 0, "a page has an inline script again: the strict policy would block it"
+    assert scripts >= 100, "the scan found almost no scripts: the parser is broken"
     assert len(_static_js()) >= 20
 
 

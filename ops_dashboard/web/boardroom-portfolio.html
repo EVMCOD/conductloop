@@ -65,60 +65,7 @@
       <tbody id="tbody"><tr><td colspan="5" class="empty" data-i18n="boardroom-portfolio.loading">Loading…</td></tr></tbody>
     </table>
   </div>
-  <script>
-    // The words of the app: the dictionary when it has arrived, the English
-    // text written here when it has not.
-    const t = (key, fallback, vars) => (window.BoardroomI18n ? window.BoardroomI18n.t(key, fallback, vars)
-      : String(fallback == null ? key : fallback).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] !== undefined ? vars[k] : m)));
-    function esc(s){return (s||'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-    function ago(ts){const m=Math.floor((Date.now()-ts*1000)/60000);if(m<1)return t('boardroom.just_now','just now');if(m<60)return t('boardroom.ago_minutes_short','{n}m',{n:m});const h=Math.floor(m/60);if(h<24)return t('boardroom.ago_hours_short','{n}h',{n:h});const d=Math.floor(h/24);return t('boardroom.ago_days_short','{n}d',{n:d});}
-    function statusIcon(s){return ({idle:'🟢',working:'🟢',waiting:'🟡',blocked:'🔴',paused:'⚪',active:'🟢'}[(s||'').toLowerCase()] || '⚪');}
-    async function load() {
-      try {
-        const r = await fetch('/api/boardroom/portfolio', { credentials:'include' });
-        const data = await r.json();
-        render(data);
-      } catch (e) {
-        document.getElementById('tbody').innerHTML = `<tr><td colspan="5" class="empty">${t('boardroom-portfolio.could_not_load','Could not load.')}</td></tr>`;
-      }
-    }
-    function render(data) {
-      const k = data.kpis || {};
-      document.getElementById('kpi-total').textContent = k.projects_total ?? '—';
-      document.getElementById('kpi-ceo').textContent = k.projects_with_ceo ?? '—';
-      document.getElementById('kpi-decisions').textContent = k.projects_with_decisions ?? '—';
-      const items = data.projects || [];
-      if (!items.length) {
-        document.getElementById('tbody').innerHTML = `<tr><td colspan="5" class="empty">${t('boardroom-portfolio.no_projects','No projects discovered.')}</td></tr>`;
-        return;
-      }
-      document.getElementById('tbody').innerHTML = items.map(p => {
-        const ceo = p.ceo || {};
-        const lastD = p.last_decision || {};
-        return `
-        <tr>
-          <td><strong>${esc(p.name)}</strong><br/><span style="color:var(--muted);font-size:11px">${esc(p.key)}</span></td>
-          <td>${ceo.id ? `<a href="/boardroom/ceo/${ceo.id}">${esc(ceo.name)}</a>` : '<span style="color:var(--muted)">' + t('boardroom-portfolio.unassigned','— unassigned —') + '</span>'}</td>
-          <td>${ceo.status ? `<span class="status">${statusIcon(ceo.status)} ${esc(ceo.status)}</span>` : '—'}</td>
-          <td>${lastD.id ? `<span style="color:var(--muted);font-size:12px">[${esc(lastD.kind||'?')}] ${esc(lastD.title||'')}<br/>${t('boardroom.ago_suffix','{ts} ago',{ts:ago(lastD.created_at)})}</span>` : '<span style="color:var(--muted)">—</span>'}</td>
-          <td style="color:var(--muted);font-size:12px">${t('boardroom-portfolio.age_days','{n}d',{n:p.age_days})}</td>
-        </tr>`;
-      }).join('');
-    }
-
-    // The words arrive over the network: paint when they are here, and paint
-    // again if the person changes the language.
-    function start() {
-      if (window.BoardroomI18n) {
-        BoardroomI18n.ready(load);
-        BoardroomI18n.onChange(load);
-      } else {
-        load();
-      }
-    }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-    else start();
-  </script>
+  <script src="/boardroom-portfolio.js"></script>
 
   <script src="/boardroom-i18n.js" data-i18n-pages="boardroom boardroom-portfolio" defer></script>
 </body>

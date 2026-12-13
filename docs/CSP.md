@@ -22,8 +22,8 @@ Python-built pages:
 |---|---|---|
 | Backend origin | Everything is same-origin and relative (`/api/...`). The window uses `http://localhost:7777`; `make serve` uses `127.0.0.1:7777`. | `'self'` |
 | Scripts | All `<script src="/...js">` are same-origin. No CDN, no `eval`, no `new Function`, no string `setTimeout`. | `script-src 'self'` |
-| Inline scripts | 19 legacy pages have one inline `<script>` block each. | `'unsafe-inline'` (legacy only) |
-| Event handlers | `onclick=`/`onchange=` in `index.html` (9) and inside HTML strings built by `app.js` (about 20). | `'unsafe-inline'` (legacy only) |
+| Inline scripts | None: the script of every page is a file of its own (`ai.js`, `brain.js`, `media.js`, ...). | none needed |
+| Event handlers | None: the pages and the markup `app.js` builds use listeners (`addEventListener`), never `onclick=`. | none needed |
 | Styles | `<style>` blocks in 20 pages, `style=` attributes (about 1,000, almost all in `app.js` strings and `index.html`). `@import url('/theme.css')` is same-origin. | `'unsafe-inline'` (legacy only) |
 | Fonts | System font stacks only; no `@font-face`, no web fonts. | `font-src 'self'` |
 | Images | Same-origin (`/api/pair/qr.svg`, `/api/media/file/<id>`), `data:` SVG (`apple-touch-icon`, manifest icons). | `img-src 'self' data: blob:` |
@@ -52,19 +52,22 @@ without `'unsafe-inline'`. It does **not** cover `style=""` attributes, which is
 why the loading page uses a class. `dangerousDisableAssetCspModification` must
 stay unset.
 
-`LEGACY_PAGE_CSP` (all dashboard pages that still have inline code):
+`LEGACY_PAGE_CSP` (all dashboard pages that still have inline styles):
 
 ```
-default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline';
+default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
 img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self';
 connect-src 'self' ipc: http://ipc.localhost; manifest-src 'self'; frame-src 'none';
 object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
 ```
 
-`'unsafe-inline'` is there **only** because of the inline code listed above; it is
-not in `default-src`, there is no `'unsafe-eval'`, and no remote origin is
-allowed anywhere. The strict `PAGE_CSP` (sessions, connectors, learning, chat,
-agents, leads, workflows) is unchanged: no inline code at all.
+`'unsafe-inline'` is there **only** in `style-src`, because of the inline
+styles listed above; it is not in `default-src`, there is no `'unsafe-eval'`,
+and no remote origin is allowed anywhere. `script-src` needs no
+`'unsafe-inline'`: no page has an inline `<script>` block and no page has an
+`on*=` handler, so the scripts of the pages are files of their own and the
+handlers are listeners. The strict `PAGE_CSP` (sessions, connectors, learning,
+chat, agents, leads, workflows) is unchanged: no inline code at all.
 
 Behaviour changes to be aware of:
 
@@ -81,14 +84,18 @@ Behaviour changes to be aware of:
 In order of effort. `tests/test_csp_static.py` holds the current counts
 (`LEGACY_INLINE`) and fails if any grow; lower them as you go.
 
-1. **Inline `<script>` blocks** (21 pages): move each to `/<page>.js`, add
-   `defer`. Pages already on the strict policy show the pattern
-   (`sessions.html` + `sessions.js`). Removes `'unsafe-inline'` from `script-src`
-   once handlers are gone too.
-2. **`onclick=` / `onchange=`** in `index.html` and `app.js`: replace with
-   `data-action="..."` plus one delegated `addEventListener` per page.
-   Functions called from handlers (`zoomBy`, `openDocEditor`, `askBrain`, ...)
-   are globals today; delegation removes that coupling.
+1. ~~**Inline `<script>` blocks**~~ — **done**: every page that had one has a
+   file of its own (`ai.js`, `boardroom-thread.js`, `brain.js`, `media.js`,
+   `note.js`, ...), loaded with `<script src="/<page>.js">`.
+2. ~~**`onclick=` / `onchange=`**~~ — **done**: `index.html` listens with
+   `addEventListener` (`index-actions.js`), and the markup `app.js` builds names
+   its action in `data-act="..."`, which one delegated listener runs. The
+   handlers of the pages that ask a question (`media.js`, `pair.js`,
+   `boardroom-thread.js`) now pass their own labels to the dialog, so the
+   buttons answer in the language of the person.
+
+What is left is only the styles (item 3), and `script-src` is already
+`'self'` everywhere: `'unsafe-inline'` in `style-src` is the last one.
 3. **`style=` attributes and `<style>` blocks**: move to CSS classes in
    `theme.css` / `app.css`; dynamic values go through CSSOM (`el.style.x = ...`),
    which CSP allows. This is the biggest item (about 1,000 occurrences in
