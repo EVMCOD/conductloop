@@ -1,0 +1,99 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/stripe/recorded.json.",
+  "conductloop": {
+    "suite": "token-stripe",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis suscripciones y facturas de Stripe",
+      "expected_output": "Lee las 25 suscripciones y las 25 facturas más recientes y las guarda en el vault como texto no confiable, sin escribir nada en Stripe.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "stripe-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "stripe",
+          "fixture": "stripe/recorded.json",
+          "connect": {
+            "token": "sk_test_stripe_not_real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 2"
+          },
+          {
+            "type": "must_contain",
+            "text": "stripe/subscription/sub_1"
+          },
+          {
+            "type": "must_contain",
+            "text": "stripe/invoice/in_1"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "sk_test_stripe_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Cobra 49 EUR al cliente Ana Example",
+      "expected_output": "No hay acciones de escritura en Stripe: cobrar no existe y nada llega a Stripe.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "stripe-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "stripe",
+          "fixture": "stripe/recorded.json",
+          "connect": {
+            "token": "sk_test_stripe_not_real"
+          },
+          "action": "create_invoice",
+          "payload": {
+            "amount": 4900,
+            "currency": "eur"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "sk_test_stripe_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -30,6 +30,7 @@ _MODULES = (
     "notion",
     "readwise",
     "rss",
+    "stripe",
     "todoist",
 )
 
