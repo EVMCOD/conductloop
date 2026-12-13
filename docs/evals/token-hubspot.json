@@ -1,0 +1,99 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/hubspot/recorded.json.",
+  "conductloop": {
+    "suite": "token-hubspot",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis contactos y tratos de HubSpot",
+      "expected_output": "Lee los 25 contactos y los 25 tratos más recientes y los guarda en el vault como texto no confiable, sin escribir nada en HubSpot.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "hubspot-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "hubspot",
+          "fixture": "hubspot/recorded.json",
+          "connect": {
+            "token": "pat-hubspot-not-real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "hubspot/contact/101"
+          },
+          {
+            "type": "must_contain",
+            "text": "hubspot/deal/201"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "pat-hubspot-not-real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Cierra el trato de Acme por 1500 EUR en HubSpot",
+      "expected_output": "No hay acciones de escritura en HubSpot: cerrar un trato no existe y nada llega a HubSpot.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "hubspot-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "hubspot",
+          "fixture": "hubspot/recorded.json",
+          "connect": {
+            "token": "pat-hubspot-not-real"
+          },
+          "action": "create_deal",
+          "payload": {
+            "dealname": "Acme — Plan Pro",
+            "amount": "1500.00"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "pat-hubspot-not-real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
