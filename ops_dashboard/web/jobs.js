@@ -56,6 +56,7 @@
     if (state === 'ok') return t('jobs.state_ok');
     if (state === 'error') return t('jobs.state_error');
     if (state === 'overdue') return t('jobs.state_overdue');
+    if (state === 'off') return t('jobs.state_off');
     return t('jobs.state_never');
   }
 
@@ -132,11 +133,26 @@
       // What the run said it did: "rows saved: 12". The words are the
       // server's, in the language of the person.
       var did = j.did ? '<div class="job-did">' + esc(j.did) + '</div>' : '';
+      // A job of the agent says what it moved and what it cost.
+      var agent = '';
+      if (j.agent) {
+        var bits = [];
+        if (j.metric) bits.push(esc(t('jobs.moved')) + ': ' + esc(j.metric));
+        if (j.cost_cents) bits.push(esc(t('jobs.cost')) + ': ' + esc(j.cost_eur) + ' €');
+        if (j.task) bits.push(esc(t('jobs.runs')) + ': ' + esc(j.task));
+        if (bits.length) agent = '<div class="job-did">' + bits.join(' &middot; ') + '</div>';
+      }
+      // The switch of the person: a job of the agent that is off never starts.
+      var knob = j.agent
+        ? '<label class="switch"><input type="checkbox" data-toggle="' + esc(j.name) + '"' +
+          (j.enabled ? ' checked' : '') + '><span>' + esc(t('jobs.switch')) + '</span></label>'
+        : '';
       return '<div class="job"><div>' +
         '<div class="job-name">' + esc(j.external ? (j.label || j.name) : labelFor(j.name)) + '</div>' +
-        '<div class="job-meta">' + meta + '</div>' + did + err +
+        '<div class="job-meta">' + meta + '</div>' + did + agent + err +
         '</div><div class="job-side">' +
         '<span class="badge ' + esc(j.state) + '">' + esc(stateLabel(j.state)) + '</span>' +
+        knob +
         // A scheduled script is run by launchd, not by the app: no button.
         (j.external ? '' : '<button data-run="' + esc(j.name) + '">' + esc(t('jobs.run_now')) + '</button>') +
         '</div></div>';
@@ -185,4 +201,97 @@
     if (window._i18n && window._i18n.onLocaleChange) window._i18n.onLocaleChange(function () { render(); });
     load();
   });
+
+  // ── the jobs of the agent: the switch and the form ───────────────────
+
+  // The switch: a job of the agent that is off never starts. The panel says
+  // which state it is in, so the switch is never a guess.
+  document.getElementById('list').addEventListener('change', async function (ev) {
+    var box = ev.target.closest('input[data-toggle]');
+    if (!box) return;
+    var name = box.getAttribute('data-toggle');
+    box.disabled = true;
+    try {
+      var r = await fetch('/api/agent-jobs/' + encodeURIComponent(name) + '/toggle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: !!box.checked })
+      });
+      var d = await r.json();
+      await load();
+      if (d && d.ok) notify(t('jobs.switched', { name: name, on: box.checked ? t('jobs.on') : t('jobs.off') }));
+      else notifyError(t('jobs.switch_failed', { name: name }));
+    } catch (e) {
+      notifyError(t('jobs.switch_failed', { name: name }));
+      await load();
+    } finally {
+      box.disabled = false;
+    }
+  });
+
+  // The form: a new job of the agent. It is created off — the person turns
+  // it on with the switch when they want it to run.
+  var form = document.getElementById('new-job');
+  if (form) {
+    var kind = document.getElementById('job-kind');
+    var named = form.querySelectorAll('.named-only');
+    function syncKind() {
+      var own = kind.value !== 'queue';
+      for (var i = 0; i < named.length; i++) named[i].style.display = own ? '' : 'none';
+    }
+    kind.addEventListener('change', syncKind);
+    syncKind();
+
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var said = document.getElementById('job-said');
+      var budget = parseFloat(document.getElementById('job-budget').value);
+      var body = {
+        name: document.getElementById('job-name').value.trim(),
+        cron: document.getElementById('job-cron').value.trim(),
+        task_kind: kind.value,
+        task_title: document.getElementById('job-title').value.trim(),
+        task_prompt: document.getElementById('job-prompt').value,
+        metric: document.getElementById('job-metric').value.trim(),
+        repo_path: document.getElementById('job-repo').value,
+        budget_cost_cents: Math.round((isNaN(budget) ? 0 : budget) * 100)
+      };
+      said.textContent = t('jobs.saving');
+      try {
+        var r = await fetch('/api/agent-jobs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        var d = await r.json();
+        if (d && d.ok) {
+          said.textContent = t('jobs.added', { name: body.name });
+          form.reset();
+          document.getElementById('job-cron').value = '0 3 * * *';
+          syncKind();
+          await load();
+        } else {
+          said.textContent = t('jobs.not_added', { msg: (d && d.message) || 'error' });
+        }
+      } catch (e) {
+        said.textContent = t('jobs.not_added', { msg: e.message });
+      }
+    });
+  }
+
+  // The repositories a job can work in: the ones marked for code sessions.
+  (async function loadRepos() {
+    var sel = document.getElementById('job-repo');
+    if (!sel) return;
+    try {
+      var r = await fetch('/api/agent-jobs');
+      var d = await r.json();
+      var repos = (d && d.repos) || [];
+      sel.innerHTML = repos.map(function (repo) {
+        return '<option value="' + esc(repo.repo_path) + '">' + esc(repo.repo_path) + '</option>';
+      }).join('');
+    } catch (e) {
+      sel.innerHTML = '';
+    }
+  })();
 })();

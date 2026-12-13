@@ -71,6 +71,7 @@ datas = pkg_datas + [
 # when a module of the package is not in it, so a new feature can never be
 # left out of the shipped app by accident.
 PACKAGE_MODULES = [
+    "ops_dashboard.agent_jobs",
     "ops_dashboard.app_paths",
     "ops_dashboard.app_token_guard",
     "ops_dashboard.backups",
