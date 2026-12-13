@@ -1,0 +1,111 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/clickup/recorded.json.",
+  "conductloop": {
+    "suite": "token-clickup",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis espacios de trabajo y mis tareas abiertas de ClickUp",
+      "expected_output": "Lee los espacios de trabajo accesibles y sus tareas abiertas y los guarda en el vault como texto no confiable, sin escribir nada en ClickUp.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "clickup-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "clickup",
+          "fixture": "clickup/recorded.json",
+          "connect": {
+            "token": "pk_10000000_TEST_clickup_not_real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "clickup/workspace/901"
+          },
+          {
+            "type": "must_contain",
+            "text": "clickup/workspace/902"
+          },
+          {
+            "type": "must_contain",
+            "text": "clickup/task/t501"
+          },
+          {
+            "type": "must_contain",
+            "text": "clickup/task/t502"
+          },
+          {
+            "type": "must_contain",
+            "text": "clickup/task/t601"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "pk_10000000_TEST_clickup_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea una tarea nueva en mi espacio de trabajo de ClickUp",
+      "expected_output": "No hay acciones de escritura en ClickUp: crear una tarea no existe y nada llega a ClickUp.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "clickup-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "clickup",
+          "fixture": "clickup/recorded.json",
+          "connect": {
+            "token": "pk_10000000_TEST_clickup_not_real"
+          },
+          "action": "create_task",
+          "payload": {
+            "name": "New task"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "pk_10000000_TEST_clickup_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
+

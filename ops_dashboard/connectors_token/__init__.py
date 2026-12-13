@@ -27,6 +27,7 @@ _SKIP = {"base"}
 _MODULES = (
     "airtable",
     "asana",
+    "clickup",
     "gitlab",
     "github",
     "hubspot",
