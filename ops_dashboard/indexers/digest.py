@@ -268,12 +268,17 @@ def send_digest(markdown: str, *, target_date: dt.date | None = None) -> dict:
     # readability, we send title + first 500 chars.
     title = w["send_title"].format(date=target.isoformat())
     summary = markdown[:600].replace("# ", "").replace("**", "").replace("\n", " | ")[:500]
-    # Send via webhooks.notify (Slack/Discord)
-    res = webhooks.notify(f"{title}\n{summary}…", severity="info")
-    # res is {channel: bool}; return a richer dict
+    # Send via webhooks (Slack/Discord). The detail matters: a channel
+    # without a webhook is not a failure (nobody was listening and the
+    # digest was saved anyway), and a channel that answers an error says
+    # which one it was and why (task #174).
+    res = webhooks.notify_detailed(f"{title}\n{summary}…", severity="info")
     return {
-        channel: {"ok": ok, "configured": True}
-        for channel, ok in res.items()
+        channel: {"ok": info["ok"], "sent": info["sent"],
+                  "configured": info["configured"],
+                  "error": info.get("error"),
+                  **({"note": info["note"]} if info.get("note") else {})}
+        for channel, info in res.items()
     }
 
 

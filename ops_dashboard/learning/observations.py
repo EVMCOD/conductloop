@@ -403,6 +403,20 @@ def _active_lessons(repo_path: str | None, question: str) -> list[dict]:
     return keep
 
 
+def _retire_the_rules_that_did_not_help() -> list:
+    """Retire the rules the measurement judged as useless (task #174).
+
+    It never raises: a session must not die because the learning log did
+    not answer.
+    """
+    try:
+        from . import impact
+        return impact.retire_unhelpful()
+    except Exception:
+        log.debug("could not retire the rules that did not help", exc_info=True)
+        return []
+
+
 def select_for_session(question: str = "", repo_path: str | None = None, *,
                        limit: int = MAX_INJECT) -> list[dict]:
     """The top rules the next session of this repository starts with.
@@ -417,7 +431,12 @@ def select_for_session(question: str = "", repo_path: str | None = None, *,
     recent observations for a click. At most ``limit`` items (three by
     default): the block goes into the first prompt of the task, so it has
     to stay small.
+
+    A rule that was measured and did not help is not in the block: the
+    sweep of the measurement runs first (task #174), so the prompt of this
+    task does not carry a rule that the product already retired.
     """
+    _retire_the_rules_that_did_not_help()
     top = max(1, min(int(limit), 10))
     items: list[dict[str, Any]] = []
     seen: set[str] = set()

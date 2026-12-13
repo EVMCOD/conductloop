@@ -135,14 +135,22 @@
       r_outdated: 'desactualizada', r_style: 'estilo', r_unsafe: 'insegura', r_other: 'otro',
       k_provider_error: 'proveedor', k_timeout: 'tiempo agotado', k_broken_citation: 'cita rota',
       k_tool_error: 'herramienta', k_budget: 'presupuesto', k_eval_regression: 'regresión de eval',
-      impact_hint: 'Impacto: de las tareas que llevaron cada regla, cuántas salieron bien. Una tarea que alguien tuvo que rescatar no cuenta como un éxito de la regla. Con menos de 20 tareas es una tendencia, no una estadística.',
+      impact_hint: 'Impacto: de las tareas que llevaron cada regla, cuántas salieron bien. Una tarea que alguien tuvo que rescatar no cuenta como un éxito de la regla. Con menos de 10 tareas es una tendencia, no una estadística.',
       impact_summary: 'Impacto de las reglas: {0} tareas · {1} ayudaron · {2} neutrales ({3} %)',
       impact_summary_rescued: 'Impacto de las reglas: {0} tareas · {1} ayudaron · {2} neutrales · {3} rescatadas ({4} %)',
       impact_none: 'Todavía ninguna tarea ha llevado una regla: no hay impacto que medir.',
       impact_badge: '{0} ayudaron · {1} neutrales · {2} tareas',
       impact_badge_rescued: '{0} ayudaron · {1} neutrales · {2} rescatadas · {3} tareas',
       impact_rate: '{0} % de las tareas salieron bien sin rescate',
-      impact_low: 'poca señal todavía'
+      impact_low: 'poca señal todavía',
+      impact_retired: '{0} reglas retiradas',
+      rule_retired: 'retirada',
+      rule_retired_why: 'retirada el {0}: {1} tareas · {2} % · {3} rescatadas',
+      rule_undo: 'Deshacer',
+      verdict_helps: 'ayuda',
+      verdict_does_not_help: 'no ayuda',
+      verdict_not_enough_tasks: 'poca señal',
+      verdict_not_measured: 'sin medir'
     },
     en: {
       tab_metrics: 'Am I learning?', m_title: 'Am I learning well?', m_7: '7 days', m_30: '30 days', m_90: '90 days',
@@ -267,14 +275,22 @@
       r_outdated: 'outdated', r_style: 'style', r_unsafe: 'unsafe', r_other: 'other',
       k_provider_error: 'provider', k_timeout: 'timeout', k_broken_citation: 'broken citation',
       k_tool_error: 'tool', k_budget: 'budget', k_eval_regression: 'eval regression',
-      impact_hint: 'Impact: of the tasks that carried each rule, how many went through. A task that somebody had to rescue is not a success of the rule. Under 20 tasks it is a trend, not statistics.',
+      impact_hint: 'Impact: of the tasks that carried each rule, how many went through. A task that somebody had to rescue is not a success of the rule. Under 10 tasks it is a trend, not statistics.',
       impact_summary: 'Impact of the rules: {0} tasks · {1} helped · {2} neutral ({3} %)',
       impact_summary_rescued: 'Impact of the rules: {0} tasks · {1} helped · {2} neutral · {3} rescued ({4} %)',
       impact_none: 'No task has carried a rule yet: there is no impact to measure.',
       impact_badge: '{0} helped · {1} neutral · {2} tasks',
       impact_badge_rescued: '{0} helped · {1} neutral · {2} rescued · {3} tasks',
       impact_rate: '{0} % of the tasks went through without a rescue',
-      impact_low: 'too little signal yet'
+      impact_low: 'too little signal yet',
+      impact_retired: '{0} rules retired',
+      rule_retired: 'retired',
+      rule_retired_why: 'retired on {0}: {1} tasks · {2} % · {3} rescued',
+      rule_undo: 'Undo',
+      verdict_helps: 'helps',
+      verdict_does_not_help: 'does not help',
+      verdict_not_enough_tasks: 'too little signal',
+      verdict_not_measured: 'not measured'
     }
   };
   var T = L.en;
@@ -571,15 +587,33 @@
     });
     var box = $('impact-summary');
     if (!box) return;
-    if (!d || !d.total) { box.textContent = t('impact_none'); return; }
+    if (!d || !d.total) { box.textContent = t('impact_none'); }
     // The tasks that somebody had to rescue are said apart (task #167): they
     // are not a success of the rules and the reader has to see them.
-    if (d.rescued) {
+    else if (d.rescued) {
       box.textContent = t('impact_summary_rescued', d.total, d.helpful, d.neutral,
                           d.rescued, num(d.rate));
     } else {
       box.textContent = t('impact_summary', d.total, d.helpful, d.neutral, num(d.rate));
     }
+    renderRetired(d);
+  }
+
+  // The rules that were retired (task #174): which one, when, and why — the
+  // tasks it was in, its rate and the ones that had to be rescued by hand.
+  function renderRetired(d) {
+    var box = $('impact-retired');
+    if (!box) return;
+    var list = (d && d.retired) || [];
+    clear(box);
+    box.hidden = !list.length;
+    if (!list.length) return;
+    box.appendChild(el('strong', null, t('impact_retired', list.length)));
+    list.forEach(function (r) {
+      box.appendChild(el('span', null, 'L' + r.id + ' · ' +
+                         t('rule_retired_why', fmtTime(r.retired_at), r.total,
+                           num(r.rate), r.rescued)));
+    });
   }
 
   // The badge of a lesson: how many of the tasks that carried it came
@@ -587,10 +621,6 @@
   // is a coincidence, not a rule that works.
   function impactBadge(l) {
     var it = IMPACT.byKey['lesson:' + l.id];
-    if (!it && l.source_ref && String(l.source_ref).indexOf('observation:') === 0) {
-      // A lesson that came from an observation keeps the link to it.
-      it = IMPACT.byKey['observation:' + String(l.source_ref).slice('observation:'.length)];
-    }
     if (!it || !it.total) return null;
     var cls = 'pill impact';
     if (it.enough) cls += it.rate >= 50 ? ' ok' : ' bad';
@@ -599,6 +629,21 @@
       : t('impact_badge', it.helpful, it.neutral, it.total);
     var s = el('span', cls, text);
     s.setAttribute('title', it.enough ? t('impact_rate', num(it.rate)) : t('impact_low'));
+    return s;
+  }
+
+  // The verdict of a rule (task #174): what the measurement says about it.
+  // A rule that was never measured has no verdict, and the page says so:
+  // no verdict is not a bad verdict.
+  function verdictPill(it) {
+    if (!it || !it.verdict) return null;
+    var cls = 'pill verdict';
+    if (it.verdict === 'helps') cls += ' ok';
+    if (it.verdict === 'does_not_help') cls += ' bad';
+    var s = el('span', cls, t('verdict_' + it.verdict));
+    s.setAttribute('title', it.total
+      ? t('impact_rate', num(it.rate)) + ' · n=' + it.total
+      : t('impact_low'));
     return s;
   }
 
@@ -612,10 +657,13 @@
     if (l.provider) meta.appendChild(el('span', 'pill', l.provider + (l.model ? ' · ' + l.model : '') + (l.cost_cents_est ? ' · ' + t('cost', (l.cost_cents_est / 100).toFixed(4)) : '')));
     if (l.use_count) meta.appendChild(el('span', null, t('uses', l.use_count)));
     // An active rule says how it went: the tasks that carried it and how many
-    // of them came through.
+    // of them came through — and what the measurement says about it (task
+    // #174).
     if (l.status === 'active') {
       var badge = impactBadge(l);
       if (badge) meta.appendChild(badge);
+      var verdict = verdictPill(IMPACT.byKey['lesson:' + l.id]);
+      if (verdict) meta.appendChild(verdict);
     }
     li.appendChild(meta);
     if (l.status === 'proposed' || l.status === 'active') {
@@ -636,6 +684,17 @@
     } else {
       li.appendChild(el('div', 'excerpt', l.text));
       var r2 = el('div', 'row');
+      // A rule that the measurement retired (task #174): the panel says
+      // which one, when, and why — and the person can undo it.
+      var it = IMPACT.byKey['lesson:' + l.id];
+      if (it && it.retired) {
+        r2.appendChild(el('span', 'pill bad', t('rule_retired')));
+        r2.appendChild(el('span', 'hint', t('rule_retired_why', fmtTime(it.retired_at),
+                                             it.total, num(it.rate), it.rescued)));
+        r2.appendChild(btn(t('rule_undo'), 'ghost small', function () {
+          act('/api/learning/lessons/restore', { id: l.id });
+        }));
+      }
       r2.appendChild(btn(t('delete'), 'danger small', function () { act('/api/learning/lessons/delete', { id: l.id }); }));
       li.appendChild(r2);
     }

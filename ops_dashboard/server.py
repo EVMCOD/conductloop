@@ -784,7 +784,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(200, _json(webhooks.status()).encode(), "application/json")
         elif path == "/api/webhooks/test":
             from . import webhooks
-            results = webhooks.notify("test notification from ops-dashboard", severity="info")
+            # The detail, so the person sees why it did not go (a webhook
+            # that is not there is not the same as one that answers 404).
+            results = webhooks.notify_detailed("test notification from ops-dashboard",
+                                               severity="info")
             self._send(200, _json(results).encode(), "application/json")
         elif path == "/api/find/recent":
             since_q = query_value(qs, "when", "esta_semana")
