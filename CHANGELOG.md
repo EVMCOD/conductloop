@@ -3,6 +3,34 @@
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
 
+
+## 1.2.43 — 2026-12-13 — The rules that never help are retired, and the loop works while the person sleeps
+
+### A rule that never helps stops being injected
+
+- **A rule that was measured and did not help is retired.** It stops being injected into the first prompt of the next task, and the panel says which rule was retired, why (the tasks, the rate, the rescues) and when. The retirement is an **event of the timeline of the rule**, never a silent update, and the person can undo it with one button: the rule goes back into the prompt and is measured again from the undo.
+- **The threshold is reachable.** The report read a rate as a signal with 20 tasks per rule, and the biggest sample of any rule was 15: no rule could ever be judged. The threshold is 10 tasks now — the smallest sample that tells a rule that never carried a task (0-2 of 10) from one that usually does (8-10 of 10) — and the sample pools over the life of the rule: a verdict is never dropped because it is old.
+- **One rule, one identity.** The rule that came from an observation was measured twice (as the observation and as the lesson it became), so the lessons had no verdict of their own. Every verdict now has one name — the rule.
+- **The verdict is a taxonomy, not a rate to read by eye**: `helps`, `does_not_help`, `not_enough_tasks` and `not_measured`. A rule that was never measured is never retired: no verdict is not a bad verdict.
+
+### The work of an agent runs at its hour, whether the app is open or not
+
+- **The same tick, in a process of its own.** The scheduler of the app is a thread of the app's process, so every job of the app — and every job of the agent — ran only while the app was open. The daemon of the scheduler calls the **same** tick (`scheduler.tick()`), every thirty seconds, in a process that launchd keeps alive: not a second implementation of the schedule, because two implementations are two truths and the one that is wrong is the one nobody reads.
+- **It does not start the chat channels** (the Telegram poller belongs to the app: two pollers reading the same bot is an error Telegram itself reports), **it does not open a window** and **it does not hold the database**.
+- **Two schedulers, one database, one slot.** The claim of the minute keeps them apart, and the jobs of the agent ask the database too: a job that another process started keeps this one out (the loop never nests across processes).
+- **The panel says who did the tick**: the app, the daemon or a script of the machine. A job of the agent that ran at 03:00 was run by the daemon, not by an app that was closed.
+
+### The morning says what the loop did while the person was asleep
+
+- **The report of the night**: the sessions that ran, the tasks that closed (and the ones a hand had to carry, which are a number of their own), the rules that were retired, the jobs that ran and what the night cost. It is built out of what the loop already wrote down, so it cannot fail on its own.
+- **It is honest**: a night with nothing is a night with nothing, a failure of the night is a failure and it is named, and the report never reuses the numbers of another night.
+- **It reaches the person**: the page `/night`, the answer of `/api/night-report`, and the first thing of the digest of the morning. There is one report of the night, and the digest is how it reaches him.
+
+### Two defects of the product, found on the way
+
+- **The recovery of the supervisor no longer steals the work of another process.** It marked every session it did not own as `stalled` when it started — including the session of a live process (the agent of the director, while the app starts). The truth about a session of another process is in the database: the process that owns it (it writes its pid), the cycle that has not ended and the order in which it was created.
+- **A failure of the jobs is named, and a failure that is not one stops being one.** A property of Search Console that the credentials cannot read made the daily poll fail with the whole URL of the API call and without saying which property was missing (the other six were polled and their numbers written). A channel of webhook that was never configured is not a failure of the job: nobody was listening and the digest was saved anyway.
+
 ## 1.2.42 — 2026-12-13 — A session knows what its run moved, and the work of an agent is a job of the scheduler
 
 ### The gate: every run says what it moved

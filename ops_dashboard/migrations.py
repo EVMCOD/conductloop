@@ -1936,6 +1936,33 @@ MIGRATIONS.append((54, "learning_rule_events: the timeline of a rule, and one ru
                     _mig_54_learning_rule_events))
 
 
+def _mig_55_run_ticker(conn: sqlite3.Connection) -> None:
+    """Who did the run: the app, the daemon or a script of the machine.
+
+    Two processes can tick the same database (task #175): the thread of the
+    app and the daemon that launchd keeps alive, which ticks whether the
+    window is open or not. A person has to be able to tell where the work
+    came from — a job of the agent that ran at 03:00 was run by the daemon,
+    not by an app that was closed — so every run says who ran it.
+
+    The default is the app: a run written before this migration was made by
+    the app, because the daemon did not exist yet.
+    """
+    for table in ("system_job_runs", "agent_job_runs"):
+        row = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+        ).fetchone()
+        if row is None:
+            continue    # no table in this DB (partial install): nothing to do
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(" + table + ")")}
+        if "ticker" not in cols:
+            conn.execute("ALTER TABLE " + table + " ADD COLUMN ticker TEXT NOT NULL DEFAULT 'app'")
+
+
+MIGRATIONS.append((55, "runs: who did them (the app, the daemon or a script)",
+                   _mig_55_run_ticker))
+
+
 # ── 55: the numbers of the loop, kept over time (task #178) ───────────────
 def _mig_56_loop_nights(conn: sqlite3.Connection) -> None:
     """The numbers of the loop for every night, so the loop can be measured.
@@ -1980,3 +2007,4 @@ def _mig_56_loop_nights(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((56, "loop_nights: the numbers of the loop, kept night by night",
                     _mig_56_loop_nights))
+

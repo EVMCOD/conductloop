@@ -56,6 +56,9 @@ NEW_MODULES = (
     "scheduler_execution",
     # the jobs of the agent (the work of an agent, on a schedule)
     "agent_jobs",
+    # the report of the night (what the loop did while nobody watched)
+    "night",
+    "routes_night",
 )
 
 

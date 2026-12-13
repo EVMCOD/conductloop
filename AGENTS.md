@@ -110,6 +110,40 @@ ops serve serve --port 7777 --no-scheduler
 In demo mode (`CONDUCTLOOP_DEMO=1`, see [docs/FIRST-5-MINUTES.md](docs/FIRST-5-MINUTES.md))
 the scheduler is never started.
 
+## The daemon of the scheduler
+
+The scheduler of the app is a thread of the app's process, so a job of the
+agent only ran while the window was open. The **daemon** is the same tick
+(`scheduler.tick()`) in a process of its own, which launchd keeps alive: the
+job of 03:00 runs at 03:00 whether the app is open or not.
+
+```bash
+# The daemon, in the foreground (the same thing launchd runs)
+ops daemon
+ops daemon --interval 30
+
+# Install it as a LaunchAgent of the user (it survives a reboot)
+scripts/install-scheduler-daemon.sh
+scripts/install-launchd.sh      # installs it together with the other jobs
+```
+
+| | The app | The daemon |
+|---|---|---|
+| Module | `ops_dashboard/scheduler.py` (the class `Scheduler`) | `ops_dashboard/scheduler_daemon.py` |
+| Ticks | the thread of the server | its own process, every 30 s |
+| Starts the chat channels | yes (the Telegram poller belongs to the app) | **no** |
+| Opens a window | yes | **no** |
+
+There is **one** implementation of the schedule: both call `scheduler.tick()`.
+What keeps the two apart is the claim of the minute (the table
+`scheduler_fires`): a slot never starts two sessions, and a job of the agent
+never runs twice. Every run says who did it — the app, the daemon or a
+scheduled script of the machine — and the panel of the jobs shows it.
+
+The daemon shares the database with the app (WAL, a busy timeout, a
+connection per operation): it never holds the write lock, and it never
+corrupts it.
+
 ## System jobs
 
 Besides agent triggers, every scheduler tick also runs the app's own jobs. Each

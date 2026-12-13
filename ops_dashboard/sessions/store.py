@@ -391,6 +391,8 @@ class SessionStore:
                 (int(session_id), cycles.STARTED_EVENT, cycles.EVENT)).fetchall()
             hb = c.execute("SELECT heartbeat_at FROM agent_sessions WHERE id = ?",
                            (int(session_id),)).fetchone()
+            st = c.execute("SELECT status FROM agent_sessions WHERE id = ?",
+                           (int(session_id),)).fetchone()
         last_beat = int(hb["heartbeat_at"]) if hb and hb["heartbeat_at"] else 0
         cycle = 0
         done = 0
@@ -405,6 +407,15 @@ class SessionStore:
                 if opened is not None:
                     working += max(0, int(row["created_at"]) - opened)
                     opened = None
+        if opened is not None:
+            # A cycle that has not ended in the events, of a session that is
+            # not running any more, is a cycle that ended without saying so:
+            # the session is waiting for a person, or it is closed. The
+            # events are the truth, but a session that is not running cannot
+            # be in a cycle.
+            status = str(st["status"]) if st else ""
+            if status and status not in ("running", "provisioning", "closing"):
+                opened = None
         if opened is not None:
             # The cycle that has not ended: it is measured to the last beat
             # of the session, never to a clock that runs for ever.

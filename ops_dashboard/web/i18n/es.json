@@ -173,7 +173,8 @@
     "connectors": "Conectores",
     "channels": "Canales",
     "leads": "Leads",
-    "workflows": "Workflows"
+    "workflows": "Workflows",
+    "night": "La noche"
   },
   "command_palette": {
     "open": "Paleta de comandos",
@@ -188,6 +189,7 @@
     "view_chat": "Chat",
     "view_sessions": "Sesiones",
     "view_learning": "Aprendizaje",
+    "view_night": "La noche",
     "view_projects": "Proyectos",
     "view_wizard": "Wizard de inicio",
     "view_settings": "Ajustes",
@@ -199,6 +201,7 @@
     "desc_chat": "Las conversaciones con los agentes.",
     "desc_sessions": "Las sesiones de los agentes, cada una por separado.",
     "desc_learning": "Lo que los agentes han aprendido.",
+    "desc_night": "Lo que hizo el bucle mientras dormías.",
     "desc_projects": "El panel de la empresa.",
     "desc_wizard": "La instalación, paso a paso.",
     "desc_settings": "Las conexiones, los modelos y el aspecto.",

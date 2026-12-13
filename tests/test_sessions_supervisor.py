@@ -521,3 +521,34 @@ def test_session_shows_whether_its_total_includes_estimates(env):
     ev = [e for e in store.list_events(b) if e["kind"] == "llm.turn"][0]
     assert json.loads(ev["payload"])["estimated"] is True
     assert json.loads(ev["payload"])["usage_source"] == "estimate"
+
+
+def test_a_runner_whose_thread_is_gone_is_not_in_a_cycle(env):
+    """The guard of the cycle asks the runners that are alive.
+
+    A runner whose thread died with its CLI keeps its flag of "in a cycle",
+    and a session that cannot be resumed for ever is a session that is lost:
+    the person could not start it again, and the task stayed in flight.
+    """
+    store = env["store"]
+    sid = env["session"]("a", prov=Scripted([]))
+    tid = env["task"](sid)
+    store.claim_task(sid)
+    store.set_task_status(tid, sid, "running")
+    store.set_session_status(sid, "running")
+    sup = env["sup"]
+    # A runner that is registered and whose thread is gone: it is not in a
+    # cycle (the cycle ended with the thread).
+    dead = threading.Thread(target=lambda: None)
+    dead.start()
+    dead.join()
+
+    class _Dead:
+        def in_cycle(self):
+            return True
+
+        def cli_alive(self):
+            return False
+
+    sup._runners.setdefault(sid, []).append((dead, _Dead()))
+    assert sup.in_cycle(sid) is False

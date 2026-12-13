@@ -551,10 +551,16 @@ def digest(
                 ai_result = ai_mod.run(target_date=target)
             except Exception as e:
                 console.print(f"[yellow]AI summary failed: {e}[/yellow]")
-                done["ai_summary"] = {"ok": False, "error": str(e) or e.__class__.__name__}
+                # The AI summary is an extra, not the job: a provider that
+                # is not there does not make the digest a failure (the
+                # digest was built and saved, and it carries the report of
+                # the night). The note says it in the log of the job.
+                done["ai_summary"] = {"written": False,
+                                       "note": str(e) or e.__class__.__name__}
             else:
                 if ai_result and ai_result.get("model") == "error":
-                    done["ai_summary"] = {"ok": False, "error": "the AI summary could not be written"}
+                    done["ai_summary"] = {"written": False,
+                                           "note": "the AI summary could not be written"}
         if send:
             send_result = digest_mod.send_digest(md, target_date=target)
             done["send"] = send_result
@@ -1287,6 +1293,30 @@ def obsidian_sync_cmd(
         r = obsidian_sync.export_all()
         console.print(f"[green]✓[/green] exported {r['memory']['written']} memory + "
                       f"{r['decisions']['written']} decision notes to the vault")
+
+
+@app.command("daemon")
+def daemon_cmd(
+    interval: float = typer.Option(30.0, "--interval", "-i",
+                                    help="Seconds between ticks (default: 30)"),
+) -> None:
+    """Run the tick of the scheduler without the app open.
+
+    The same tick the app's thread runs (``scheduler.tick()``), in a process
+    of its own: the chores of the app, the jobs of the agent and the
+    recovery of the slots missed. This is what launchd keeps alive on the
+    machine (see ``bin/ops_scheduler_daemon.sh``), so a job of the agent at
+    03:00 runs at 03:00 whether the window is open or not.
+
+    It does not start the chat channels (the Telegram poller belongs to the
+    app) and it does not open a window.
+    """
+    from . import scheduler_daemon
+
+    scheduler_daemon.prepare()
+    console.print(f"[green]✓[/green] the daemon of the scheduler is ticking "
+                  f"(every {interval:.0f}s) — Ctrl-C to stop it")
+    scheduler_daemon.run_forever(interval=interval)
 
 
 def main() -> None:

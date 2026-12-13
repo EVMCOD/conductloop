@@ -154,3 +154,22 @@ def test_the_recovery_does_not_touch_a_session_of_this_process(env):
     sup = _sup(store)
     assert sup.recover() == [sid]     # nobody owns it and it is not in running()
     assert store.get_session(sid)["status"] == "stalled"
+
+
+def test_a_cycle_that_ended_without_saying_so_is_not_a_cycle(env):
+    """A cycle that has not ended in the events, of a session that is not
+    running any more, is a cycle that ended without saying so.
+
+    A session that waits for a person is not working: if the events said
+    otherwise, the recovery of the supervisor would spare it for ever and
+    the report of the night would count it as a session that ran.
+    """
+    store = env["store"]
+    sid = env["session"](status="waiting_human")
+    store.record_event(sid, "run.cycle_started", {"cycle": 1})
+    sup = _sup(store)
+    # The session is waiting for a person: it is not a leftover to steal.
+    assert sup.recover() == []
+    assert store.get_session(sid)["status"] == "waiting_human"
+    # And the database says the same.
+    assert store.cycle_progress(sid)["in_cycle"] is False
