@@ -180,7 +180,12 @@ def test_full_session_runs_assigned_tasks_and_never_merges(env):
     for kind in ("session.started", "task.started", "llm.turn", "tool.claim", "tool.write",
                  "tool.edit", "tool.diff", "integration.dry_merge"):
         assert kind in k
-    assert store.get_task(t2)["result_summary"] == "tweaked feature"
+    # The summary of the task is the report of the agent, and it says what the
+    # task cost (task #170): the report is still there, the cost is a line
+    # under it.
+    summary = store.get_task(t2)["result_summary"]
+    assert summary.startswith("tweaked feature")
+    assert "EUR" in summary and "cycle" in summary
 
 
 def test_parse_reply_tolerates_fences_and_prose():

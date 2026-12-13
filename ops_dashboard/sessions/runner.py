@@ -56,6 +56,7 @@ import math
 import re
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -88,6 +89,11 @@ BUDGET_WARN_RATIO = 0.8
 # all the work of the session was lost. The wait between attempts grows with
 # the attempt number and is capped.
 PROVIDER_RETRIES = 3
+# How often the heartbeat of a session beats while it measures its gate
+# (task #170). The gate runs the offline evals of the repository and they
+# take minutes: a session that is measuring its gate is working, and its
+# heartbeat must say so.
+HEARTBEAT_S = 30.0
 
 AGENT_RULES = """\
 You are a coding agent working in a git worktree of the repository (your
@@ -575,6 +581,16 @@ class SessionRunner:
         # D2: the runner NEVER runs commands without an OS sandbox.
         kw.pop("allow_unsandboxed", None)
         self.tools_kwargs = kw
+        # The cycle this session is in (task #170). A session that lives for
+        # hours has to say which cycle it is in, how long it has been
+        # working and what it cost — and a session that is in a cycle is
+        # working, whatever its heartbeat says.
+        self._cycle_lock = threading.Lock()
+        self._cycle = 0
+        self._cycle_phase = ""
+        self._cycle_started_at = 0
+        self._cycle_tokens_in = 0
+        self._cycle_tokens_out = 0
 
     # ── helpers ─────────────────────────────────────────────────────────
     def _session(self) -> dict:
@@ -582,6 +598,147 @@ class SessionRunner:
         if s is None:
             raise RuntimeError("session vanished")
         return s
+
+    # ── the cycle this session is in (task #170) ────────────────────────
+    def _cycle_begin(self, cycle: int, phase: str = "model") -> None:
+        """The session enters a cycle: from now on it is working.
+
+        The phase says what the cycle is doing: ``model`` (the built-in
+        runner asks the model), ``cli`` (Claude Code runs) or ``gate`` (the
+        session measures what the cycle moved).
+        """
+        with self._cycle_lock:
+            self._cycle = int(cycle)
+            self._cycle_phase = str(phase)
+            self._cycle_started_at = int(time.time())
+            self._cycle_tokens_in = 0
+            self._cycle_tokens_out = 0
+
+    def _set_phase(self, phase: str) -> None:
+        """What the cycle is doing now."""
+        with self._cycle_lock:
+            self._cycle_phase = str(phase)
+
+    def _cycle_end(self) -> None:
+        """The cycle is over: the session is not in a cycle any more."""
+        with self._cycle_lock:
+            self._cycle_phase = ""
+
+    def _cycle_tokens(self, tin: int, tout: int) -> None:
+        """The tokens of the turn belong to the cycle that is running."""
+        with self._cycle_lock:
+            if not self._cycle_phase:
+                return
+            self._cycle_tokens_in += max(0, int(tin))
+            self._cycle_tokens_out += max(0, int(tout))
+
+    def in_cycle(self) -> bool:
+        """Whether the session is in a cycle right now.
+
+        A session that is in a cycle is working: it runs the CLI or it
+        measures its gate — and the offline evals of the repository take
+        minutes. It is never a dead session, and it never gets a second
+        CLI on the same worktree (task #170).
+        """
+        with self._cycle_lock:
+            return bool(self._cycle_phase)
+
+    def cycle_info(self) -> dict[str, Any]:
+        """Which cycle the session is in, and how long it has been working.
+
+        It is the truth of the runner: the supervisor asks it before it
+        marks a session stalled, before it resumes one and before it
+        closes one (task #170).
+        """
+        with self._cycle_lock:
+            started, phase, cycle = self._cycle_started_at, self._cycle_phase, self._cycle
+        working = max(0, int(time.time()) - started) if (phase and started) else 0
+        return {"cycle": cycle, "phase": phase, "started_at": started, "working_s": working}
+
+    @contextmanager
+    def _beating(self):
+        """Beat the heartbeat of the session while the work goes on.
+
+        The heartbeat of a session beats between the iterations of the
+        runner. The gate of a cycle runs the offline evals of the
+        repository — minutes of work with no beat in between — and a
+        session that is measuring its gate must not look like a dead one
+        (task #170).
+        """
+        stop = threading.Event()
+
+        def beat() -> None:
+            while not stop.wait(HEARTBEAT_S):
+                try:
+                    self.store.heartbeat(self.session_id)
+                except Exception:
+                    # The heartbeat is a sign of life, not a reason to
+                    # die: a database that is busy for a moment must not
+                    # stop the beat of the session.
+                    pass
+
+        threading.Thread(target=beat, daemon=True,
+                         name=f"cl-session-hb-{self.session_id}").start()
+        try:
+            yield
+        finally:
+            stop.set()
+
+    # ── what it cost (task #170) ────────────────────────────────────────
+    def _price(self, s: dict) -> tuple[float, float]:
+        """The price of the model of the session (EUR cents per Mtok).
+
+        A flat-rate plan or a model without a price costs nothing: the
+        number is zero and the timeline says what it spent in tokens.
+        """
+        try:
+            p = self.store.model_price(str(s.get("provider") or ""), str(s.get("model") or ""))
+        except Exception:
+            return 0.0, 0.0
+        if not p:
+            return 0.0, 0.0
+        return (float(p.get("in_cents_per_mtok") or 0.0),
+                float(p.get("out_cents_per_mtok") or 0.0))
+
+    def _cycle_cost(self, s: dict) -> dict[str, Any]:
+        """What this cycle cost, and what the session has spent in total.
+
+        The tokens are the ones of this cycle; the EUR is what the price
+        of the model says they cost. The total is what the session has
+        spent since it started (task #170).
+        """
+        with self._cycle_lock:
+            tin, tout = self._cycle_tokens_in, self._cycle_tokens_out
+        pin, pout = self._price(s)
+        eur = (tin * pin + tout * pout) / 1_000_000 / 100.0
+        spent_eur, spent_tin, spent_tout = self._spent()
+        return cycles.cost(tin, tout, eur, spent_eur=spent_eur,
+                            spent_tokens_in=spent_tin, spent_tokens_out=spent_tout)
+
+    def _spent(self) -> tuple[float, int, int]:
+        """What the session has spent in total: the EUR and the tokens."""
+        try:
+            s = self._session()
+        except Exception:
+            return 0.0, 0, 0
+        return (round(float(s["cost_cents_est"]) / 100.0, 4),
+                int(s["tokens_in"]), int(s["tokens_out"]))
+
+    def _cost_line(self, task: dict) -> str:
+        """What the task cost, for the report of the session.
+
+        A persistent task is a task of hours: the person has to see what
+        it cost, in EUR and in tokens, next to the verdict (task #170).
+        """
+        try:
+            cost = self.store.task_cost(int(task["id"]))
+        except Exception:
+            return ""
+        if not cost.get("tokens"):
+            return ""
+        return (f"[the task cost {float(cost.get('eur') or 0.0):.2f} EUR and "
+                f"{int(cost.get('tokens') or 0)} token(s) in "
+                f"{int(cost.get('cycles') or 0)} cycle(s)]")
 
     def cli_alive(self) -> bool:
         """Whether the CLI of this session is still running.
@@ -898,7 +1055,11 @@ class SessionRunner:
         red_cycles = 0
         while True:
             cycle += 1
-            self._event(cycles.STARTED_EVENT, {"cycle": cycle, "max_cycles": max_cycles},
+            # The session enters the cycle: from now on it is working, and
+            # the card of the session says which cycle it is in (task #170).
+            self._cycle_begin(cycle, phase="model")
+            self._event(cycles.STARTED_EVENT, {"cycle": cycle, "max_cycles": max_cycles,
+                                                "started_at": int(time.time())},
                         task_id=tid)
             # How far the branch was before this cycle: a cycle that does not
             # add a commit and leaves nothing behind has not advanced it.
@@ -907,10 +1068,12 @@ class SessionRunner:
             done = self._model_cycle(task, tools, system_json, system_native, messages,
                                      planned, base)
             if isinstance(done, RunOutcome):
+                self._cycle_end()
                 return done
             messages, planned = done.messages, done.planned
             summary, n = done.summary, done.turns
             if self._cancelled(task):
+                self._cycle_end()
                 return self._stop(task, session_status="idle", reason="cancelled",
                                   task_status=None, iterations=n)
             # The work of this cycle is committed, and the gate at its end
@@ -918,6 +1081,7 @@ class SessionRunner:
             try:
                 sha = self._commit(task, tools.root)
             except worktrees.WorktreeError as e:
+                self._cycle_end()
                 return self._stop(task, session_status="waiting_human",
                                   reason=f"integration check failed: {e}"[:300],
                                   task_status="blocked", iterations=n)
@@ -927,6 +1091,7 @@ class SessionRunner:
             if m.error:
                 # The measurement could not be made: the session says so
                 # instead of guessing what the cycle moved.
+                self._cycle_end()
                 return self._stop(task, session_status="waiting_human", reason=m.error[:300],
                                   task_status="blocked", iterations=n, commit=sha)
             verdict = self._verdict(task, m, summary, sha, red_before=red_cycles)
@@ -935,8 +1100,17 @@ class SessionRunner:
             more = (verdict.kind == "red"
                     and red_cycles + 1 < cycles.MAX_RED_CYCLES
                     and cycle < max_cycles)
-            self._event(cycles.EVENT, cycles.cycle_event(cycle, m, verdict.kind, more=more),
+            # What the cycle cost and what the session has spent in total
+            # (task #170): a session of hours says it in its timeline.
+            # The cost of the cycle travels in the payload and not in the
+            # columns of the event: the columns add up to the total of the
+            # session, and the turns of the cycle are already counted.
+            cost = self._cycle_cost(s)
+            self._event(cycles.EVENT,
+                        cycles.cycle_event(cycle, m, verdict.kind, more=more, cost=cost,
+                                           duration_s=int(time.time()) - self._cycle_started_at),
                         task_id=tid)
+            self._cycle_end()
             if not more:
                 return self._apply(task, verdict, n)
             red_cycles += 1
@@ -1088,6 +1262,9 @@ class SessionRunner:
             n += 1
             tin, tout, estimated, source = usage_tokens(getattr(provider, "last_usage", None),
                                                         prompt_tokens, str(reply))
+            # The tokens of this turn belong to the cycle that is running
+            # (task #170): the timeline says what every cycle cost.
+            self._cycle_tokens(tin, tout)
             obj = parse_reply(reply) if not calls else None
             usage = getattr(provider, "last_usage", None) or {}
             ev = self._event("llm.turn", {"estimated": estimated, "usage_source": source,
@@ -1227,13 +1404,21 @@ class SessionRunner:
 
         The cycle it belongs to travels with it (task #169): a session that
         lasts hours has to be readable, cycle by cycle.
+
+        The gate runs the offline evals of the repository, and they take
+        minutes: the session is working while it measures them, and its
+        heartbeat beats (task #170).
         """
+        previous = self.cycle_info().get("phase")
+        self._set_phase("gate")
         try:
-            m = gate.measure(s["repo_path"], str(root), s["base_ref"], s["branch"],
-                             root=self._worktrees_root(), ahead_before=ahead_before)
+            with self._beating():
+                m = gate.measure(s["repo_path"], str(root), s["base_ref"], s["branch"],
+                                 root=self._worktrees_root(), ahead_before=ahead_before)
         except Exception as e:      # noqa: BLE001 - the measurement never kills a run
             log.debug("could not measure what the run moved", exc_info=True)
             m = gate.Measurement(error=f"measurement failed: {e}"[:300])
+        self._set_phase(previous or "model")
         payload = m.as_event()
         payload["cycle"] = int(cycle)
         self._event(gate.EVENT, payload, task_id=task["id"])
@@ -1343,9 +1528,16 @@ class SessionRunner:
                 kind="conflict", from_session=self.session_id, to_session=None, task_id=tid,
                 body=f"Task #{tid} conflicts with {s['base_ref']} in: "
                      + ", ".join(v.conflict_paths[:20]))
+        # What the task cost travels with the verdict (task #170): a
+        # persistent task is a task of hours, and the report of the loop
+        # has to say what it cost.
+        summary = v.summary or None
+        line = self._cost_line(task)
+        if line:
+            summary = f"{summary}\n\n{line}" if summary else line
         return self._stop(task, session_status=v.session_status, reason=v.reason,
                           task_status=v.task_status, iterations=n,
-                          summary=v.summary or None, commit=v.commit, conflicts=v.conflicts)
+                          summary=summary, commit=v.commit, conflicts=v.conflicts)
 
     def _cancelled(self, task: dict) -> bool:
         """Whether the session was cancelled while the cycle was running."""

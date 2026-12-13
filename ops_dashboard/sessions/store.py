@@ -365,6 +365,78 @@ class SessionStore:
         with self._tx() as c:
             c.execute("UPDATE agent_sessions SET heartbeat_at = ? WHERE id = ?", (now, session_id))
 
+    # ── the cycles of a session (task #170) ──────────────────────────────
+    def cycle_progress(self, session_id: int, *, now: int | None = None) -> dict:
+        """The cycles of the session: which one it is in, how many it has
+        done and how long it has been working.
+
+        A cycle starts with the event ``run.cycle_started`` and ends with
+        the event ``run.cycle``: the timeline of the session is the truth
+        about them. The time of a cycle that has not ended is measured to
+        the last heartbeat of the session: a session whose process died
+        does not work for ever.
+
+        ``{"cycle", "cycles_done", "working_s", "in_cycle"}`` — the cycle
+        is the last one the session began (the one it is in while it
+        works), ``cycles_done`` how many it finished and ``working_s`` the
+        seconds it has been working, in total.
+        """
+        from . import cycles
+
+        now = now or self._now()
+        with self._read() as c:
+            rows = c.execute(
+                "SELECT kind, created_at FROM session_events WHERE session_id = ? "
+                "AND kind IN (?, ?) ORDER BY id",
+                (int(session_id), cycles.STARTED_EVENT, cycles.EVENT)).fetchall()
+            hb = c.execute("SELECT heartbeat_at FROM agent_sessions WHERE id = ?",
+                           (int(session_id),)).fetchone()
+        last_beat = int(hb["heartbeat_at"]) if hb and hb["heartbeat_at"] else 0
+        cycle = 0
+        done = 0
+        working = 0
+        opened: int | None = None
+        for row in rows:
+            if row["kind"] == cycles.STARTED_EVENT:
+                cycle += 1
+                opened = int(row["created_at"])
+            else:
+                done += 1
+                if opened is not None:
+                    working += max(0, int(row["created_at"]) - opened)
+                    opened = None
+        if opened is not None:
+            # The cycle that has not ended: it is measured to the last beat
+            # of the session, never to a clock that runs for ever.
+            working += max(0, min(now, last_beat or now) - opened)
+        return {"cycle": cycle, "cycles_done": done, "working_s": working,
+                "in_cycle": opened is not None}
+
+    def task_cost(self, task_id: int) -> dict:
+        """What a task cost: its tokens, its EUR and its cycles.
+
+        Every event of the task carries the tokens of its turn and the cost
+        the store computed with the price of the model: the sum of them is
+        what the task cost (task #170).
+
+        ``{"tokens_in", "tokens_out", "tokens", "cents", "eur", "cycles"}``.
+        """
+        from . import cycles
+
+        with self._read() as c:
+            row = c.execute(
+                "SELECT COALESCE(SUM(tokens_in), 0) AS tin, COALESCE(SUM(tokens_out), 0) AS tout, "
+                "COALESCE(SUM(cost_cents_est), 0) AS cents, "
+                "COALESCE(SUM(CASE WHEN kind = ? THEN 1 ELSE 0 END), 0) AS cycles "
+                "FROM session_events WHERE task_id = ?",
+                (cycles.EVENT, int(task_id))).fetchone()
+        tin = int(row["tin"] or 0)
+        tout = int(row["tout"] or 0)
+        cents = float(row["cents"] or 0.0)
+        return {"tokens_in": tin, "tokens_out": tout, "tokens": tin + tout,
+                "cents": cents, "eur": round(cents / 100.0, 4),
+                "cycles": int(row["cycles"] or 0)}
+
     def has_event(self, session_id: int, kind: str, *, task_id: int | None = None) -> bool:
         sql = "SELECT 1 FROM session_events WHERE session_id = ? AND kind = ?"
         args: list[Any] = [session_id, kind]

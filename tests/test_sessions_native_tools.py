@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 
 import pytest
 
@@ -100,12 +101,22 @@ class Blinking:
         raise AssertionError("a native provider must be asked with ask_step")
 
 
-class _NoSleep:
-    """Stands in for the module ``time`` while the retry waits."""
+class _NoSleepTime:
+    """Stands in for the module ``time`` while the retry waits.
 
-    @staticmethod
-    def sleep(_seconds):
+    Only ``sleep`` is stubbed: the rest of the module is the real one (the
+    runner measures the time of the cycle with it), so the stand-in hands
+    everything else over.
+    """
+
+    def sleep(self, _seconds):
         return None
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+_NoSleep = _NoSleepTime()
 
 
 @pytest.fixture()
