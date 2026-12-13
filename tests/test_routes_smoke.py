@@ -56,6 +56,7 @@ PAGES = (
     "/leads",
     "/workflows",
     "/browser",
+    "/night",
 )
 
 # The core reads of the app: the JSON that every visit of the UI asks for.
@@ -72,6 +73,7 @@ API_ENDPOINTS = (
     "/api/email/config",
     "/api/workflows",
     "/api/briefing/daily",
+    "/api/night-report",
 )
 
 # What a broken answer looks like in the body of a page: the traceback of the

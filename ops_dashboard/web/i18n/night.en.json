@@ -48,7 +48,6 @@
     "state_closing": "closing",
     "state_error": "failed",
     "state_ok": "worked",
-    "state_skipped": "skipped",
-    "state_none": ""
+    "state_skipped": "skipped"
   }
 }

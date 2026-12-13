@@ -48,7 +48,6 @@
     "state_closing": "cerrándose",
     "state_error": "falló",
     "state_ok": "funcionó",
-    "state_skipped": "omitido",
-    "state_none": ""
+    "state_skipped": "omitido"
   }
 }

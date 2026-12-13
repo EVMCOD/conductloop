@@ -44,7 +44,8 @@ Where the numbers come from:
 * ``ops_dashboard/sessions/store.py`` — the sessions, their events, the
   tasks and the verdicts of the tasks;
 * ``ops_dashboard/learning/impact.py`` — the rules and their verdicts (and
-  the retirements, with the numbers that said so);
+  the retirements, with the numbers that said so), and the tasks a hand
+  carried (``learning_outcomes.rescued``);
 * ``ops_dashboard/db_jobs.py`` — the runs of the jobs of the app;
 * ``ops_dashboard/agent_jobs.py`` — the runs of the jobs of the agent.
 
@@ -341,6 +342,8 @@ def _tasks_of(store: SessionStore, start: int, end: int,
     except Exception as e:
         errors.append(f"the tasks could not be read: {e}")
         return items, closed, rescued, failed
+    # The tasks a hand carried, as the learning says it.
+    rescued_ids = _rescued_tasks(errors)
     # The events of the sessions, read once: they say how each task ended.
     events_by_task: dict[int, list[dict]] = {}
     try:
@@ -360,8 +363,8 @@ def _tasks_of(store: SessionStore, start: int, end: int,
         if status not in CLOSED_TASK_STATUSES + FAILED_TASK_STATUSES + WAITING_TASK_STATUSES:
             continue
         tid = int(task.get("id") or 0)
-        hand = status in CLOSED_TASK_STATUSES and _carried_by_hand(
-            events_by_task.get(tid, []), task)
+        hand = status in CLOSED_TASK_STATUSES and (
+            _carried_by_hand(events_by_task.get(tid, []), task) or tid in rescued_ids)
         if status in CLOSED_TASK_STATUSES:
             closed += 1
             if hand:
@@ -377,6 +380,27 @@ def _tasks_of(store: SessionStore, start: int, end: int,
             "rescued": hand,
         })
     return items, closed, rescued, failed
+
+
+def _rescued_tasks(errors: list[str]) -> set[int]:
+    """The tasks the learning says a hand carried.
+
+    The learning owns that fact (``learning_outcomes.rescued``): when the
+    owner accepted the work of a task whose session had failed, the rules
+    did not carry it. The report reads the same fact, so the night and the
+    page of the learning never disagree about what was carried by a hand.
+    """
+    try:
+        from . import db
+
+        with db.db() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT task_id FROM learning_outcomes "
+                "WHERE rescued = 1 AND task_id > 0").fetchall()
+        return {int(r["task_id"]) for r in rows}
+    except Exception as e:
+        errors.append(f"the tasks that were carried by hand could not be read: {e}")
+        return set()
 
 
 def _rules_of(start: int, end: int, errors: list[str]) -> tuple[list[dict], int]:
