@@ -46,84 +46,70 @@ A task that moves no number is not an improvement: it is a cost.
 
 ## The current objective
 
-**The loop is measured over time: the number that says whether it gets
-better.**
+**The loop has a budget: it stops when the cap is reached.**
 
-Every number of the loop is a snapshot: 66.7 % of the tasks came through
-on their own, 60 of 60 evals pass, five rules are active, 140 tasks are
-`done`. Those are true today. There is no "last month" to compare them
-with, so **nobody can say whether the loop is getting better or worse** —
-and a loop that cannot be measured over time cannot be improved on
-purpose: the directive can only say what the batch of tonight moved, never
-whether the batches before it moved anything.
+On the night of 12 to 13 December 2026 the limit of the provider was reached
+**twice**, and both times the loop was the one that reached it: the sessions
+of the loop are created with no budget at all (`budget_cost_cents = 0`,
+which means "without a limit"), so the only thing that stopped the work was
+the answer of the provider. The product already knows how to stop itself —
+the jobs of the agent have the budget of the app (`app_budget_cents`) and
+do not start when it is spent — but the work of the loop has no cap.
 
-This is the last piece of the loop's own bookkeeping. The loop already
-writes down everything it does (the sessions, the tasks and their verdicts,
-the rules and their verdicts, the runs of the jobs, the cost of every
-night). What it does not do is **keep the numbers of the past** and put
-the ones of today next to them.
-
-**The number of this batch:** 0 numbers of the loop that say whether it
-gets better (today: every number is a snapshot — the share of the tasks
-that came through on their own (66.7 %), the number of evals that pass
-(60/60), the rules that are active (5) — and none of them has the number
-of a month ago next to it).
+**The number of this batch:** 0 cents spent by the loop without a cap
+(today: the limit of the provider was reached twice in one night, and the
+only thing that stopped the work was the answer of the provider).
 
 The three tasks of the batch, in this order, because the order is the
 point:
 
 | Task | The number it moves |
 |---|---|
-| The loop keeps its numbers: every night it writes down the ones of that night, and the next night finds the ones of the last | 0 nights without their numbers (today: the report of the night exists, but it is built from the database every time and nothing is kept) |
-| The panel says the trend: the share of the tasks that came through, week by week, and what it cost | 0 trends of the loop (today: there is no trend anywhere: one number, one day) |
-| The trend is honest: a week with more rescues is a worse week, and it says so | 0 trends that flatter the loop (today: nothing to flatter or to condemn) |
+| The work of the loop has a budget, and it obeys it | 0 cents spent without a cap (today: the sessions of the loop are created with no budget) |
+| The person sees the budget and what is left of it | 0 budgets that nobody can see (today: the panel of the jobs says what a job cost, and not what is left) |
+| When the budget is spent the loop waits: it does not fail and it does not spend | 0 nights lost to a limit (today: two nights of work stopped with an error of the provider, and the work in the worktree had to be taken by hand) |
 
-The keeping comes first because a trend is a comparison, and a comparison
-needs the other side of it.
+The budget comes first because a limit that is not seen is a limit that is
+not respected.
 
-The honesty comes last because it is the easy thing to get wrong: a trend
-that counts a task rescued by hand as a task the loop carried is a trend
-that goes up every time the loop needs more help, which is exactly
-backwards.
+The waiting comes last because it is the difference between a cap and a
+wall: a loop that stops at the cap and waits for the next window is a loop
+that works; a loop that fails at the cap loses the night.
 
 Careful:
 
-- the numbers of the loop are **the numbers it already keeps** (the share
-  of the tasks that came through on their own, the rescues, the rules that
-  were retired, the evals, the cost): the batch is not about measuring
-  something new, it is about measuring the same thing over time;
-- the trend is **of the loop**, not of the product: the sessions, the
-  tasks, the rules, the jobs and the cost;
-- a week with nothing is a week with nothing: it is not a week with a
-  rate of zero, and it is not left out of the trend either;
-- the numbers of the past are **not rewritten**: the trend is what
-  happened, and a task that was rescued by hand the week before last is
-  still a rescue the week before last.
+- the cap is **the cap of the app**, the one the person sets (the jobs of
+  the agent already use it): the loop does not invent a second budget;
+- the cap is **per day** and it is **the same money**: the work of the loop
+  and the jobs of the agent spend the same account;
+- the loop that waits says so (the session is queued, the reason is in the
+  timeline), and the work in the worktree is kept.
 
 ## The batch before this one
 
-It was *the morning says what the loop did while the person was asleep*,
-and it is closed. What it moved, measured:
+It was *the loop is measured over time*, and it is closed. What it moved,
+measured:
 
-- **the report of the night** (`ops_dashboard/night.py`): one report with
-  the numbers of the loop — the sessions that ran, the tasks that closed
-  (and the ones a hand had to carry, which are a number of their own), the
-  rules that were retired, the jobs that ran and what the night cost. It is
-  built out of what the loop already wrote down, so it cannot fail on its
-  own, and it is honest: a night with nothing is a night with nothing, a
-  failure of the night is a failure and it is named.
-- **it reaches the person**: the page `/night`, the answer of
-  `/api/night-report`, and the first thing of the digest of the morning.
-  There is one report of the night, and the digest is how it reaches him.
+- **the loop keeps its numbers** (`ops_dashboard/trend.py`): every night the
+  same tick that already runs writes down the numbers of that night, out of
+  the report of the night (task #177) — the loop measures nothing new, it
+  measures the same thing over time. A night is written once
+  (`INSERT OR IGNORE`): the past is never rewritten, and a night that was
+  missed is caught up.
+- **the panel says the trend, week by week**: the share of the tasks that
+  came through on their own, the rescues, the cost, and the direction
+  against the week before, with the reason named (more rescues, fewer
+  rescues, a higher share, a lower share).
+- **the trend is honest**: a week with nothing is a week with nothing (not
+  a rate of zero, and not left out of the trend either), and a week with
+  more rescues is a worse week and it says so.
 
-The batch before that one was *the work of an agent runs at its hour,
-whether the app is open or not*: the same tick in a process of its own, the
-daemon that launchd keeps alive, the claim of the minute that keeps two
-schedulers apart, and the panel that says who did the tick. And before
-that one: *a rule that never helps stops being injected* (the measurement
-of the rules has a consequence, the threshold is reachable and every
-verdict has one name), and before that one: *the work of an agent is a job
-of the scheduler*.
+The batch before that one was *the morning says what the loop did while the
+person was asleep* (the report of the night, the page `/night`, and the
+digest of the morning as its vehicle), and the one before that: *the work
+of an agent runs at its hour, whether the app is open or not* (the daemon
+of the scheduler, the claim of the minute that keeps two schedulers apart,
+and the panel that says who did the tick).
 
 ## The rules that go into every task
 
