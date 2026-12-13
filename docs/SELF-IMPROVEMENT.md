@@ -538,3 +538,61 @@ settings of the sessions:
 |---|---|
 | `code_agent_max_cycles` in `config.json`, or `CONDUCTLOOP_SESSIONS_MAX_CYCLES` | the number of cycles of a session: one by default (the behaviour of today), ten at most |
 | `ops_dashboard/sessions/limits.py` (`resolve_max_cycles`) | the floor and the ceiling of the setting |
+
+## The report of the night
+
+The loop works while the person sleeps: a session keeps working until its gate
+is green, a job of the agent runs at its hour, the scheduler is a daemon and a
+rule that never helps is retired. All of that happens at night — which is the
+point — and nothing said so. The panel of the jobs says what a job did the
+last time it ran, the page of the learning says what the rules are worth and
+the page of the sessions says which sessions exist. The night itself was in
+none of them, and the digest of the morning went nowhere: its webhook was not
+configured, so the digest was red every morning for a week.
+
+**The number it moves:** 0 nights where the loop worked and the person does not
+know (today: every night of the loop — the digest was written and nobody read
+it, because the webhook it was sent to was not configured).
+
+So the night is written down: **one report**, with the numbers of the loop and
+not of the product — the sessions that ran, the tasks that closed (and the ones
+a hand had to carry), the rules that were retired, the jobs that ran and what
+the night cost. One page, not the sum of ten panels.
+
+**The report is honest.** These are the rules it cannot break:
+
+- a night with nothing is a night with nothing: the report says so and does
+  not dress the silence up;
+- a failure of the night is a failure, and it is named: the session that died,
+  the task that did not come through, the job that answered an error;
+- a task that was rescued by hand is **not** a success of the loop: the tasks
+  the loop carried on its own and the tasks a hand carried are two numbers,
+  never one;
+- a rule that was never measured is not a good rule: the report says how many
+  verdicts each rule was read from.
+
+**The report never reuses yesterday's numbers.** It is built from the database
+for the night it is about, every time it is asked for: there is no copy of it
+that can go stale, and it says which night it is about ("the night of the 12th
+of December", from its first minute to its last one).
+
+**The report does not become a new chore that fails.** It is built out of what
+the loop already wrote down, so it cannot fail on its own; when a part of it
+cannot be read, the report says so — in the report, in the page and in the
+digest — and the rest of the night still counts.
+
+**There is one report of the night.** The digest of the morning carries it as
+its first section, the page `/night` shows it, and the API
+`/api/night-report` answers it (the phone reads the same answer). A webhook
+that is not configured is not a failure: the report reaches the person in the
+app anyway.
+
+| Where | What |
+|---|---|
+| `ops_dashboard/night.py` | the report of the night: the window, the numbers and the document |
+| `ops_dashboard/routes_night.py` | the door of the report: `/night`, `/night.css`, `/api/night-report` |
+| `ops_dashboard/web/night.html`, `night.js`, `night.css` | the page the person opens in the morning |
+| `ops_dashboard/indexers/digest.py` | the vehicle: the report is the first section of the digest |
+| `ops_dashboard/sessions/store.py` | the sessions, their events and the tasks |
+| `ops_dashboard/learning/impact.py` | the rules, their verdicts and the tasks a hand carried |
+

@@ -1,6 +1,12 @@
 """Daily digest — generate a morning summary of yesterday's activity.
 
 For each run, builds a markdown summary covering:
+- The report of the night (task #177): what the loop did while the person
+  was asleep — the sessions that ran, the tasks that closed (and the ones a
+  hand had to carry), the rules that were retired, the jobs that ran and
+  what the night cost. It is the first thing of the digest, because the
+  digest is how the report of the night reaches the person: there is one
+  report of the night, and this is its vehicle.
 - Revenue (yesterday + WoW change, top projects)
 - GA traffic (yesterday, top sites, anomalies)
 - URL health (which URLs are down)
@@ -9,7 +15,9 @@ For each run, builds a markdown summary covering:
 
 Output: markdown string (suitable for email body, Obsidian note, or webhook payload).
 Saved to <data dir>/digests/YYYY-MM-DD.md (app_paths).
-Sent to configured webhook (Slack/Discord) if env vars set.
+Sent to configured webhook (Slack/Discord) if env vars set — a channel
+without a webhook is not a failure: the report of the night is in the app
+and on the phone anyway.
 
 The words are the app's: the digest is a document for the person, so it is
 written in the language they chose.
@@ -63,6 +71,8 @@ _WORDS: dict[str, dict[str, str]] = {
         "activity": "Daily digest for {date} (sent to {n} channels",
         "activity_ai": ", AI summary by {model}",
         "activity_end": ")",
+        "night_failed": "The report of the night could not be written: {error}. "
+                        "The night still counts.",
     },
     "es": {
         "title": "# Digest diario — {date}",
@@ -98,6 +108,8 @@ _WORDS: dict[str, dict[str, str]] = {
         "activity": "Digest diario del {date} (enviado a {n} canales",
         "activity_ai": ", resumen de IA por {model}",
         "activity_end": ")",
+        "night_failed": "El informe de la noche no se pudo escribir: {error}. "
+                        "La noche sigue contando.",
     },
 }
 
@@ -138,6 +150,23 @@ def build_markdown(target_date: dt.date | None = None) -> str:
     lines.append("")
     lines.append(w["generated"].format(ts=dt.datetime.now().isoformat(timespec="seconds")))
     lines.append("")
+
+    # ----- THE NIGHT (task #177) -----
+    # The report of the night is the first thing of the digest: it is what
+    # the person did not see (the loop worked while he slept), and the
+    # digest is how the report reaches him. There is one report of the
+    # night: the same numbers the page and the phone show.
+    #
+    # It does not become a new chore that fails: a report that cannot be
+    # written says so and the rest of the digest (and the night) stands.
+    try:
+        from .. import night
+        night_report = night.build_report(target)
+        lines.append(night.render_markdown(night_report, as_section=True))
+        lines.append("")
+    except Exception as e:
+        lines.append(f"> ⚠️ {w['night_failed'].format(error=e)}")
+        lines.append("")
 
     # ----- REVENUE -----
     lines.append(w["revenue_title"])
@@ -287,12 +316,28 @@ def run(target_date: dt.date | None = None, *, with_ai_summary: bool = True) -> 
 
     If with_ai_summary=True (default), also generates an AI-written exec summary
     via the brain provider and saves it to $OPS_VAULT_ROOT/_agents/daily-summaries/.
+
+    The report of the night (task #177) is the first thing of the digest: it
+    is how the report of the night reaches the person. The result says
+    whether it was written; a report that could not be written does not make
+    the digest fail — the night still counts.
     """
     w = _words()
     target = target_date or (dt.date.today() - dt.timedelta(days=1))
     path = save_digest(target)
     md = path.read_text(encoding="utf-8")
     send_result = send_digest(md, target_date=target)
+    # The report of the night, for the record (never raises).
+    night_state: dict = {"date": target.isoformat(), "written": False, "note": None}
+    try:
+        from .. import night
+        report = night.build_report(target)
+        night_state["written"] = True
+        night_state["empty"] = bool(report.get("empty"))
+        if report.get("errors"):
+            night_state["note"] = "; ".join(str(e) for e in report["errors"])
+    except Exception as e:
+        night_state["note"] = str(e)
     # AI summary (best-effort, don't fail the digest if this errors)
     ai_result = None
     if with_ai_summary:
@@ -312,4 +357,5 @@ def run(target_date: dt.date | None = None, *, with_ai_summary: bool = True) -> 
         _db.add_activity("digest_sent", summary_msg)
     except Exception:
         pass
-    return {"date": target.isoformat(), "path": str(path), "send": send_result, "ai_summary": ai_result}
+    return {"date": target.isoformat(), "path": str(path), "send": send_result,
+            "ai_summary": ai_result, "night": night_state}

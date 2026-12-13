@@ -77,6 +77,7 @@
     ['sidebar.section_day', 'Day', 'now', [
       ['view', 'now', 'sidebar.now', 'Now', 'now', { badge: 'now-badge' }],
       ['view', 'briefing', 'sidebar.briefing', 'Daily briefing', 'briefing', { hint: '⌘4' }],
+      ['link', '/night', 'nav.night', 'The night', 'moon'],
       ['view', 'activity', 'sidebar.activity', 'Activity', 'activity', { hint: '⌘5' }],
       ['view', 'calendar', 'sidebar.calendar', 'Calendar', 'calendar', { hint: '⌘7' }],
       ['view', 'voice', 'sidebar.voice', 'Voice notes', 'mic'],
@@ -340,6 +341,7 @@
     { group: 'views', icon: 'chat', key: 'command_palette.view_chat', label: 'Chat', desc: 'command_palette.desc_chat', descText: 'The conversations with the agents.', words: 'chat conversations', href: '/chat' },
     { group: 'views', icon: 'sessions', key: 'command_palette.view_sessions', label: 'Sessions', desc: 'command_palette.desc_sessions', descText: 'The sessions of the agents, each one on its own.', words: 'sessions', href: '/sessions' },
     { group: 'views', icon: 'book', key: 'command_palette.view_learning', label: 'Learning', desc: 'command_palette.desc_learning', descText: 'What the agents have learned.', words: 'learning', href: '/learning' },
+    { group: 'views', icon: 'moon', key: 'command_palette.view_night', label: 'The night', desc: 'command_palette.desc_night', descText: 'What the loop did while you were asleep.', words: 'night report overnight dormir', href: '/night' },
     { group: 'views', icon: 'card', key: 'command_palette.view_leads', label: 'Leads', desc: 'command_palette.desc_leads', descText: 'The list of prospects: the mini-CRM.', words: 'leads prospects crm pipeline', href: '/leads' },
     { group: 'views', icon: 'sparkle', key: 'command_palette.view_workflows', label: 'Workflows', desc: 'command_palette.desc_workflows', descText: 'Business agents that are ready to use.', words: 'workflows business agents sales catalog prompts', href: '/workflows' },
     { group: 'views', icon: 'globe', key: 'command_palette.view_browser', label: 'Browser', desc: 'command_palette.desc_browser', descText: 'The web, inside the app.', words: 'browser web internet tabs url navegador', href: '/browser' },

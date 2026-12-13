@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+<link rel="icon" href="data:," />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title data-i18n="night.doc_title">The night — ConductLoop</title>
+  <link rel="stylesheet" href="/theme.css" />
+  <link rel="stylesheet" href="/night.css" />
+  <script src="/toast.js" defer></script>
+  <script src="/csrf.js" defer></script>
+  <script src="/i18n.js" data-i18n-pages="night" defer></script>
+  <script src="/locale-switch.js" data-locale-switch="#controls" defer></script>
+  <script src="/night.js" defer></script>
+</head>
+<body>
+<script src="/appearance.js"></script>
+<script src="/app-nav.js"></script>
+  <div class="wrap">
+    <h1><span data-i18n="night.title">The night</span></h1>
+    <p class="sub" data-i18n="night.sub">What the loop did while you were asleep.</p>
+    <div id="controls"><a href="/" data-i18n="night.nav_dashboard">Dashboard</a><a href="/night" data-i18n="night.nav_night">The night</a></div>
+
+    <div class="card">
+      <div class="when">
+        <button id="prev" data-i18n="night.previous">The night before</button>
+        <input type="date" id="date" />
+        <button id="next" data-i18n="night.next">The night after</button>
+      </div>
+      <h2 id="which">—</h2>
+      <p class="hint" id="window"></p>
+      <div id="errors"></div>
+    </div>
+
+    <div class="counts">
+      <div class="count"><div class="num" id="c-sessions">—</div><div class="label" data-i18n="night.count_sessions">sessions that ran</div></div>
+      <div class="count good"><div class="num" id="c-tasks">—</div><div class="label" data-i18n="night.count_tasks">tasks that closed</div></div>
+      <div class="count warn"><div class="num" id="c-rescued">—</div><div class="label" data-i18n="night.count_rescued">carried by hand</div></div>
+      <div class="count"><div class="num" id="c-rules">—</div><div class="label" data-i18n="night.count_rules">rules retired</div></div>
+      <div class="count"><div class="num" id="c-jobs">—</div><div class="label" data-i18n="night.count_jobs">jobs that ran</div></div>
+      <div class="count"><div class="num" id="c-cost">—</div><div class="label" data-i18n="night.count_cost">what it cost</div></div>
+    </div>
+
+    <div class="card">
+      <strong class="section-title" data-i18n="night.the_failures">What failed</strong>
+      <div id="failures"><span class="hint" data-i18n="night.loading">Loading…</span></div>
+    </div>
+
+    <div class="card">
+      <strong class="section-title" data-i18n="night.the_sessions">The sessions</strong>
+      <div id="sessions"><span class="hint" data-i18n="night.loading">Loading…</span></div>
+    </div>
+
+    <div class="card">
+      <strong class="section-title" data-i18n="night.the_tasks">The tasks</strong>
+      <div id="tasks"><span class="hint" data-i18n="night.loading">Loading…</span></div>
+    </div>
+
+    <div class="card">
+      <strong class="section-title" data-i18n="night.the_jobs">The jobs</strong>
+      <div id="jobs"><span class="hint" data-i18n="night.loading">Loading…</span></div>
+    </div>
+
+    <div class="card">
+      <strong class="section-title" data-i18n="night.the_rules">The rules</strong>
+      <div id="rules"><span class="hint" data-i18n="night.loading">Loading…</span></div>
+      <div class="hint" data-i18n="night.rules_hint">A rule that was never measured is not a good rule: only the rules with verdicts are counted here.</div>
+    </div>
+  </div>
+</body>
+</html>
