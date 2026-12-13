@@ -558,7 +558,9 @@ def digest(
         if send:
             send_result = digest_mod.send_digest(md, target_date=target)
             done["send"] = send_result
-            channels = ", ".join(k for k, v in send_result.items() if v.get("ok")) if isinstance(send_result, dict) else str(send_result)
+            # "sent", not "ok": a channel without a webhook is in good
+            # shape (nobody was listening) but nothing went to it.
+            channels = ", ".join(k for k, v in send_result.items() if v.get("sent")) if isinstance(send_result, dict) else str(send_result)
             console.print(f"[green]✓[/green] digest saved: {path}")
             console.print(f"  Sent to: {channels or '(no webhook configured)'}")
         else:

@@ -166,9 +166,12 @@ def _system_jobs() -> list[tuple[str, str, object]]:
         # The sites that failed are named. A source that failed is not a
         # source that worked quietly: the panel has to be able to say that
         # the traffic numbers of one site are missing.
-        ga_errors = [r["site"] for r in ga_res.get("results", [])
+        # The reason of each failed site names the property (the indexers
+        # say so): the panel has to be able to say that the traffic numbers
+        # of one site are missing, and which one.
+        ga_errors = [r.get("error") or r["site"] for r in ga_res.get("results", [])
                      if not r.get("ok")]
-        gsc_errors = [r["site"] for r in gsc_res if not r.get("ok")]
+        gsc_errors = [r.get("error") or r["site"] for r in gsc_res if not r.get("ok")]
         return {
             "ga": {**{k: ga_res.get(k) for k in ("sites", "fetched", "upserted")},
                    "errors": ga_errors},

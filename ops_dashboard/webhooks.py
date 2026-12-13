@@ -41,40 +41,74 @@ def _get(name: str) -> str | None:
     return os.environ.get(name) or _load_cfg().get(name)
 
 
-def _post_json(url: str, payload: dict, timeout: float = 5.0) -> bool:
+def _post_json(url: str, payload: dict, timeout: float = 5.0) -> tuple[bool, str]:
+    """Send the payload. Returns (ok, the reason when it did not go).
+
+    The reason matters: a webhook that answers 404 and a webhook that is
+    not there at all are two different problems, and the panel has to be
+    able to tell them apart.
+    """
     try:
         r = httpx.post(url, json=payload, timeout=timeout)
-        return 200 <= r.status_code < 300
-    except Exception:
-        return False
+    except Exception as e:
+        return False, f"{type(e).__name__}: {str(e)[:120]}"
+    if 200 <= r.status_code < 300:
+        return True, ""
+    return False, f"HTTP {r.status_code}"
 
 
-def _send_slack(text: str) -> bool:
+def _send_slack(text: str) -> tuple[bool, str]:
     url = _get("SLACK_WEBHOOK_URL")
     if not url:
-        return False
+        return False, "there is no webhook of Slack configured"
     return _post_json(url, {"text": text})
 
 
-def _send_discord(text: str) -> bool:
+def _send_discord(text: str) -> tuple[bool, str]:
     url = _get("DISCORD_WEBHOOK_URL")
     if not url:
-        return False
+        return False, "there is no webhook of Discord configured"
     return _post_json(url, {"content": text})
 
 
 Severity = Literal["info", "warn", "alert"]
 
 
-def notify(text: str, *, severity: Severity = "info") -> dict:
-    """Send a notification to all configured channels. Returns per-channel results."""
+def notify_detailed(text: str, *, severity: Severity = "info") -> dict[str, dict]:
+    """Send a notification and say what happened in every channel.
+
+    Per channel: ``ok`` (the channel is in good shape — the message went,
+    or there was no webhook to send it to), ``sent`` (the message went),
+    ``configured`` (there is a webhook), ``error`` (why it did not go, when
+    it did not and there was one).
+
+    A channel **without a webhook is not a failure**: nobody was listening
+    and the job did its work. A channel with a webhook that answers an error
+    is a failure, and it says which one and why.
+    """
     icon = {"info": "ℹ️", "warn": "⚠️", "alert": "🚨"}.get(severity, "·")
     msg = f"{icon} ops-dashboard · {text}"
-    results = {
-        "slack":    _send_slack(msg),
-        "discord":  _send_discord(msg),
-    }
-    return results
+    out: dict[str, dict] = {}
+    for channel, (sent, reason) in (("slack", _send_slack(msg)),
+                                    ("discord", _send_discord(msg))):
+        configured = bool(_get("SLACK_WEBHOOK_URL" if channel == "slack"
+                               else "DISCORD_WEBHOOK_URL"))
+        if sent:
+            out[channel] = {"ok": True, "sent": True, "configured": True, "error": None}
+        elif not configured:
+            out[channel] = {"ok": True, "sent": False, "configured": False,
+                            "error": None, "note": "there is no webhook of "
+                                                 f"{channel} configured"}
+        else:
+            out[channel] = {"ok": False, "sent": False, "configured": True,
+                            "error": reason or "the webhook did not answer"}
+    return out
+
+
+def notify(text: str, *, severity: Severity = "info") -> dict:
+    """Send a notification to all configured channels. Returns per-channel results."""
+    return {channel: r["ok"]
+            for channel, r in notify_detailed(text, severity=severity).items()}
 
 
 def status() -> dict:

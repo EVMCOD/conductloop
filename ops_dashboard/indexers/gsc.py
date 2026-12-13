@@ -57,6 +57,32 @@ class GSCSource:
         resp.raise_for_status()
         return resp.json()
 
+    def _failure(self, exc: Exception) -> str:
+        """Why this property could not be read, in one line a person can act on.
+
+        The raw error of httpx is the whole URL of the API call, with the
+        answer of the API in it: the panel needs the **name of the property**
+        and what the API answered, not the address of the endpoint. A 403 on
+        this endpoint means the credentials cannot read that property: the
+        property has to be shared with the service account of the poll, or
+        taken out of the list.
+        """
+        name = self.site_row.get("display_name") or self.site_url
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status is None:
+            status = getattr(exc, "code", None)
+        try:
+            status = int(status)
+        except (TypeError, ValueError):
+            status = None
+        if status in (401, 403):
+            return (f"{name}: HTTP {status} — these credentials cannot read this "
+                    f"property (share it with the account of the poll, or take it "
+                    f"out of the list)")
+        if status is not None:
+            return f"{name}: HTTP {status}"
+        return f"{name}: {type(exc).__name__}: {str(exc)[:200]}"
+
     def test(self) -> tuple[bool, str]:
         if not self.credentials_json:
             return False, "missing credentials_json on site row"
@@ -69,7 +95,7 @@ class GSCSource:
             })
             return True, f"GSC property {self.site_url} accessible"
         except Exception as e:
-            return False, f"{type(e).__name__}: {e}"
+            return False, self._failure(e)
 
     def fetch_metrics(self, days: int = 28) -> list[dict]:
         """One dict per day that has data (GSC omits empty days)."""
@@ -100,8 +126,9 @@ class GSCSource:
         try:
             metrics = self.fetch_metrics(days=days)
         except Exception as e:
-            db.record_gsc_site_poll(self.site_row["id"], "error", str(e)[:500])
-            return {"ok": False, "error": str(e), "fetched": 0, "upserted": 0}
+            reason = self._failure(e)
+            db.record_gsc_site_poll(self.site_row["id"], "error", reason[:500])
+            return {"ok": False, "error": reason, "fetched": 0, "upserted": 0}
         upserted = 0
         for m in metrics:
             db.upsert_gsc_metrics_daily(**m)

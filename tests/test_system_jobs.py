@@ -629,7 +629,11 @@ def _the_job(name: str):
 
 def test_the_analytics_poll_names_the_sites_that_failed(monkeypatch):
     """The case the bot pointed at: the source catches the error and carries
-    on, so the result has to carry it too."""
+    on, so the result has to carry it too.
+
+    The reason of a failed property names the property (the indexers say
+    so): the panel has to say which property is missing, not only that one
+    is."""
     from ops_dashboard.indexers import ga as ga_idx
     from ops_dashboard.indexers import gsc as gsc_idx
 
@@ -637,11 +641,11 @@ def test_the_analytics_poll_names_the_sites_that_failed(monkeypatch):
         "sites": 2, "fetched": 12, "upserted": 12,
         "results": [{"site": "acme.example", "ok": True, "fetched": 12, "upserted": 12},
                     {"site": "shop.example", "ok": False,
-                     "error": "the property did not answer"}]})
+                     "error": "shop.example: the property did not answer"}]})
     monkeypatch.setattr(gsc_idx, "poll_all", lambda days=7: [])
     fn = _the_job("analytics_poll")
     result = fn()
-    assert result["ga"]["errors"] == ["shop.example"]
+    assert result["ga"]["errors"] == ["shop.example: the property did not answer"]
     # And the scheduler writes it down as a failure, not as a healthy run.
     monkeypatch.setattr(scheduler, "_system_jobs",
                         lambda: [("analytics_poll", "30 7 * * *", fn)])
