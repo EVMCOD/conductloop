@@ -67,6 +67,10 @@ button.briefing-refresh{margin-top:0;padding:4px 14px;font-size:12px}
    already on the page. */
 .wf-search{margin-left:auto;flex:0 1 240px;min-width:130px;width:auto;font-size:12px;padding:4px 10px;border-radius:999px}
 .wf-search:focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}
+/* What the filter did: how many workflows it leaves visible, and how many
+   there are in all. It sits between the pills and the search, quiet like
+   the rest of the bar. */
+.wf-visible-note{font-size:11px;color:var(--cl-ink-muted);white-space:nowrap;margin-left:2px}
 /* The catalog: a card per workflow. */
 .wf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-top:12px}
 .wf-card{background:var(--cl-bg);border:1px solid var(--cl-border);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}

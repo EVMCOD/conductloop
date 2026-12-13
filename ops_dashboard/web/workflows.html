@@ -96,14 +96,23 @@
           <span class="filter-name" data-i18n="workflows.cat_favorites">Favorites</span>
           <span class="filter-count" id="wf-fav-count" aria-hidden="true">0</span>
         </button>
+        <!-- How many workflows the filter leaves visible, and how many there
+             are in all: the person sees what the pills and the search did
+             without counting the cards. The number is written by
+             workflows.js (it depends on the filter), in the language of the
+             person. -->
+        <span class="wf-visible-note" id="wf-visible-count" role="status" aria-live="polite"></span>
         <input type="search" id="wf-search" class="wf-search" autocomplete="off"
                aria-label="Search workflows" data-i18n-label="workflows.search_label"
                data-i18n-ph="workflows.search_ph" placeholder="Search by name, description or id" />
       </div>
       <div id="wf-list" class="wf-grid"><span class="hint" data-i18n="workflows.loading">Loading…</span></div>
-      <!-- The empty state of the filter: nothing matched, and the way back. -->
+      <!-- The empty state of the filter: nothing matched, and the way back.
+           The sentence is written by workflows.js: it says why the catalog
+           is empty (the family, the pins or the text that was typed), so
+           it is never the wrong one. -->
       <div id="wf-no-match" class="empty" hidden>
-        <p class="hint" data-i18n="workflows.no_match">No workflow matches this filter.</p>
+        <p class="hint" id="wf-no-match-msg">No workflow matches this filter.</p>
         <button type="button" class="ghost" id="wf-reset" data-i18n="workflows.reset_filters">Reset filters</button>
       </div>
     </div>

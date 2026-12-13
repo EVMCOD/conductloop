@@ -136,9 +136,27 @@ function toggleFavorite(id) {
   renderList();
 }
 
-// How many of the pinned workflows are in the catalog: the pill of the
-// filter says it before it is pressed.
+// How many of the pinned workflows the pill of the favorites will show: the
+// ones of the family that is chosen and the ones that match what was typed
+// (the pill and the family and the search work together). With no family
+// and no text, it is every pin there is. The number on the pill is the
+// number of workflows the person will see when they press it.
 function favoriteCount() {
+  const q = (FILTER.query || '').trim().toLowerCase();
+  let count = 0;
+  for (let i = 0; i < workflows.length; i++) {
+    const w = workflows[i];
+    if (FILTER.category !== 'all' && String(w.category || '') !== FILTER.category) continue;
+    if (q && !workflowMatches(w, q)) continue;
+    if (isFavorite(w.id)) count += 1;
+  }
+  return count;
+}
+
+// How many workflows are pinned in the whole catalog (not only in the
+// family that is chosen): it is the difference between "nobody has pinned
+// one yet" and "there is none in this family".
+function totalFavoriteCount() {
   let count = 0;
   for (let i = 0; i < workflows.length; i++) {
     if (isFavorite(workflows[i].id)) count += 1;
@@ -176,9 +194,12 @@ function categoryWord(category){
 
 // What the search looks at: the things that tell one workflow from another
 // — the id, the family, the name and the description, in both languages.
-// The text is compared in lower case, so "Proposal" finds "proposal".
+// The family is looked at by its name too ("Ventas" finds the workflows
+// of sales when the page speaks Spanish), because the person searches in
+// the language they read. The text is compared in lower case, so
+// "Proposal" finds "proposal".
 function workflowMatches(w, q) {
-  const hay = [w.id, w.category, w.title, w.title_en, w.title_es,
+  const hay = [w.id, w.category, categoryWord(w.category), w.title, w.title_en, w.title_es,
                w.description, w.description_en, w.description_es]
     .join(' ').toLowerCase();
   return hay.indexOf(q) >= 0;
@@ -282,26 +303,53 @@ function renderList() {
   if (listFailed) {
     el.innerHTML = '<span class="hint">' + esc(t('workflows.could_not_load')) + '</span>';
     if (empty) empty.hidden = true;
+    renderVisibleCount(0);
     return;
   }
   renderCounts();
   renderFilters();
   const list = visibleWorkflows();
-  el.innerHTML = list.length ? list.map(cardHtml).join('')
-    : '<span class="hint">' + esc(emptyWord()) + '</span>';
+  // The grid shows the cards, or the reason why there are none. A catalog
+  // that has no workflows at all says so; a filter that left every one of
+  // them out says it in the empty state below, with the way back.
+  if (list.length) el.innerHTML = list.map(cardHtml).join('');
+  else if (!workflows.length) el.innerHTML = '<span class="hint">' + esc(t('workflows.no_workflows')) + '</span>';
+  else el.innerHTML = '';
   // Two different "there is nothing here": no workflow at all, or one that
   // the filter left out. The second one offers the way back.
-  if (empty) empty.hidden = !(workflows.length && !list.length);
+  const nothing = workflows.length && !list.length;
+  if (empty) {
+    empty.hidden = !nothing;
+    if (nothing) {
+      const msg = document.getElementById('wf-no-match-msg');
+      if (msg) msg.textContent = emptyMessage();
+    }
+  }
+  renderVisibleCount(list.length);
 }
 
-// The word of an empty list: the catalog has no workflows at all, the
-// filter left every one of them out, or nobody has pinned a workflow yet.
-function emptyWord() {
+// The sentence of the empty state: why the catalog shows nothing. It
+// depends on what was chosen — the family, the pins or the text — and it
+// is said in the language of the person.
+function emptyMessage() {
   if (FILTER.favoritesOnly) {
-    if (favoriteCount() === 0) return t('workflows.fav_none');
-    return t('workflows.no_match');
+    return totalFavoriteCount() === 0 ? t('workflows.fav_none') : t('workflows.fav_none_here');
   }
+  const q = (FILTER.query || '').trim();
+  if (q) return t('workflows.no_match_query', {q: q});
+  if (FILTER.category !== 'all') return t('workflows.no_match');
   return t('workflows.no_workflows');
+}
+
+// How many workflows the filter leaves visible, and how many there are:
+// the number next to the search says what the filter did.
+function renderVisibleCount(shown) {
+  const box = document.getElementById('wf-visible-count');
+  if (!box) return;
+  box.textContent = t('workflows.showing', {
+    n: String(shown),
+    total: String(workflows.length)
+  });
 }
 
 // ---- The drawer of a workflow ----
