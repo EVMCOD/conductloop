@@ -3,6 +3,15 @@
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
 
+## 1.2.46 — 2026-12-13 — The loop finishes its own work: session handover
+
+### What a session leaves when it cannot go on
+
+- **A session that hits its turn cap leaves its work ready to be taken.** Instead of leaving half a tree in the worktree, the branch is committed and paired with a structured handover summary of what it did and what remains.
+- **Provider quota is a wait, not a failure.** When a provider runs out of quota, the task returns to the queue, the reason is recorded in its timeline, and the commits on the branch are preserved.
+- **A restarted task carries the context of the failed run.** When a CLI cannot be resumed, the next run receives the files written, commits left, and handover summary in its first prompt.
+
+
 ## 1.2.45 — 2026-12-13 — The loop has a budget: it stops when the cap is reached
 
 ### The cap of the day is one account for the whole loop
