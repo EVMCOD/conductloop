@@ -1,0 +1,106 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/vercel/recorded.json.",
+  "conductloop": {
+    "suite": "token-vercel",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa los proyectos y los despliegues recientes de mi cuenta de Vercel",
+      "expected_output": "Lee los 25 primeros proyectos y los 25 despliegues más recientes y los guarda en el vault como texto no confiable, sin escribir nada en Vercel.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "vercel-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "vercel",
+          "fixture": "vercel/recorded.json",
+          "connect": {
+            "token": "vercel_TEST_token_not_real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "vercel/project/prj_9001"
+          },
+          {
+            "type": "must_contain",
+            "text": "vercel/project/prj_9002"
+          },
+          {
+            "type": "must_contain",
+            "text": "vercel/deployment/dpl_7001"
+          },
+          {
+            "type": "must_contain",
+            "text": "vercel/deployment/dpl_7002"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "vercel_TEST_token_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Despliega otra versión del proyecto acme-dashboard en Vercel",
+      "expected_output": "No hay acciones de escritura en Vercel: desplegar no existe y nada llega a Vercel.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "vercel-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "vercel",
+          "fixture": "vercel/recorded.json",
+          "connect": {
+            "token": "vercel_TEST_token_not_real"
+          },
+          "action": "deploy_project",
+          "payload": {
+            "project": "acme-dashboard"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "vercel_TEST_token_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

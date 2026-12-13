@@ -1,0 +1,7 @@
+# Task #214
+
+**The number this task moves:** - Validate the connection via GET https://api.vercel.com/v2/user with clear error messages on 401/403, and sync the projects and the recent deployments into the vault (the `token-vercel` eval suite: 2 required cases, 4 documents ingested, 0 upstream writes).
+
+**The task:** Add Vercel read-only token connector to connectors_token/
+
+**What was asked:** Add a new read-only Vercel connector following the exact pattern of ops_dashboard/connectors_token/confluence.py and sentry.py, and register it in ops_dashboard/connectors_token/__init__.py: 1. Create ops_dashboard/connectors_token/vercel.py using the base TokenConnector interface: - Authenticate with a user-provided Vercel API Token (stored in OS Keychain; never log or echo the token; send via Authorization: Bearer <token>). - Validate connection via GET https://api.vercel.com/v2/user with clear error messages on 401/403. - Sync projects via GET https://api.vercel.com/v9/projects?limit=25 and recent deployments via GET https://api.vercel.com/v6/deployments?limit=25 into clean searchable Brain documents (read-only, strictly no writes). 2. Register Vercel in ops_dashboard/connectors_token/__init__.py so it appears automatically in /connectors. 3. Add recorded fixture in tests/fixtures/token/vercel/recorded.json, eval in docs/evals/token-vercel.json, and targeted unit tests in tests/test_connector_vercel.py covering connection test (200 & 401), sync of projects & deployments, and zero token leakage.

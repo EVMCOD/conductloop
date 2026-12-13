@@ -46,6 +46,7 @@ _MODULES = (
     "stripe",
     "todoist",
     "trello",
+    "vercel",
     "zendesk",
 )
 
