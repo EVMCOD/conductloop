@@ -34,8 +34,21 @@
   <section class="catalog-section" id="catalog-card">
     <div class="catalog-head">
       <h2 data-i18n="connectors.catalog_title">Tus apps</h2>
+      <span class="catalog-count" id="catalog-count" data-testid="catalog-count" aria-live="polite"></span>
+    </div>
+    <div class="catalog-toolbar">
       <input type="text" id="catalog-search" autocomplete="off"
-             data-i18n-ph="connectors.catalog_search" placeholder="Buscar apps…" />
+             data-i18n-ph="connectors.catalog_search" data-testid="catalog-search"
+             placeholder="Buscar apps…" />
+      <div class="catalog-filters" id="catalog-filters" role="group" aria-label="Filtrar por estado">
+        <button type="button" class="pill active" data-filter="all" aria-pressed="true"
+                data-testid="catalog-filter-all" data-i18n="connectors.catalog_filter_all">Todas</button>
+        <button type="button" class="pill" data-filter="connected" aria-pressed="false"
+                data-testid="catalog-filter-connected" data-i18n="connectors.catalog_filter_connected">Conectadas</button>
+        <button type="button" class="pill" data-filter="available" aria-pressed="false"
+                data-testid="catalog-filter-available" data-i18n="connectors.catalog_filter_available">Disponibles</button>
+      </div>
+      <div class="catalog-filters" id="catalog-categories" role="group" aria-label="Filtrar por categoría"></div>
     </div>
     <div id="catalog-list"></div>
   </section>

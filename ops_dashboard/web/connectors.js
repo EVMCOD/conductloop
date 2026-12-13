@@ -28,6 +28,12 @@
       connectors: 'Conectores',
       catalog_title: 'Tus apps',
       catalog_search: 'Buscar apps…',
+      catalog_filters_label: 'Filtrar por estado',
+      catalog_categories_label: 'Filtrar por categoría',
+      catalog_filter_all: 'Todas',
+      catalog_filter_connected: 'Conectadas',
+      catalog_filter_available: 'Disponibles',
+      catalog_count: '{0} conectadas · {1} disponibles',
       catalog_connect: 'Conectar',
       catalog_connected: 'Conectado',
       catalog_settings: 'Ajustes de conexión',
@@ -89,6 +95,12 @@
       connectors: 'Connectors',
       catalog_title: 'Your apps',
       catalog_search: 'Search apps…',
+      catalog_filters_label: 'Filter by status',
+      catalog_categories_label: 'Filter by category',
+      catalog_filter_all: 'All',
+      catalog_filter_connected: 'Connected',
+      catalog_filter_available: 'Available',
+      catalog_count: '{0} connected · {1} available',
       catalog_connect: 'Connect',
       catalog_connected: 'Connected',
       catalog_settings: 'Connection settings',
@@ -216,6 +228,11 @@
     for (var i = 0; i < nodes.length; i++) nodes[i].textContent = t(nodes[i].getAttribute('data-i18n'));
     var phs = document.querySelectorAll('[data-i18n-ph]');
     for (var j = 0; j < phs.length; j++) phs[j].setAttribute('placeholder', t(phs[j].getAttribute('data-i18n-ph')));
+    // The group of the pills says what it is, in the language of the app.
+    var filters = $('catalog-filters');
+    if (filters) filters.setAttribute('aria-label', t('catalog_filters_label'));
+    var cats = $('catalog-categories');
+    if (cats) cats.setAttribute('aria-label', t('catalog_categories_label'));
   }
 
   function scopeList(label, scopes) {
@@ -313,6 +330,109 @@
   }
 
   var catalogItems = [];
+  // Which pill is pressed: 'all', 'connected' or 'available'.
+  var catalogFilter = 'all';
+  // Which section is pressed: 'all' or one of the catalogue's sections.
+  var catalogCategory = 'all';
+  // The sections of the catalogue, in the order they are drawn.
+  var CATALOG_SECTIONS = ['productivity', 'work', 'reading', 'other'];
+
+  // The catalogue is thirty-one apps wide now, and reading thirty-one tiles
+  // is not how anyone finds the one they want. The search looks at the name,
+  // the slug (the id the API answers with) and both descriptions, so
+  // "stripe", "facturación" and "payments" all find the same tile.
+  function catalogText(c) {
+    return [(c.name || ''), (c.id || ''), (c.description || ''), (c.description_es || '')]
+      .join(' ').toLowerCase();
+  }
+
+  function catalogMatchesText(c, query) {
+    if (!query) return true;
+    return catalogText(c).indexOf(query) >= 0;
+  }
+
+  // The pills. "Available" is everything that is not connected yet: an app
+  // whose connection failed is still there, waiting to be connected.
+  function catalogMatchesStatus(c, kind) {
+    if (kind === 'connected') return c.status === 'connected';
+    if (kind === 'available') return c.status !== 'connected';
+    return true;
+  }
+
+  // The section an app belongs to. A connector with a section nobody knows
+  // is in "other", the same way the tiles are grouped.
+  function catalogSection(c) {
+    var key = c.category || 'other';
+    if (CATALOG_SECTIONS.indexOf(key) < 0) key = 'other';
+    return key;
+  }
+
+  function catalogMatchesCategory(c, kind) {
+    if (kind === 'all') return true;
+    return catalogSection(c) === kind;
+  }
+
+  // The sections that are really there: a pill for a section nobody uses
+  // would be a pill that always shows nothing.
+  function catalogSections() {
+    var seen = [];
+    catalogItems.forEach(function (c) {
+      var key = catalogSection(c);
+      if (seen.indexOf(key) < 0) seen.push(key);
+    });
+    return CATALOG_SECTIONS.filter(function (k) { return seen.indexOf(k) >= 0; });
+  }
+
+  // The pills of the sections. They are drawn from the connectors, so they
+  // change with the catalogue and with the language of the app.
+  var categoryPills = null;
+  function renderCategoryPills() {
+    var box = $('catalog-categories');
+    if (!box) return;
+    var sections = catalogSections();
+    var signature = sections.join(',') + '|' + catalogCategory + '|' + (ES ? 'es' : 'en');
+    if (signature === categoryPills) return;
+    categoryPills = signature;
+    clear(box);
+    box.setAttribute('aria-label', t('catalog_categories_label'));
+    ['all'].concat(sections).forEach(function (kind) {
+      var label = kind === 'all' ? t('catalog_filter_all') : t('catalog_section_' + kind);
+      var pill = el('button', 'pill' + (kind === catalogCategory ? ' active' : ''), label);
+      pill.type = 'button';
+      pill.setAttribute('data-category', kind);
+      pill.setAttribute('aria-pressed', kind === catalogCategory ? 'true' : 'false');
+      pill.addEventListener('click', function () { setCatalogCategory(kind); });
+      box.appendChild(pill);
+    });
+  }
+
+  function setCatalogCategory(kind) {
+    catalogCategory = kind;
+    renderCategoryPills();
+    renderCatalog(catalogItems);
+  }
+
+  // The chip that says how the catalogue stands: how many are connected and
+  // how many are still waiting. It counts every connector, not the ones the
+  // search happens to be showing.
+  function catalogCounts() {
+    var node = $('catalog-count');
+    if (!node) return;
+    var connected = 0;
+    catalogItems.forEach(function (c) { if (c.status === 'connected') connected++; });
+    node.textContent = t('catalog_count', String(connected), String(catalogItems.length - connected));
+  }
+
+  function setCatalogFilter(kind) {
+    catalogFilter = kind;
+    var pills = document.querySelectorAll('#catalog-filters .pill');
+    for (var i = 0; i < pills.length; i++) {
+      var on = pills[i].getAttribute('data-filter') === kind;
+      pills[i].classList.toggle('active', on);
+      pills[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    renderCatalog(catalogItems);
+  }
 
   function rememberSettings(det) {
     // The catalogue is what the page opens with, so the settings start
@@ -345,18 +465,20 @@
     if (!box) return;
     clear(box);
     catalogItems = list || [];
+    renderCategoryPills();
     var query = String(($('catalog-search') && $('catalog-search').value) || '').trim().toLowerCase();
     var items = catalogItems.filter(function (c) {
-      if (!query) return true;
-      var desc = ES ? (c.description_es || c.description) : (c.description || c.description_es);
-      return ((c.name || '') + ' ' + (desc || '')).toLowerCase().indexOf(query) >= 0;
+      if (!catalogMatchesStatus(c, catalogFilter)) return false;
+      if (!catalogMatchesCategory(c, catalogCategory)) return false;
+      return catalogMatchesText(c, query);
     });
+    catalogCounts();
     if (!items.length) {
       box.appendChild(el('p', 'hint', t('catalog_no_results')));
       return;
     }
 
-    var order = ['productivity', 'work', 'reading', 'other'];
+    var order = CATALOG_SECTIONS;
     var groups = {};
     items.forEach(function (c) {
       var key = c.category || 'other';
@@ -708,6 +830,15 @@
   document.addEventListener('DOMContentLoaded', function () {
     $('audit-refresh').addEventListener('click', load);
     $('catalog-search').addEventListener('input', function () { renderCatalog(catalogItems); });
+    // The pills: one click, and the catalogue shows only what was asked for.
+    var pills = document.querySelectorAll('#catalog-filters .pill');
+    for (var p = 0; p < pills.length; p++) {
+      (function (pill) {
+        pill.addEventListener('click', function () {
+          setCatalogFilter(pill.getAttribute('data-filter') || 'all');
+        });
+      })(pills[p]);
+    }
     var det = $('settings-details');
     if (det) rememberSettings(det);
     $('mcp-transport').addEventListener('change', syncTransport);
