@@ -84,12 +84,30 @@ class BaseSource(ABC):
     def fetch_metrics(self, days: int = 7) -> list[GAMetricsDay]:
         """Fetch the last N days of metrics."""
 
+    def _failure(self, exc: Exception) -> str:
+        """Why this property could not be read, in one line a person can act on.
+
+        The raw error of the API is the reason without the property: the
+        panel needs the **name of the property** and what the API answered.
+        A 403 here means the credentials cannot read that property: it has
+        to be shared with the account of the poll, or taken out of the list.
+        """
+        name = self.site_row.get("display_name") or self.site_row.get("site_url") or ""
+        detail = str(exc).strip()
+        if "HTTP 403" in detail or "PERMISSION_DENIED" in detail:
+            return (f"{name}: the credentials cannot read this property (share it "
+                    f"with the account of the poll, or take it out of the list)")
+        if detail:
+            return f"{name}: {detail[:200]}"
+        return f"{name}: {type(exc).__name__}"
+
     def run(self, days: int = 7) -> dict:
         try:
             metrics = self.fetch_metrics(days=days)
         except Exception as e:
-            db.record_ga_site_poll(self.site_row["id"], "error", str(e)[:500])
-            return {"ok": False, "error": str(e), "fetched": 0, "upserted": 0}
+            reason = self._failure(e)
+            db.record_ga_site_poll(self.site_row["id"], "error", reason[:500])
+            return {"ok": False, "error": reason, "fetched": 0, "upserted": 0}
         upserted = 0
         for m in metrics:
             db.upsert_ga_metrics_daily(**m.to_db_dict())
@@ -135,12 +153,14 @@ class GA4Source(BaseSource):
             # Check that the property is accessible via a metadata call.
             r = httpx.get(f"{self.API}/{self.property_id}/metadata", headers=self._headers(), timeout=20)
             if r.status_code != 200:
-                return False, _api_error(r)
+                name = self.site_row.get("display_name") or self.property_id
+                return False, f"{name}: {_api_error(r)}"
             md = r.json()
             return True, (f"GA4 property {self.property_id} accessible "
                           f"({len(md.get('dimensions') or [])} dimensions, {len(md.get('metrics') or [])} metrics)")
         except Exception as e:
-            return False, f"{type(e).__name__}: {e}"
+            name = self.site_row.get("display_name") or self.property_id
+            return False, f"{name}: {type(e).__name__}: {e}"
 
     def fetch_metrics(self, days: int = 7) -> list[GAMetricsDay]:
         if not self.sa_json:
@@ -368,7 +388,9 @@ def run(site_id: int | None = None, days: int = 7) -> dict:
     for row in rows:
         src = get_source(row)
         if not src:
-            results.append({"site": row["display_name"], "ok": False, "error": f"unknown source_type: {row['source_type']}"})
+            results.append({"site": row["display_name"], "ok": False,
+                            "error": f"{row['display_name']}: unknown source_type: "
+                                     f"{row['source_type']}"})
             continue
         res = src.run(days=_days_to_fetch(row["id"], days))
         res["site"] = row["display_name"]
