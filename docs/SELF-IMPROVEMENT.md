@@ -46,70 +46,81 @@ A task that moves no number is not an improvement: it is a cost.
 
 ## The current objective
 
-**The loop has a budget: it stops when the cap is reached.**
+**The loop finishes its own work: the sessions that failed stop needing a
+hand.**
 
-On the night of 12 to 13 December 2026 the limit of the provider was reached
-**twice**, and both times the loop was the one that reached it: the sessions
-of the loop are created with no budget at all (`budget_cost_cents = 0`,
-which means "without a limit"), so the only thing that stopped the work was
-the answer of the provider. The product already knows how to stop itself —
-the jobs of the agent have the budget of the app (`app_budget_cents`) and
-do not start when it is spent — but the work of the loop has no cap.
+A third of the verdicts of the loop are rescues: 25 of the 75 tasks that
+were measured ended with the session failed and **a hand carrying it** — the
+owner, or the director, finishing in the worktree what the agent had
+started. On the night of 12 to 13 December 2026 it happened three times in
+one night, and the work of a whole session was lost with it.
 
-**The number of this batch:** 0 cents spent by the loop without a cap
-(today: the limit of the provider was reached twice in one night, and the
-only thing that stopped the work was the answer of the provider).
+The loop knows why, and the reasons are three, not one:
+
+* the session **ran out of iterations** (the cap of 120) with the work
+  half done in the worktree;
+* the **provider's quota** was spent and the session stopped with an error
+  of the provider, not with its work finished;
+* the **CLI could not be resumed** and the task was started again from
+  zero, losing the context.
+
+A loop whose work has to be finished by hand is not a loop that works: it
+is an assistant that starts things and a person that finishes them.
+
+**The number of this batch:** 0 tasks of the loop that a hand had to carry
+(today: 25 of the 75 measured tasks — a third — are rescues, and the
+sessions that ran out of iterations, the quota and the CLI that could not
+be resumed are the three reasons).
 
 The three tasks of the batch, in this order, because the order is the
 point:
 
 | Task | The number it moves |
 |---|---|
-| The work of the loop has a budget, and it obeys it | 0 cents spent without a cap (today: the sessions of the loop are created with no budget) |
-| The person sees the budget and what is left of it | 0 budgets that nobody can see (today: the panel of the jobs says what a job cost, and not what is left) |
-| When the budget is spent the loop waits: it does not fail and it does not spend | 0 nights lost to a limit (today: two nights of work stopped with an error of the provider, and the work in the worktree had to be taken by hand) |
+| A session that runs out of iterations leaves its work ready to be taken (the branch, the commits, the summary) instead of half a tree | 0 sessions that end with the work lost in the worktree (today: the sessions of the cap left the work in the tree and a hand had to read it and commit it) |
+| The quota that is spent is a wait, not a failure: the session is queued and the work is kept | 0 nights lost to the limit of the provider (today: the limit was reached twice and both times a session ended in an error, with its work in the tree) |
+| A task that is started again carries the context of the one that failed | 0 tasks started again from zero (today: the CLI that could not be resumed made the task start again with its prompt, and the transcript was lost) |
 
-The budget comes first because a limit that is not seen is a limit that is
-not respected.
+The work comes first because it is the work: a session that fails can
+leave something a hand can take in a minute.
 
-The waiting comes last because it is the difference between a cap and a
-wall: a loop that stops at the cap and waits for the next window is a loop
-that works; a loop that fails at the cap loses the night.
+The wait comes second because it is the difference between a night that
+loses its work and a night that waits for the morning.
+
+The context comes last because it is the one that is only visible when the
+other two are solved: a session that is retried should not start from
+zero.
 
 Careful:
 
-- the cap is **the cap of the app**, the one the person sets (the jobs of
-  the agent already use it): the loop does not invent a second budget;
-- the cap is **per day** and it is **the same money**: the work of the loop
-  and the jobs of the agent spend the same account;
-- the loop that waits says so (the session is queued, the reason is in the
-  timeline), and the work in the worktree is kept.
+- a hand is still a hand: the number does not say the loop does the work
+  of a person, it says the loop does not **leave** it half done;
+- the reason of a failure is written down with the work: the summary of the
+  task says what the session did and what it did not;
+- the work that is kept is the work of the branch (the commits), not a
+  historia of lo que el agente hizo.
 
 ## The batch before this one
 
-It was *the loop is measured over time*, and it is closed. What it moved,
-measured:
+It was *the loop has a budget: it stops when the cap is reached*, and it is
+closed. What it moved, measured:
 
-- **the loop keeps its numbers** (`ops_dashboard/trend.py`): every night the
-  same tick that already runs writes down the numbers of that night, out of
-  the report of the night (task #177) — the loop measures nothing new, it
-  measures the same thing over time. A night is written once
-  (`INSERT OR IGNORE`): the past is never rewritten, and a night that was
-  missed is caught up.
-- **the panel says the trend, week by week**: the share of the tasks that
-  came through on their own, the rescues, the cost, and the direction
-  against the week before, with the reason named (more rescues, fewer
-  rescues, a higher share, a lower share).
-- **the trend is honest**: a week with nothing is a week with nothing (not
-  a rate of zero, and not left out of the trend either), and a week with
-  more rescues is a worse week and it says so.
+- **the cap of the day is one account for the whole loop**: the cap, what
+  has been spent and what is left, what a session carries and why it waits.
+- **the work of the loop obeys the cap**: every session that the loop opens
+  carries the budget of the app (the sessions that came with no budget —
+  0 means "without a limit", the cause of the incident — carry what is
+  left of the cap of the day).
+- **the loop waits, it does not fail**: a session that does not fit is
+  paused, with the event `budget.exhausted` and the numbers in its
+  timeline, the task left in the queue and the worktree kept.
+- **the person sees it**: the page of the jobs says the cap of the day,
+  what has been spent and what is left.
 
-The batch before that one was *the morning says what the loop did while the
-person was asleep* (the report of the night, the page `/night`, and the
-digest of the morning as its vehicle), and the one before that: *the work
-of an agent runs at its hour, whether the app is open or not* (the daemon
-of the scheduler, the claim of the minute that keeps two schedulers apart,
-and the panel that says who did the tick).
+The batch before that one was *the loop is measured over time* (the numbers
+of every night kept, the trend week by week, and a week with more rescues
+is a worse week that says so), and the one before that: *the morning says
+what the loop did while the person was asleep*.
 
 ## The rules that go into every task
 

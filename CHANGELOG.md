@@ -2,6 +2,15 @@
 
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
+
+## 1.2.45 — 2026-12-13 — The loop has a budget: it stops when the cap is reached
+
+### The cap of the day is one account for the whole loop
+
+- **The work of the loop obeys the cap.** Every session the loop opens carries the budget of the app: a session that came with no budget (0 means "without a limit" — the cause of the incident) carries what is left of the cap of the day, and a session with its own budget only starts if it fits. A session opened before the cap existed is given the cap when it starts, so nothing spends without one.
+- **The loop waits, it does not fail.** A session that does not fit in the cap is paused with the event `budget.exhausted` (the cap, the spent and the left in its timeline), its task left in the queue and its worktree kept. It starts when there is money again.
+- **The person sees it.** The page of the jobs has a new card: the cap of the day, what has been spent and what is left.
+
 ## Unreleased
 
 ### The loop has a budget: it stops when the cap is reached
