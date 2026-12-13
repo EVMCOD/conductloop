@@ -22,6 +22,16 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+
+### The workflows and the email answer every body with a code, never with a crash
+
+- **A body nobody could send is a 400, never a 500.** A body that is not JSON, a body that is JSON but not an object, a body that carries `NaN`, `Infinity` or a number too big for the database to keep: the routes of the workflows and of the email refuse it with their own code (`bad_json`, `bad_number`) instead of letting the server fall over.
+- **A field of the wrong kind is a 400 with its name.** A field of a workflow form whose value is an object, a list or a boolean is refused (`bad_field`): the prompt is never written about a value that was quietly dropped. A host, a user name or a name of the email account that is not text, a port or a daily limit that is not a number, and a password that is not text are refused the same way (`bad_smtp_host`, `bad_imap_host`, `bad_username`, `bad_from_name`, `bad_smtp_port`, `bad_imap_port`, `bad_daily_limit`, `bad_password`).
+- **A setting that is refused leaves the settings that were there as they were.** A port outside 1..65535, a daily limit above 500 and a daily limit that is not a number are 400s with their code: the account of the owner keeps what it had.
+- **An id that is not an id is a 400; an id of a row that is not there is a 404.** A workflow that does not exist, a lead that does not exist and a draft that is not there are 404s with their code, before any query.
+- **Every answer of these two APIs is JSON.** A path asked with a method it does not have answers with the JSON of the group (a 404 with its code) and not with the plain text of the legacy chain: a client can read every answer.
+- **The password never travels.** It goes to the secrets store and is not kept in the database; the messages of the errors name the field and never its value.
+
 ### The leads and the learning answer every body with a code, never with a crash
 
 - **A body nobody could send is a 400, never a 500.** A body that is not JSON, a body that is JSON but not an object, a body that carries `NaN`, `Infinity` or a number too big for the database to keep: the routes of the leads and of the learning refuse it with their own code (`bad_json`, `bad_number`, `bad_id`, `bad_target`, `bad_setting`, `bad_text`) instead of letting the server fall over.

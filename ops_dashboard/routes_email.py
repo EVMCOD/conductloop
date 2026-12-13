@@ -26,7 +26,7 @@ from collections.abc import Callable
 from . import email_connector, email_inbox
 from .email_connector import EmailError
 from .routes_leads import _lead_id
-from .routes_learning import _body, _err, _int_arg, _qs, _send_json
+from .routes_learning import _answer_every_method, _body, _err, _int_arg, _qs, _send_json
 from .routing import router
 
 
@@ -50,6 +50,59 @@ def _text(value: object) -> str:
     if isinstance(value, (str, int, float)):
         return str(value)
     return ""
+
+
+class _BadSetting(ValueError):
+    """A field of the settings that is not what it has to be.
+
+    ``code`` is what the API answers (``bad_smtp_port``, ``bad_password``…)
+    and ``message`` is what the person reads. The value the client sent is
+    never in the message: a secret does not travel in an error.
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _check_settings(data: dict) -> None:
+    """The fields of the settings, checked before anything is written.
+
+    Every field of the body is checked against what it is:
+
+    * a host, a user name and a name are text — a number, a boolean or an
+      object is refused (``bad_smtp_host``, ``bad_imap_host``,
+      ``bad_username``, ``bad_from_name``): ``true`` is not a mail server;
+    * a port and the daily limit are numbers — and numbers, not texts: a
+      port of ``"587"`` is not the port 587, and a port of 587.5 is not a
+      port at all (``bad_smtp_port``, ``bad_imap_port``,
+      ``bad_daily_limit``);
+    * the password is text (``bad_password``): it goes to the secrets store
+      as it is, or it is not a password at all.
+
+    A field that is not there is left to the defaults of the connector. The
+    refusal is a 400 of the route, with its code — never a 500 of the
+    server, and never a setting that is quietly changed.
+    """
+    for name in ("smtp_host", "imap_host", "username", "from_name"):
+        value = data.get(name)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, str):
+            raise _BadSetting(f"bad_{name}", f"the {name} must be text")
+    for name in ("smtp_port", "imap_port"):
+        value = data.get(name)
+        if value is None:
+            continue
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise _BadSetting(f"bad_{name}", f"the {name} must be a number")
+    limit = data.get("daily_limit")
+    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int)):
+        raise _BadSetting("bad_daily_limit", "the daily limit must be a number")
+    password = data.get("password")
+    if password is not None and not isinstance(password, str):
+        raise _BadSetting("bad_password", "the password must be text")
 
 
 def _config_answer(config: dict) -> dict:
@@ -90,9 +143,22 @@ def email_config_save(handler) -> None:
     anything is written: a field that is not valid is a 400 and the
     settings that were there stay as they were. The password, when the form
     carries one, goes to the secrets store and is not kept in the database.
+
+    The shape of every field is checked here too (see
+    :func:`_check_settings`): a port that is a text, a host that is a
+    boolean, a password that is an object are 400s with their code, not
+    settings that are quietly changed into something else.
+
+    The password never comes back, not even in the answer of a refusal:
+    the messages of the errors name the field and never its value.
     """
     data = _body(handler)
     if data is None:
+        return
+    try:
+        _check_settings(data)
+    except _BadSetting as e:
+        _err(handler, 400, e.code, e.message)
         return
     try:
         config = email_connector.save_config(data)
@@ -172,6 +238,11 @@ def lead_send(handler, lead_id: str) -> None:
     * 502 when the mail server refused the message.
 
     The lead is marked "sent" only when the message really went out.
+
+    The id of the lead is checked before anything else (see
+    ``routes_leads._lead_id``): a name where a number belongs is a 400
+    (``bad_id``) and an id the database cannot hold is a 404 (``not_found``)
+    — never a query that overflows into a 500 of the server.
     """
     lid = _lead_id(handler, lead_id)
     if lid is None:
@@ -182,3 +253,15 @@ def lead_send(handler, lead_id: str) -> None:
         _err(handler, e.status, e.code, e.message)
         return
     _send_json(handler, 200, result)
+
+
+# The paths of the group answer JSON on every method (see
+# ``_answer_every_method``): the method a path does not have is a 404 of
+# the route, not the plain text of the legacy chain.
+for _path in (
+    "/api/email/config",
+    "/api/email/test",
+    "/api/email/inbox",
+    "/api/leads/<lead_id>/send",
+):
+    _answer_every_method(_path, _local_only)

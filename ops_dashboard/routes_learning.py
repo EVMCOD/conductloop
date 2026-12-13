@@ -587,7 +587,7 @@ def learning_trend(handler) -> None:
     _send_json(handler, 200, {"ok": True, **trend.weekly_trend(weeks=weeks)})
 
 
-def _answer_every_method(path: str) -> None:
+def _answer_every_method(path: str, gate: Callable | None = None) -> None:
     """Register the methods a path does not have, with a JSON answer.
 
     The API of the group speaks JSON on every answer: a path that is
@@ -598,6 +598,10 @@ def _answer_every_method(path: str) -> None:
     The registration happens at the end of the module, so the route that
     really answers a path always comes first: the registry answers with
     the first route that matches.
+
+    ``gate`` is the door of the group (its own ``_local_only``): a group
+    of another module passes its own, so the refusal of a remote request
+    says what the group is about.
     """
     for method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
         def handler(h, _method: str = method, _path: str = path, **_kwargs) -> None:
@@ -605,7 +609,7 @@ def _answer_every_method(path: str) -> None:
         handler.__name__ = ("no_" + method.lower() + "_"
                             + path.replace("/", "_").replace("<", "").replace(">", "")
                             .replace(".", "_"))
-        router.add(method, path, _local_only(handler))
+        router.add(method, path, (gate or _local_only)(handler))
 
 
 # The paths of the group answer JSON on every method (see

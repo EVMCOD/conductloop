@@ -29,7 +29,7 @@ from collections.abc import Callable
 
 from . import briefing, csv_export, url_qa, workflows_catalog
 from .i18n import current_locale
-from .routes_learning import PAGE_CSP, _body, _err, _qs, _send_json
+from .routes_learning import PAGE_CSP, _answer_every_method, _body, _err, _qs, _send_json
 from .routing import router
 from .workflows_catalog import MissingInputs, UnknownWorkflow
 
@@ -58,6 +58,28 @@ def _text(value: object) -> str:
     return ""
 
 
+def _field(name: str, value: object) -> str:
+    """The value of a field of the form, as the text that goes in the prompt.
+
+    A number is written as its text. A value that is not a scalar (an
+    object, a list) is refused with a ``ValueError``: a field of a form is
+    text, and a value that is quietly dropped is a value the person never
+    wrote — the prompt would say "(not specified)" about a field that was
+    filled in. The route answers that with a 400 of its own, never with a
+    500 of the server.
+
+    A boolean is not text either: ``true`` is not an ideal customer
+    profile. It is refused the same way.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be text")
+    if isinstance(value, (str, int, float)):
+        return str(value)
+    raise ValueError(f"{name} must be text")
+
+
 def _qs_value(qs: dict, name: str) -> str:
     """One value of the query string, or an empty string."""
     values = qs.get(name) or [""]
@@ -70,6 +92,10 @@ def _values(data: dict) -> dict:
     The fields can come as ``{"values": {...}}`` or straight in the body;
     both are read the same way, so a caller does not have to know the shape
     the page uses.
+
+    A field whose value is not text is refused (see :func:`_field`): the
+    refusal is a 400 of the route, never a value that is dropped without
+    saying anything.
     """
     raw = data.get("values")
     if not isinstance(raw, dict):
@@ -78,7 +104,7 @@ def _values(data: dict) -> dict:
     for key, value in raw.items():
         if key in ("values", "workflow_id", "id"):
             continue
-        out[str(key)] = _text(value)
+        out[str(key)] = _field(str(key), value)
     return out
 
 
@@ -136,12 +162,22 @@ def workflows_render(handler, workflow_id: str) -> None:
     The fields that are required have to be there: without them the prompt
     would be about nothing, so the answer is a 400 that names them. A
     workflow that does not exist is a 404.
+
+    The body is read before the workflow is looked for: a body nobody
+    could send is a 400 of the route, whatever the workflow is. A field
+    whose value is not text is a 400 as well (``bad_field``): the prompt
+    is never written about a value that was quietly dropped.
     """
     data = _body(handler)
     if data is None:
         return
     try:
-        prompt = workflows_catalog.render_workflow_prompt(workflow_id, _values(data))
+        values = _values(data)
+    except ValueError as exc:
+        _err(handler, 400, "bad_field", str(exc))
+        return
+    try:
+        prompt = workflows_catalog.render_workflow_prompt(workflow_id, values)
     except MissingInputs as exc:
         _send_json(handler, 400, {
             "ok": False,
@@ -256,3 +292,16 @@ router.add("GET", "/workflows", _serve_web("workflows.html", "text/html; charset
                                           {"Content-Security-Policy": PAGE_CSP}))
 router.add("GET", "/workflows.css", _serve_web("workflows.css", "text/css; charset=utf-8"))
 router.add("GET", "/workflows.js", _serve_web("workflows.js", "text/javascript; charset=utf-8"))
+
+
+# The paths of the group answer JSON on every method (see
+# ``_answer_every_method``): the method a path does not have is a 404 of
+# the route, not the plain text of the legacy chain.
+for _path in (
+    "/api/workflows",
+    "/api/workflows/check-url",
+    "/api/workflows/invoices-csv",
+    "/api/workflows/<workflow_id>/render",
+    "/api/briefing/daily",
+):
+    _answer_every_method(_path, _local_only)
