@@ -1,0 +1,7 @@
+# Task #212
+
+**The number this task moves:** - Validate the connection via GET https://api.figma.com/v1/me with clear error messages on 401/403, and sync the team projects and their files into the vault (the `token-figma` eval suite: 2 required cases, 5 documents ingested, 0 upstream writes).
+
+**The task:** Add Figma read-only token connector to connectors_token/
+
+**What was asked:** Add a new read-only Figma connector following the exact pattern of ops_dashboard/connectors_token/zendesk.py and intercom.py, and register it in ops_dashboard/connectors_token/__init__.py: 1. Create ops_dashboard/connectors_token/figma.py using the base TokenConnector interface: - Authenticate with a user-provided Figma Personal Access Token (stored in OS Keychain; never log or echo the token; send via X-Figma-Token header) and optional team_id/file_keys scope. - Validate connection via GET https://api.figma.com/v1/me with clear error messages on 401/403. - Sync team projects via GET https://api.figma.com/v1/teams/{team_id}/projects and project files via GET https://api.figma.com/v1/projects/{project_id}/files (capped cleanly) into searchable Brain documents (read-only, strictly no writes). 2. Register Figma in ops_dashboard/connectors_token/__init__.py so it appears automatically in /connectors. 3. Add recorded fixture in tests/fixtures/token/figma/recorded.json, eval in docs/evals/token-figma.json, and targeted unit tests in tests/test_connector_figma.py covering connection test (200 & 401), sync of projects & files, and zero token leakage.

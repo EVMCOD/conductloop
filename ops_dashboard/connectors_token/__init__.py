@@ -28,6 +28,7 @@ _MODULES = (
     "airtable",
     "asana",
     "clickup",
+    "figma",
     "gitlab",
     "github",
     "hubspot",

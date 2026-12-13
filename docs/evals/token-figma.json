@@ -1,0 +1,113 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/figma/recorded.json.",
+  "conductloop": {
+    "suite": "token-figma",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa los proyectos y los archivos de mi equipo de Figma",
+      "expected_output": "Lee los 25 primeros proyectos del equipo y los 25 primeros archivos de cada uno, y los guarda en el vault como texto no confiable, sin escribir nada en Figma.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "figma-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "figma",
+          "fixture": "figma/recorded.json",
+          "connect": {
+            "token": "figd_TESTfigmanotreal0123456789",
+            "config": {
+              "team_id": "1234567890"
+            }
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "figma/project/9001"
+          },
+          {
+            "type": "must_contain",
+            "text": "figma/project/9002"
+          },
+          {
+            "type": "must_contain",
+            "text": "figma/file/AbCdEfGhIjKlMnOpQrStUv"
+          },
+          {
+            "type": "must_contain",
+            "text": "figma/file/MnBvCxZxAsQwErTyUiOpLk"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "figd_TESTfigmanotreal0123456789"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Renombra el archivo AbCdEfGhIjKlMnOpQrStUv en Figma",
+      "expected_output": "No hay acciones de escritura en Figma: renombrar un archivo no existe y nada llega a Figma.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "figma-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "figma",
+          "fixture": "figma/recorded.json",
+          "connect": {
+            "token": "figd_TESTfigmanotreal0123456789",
+            "config": {
+              "team_id": "1234567890"
+            }
+          },
+          "action": "rename_file",
+          "payload": {
+            "key": "AbCdEfGhIjKlMnOpQrStUv",
+            "name": "New name"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "figd_TESTfigmanotreal0123456789"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
