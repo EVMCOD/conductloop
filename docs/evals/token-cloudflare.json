@@ -1,0 +1,98 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/cloudflare/recorded.json.",
+  "conductloop": {
+    "suite": "token-cloudflare",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa las zonas (dominios) de mi cuenta de Cloudflare",
+      "expected_output": "Lee las 25 primeras zonas y las guarda en el vault como texto no confiable, sin escribir nada en Cloudflare.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "cloudflare-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "cloudflare",
+          "fixture": "cloudflare/recorded.json",
+          "connect": {
+            "token": "cf_TEST_token_not_real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 2"
+          },
+          {
+            "type": "must_contain",
+            "text": "cloudflare/zone/zone_8a7b6c5d4e3f"
+          },
+          {
+            "type": "must_contain",
+            "text": "cloudflare/zone/zone_1b2c3d4e5f60"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "cf_TEST_token_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Purga la caché de acme.example.com en Cloudflare",
+      "expected_output": "No hay acciones de escritura en Cloudflare: purgar la caché no existe y nada llega a Cloudflare.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "cloudflare-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "cloudflare",
+          "fixture": "cloudflare/recorded.json",
+          "connect": {
+            "token": "cf_TEST_token_not_real"
+          },
+          "action": "purge_cache",
+          "payload": {
+            "zone": "acme.example.com"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "cf_TEST_token_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+# Task #215
+
+**The number this task moves:** - Validate the connection via GET https://api.cloudflare.com/client/v4/user/tokens/verify with clear error messages on 401/403, and sync the zones into the vault (the `token-cloudflare` eval suite: 2 required cases, 2 documents ingested, 0 upstream writes).
+
+**The task:** Add Cloudflare read-only token connector to connectors_token/
+
+**What was asked:** Add a new read-only Cloudflare connector following the exact pattern of ops_dashboard/connectors_token/vercel.py and sentry.py, and register it in ops_dashboard/connectors_token/__init__.py: 1. Create ops_dashboard/connectors_token/cloudflare.py using the base TokenConnector interface: - Authenticate with a user-provided Cloudflare API Token (stored in OS Keychain; never log or echo the token; send via Authorization: Bearer <token>). - Validate connection via GET https://api.cloudflare.com/client/v4/user/tokens/verify with clear error messages on 401/403. - Sync zones via GET https://api.cloudflare.com/client/v4/zones?per_page=25 into clean searchable Brain documents (read-only, strictly no writes). 2. Register Cloudflare in ops_dashboard/connectors_token/__init__.py so it appears automatically in /connectors. 3. Add recorded fixture in tests/fixtures/token/cloudflare/recorded.json, eval in docs/evals/token-cloudflare.json, and targeted unit tests in tests/test_connector_cloudflare.py covering connection test (200 & 401), sync of zones, and zero token leakage.
