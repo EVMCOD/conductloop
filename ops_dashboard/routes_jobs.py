@@ -211,15 +211,18 @@ def system_job_run(handler, name: str) -> None:
 
 def _agent_jobs() -> dict:
     """The jobs of the agent, with what they moved and what they cost."""
-    from . import agent_jobs
+    from . import agent_jobs, loop_budget
 
     items = agent_jobs.overview()
+    budget = loop_budget.state()
     return {
         "ok": True,
         "items": items,
-        # The budget of the app for this work, and what it has spent.
-        "app_budget_cents": agent_jobs.app_budget_cents(),
-        "spent_cents": round(agent_jobs.spent_today(), 2),
+        # The budget of the app for this work, what it has spent and what is
+        # left of it (task #179).
+        "app_budget_cents": budget["cap_cents"],
+        "spent_cents": budget["spent_cents"],
+        "left_cents": budget["left_cents"],
         "providers": _known_providers(),
         "repos": _marked_repos(),
     }

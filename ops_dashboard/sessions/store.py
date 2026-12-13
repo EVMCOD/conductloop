@@ -448,6 +448,22 @@ class SessionStore:
                 "cents": cents, "eur": round(cents / 100.0, 4),
                 "cycles": int(row["cycles"] or 0)}
 
+    def spent_since(self, since: int) -> float:
+        """What the sessions have spent since a moment, in cents.
+
+        Every event of a session carries the cost of its turn: the sum of the
+        events of the day is what the day cost. It is the money of the loop
+        (task #179) — the cap of the app is measured with it.
+
+        The total of a session is not used here: a session that crosses
+        midnight would carry yesterday's money into today.
+        """
+        with self._read() as c:
+            row = c.execute(
+                "SELECT COALESCE(SUM(cost_cents_est), 0) AS cents FROM session_events "
+                "WHERE created_at >= ?", (int(since),)).fetchone()
+        return float(row["cents"] if row else 0.0)
+
     def has_event(self, session_id: int, kind: str, *, task_id: int | None = None) -> bool:
         sql = "SELECT 1 FROM session_events WHERE session_id = ? AND kind = ?"
         args: list[Any] = [session_id, kind]

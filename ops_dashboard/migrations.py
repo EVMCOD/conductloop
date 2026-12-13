@@ -2008,3 +2008,27 @@ def _mig_56_loop_nights(conn: sqlite3.Connection) -> None:
 MIGRATIONS.append((56, "loop_nights: the numbers of the loop, kept night by night",
                     _mig_56_loop_nights))
 
+
+def _mig_57_money_of_the_day(conn: sqlite3.Connection) -> None:
+    """The money of the day, and an index to find it.
+
+    The cap of the app is the cap of the day (task #179): what the loop
+    spent today is the sum of the events of today, and the panel asks for
+    that sum on every visit. The events are the truth about the money (every
+    event of a session carries the cost of its turn), and they are read by
+    the day they happened: an index on the day of the event is what makes
+    that sum cheap on a database with a long history.
+    """
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_events'"
+    ).fetchone()
+    if row is None:
+        return    # no sessions in this DB (partial install): nothing to do
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_sevents_created "
+                 "ON session_events(created_at)")
+
+
+MIGRATIONS.append((57, "sessions: the money of the day (the cap of the app)",
+                   _mig_57_money_of_the_day))
+
+

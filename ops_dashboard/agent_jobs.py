@@ -45,6 +45,7 @@ import time
 from datetime import datetime
 from typing import Any
 
+from . import loop_budget
 from . import ticker as ticker_module
 
 log = logging.getLogger("conductloop.agent_jobs")
@@ -62,7 +63,9 @@ KEEP_PER_JOB = 30
 # The reasons a job does not start. The panel shows them as they are.
 NO_BUDGET = "the job has no budget"
 NO_PRICE = "the model of the job has no price"
-APP_BUDGET_SPENT = "the budget of the app is spent"
+# The cap of the app is the cap of the day, and it is one account for the
+# whole loop (task #179): the same words the loop waits with.
+APP_BUDGET_SPENT = loop_budget.SPENT
 NO_TASK = "there is no task to run"
 NO_METRIC = "the task names no number of the product"
 OFF = "the job is off"
@@ -228,7 +231,12 @@ def set_app_budget_cents(cents: int) -> int:
 
 
 def spent_since(since: int) -> float:
-    """What the jobs of the agent have spent since a moment, in cents."""
+    """What the jobs of the agent have spent since a moment, in cents.
+
+    This is the money of the **runs** alone. The money of the loop is one
+    account (task #179): the sessions of the day and the runs of the agent
+    of the day. That number is ``loop_budget.spent_cents()``.
+    """
     with _db().db() as conn:
         row = conn.execute(
             "SELECT COALESCE(SUM(cost_cents), 0) AS cents FROM agent_job_runs "
@@ -236,11 +244,32 @@ def spent_since(since: int) -> float:
     return float(row["cents"] if row else 0.0)
 
 
+def spent_without_session_since(since: int) -> float:
+    """What the runs of the agent that never opened a session have spent.
+
+    A run of the agent with a session is the money of that session: it is
+    not counted twice. This is the money of the runs that spent something
+    without a session of their own.
+    """
+    with _db().db() as conn:
+        row = conn.execute(
+            "SELECT COALESCE(SUM(cost_cents), 0) AS cents FROM agent_job_runs "
+            "WHERE started = 1 AND ran_at >= ? AND session_id IS NULL",
+            (int(since),)).fetchone()
+    return float(row["cents"] if row else 0.0)
+
+
 def spent_today(now: int | None = None) -> float:
-    """What the jobs of the agent have spent since midnight, in cents."""
-    stamp = int(now if now is not None else _now())
-    midnight = datetime.fromtimestamp(stamp).replace(hour=0, minute=0, second=0, microsecond=0)
-    return spent_since(int(midnight.timestamp()))
+    """What the loop has spent since midnight, in cents.
+
+    It is the **same money** for every part of the loop (task #179): the
+    sessions of the day and the runs of the agent of the day. The cap of
+    the app is one account, not two: what the sessions spent is what the
+    jobs of the agent have left.
+    """
+    from . import loop_budget
+
+    return loop_budget.spent_cents(now)
 
 
 # ── the runs ─────────────────────────────────────────────────────────────────
@@ -447,6 +476,10 @@ def _money_reason(job: dict) -> str:
     A job that launches an agent costs money: it needs a budget of its own
     and the price of its model, and it does not start when the budget of the
     app is spent. A job with no price or no budget does not start at all.
+
+    The budget of the app is the cap of the day and it is **one account for
+    the whole loop** (task #179): what the sessions of the day spent is
+    what this job has left.
     """
     budget = int(job.get("budget_cost_cents") or 0)
     if budget <= 0:
@@ -589,11 +622,17 @@ def _open_session(job: dict, task: dict, *, metric: str) -> tuple[int | None, st
     except Exception as e:
         store.set_session_status(sid, "waiting_human", last_error=str(e)[:300])
         return sid, "the session cannot run: " + str(e)[:200]
+    # The cap of the day: the session starts only if it fits in what is
+    # left of the cap of the app. When it does not, it waits: the reason is
+    # in its timeline, its task stays in the queue and the work in its
+    # worktree is kept (task #179).
     try:
-        rs.supervisor().start(sid, stop_when_idle=True)
+        started, reason = rs.start_or_wait(sid, stop_when_idle=True)
     except Exception as e:
         store.set_session_status(sid, "waiting_human", last_error=str(e)[:300])
         return sid, "the session did not start: " + str(e)[:200]
+    if not started:
+        return sid, reason
     with _lock:
         _sessions.add(int(sid))
     return sid, ""
@@ -750,8 +789,10 @@ def _run_job_locked(job: dict, *, kind: str, ticker: str | None = None) -> dict:
     tid = task.get("id")
     if error:
         # The session was opened but it cannot work: the run says so, and the
-        # panel shows it next to the chores.
-        record_run(job, status="error", kind=kind, error=error, session_id=sid,
+        # panel shows it next to the chores. A session that waits for the
+        # money of the next day is not a failure: it is a wait.
+        status = "skipped" if error == APP_BUDGET_SPENT else "error"
+        record_run(job, status=status, kind=kind, error=error, session_id=sid,
                    task_id=tid, metric=metric, duration_ms=duration, ticker=ticker)
         return dict(agent_job=name, ok=False, error=error, session_id=sid)
     record_run(job, status="running", kind=kind, session_id=sid, task_id=tid,

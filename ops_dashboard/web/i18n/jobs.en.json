@@ -67,6 +67,18 @@
     "add_job": "Add the job",
     "saving": "Saving…",
     "added": "{name} was added. It is off: turn it on when you want it to run.",
-    "not_added": "The job was not added: {msg}"
+    "not_added": "The job was not added: {msg}",
+    "the_budget": "The cap of the day",
+    "budget_hint": "The cap you gave the app for the work that happens without you. The sessions of the loop and the jobs of the agent spend the same money: when the cap is reached, the loop waits instead of spending more.",
+    "budget_cap": "the cap of the day",
+    "budget_spent": "spent today",
+    "budget_left": "left",
+    "budget_none": "no cap",
+    "budget_off": "0 = no cap: the loop spends what the work needs.",
+    "field_cap": "The cap of the day (EUR)",
+    "save_cap": "Save the cap",
+    "cap_saving": "Saving…",
+    "cap_saved": "The cap of the day is now {amount}.",
+    "cap_failed": "The cap could not be saved: {msg}"
   }
 }

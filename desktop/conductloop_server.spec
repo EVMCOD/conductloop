@@ -153,6 +153,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.i18n",
     "ops_dashboard.library",
     "ops_dashboard.logging_setup",
+    "ops_dashboard.loop_budget",
     "ops_dashboard.mcp",
     "ops_dashboard.mcp_client",
     "ops_dashboard.mcp_hub",

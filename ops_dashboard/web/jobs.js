@@ -10,6 +10,7 @@
 
   var jobs = [];
   var tickers = [];
+  var budget = null;
   var listFailed = false;
 
   function t(key, vars) {
@@ -143,8 +144,37 @@
     }).join('');
   }
 
+  // The cap of the day: what the person allowed, what the loop spent and
+  // what is left of it (task #179). The money of the loop is one account:
+  // the sessions and the jobs of the agent.
+  function money(cents) {
+    return (Number(cents || 0) / 100).toFixed(2) + ' €';
+  }
+
+  function renderBudget() {
+    var cap = document.getElementById('b-cap');
+    var spent = document.getElementById('b-spent');
+    var left = document.getElementById('b-left');
+    if (!cap || !spent || !left) return;
+    if (!budget) {
+      cap.textContent = '—';
+      spent.textContent = '—';
+      left.textContent = '—';
+      return;
+    }
+    var c = Number(budget.cap_cents) || 0;
+    cap.textContent = c > 0 ? money(c) : t('jobs.budget_none');
+    spent.textContent = money(budget.spent_cents);
+    left.textContent = c > 0 ? money(budget.left_cents) : t('jobs.budget_none');
+    var field = document.getElementById('cap-budget');
+    if (field && document.activeElement !== field) {
+      field.value = c > 0 ? (c / 100).toFixed(2) : '0';
+    }
+  }
+
   function render() {
     renderTickers();
+    renderBudget();
     var counts = { ok: 0, error: 0, never: 0, overdue: 0 };
     jobs.forEach(function (j) { counts[j.state] = (counts[j.state] || 0) + 1; });
     document.getElementById('c-ok').textContent = counts.ok;
@@ -212,6 +242,7 @@
       var d = await r.json();
       jobs = (d && d.jobs) ? d.jobs : [];
       tickers = (d && d.tickers) ? d.tickers : [];
+      budget = (d && d.budget) ? d.budget : null;
       listFailed = false;
       render();
     } catch (e) {
@@ -249,6 +280,36 @@
     if (window._i18n && window._i18n.onLocaleChange) window._i18n.onLocaleChange(function () { render(); });
     load();
   });
+
+  // ── the cap of the day ───────────────────────────────────────────────
+
+  // The cap: the money the loop may spend in one day. The person sets it
+  // here; the sessions of the loop and the jobs of the agent obey it.
+  var budgetForm = document.getElementById('budget-form');
+  if (budgetForm) {
+    budgetForm.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var said = document.getElementById('cap-said');
+      var value = parseFloat(document.getElementById('cap-budget').value);
+      said.textContent = t('jobs.cap_saving');
+      try {
+        var r = await fetch('/api/agent-jobs/budget', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cents: Math.round((isNaN(value) ? 0 : value) * 100) })
+        });
+        var d = await r.json();
+        await load();
+        if (d && d.ok) {
+          said.textContent = t('jobs.cap_saved', { amount: money(d.app_budget_cents) });
+        } else {
+          said.textContent = t('jobs.cap_failed', { msg: (d && d.message) || 'error' });
+        }
+      } catch (e) {
+        said.textContent = t('jobs.cap_failed', { msg: e.message });
+      }
+    });
+  }
 
   // ── the jobs of the agent: the switch and the form ───────────────────
 

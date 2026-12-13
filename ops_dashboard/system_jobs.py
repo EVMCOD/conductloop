@@ -349,6 +349,9 @@ def overview(*, now: int | None = None) -> dict:
         "ok": True,
         "generated_at": now,
         "jobs": jobs,
+        # The cap of the day: what the person allowed, what the loop spent
+        # and what is left (task #179).
+        "budget": _budget_of_day(now),
         # Who is ticking: the app and the daemon (task #175).
         "tickers": tickers(now=now, lasts=lasts),
         "counts": counts,
@@ -358,6 +361,24 @@ def overview(*, now: int | None = None) -> dict:
         "needs_attention": [j["name"] for j in jobs
                              if j["state"] in ("error", "overdue")],
     }
+
+
+def _budget_of_day(now: int | None = None) -> dict:
+    """The cap of the day, what the loop spent and what is left.
+
+    The money of the loop is one account (task #179): the sessions of the
+    day and the jobs of the agent of the day. A panel that cannot read it
+    shows a cap of zero: the person must not see a number that is not the
+    truth.
+    """
+    try:
+        from . import loop_budget
+
+        return loop_budget.state(now)
+    except Exception:
+        log.warning("the budget of the day could not be read", exc_info=True)
+        return {"cap_cents": 0, "spent_cents": 0.0, "left_cents": 0.0,
+                "spent": False, "reason": ""}
 
 
 # The job of the runs of each ticker. The tick of the scheduler writes one

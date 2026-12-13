@@ -29,6 +29,25 @@
     </div>
 
     <div class="card">
+      <strong class="section-title" data-i18n="jobs.the_budget">The cap of the day</strong>
+      <p class="hint" data-i18n="jobs.budget_hint">The cap you gave the app for the work that happens without you. The sessions of the loop and the jobs of the agent spend the same money: when the cap is reached, the loop waits instead of spending more.</p>
+      <div class="counts budgets">
+        <div class="count"><div class="num" id="b-cap">—</div><div class="label" data-i18n="jobs.budget_cap">the cap of the day</div></div>
+        <div class="count"><div class="num" id="b-spent">—</div><div class="label" data-i18n="jobs.budget_spent">spent today</div></div>
+        <div class="count"><div class="num" id="b-left">—</div><div class="label" data-i18n="jobs.budget_left">left</div></div>
+      </div>
+      <form id="budget-form">
+        <div class="row">
+          <label data-i18n="jobs.field_cap">The cap of the day (EUR)</label>
+          <input type="number" id="cap-budget" min="0" step="0.01" value="0" />
+          <button type="submit" data-i18n="jobs.save_cap">Save the cap</button>
+          <span id="cap-said" class="hint"></span>
+        </div>
+      </form>
+      <div class="hint" data-i18n="jobs.budget_off">0 = no cap: the loop spends what the work needs.</div>
+    </div>
+
+    <div class="card">
       <strong class="section-title" data-i18n="jobs.the_jobs">The jobs</strong>
       <div id="list"><span class="hint" data-i18n="jobs.loading">Loading…</span></div>
       <div class="hint" data-i18n="jobs.hint">A job that is late has not run when it should have: the app was asleep, or the scheduler was not up.</div>
