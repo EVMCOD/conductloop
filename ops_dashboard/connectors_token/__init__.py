@@ -34,6 +34,7 @@ _MODULES = (
     "jira",
     "linear",
     "notion",
+    "pipedrive",
     "posthog",
     "readwise",
     "rss",

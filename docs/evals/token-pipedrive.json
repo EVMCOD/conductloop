@@ -1,0 +1,107 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/pipedrive/recorded.json.",
+  "conductloop": {
+    "suite": "token-pipedrive",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis tratos abiertos y mis contactos recientes de Pipedrive",
+      "expected_output": "Lee los 25 tratos abiertos y los 25 contactos más recientes y los guarda en el vault como texto no confiable, sin escribir nada en Pipedrive.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "pipedrive-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "pipedrive",
+          "fixture": "pipedrive/recorded.json",
+          "connect": {
+            "token": "pd_10000000_TEST_pipedrive_not_real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "pipedrive/deal/501"
+          },
+          {
+            "type": "must_contain",
+            "text": "pipedrive/deal/502"
+          },
+          {
+            "type": "must_contain",
+            "text": "pipedrive/person/701"
+          },
+          {
+            "type": "must_contain",
+            "text": "pipedrive/person/702"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "pd_10000000_TEST_pipedrive_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Cierra el trato de Acme en Pipedrive",
+      "expected_output": "No hay acciones de escritura en Pipedrive: cerrar un trato no existe y nada llega a Pipedrive.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "pipedrive-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "pipedrive",
+          "fixture": "pipedrive/recorded.json",
+          "connect": {
+            "token": "pd_10000000_TEST_pipedrive_not_real"
+          },
+          "action": "update_deal",
+          "payload": {
+            "id": 501,
+            "status": "won"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "pd_10000000_TEST_pipedrive_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

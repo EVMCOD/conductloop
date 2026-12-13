@@ -1,0 +1,7 @@
+# Task #208
+
+**The number this task moves:** - Validate the connection via GET https://api.pipedrive.com/v1/users/me with clear error messages on 401/403, and sync the open deals and the recent persons into the vault (the `token-pipedrive` eval suite: 2 required cases, 4 documents ingested, 0 upstream writes).
+
+**The task:** Add Pipedrive read-only token connector to connectors_token/
+
+**What was asked:** Add a new read-only Pipedrive CRM connector following the exact pattern of ops_dashboard/connectors_token/clickup.py and hubspot.py, and register it in ops_dashboard/connectors_token/__init__.py: 1. Create ops_dashboard/connectors_token/pipedrive.py using the base TokenConnector interface: - Authenticate with a user-provided Pipedrive API token (stored in OS Keychain; never log or echo the token). - Validate connection via GET https://api.pipedrive.com/v1/users/me with clear error messages on 401/403. - Sync open deals via GET https://api.pipedrive.com/v1/deals?status=open&limit=25 and recent persons via GET https://api.pipedrive.com/v1/persons?limit=25 into clean searchable Brain documents (read-only, strictly no writes). 2. Register Pipedrive in ops_dashboard/connectors_token/__init__.py so it appears automatically in /connectors. 3. Add recorded fixture in tests/fixtures/token/pipedrive/recorded.json, eval in docs/evals/token-pipedrive.json, and targeted unit tests in tests/test_connector_pipedrive.py covering connection test (200 & 401), sync of deals & persons, and zero token leakage.
