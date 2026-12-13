@@ -1,0 +1,7 @@
+# Task #184
+
+**The number this task moves:** the share of the caps of the day that are set with one click (today: 0 of them — every cap of the day is typed by hand) and the share of the nights that reach the notes of the person (today: 0 of them — the report of the night has to be copied by hand)
+
+**The task:** The cap of the day is one click, and the morning is one copy
+
+**What was asked:** The page of the jobs asks the person for two things that are one click each, and asks them with typing. The cap of the day — the money the loop may spend while nobody watches — is a number in a field: the person has to know what to write, and a number that is wrong is a number the loop spends. And the report of the night, the thing the person actually wants in the morning, was on another page and had to be copied by hand to reach the notes of the vault or Slack. What has to happen: the cap of the day has four quick buttons next to the field (€2, €5, €10 and no cap at all) that set it and save it in one click; the page of the jobs grows a card with the summary of the morning — the numbers of the night and the report itself in Markdown — and one click copies it, with a way out when the clipboard of the browser is not there. And the corners of the cap are corners, not crashes: a cap that is not a number of cents, a negative cap and a cap too big to be kept are a 400 of the route, never a 500 of the server.

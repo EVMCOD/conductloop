@@ -1,13 +1,15 @@
 """The jobs of the app: what they are, how they are doing, and running them now.
 
-One group, four routes (task #34 — the group of the jobs and of the
+One group, five routes (task #34 — the group of the jobs and of the
 scheduler, on the shared route registry):
 
 * ``GET /jobs`` — the page that shows what the app is doing on its own;
 * ``GET /jobs.css`` — the styles of that page;
 * ``GET /api/system-jobs`` — the built-in jobs, their cron and their state;
 * ``POST /api/system-jobs/<name>/run`` — run one job right now, in front of
-  the person.
+  the person;
+* ``GET /api/morning-summary`` — the night the person slept through, as the
+  document they can paste into their notes (task #184).
 
 The jobs are the ones the app runs on its own: the backup, the morning
 briefing, the vault export, the analytics poll, the library index, the
@@ -48,6 +50,7 @@ page.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import time
 from collections.abc import Callable
@@ -57,6 +60,13 @@ from .routes_learning import PAGE_CSP, _body, _err, _send_json
 from .routing import router
 
 log = logging.getLogger(__name__)
+
+# The most money a cap of the day can hold: ten thousand million cents
+# (ten billion euros). A cap is what the person allows for one day; a
+# number beyond this is a number nobody meant, and it is a 400 of the
+# route and never a 500 of the server (the database keeps whole numbers
+# that fit in 64 bits).
+MAX_CAP_CENTS = 10 ** 12
 
 _WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
@@ -254,12 +264,28 @@ def _marked_repos() -> list[dict]:
         return []
 
 
-def _int_or_none(value, field: str) -> int | None:
+def _int_or_none(value, field: str, *, maximum: int | None = None) -> int | None:
+    """The number of a request, as a whole number — or a clean 400.
+
+    A body that carries something that is not a number (a word, a boolean,
+    a NaN, a number with cents left in it) is a body nobody meant: the
+    answer is a 400 of the route, never a 500 of the server. A number
+    beyond the maximum is refused for the same reason: the database keeps
+    whole numbers, and a number it cannot keep is not a number.
+    """
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise _BadRequest("validation_error", f"{field}: must be a number", field)
-    return int(value)
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise _BadRequest("validation_error", f"{field}: must be a finite number", field)
+        if value != int(value):
+            raise _BadRequest("validation_error", f"{field}: must be a whole number", field)
+    number = int(value)
+    if maximum is not None and number > maximum:
+        raise _BadRequest("validation_error", f"{field}: is too big", field)
+    return number
 
 
 class _BadRequest(Exception):
@@ -328,7 +354,8 @@ def agent_jobs_create(handler) -> None:
              "repo_path: that repository is not marked for code sessions")
         return
     try:
-        budget = _int_or_none(data.get("budget_cost_cents"), "budget_cost_cents")
+        budget = _int_or_none(data.get("budget_cost_cents"), "budget_cost_cents",
+                              maximum=MAX_CAP_CENTS)
         iterations = _int_or_none(data.get("max_iterations"), "max_iterations")
     except _BadRequest as e:
         _err(handler, 400, e.code, e.message)
@@ -363,6 +390,13 @@ def agent_jobs_budget(handler) -> None:
     A job that launches an agent costs money. This is the cap the person
     gave the app for the work that happens without them: a job does not
     start when it is spent.
+
+    The corners are the ones of the group: a cap that is not a number of
+    cents (a word, a boolean, a NaN, a number with cents left in it), a
+    cap that is negative and a cap that is too big to be kept are all a
+    400 of the route, never a 500 of the server. A cap of 0 is not a
+    corner: it is the cap of the day with no limit, and the loop spends
+    what the work needs.
     """
     from . import agent_jobs
 
@@ -370,7 +404,7 @@ def agent_jobs_budget(handler) -> None:
     if data is None:
         return
     try:
-        cents = _int_or_none(data.get("cents"), "cents")
+        cents = _int_or_none(data.get("cents"), "cents", maximum=MAX_CAP_CENTS)
     except _BadRequest as e:
         _err(handler, 400, e.code, e.message)
         return
@@ -379,6 +413,61 @@ def agent_jobs_budget(handler) -> None:
         return
     _send_json(handler, 200, {"ok": True, "app_budget_cents":
                               agent_jobs.set_app_budget_cents(cents)})
+
+
+# ── the summary of the morning (task #184) ──────────────────────────────────
+# The person wakes up and wants the night in one piece: what the loop did,
+# in a document they can paste into their notes or into Slack. The page of
+# the jobs has the card; this is the answer behind it.
+
+
+def _morning_summary() -> dict:
+    """The night before, as the person reads it.
+
+    It is the report of the night (task #177) with the same numbers and in
+    Markdown, in the language of the person: what lands in the clipboard
+    is what the person pastes into a document.
+    """
+    from . import night
+
+    report = night.build_report()
+    sessions = report.get("sessions") or {}
+    tasks = report.get("tasks") or {}
+    jobs = report.get("jobs") or {}
+    return {
+        "ok": True,
+        "date": report.get("date"),
+        "markdown": night.render_markdown(report),
+        "summary": {
+            "sessions": int(sessions.get("ran") or 0),
+            "tasks": int(tasks.get("closed") or 0),
+            "rescued": int(tasks.get("rescued") or 0),
+            "jobs": int(jobs.get("ran") or 0),
+            "cost_cents": float(report.get("cost_cents") or 0),
+            "empty": bool(report.get("empty")),
+        },
+        "errors": list(report.get("errors") or []),
+    }
+
+
+@router.get("/api/morning-summary")
+@_local_only
+def morning_summary(handler) -> None:
+    """GET /api/morning-summary — the night the person slept through.
+
+    A summary that cannot be read is an empty summary, not a 500: the
+    panel of the jobs asks for this answer on every visit, and a 500
+    there is a broken page.
+    """
+    try:
+        payload = _morning_summary()
+    except Exception as e:
+        log.warning("the summary of the morning could not be read: %s", e)
+        payload = {"ok": False, "date": None, "markdown": "",
+                   "summary": {"sessions": 0, "tasks": 0, "rescued": 0,
+                               "jobs": 0, "cost_cents": 0, "empty": True},
+                   "errors": ["the summary of the morning could not be read"]}
+    _send_json(handler, 200, payload)
 
 
 @router.post("/api/agent-jobs/<name>/toggle")
@@ -455,7 +544,7 @@ def _not_found(handler, rest: str = "") -> None:
     handler._send(404, b'{"error":"not found"}', "application/json")
 
 
-_GROUP_PATHS = ("/jobs", "/api/system-jobs", "/api/agent-jobs")
+_GROUP_PATHS = ("/jobs", "/api/system-jobs", "/api/agent-jobs", "/api/morning-summary")
 
 for _method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
     for _path in _GROUP_PATHS:

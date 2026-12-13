@@ -43,3 +43,14 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;colo
 #budget-form .row{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
 #budget-form label{font-size:12px;color:var(--cl-ink-muted)}
 #budget-form input{background:var(--cl-bg);border:1px solid var(--cl-border);border-radius:8px;padding:7px 9px;font-size:13px;width:110px;color:var(--cl-ink);font-family:inherit}
+/* The quick caps: one click sets the cap of the day. */
+.presets{display:inline-flex;gap:6px;flex-wrap:wrap}
+.presets .preset{background:var(--cl-bg-soft);color:var(--cl-ink);border:1px solid var(--cl-border);font-weight:600}
+.presets .preset:hover{border-color:var(--cl-accent);color:var(--cl-accent-ink)}
+.presets .preset.on{border-color:var(--cl-accent);color:var(--cl-accent-ink);font-weight:700}
+.presets .preset:disabled{opacity:.5}
+/* The summary of the morning: the document the person copies. */
+.morning-counts{grid-template-columns:repeat(4,1fr)}
+.morning-text{background:var(--cl-bg);border:1px solid var(--cl-border);border-radius:12px;padding:12px;margin:12px 0 0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.5;color:var(--cl-ink-soft);white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto}
+.morning-text:empty{display:none}
+#morning-card .row{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}

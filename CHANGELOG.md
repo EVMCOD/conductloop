@@ -22,6 +22,13 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The cap of the day is one click, and the morning is one copy
+
+- **The quick caps.** Next to the cap of the day there are four buttons — €2, €5, €10 and no cap at all — that set the cap of the loop without typing a number: one click puts the money in the field and saves it.
+- **The card of the morning.** The page of the jobs says what the loop did while the person slept: the sessions that ran, the tasks that closed, the jobs that ran and what the night cost, with the report of the night itself in Markdown.
+- **One click copies it.** "Copy morning summary (Markdown)" puts the document in the clipboard, to paste it into the notes of the vault or into Slack. When the clipboard of the browser is not there the old way is tried, and when even that fails the text is selected, so the person copies it by hand.
+- **The corners of the cap are corners, not crashes.** A cap that is not a number of cents (a word, a boolean, a NaN, a number with cents left in it), a negative cap and a cap too big for the database to keep are a 400 of the route and never a 500 of the server. A cap of 0 is still the cap of the day with no limit.
+
 ### The work that is ready to be taken is visible, and one click takes it
 
 - **The page of the sessions says what a session left ready to be taken.** A session that stopped — it hit the cap of its turns, the quota of its provider was spent, or its CLI could not be resumed — shows a card with why it stopped, the files it touched and the commits it left on its branch.

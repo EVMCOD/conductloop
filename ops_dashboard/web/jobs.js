@@ -12,6 +12,8 @@
   var tickers = [];
   var budget = null;
   var listFailed = false;
+  // The summary of the morning: the document the person copies.
+  var morning = { markdown: '', date: '' };
 
   function t(key, vars) {
     if (window._i18n && window._i18n.t) return window._i18n.t(key, vars);
@@ -170,6 +172,19 @@
     if (field && document.activeElement !== field) {
       field.value = c > 0 ? (c / 100).toFixed(2) : '0';
     }
+    markPreset(c);
+  }
+
+  // The quick cap that is the cap of the day right now is the one that
+  // looks like the chosen one: the person sees where the money stands.
+  function markPreset(cents) {
+    var box = document.getElementById('cap-presets');
+    if (!box) return;
+    var buttons = box.querySelectorAll('button[data-cents]');
+    for (var i = 0; i < buttons.length; i++) {
+      var value = parseInt(buttons[i].getAttribute('data-cents'), 10);
+      buttons[i].classList.toggle('on', value === cents);
+    }
   }
 
   function render() {
@@ -276,38 +291,193 @@
 
   whenWords(function () {
     // When the person switches the language, the words around the page
-    // change too.
-    if (window._i18n && window._i18n.onLocaleChange) window._i18n.onLocaleChange(function () { render(); });
+    // change too — and the summary of the morning is written by the server
+    // in that language, so it is asked again.
+    if (window._i18n && window._i18n.onLocaleChange) window._i18n.onLocaleChange(function () {
+      render();
+      loadMorning();
+    });
     load();
+    loadMorning();
   });
 
   // ── the cap of the day ───────────────────────────────────────────────
 
   // The cap: the money the loop may spend in one day. The person sets it
   // here; the sessions of the loop and the jobs of the agent obey it.
+  //
+  // One click is enough: the quick caps (€2, €5, €10 and no cap at all)
+  // put the number in the field and save it, without typing. A cap of 0
+  // is not a cap: it is the loop spending what the work needs.
   var budgetForm = document.getElementById('budget-form');
+  var presets = document.getElementById('cap-presets');
+
+  async function saveCap(cents) {
+    var said = document.getElementById('cap-said');
+    if (said) said.textContent = t('jobs.cap_saving');
+    try {
+      var r = await fetch('/api/agent-jobs/budget', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cents: cents })
+      });
+      var d = await r.json();
+      await load();
+      if (d && d.ok) {
+        if (said) {
+          said.textContent = cents > 0
+            ? t('jobs.cap_saved', { amount: money(d.app_budget_cents) })
+            : t('jobs.cap_removed');
+        }
+        return true;
+      }
+      if (said) said.textContent = t('jobs.cap_failed', { msg: (d && d.message) || 'error' });
+    } catch (e) {
+      if (said) said.textContent = t('jobs.cap_failed', { msg: e.message });
+    }
+    return false;
+  }
+
   if (budgetForm) {
     budgetForm.addEventListener('submit', async function (ev) {
       ev.preventDefault();
-      var said = document.getElementById('cap-said');
       var value = parseFloat(document.getElementById('cap-budget').value);
-      said.textContent = t('jobs.cap_saving');
+      var cents = Math.round((isNaN(value) ? 0 : value) * 100);
+      if (cents < 0) cents = 0;
+      await saveCap(cents);
+    });
+  }
+
+  // The quick caps: one click sets the cap of the day.
+  if (presets) {
+    presets.addEventListener('click', async function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest('button[data-cents]') : null;
+      if (!btn) return;
+      ev.preventDefault();
+      var cents = parseInt(btn.getAttribute('data-cents'), 10);
+      if (isNaN(cents) || cents < 0) return;
+      var field = document.getElementById('cap-budget');
+      if (field) field.value = cents > 0 ? (cents / 100).toFixed(2) : '0';
+      btn.disabled = true;
       try {
-        var r = await fetch('/api/agent-jobs/budget', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cents: Math.round((isNaN(value) ? 0 : value) * 100) })
-        });
-        var d = await r.json();
-        await load();
-        if (d && d.ok) {
-          said.textContent = t('jobs.cap_saved', { amount: money(d.app_budget_cents) });
-        } else {
-          said.textContent = t('jobs.cap_failed', { msg: (d && d.message) || 'error' });
-        }
-      } catch (e) {
-        said.textContent = t('jobs.cap_failed', { msg: e.message });
+        await saveCap(cents);
+      } finally {
+        btn.disabled = false;
       }
+    });
+  }
+
+  // ── the summary of the morning ────────────────────────────────────────
+
+  // The night the person slept through, as the document they paste into
+  // their notes or into Slack: the numbers and the text, in Markdown.
+  function morningCounts(summary) {
+    var sessions = document.getElementById('m-sessions');
+    var tasks = document.getElementById('m-tasks');
+    var ran = document.getElementById('m-jobs');
+    var cost = document.getElementById('m-cost');
+    if (!sessions || !tasks || !ran || !cost) return;
+    if (!summary) {
+      sessions.textContent = '—';
+      tasks.textContent = '—';
+      ran.textContent = '—';
+      cost.textContent = '—';
+      return;
+    }
+    sessions.textContent = summary.sessions || 0;
+    tasks.textContent = summary.tasks || 0;
+    ran.textContent = summary.jobs || 0;
+    cost.textContent = money(summary.cost_cents);
+  }
+
+  async function loadMorning() {
+    var text = document.getElementById('morning-text');
+    var said = document.getElementById('morning-said');
+    if (!text) return;
+    try {
+      var r = await fetch('/api/morning-summary');
+      var d = await r.json();
+      if (!d || !d.ok) {
+        morning.markdown = '';
+        text.textContent = '';
+        morningCounts(null);
+        if (said) said.textContent = t('jobs.morning_failed');
+        return;
+      }
+      morning.markdown = d.markdown || '';
+      morning.date = d.date || '';
+      morningCounts(d.summary || {});
+      text.textContent = morning.markdown;
+      if (said) said.textContent = '';
+    } catch (e) {
+      morning.markdown = '';
+      text.textContent = '';
+      morningCounts(null);
+      if (said) said.textContent = t('jobs.morning_failed');
+    }
+  }
+
+  // The copy: what lands in the clipboard is the document, not the page.
+  function copyOld(text) {
+    // A WebView without the async clipboard still copies: a hidden field and
+    // the old command do the work.
+    return new Promise(function (resolve, reject) {
+      var field = document.createElement('textarea');
+      field.value = text;
+      field.setAttribute('readonly', 'readonly');
+      field.style.position = 'fixed';
+      field.style.top = '-1000px';
+      document.body.appendChild(field);
+      field.select();
+      var copied = false;
+      try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
+      field.remove();
+      if (copied) resolve(); else reject(new Error('copy failed'));
+    });
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      // The clipboard of the browser may refuse (the page is not secure,
+      // the permission was not given): the old way is tried then.
+      return navigator.clipboard.writeText(text).catch(function () {
+        return copyOld(text);
+      });
+    }
+    return copyOld(text);
+  }
+
+  // When the clipboard is not there at all, the text is selected instead:
+  // the person copies it with the keys of the keyboard.
+  function selectMorning() {
+    var text = document.getElementById('morning-text');
+    if (!text || !window.getSelection) return;
+    try {
+      var range = document.createRange();
+      range.selectNodeContents(text);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch (e) { /* the browser will not: the person copies it by hand */ }
+  }
+
+  var copyBtn = document.getElementById('copy-morning');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', function () {
+      var said = document.getElementById('morning-said');
+      if (!morning.markdown) {
+        if (said) said.textContent = t('jobs.morning_failed');
+        notifyError(t('jobs.morning_failed'));
+        return;
+      }
+      copyText(morning.markdown).then(function () {
+        if (said) said.textContent = t('jobs.morning_copied');
+        notify(t('jobs.morning_copied'));
+      }, function () {
+        selectMorning();
+        if (said) said.textContent = t('jobs.morning_copy_failed');
+        notifyError(t('jobs.morning_copy_failed'));
+      });
     });
   }
 

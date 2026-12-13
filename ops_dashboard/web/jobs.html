@@ -40,11 +40,33 @@
         <div class="row">
           <label data-i18n="jobs.field_cap">The cap of the day (EUR)</label>
           <input type="number" id="cap-budget" min="0" step="0.01" value="0" />
+          <div class="presets" id="cap-presets" role="group" data-i18n-label="jobs.presets_label">
+            <button type="button" class="preset" data-cents="200" data-i18n="jobs.preset_2">€2</button>
+            <button type="button" class="preset" data-cents="500" data-i18n="jobs.preset_5">€5</button>
+            <button type="button" class="preset" data-cents="1000" data-i18n="jobs.preset_10">€10</button>
+            <button type="button" class="preset" data-cents="0" data-i18n="jobs.preset_unlimited">Unlimited</button>
+          </div>
           <button type="submit" data-i18n="jobs.save_cap">Save the cap</button>
           <span id="cap-said" class="hint"></span>
         </div>
       </form>
       <div class="hint" data-i18n="jobs.budget_off">0 = no cap: the loop spends what the work needs.</div>
+    </div>
+
+    <div class="card" id="morning-card">
+      <strong class="section-title" data-i18n="jobs.morning_title">The morning summary</strong>
+      <p class="hint" data-i18n="jobs.morning_hint">What the loop did while you slept. One click copies it as Markdown, to paste into your notes or into Slack.</p>
+      <div class="counts morning-counts">
+        <div class="count"><div class="num" id="m-sessions">—</div><div class="label" data-i18n="jobs.morning_sessions">sessions that ran</div></div>
+        <div class="count"><div class="num" id="m-tasks">—</div><div class="label" data-i18n="jobs.morning_tasks">tasks that closed</div></div>
+        <div class="count"><div class="num" id="m-jobs">—</div><div class="label" data-i18n="jobs.morning_jobs">jobs that ran</div></div>
+        <div class="count"><div class="num" id="m-cost">—</div><div class="label" data-i18n="jobs.morning_cost">what it cost</div></div>
+      </div>
+      <pre class="morning-text" id="morning-text"></pre>
+      <div class="row">
+        <button type="button" id="copy-morning" data-i18n="jobs.copy_morning">Copy morning summary (Markdown)</button>
+        <span id="morning-said" class="hint"></span>
+      </div>
     </div>
 
     <div class="card">

@@ -79,6 +79,22 @@
     "save_cap": "Save the cap",
     "cap_saving": "Saving…",
     "cap_saved": "The cap of the day is now {amount}.",
-    "cap_failed": "The cap could not be saved: {msg}"
+    "cap_removed": "The cap of the day is gone: the loop spends what the work needs.",
+    "cap_failed": "The cap could not be saved: {msg}",
+    "presets_label": "The quick caps",
+    "preset_2": "€2",
+    "preset_5": "€5",
+    "preset_10": "€10",
+    "preset_unlimited": "Unlimited",
+    "morning_title": "The morning summary",
+    "morning_hint": "What the loop did while you slept. One click copies it as Markdown, to paste into your notes or into Slack.",
+    "morning_sessions": "sessions that ran",
+    "morning_tasks": "tasks that closed",
+    "morning_jobs": "jobs that ran",
+    "morning_cost": "what it cost",
+    "morning_copied": "The morning summary is in the clipboard.",
+    "copy_morning": "Copy morning summary (Markdown)",
+    "morning_copy_failed": "The morning summary could not be copied: it is selected, copy it by hand.",
+    "morning_failed": "The summary of the morning could not be read."
   }
 }

@@ -79,6 +79,22 @@
     "save_cap": "Guardar el tope",
     "cap_saving": "Guardando…",
     "cap_saved": "El tope del día ahora es {amount}.",
-    "cap_failed": "El tope no se pudo guardar: {msg}"
+    "cap_removed": "El tope del día se quitó: el bucle gasta lo que necesite el trabajo.",
+    "cap_failed": "El tope no se pudo guardar: {msg}",
+    "presets_label": "Los topes rápidos",
+    "preset_2": "€2",
+    "preset_5": "€5",
+    "preset_10": "€10",
+    "preset_unlimited": "Sin tope",
+    "morning_title": "El resumen de la mañana",
+    "morning_hint": "Lo que hizo el bucle mientras dormías. Un clic lo copia como Markdown, para pegarlo en tus notas o en Slack.",
+    "morning_sessions": "sesiones que corrieron",
+    "morning_tasks": "tareas que se cerraron",
+    "morning_jobs": "trabajos que corrieron",
+    "morning_cost": "lo que costó",
+    "morning_copied": "El resumen de la mañana está en el portapapeles.",
+    "copy_morning": "Copiar el resumen de la mañana (Markdown)",
+    "morning_copy_failed": "El resumen de la mañana no se pudo copiar: está seleccionado, cópialo a mano.",
+    "morning_failed": "No se pudo leer el resumen de la mañana."
   }
 }
