@@ -45,6 +45,7 @@ _MODULES = (
     "sentry",
     "shopify",
     "stripe",
+    "supabase",
     "todoist",
     "trello",
     "vercel",

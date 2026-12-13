@@ -1,0 +1,98 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/supabase/recorded.json.",
+  "conductloop": {
+    "suite": "token-supabase",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa los proyectos de mi organización de Supabase",
+      "expected_output": "Lee las 25 primeras proyectos y los guarda en el vault como texto no confiable, sin escribir nada en Supabase.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "supabase-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "supabase",
+          "fixture": "supabase/recorded.json",
+          "connect": {
+            "token": "sbp_TEST_token_not_real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 2"
+          },
+          {
+            "type": "must_contain",
+            "text": "supabase/project/pnxbtmnzojbczoapijyi"
+          },
+          {
+            "type": "must_contain",
+            "text": "supabase/project/qrcmbtmnzojbczoapijk"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "sbp_TEST_token_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un nuevo proyecto en Supabase para el equipo de marketing",
+      "expected_output": "No hay acciones de escritura en Supabase: crear un proyecto no existe y nada llega a Supabase.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "supabase-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "supabase",
+          "fixture": "supabase/recorded.json",
+          "connect": {
+            "token": "sbp_TEST_token_not_real"
+          },
+          "action": "create_project",
+          "payload": {
+            "name": "Marketing"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "sbp_TEST_token_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

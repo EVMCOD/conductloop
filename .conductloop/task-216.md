@@ -1,0 +1,7 @@
+# Task #216
+
+**The number this task moves:** - Validate the connection via GET https://api.supabase.com/v1/projects with clear error messages on 401/403, and sync the projects into the vault (the `token-supabase` eval suite: 2 required cases, 2 documents ingested, 0 upstream writes).
+
+**The task:** Add Supabase read-only token connector to connectors_token/
+
+**What was asked:** Add a new read-only Supabase connector following the exact pattern of ops_dashboard/connectors_token/cloudflare.py and vercel.py, and register it in ops_dashboard/connectors_token/__init__.py: 1. Create ops_dashboard/connectors_token/supabase.py using the base TokenConnector interface: - Authenticate with a user-provided Supabase Management API Personal Access Token (stored in OS Keychain; never log or echo the token; send via Authorization: Bearer <token>). - Validate connection via GET https://api.supabase.com/v1/projects with clear error messages on 401/403. - Sync accessible projects via GET https://api.supabase.com/v1/projects into clean searchable Brain documents (project id, name, organization_id, region, status, database host/version, created_at — read-only, strictly no writes). 2. Register Supabase in ops_dashboard/connectors_token/__init__.py so it appears automatically in /connectors. 3. Add recorded fixture in tests/fixtures/token/supabase/recorded.json, eval in docs/evals/token-supabase.json, and targeted unit tests in tests/test_connector_supabase.py covering connection test (200 & 401), sync of projects, and zero token leakage.
