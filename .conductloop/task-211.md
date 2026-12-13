@@ -1,0 +1,7 @@
+# Task #211
+
+**The number this task moves:** - Validate the connection via GET https://<subdomain>.zendesk.com/api/v2/users/me.json with clear error messages on 401/403, and sync the recent tickets into the vault (the `token-zendesk` eval suite: 2 required cases, 2 documents ingested, 0 upstream writes).
+
+**The task:** Add Zendesk read-only token connector to connectors_token/
+
+**What was asked:** Add a new read-only Zendesk Support connector following the exact pattern of ops_dashboard/connectors_token/jira.py and shopify.py, and register it in ops_dashboard/connectors_token/__init__.py: 1. Create ops_dashboard/connectors_token/zendesk.py using the base TokenConnector interface: - Authenticate with user-provided Zendesk subdomain + email/token credentials (stored in OS Keychain; never log or echo the token). - Validate connection via GET https://<subdomain>.zendesk.com/api/v2/users/me.json with clear error messages on 401/403. - Sync recent tickets via GET https://<subdomain>.zendesk.com/api/v2/tickets.json?per_page=25 into clean searchable Brain documents (ticket id, subject, status, priority, updated_at — read-only, strictly no writes). 2. Register Zendesk in ops_dashboard/connectors_token/__init__.py so it appears automatically in /connectors. 3. Add recorded fixture in tests/fixtures/token/zendesk/recorded.json, eval in docs/evals/token-zendesk.json, and targeted unit tests in tests/test_connector_zendesk.py covering connection test (200 & 401), sync of tickets, and zero token leakage.

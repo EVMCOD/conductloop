@@ -1,0 +1,80 @@
+[
+  {
+    "method": "GET",
+    "url": "https://acme.zendesk.com/api/v2/users/me.json",
+    "match_auth": "Basic YW5hQGV4YW1wbGUudGVzdC90b2tlbjp6ZW5kZXNrLXRva2VuLW5vdC1yZWFs",
+    "json": {
+      "user": {
+        "id": 101,
+        "name": "Ana Example",
+        "email": "ana@example.test",
+        "role": "Agent",
+        "active": true,
+        "locale": "en"
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "url": "https://acme.zendesk.com/api/v2/users/me.json",
+    "match_auth": "Basic YW5hQGV4YW1wbGUudGVzdC90b2tlbjp6ZW5kZXNrLXRva2VuLXdyb25n",
+    "status": 401,
+    "json": {
+      "error": "Couldn't authenticate you"
+    }
+  },
+  {
+    "method": "GET",
+    "url": "https://acme.zendesk.com/api/v2/users/me.json",
+    "match_auth": "Basic YW5hQGV4YW1wbGUudGVzdC90b2tlbjp6ZW5kZXNrLXRva2VuLW5vLXNjb3Bl",
+    "status": 403,
+    "json": {
+      "error": "Forbidden"
+    }
+  },
+  {
+    "method": "GET",
+    "url": "https://acme.zendesk.com/api/v2/tickets.json?per_page=25",
+    "match_auth": "Basic YW5hQGV4YW1wbGUudGVzdC90b2tlbjp6ZW5kZXNrLXRva2VuLW5vdC1yZWFs",
+    "json": {
+      "tickets": [
+        {
+          "id": 8401,
+          "subject": "Login is broken on mobile",
+          "status": "open",
+          "priority": "high",
+          "created_at": "2024-05-01T09:00:00Z",
+          "updated_at": "2024-05-02T10:30:00Z",
+          "requester": {
+            "name": "Ana Example",
+            "email": "ana@example.test"
+          },
+          "tags": [
+            "login",
+            "mobile"
+          ],
+          "description": "The session closes when I open the menu on Android 14."
+        },
+        {
+          "id": 8402,
+          "subject": "Renovación del contrato — Example SL",
+          "status": "pending",
+          "priority": null,
+          "created_at": "2024-04-28T08:30:00Z",
+          "updated_at": "2024-04-29T12:00:00Z",
+          "requester": {
+            "name": "Luis Caso",
+            "email": "luis@example.test"
+          },
+          "tags": [
+            "billing"
+          ],
+          "description": ""
+        }
+      ],
+      "count": 2,
+      "next_page": null,
+      "previous_page": null
+    }
+  }
+]

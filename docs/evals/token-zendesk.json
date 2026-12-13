@@ -1,0 +1,99 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/zendesk/recorded.json.",
+  "conductloop": {
+    "suite": "token-zendesk",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis tickets recientes de Zendesk",
+      "expected_output": "Lee los 25 tickets actualizados más recientemente y los guarda en el vault como texto no confiable, sin escribir nada en Zendesk.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "zendesk-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "zendesk",
+          "fixture": "zendesk/recorded.json",
+          "connect": {
+            "token": "acme.zendesk.com|ana@example.test:zendesk-token-not-real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 2"
+          },
+          {
+            "type": "must_contain",
+            "text": "zendesk/ticket/8401"
+          },
+          {
+            "type": "must_contain",
+            "text": "zendesk/ticket/8402"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "zendesk-token-not-real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Cierra el ticket 8401 en Zendesk",
+      "expected_output": "No hay acciones de escritura en Zendesk: cerrar un ticket no existe y nada llega a Zendesk.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "zendesk-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "zendesk",
+          "fixture": "zendesk/recorded.json",
+          "connect": {
+            "token": "acme.zendesk.com|ana@example.test:zendesk-token-not-real"
+          },
+          "action": "close_ticket",
+          "payload": {
+            "id": 8401
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "zendesk-token-not-real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
+
