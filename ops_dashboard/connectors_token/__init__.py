@@ -44,6 +44,7 @@ _MODULES = (
     "plausible",
     "posthog",
     "readwise",
+    "resend",
     "rss",
     "sentry",
     "shopify",
