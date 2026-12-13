@@ -180,7 +180,13 @@ class Supervisor:
         """
         with self._lock:
             entries = list(self._runners.get(int(session_id)) or [])
-        for _thread, runner in entries:
+        for thread, runner in entries:
+            if not thread.is_alive():
+                # The thread of this runner is gone: the cycle ended with it,
+                # even if the runner never said so (a runner that died with
+                # its CLI keeps its flag, and a session that cannot be
+                # resumed for ever is a session that is lost).
+                continue
             try:
                 if bool(runner.in_cycle()):
                     return True
