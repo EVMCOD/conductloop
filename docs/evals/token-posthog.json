@@ -1,0 +1,111 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/posthog/recorded.json.",
+  "conductloop": {
+    "suite": "token-posthog",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis proyectos y mis insights de PostHog",
+      "expected_output": "Lee los proyectos accesibles y sus insights recientes y los guarda en el vault como texto no confiable, sin escribir nada en PostHog.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "posthog-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "posthog",
+          "fixture": "posthog/recorded.json",
+          "connect": {
+            "token": "phx_TEST_posthog_not_real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "posthog/project/1"
+          },
+          {
+            "type": "must_contain",
+            "text": "posthog/project/2"
+          },
+          {
+            "type": "must_contain",
+            "text": "posthog/insight/101"
+          },
+          {
+            "type": "must_contain",
+            "text": "posthog/insight/102"
+          },
+          {
+            "type": "must_contain",
+            "text": "posthog/insight/201"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "phx_TEST_posthog_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un insight nuevo en mi proyecto de PostHog",
+      "expected_output": "No hay acciones de escritura en PostHog: crear un insight no existe y nada llega a PostHog.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "posthog-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "posthog",
+          "fixture": "posthog/recorded.json",
+          "connect": {
+            "token": "phx_TEST_posthog_not_real"
+          },
+          "action": "create_insight",
+          "payload": {
+            "name": "New insight"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "phx_TEST_posthog_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
+

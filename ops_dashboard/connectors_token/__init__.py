@@ -32,6 +32,7 @@ _MODULES = (
     "jira",
     "linear",
     "notion",
+    "posthog",
     "readwise",
     "rss",
     "sentry",
