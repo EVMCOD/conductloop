@@ -487,6 +487,43 @@ def _branch_ahead(repo: Path, base_ref: str, branch: str) -> int:
         return 0
 
 
+def branch_ahead(repo_path: str | Path, base_ref: str, branch: str) -> int:
+    """How many commits ``branch`` has beyond ``base_ref``, read in the
+    repository itself (0 when it cannot be told).
+
+    ``inspect()`` needs the worktree to be there; this one does not. A branch
+    whose worktree was deleted behind our back still holds work nobody
+    reviewed, and that work is what the person has to decide about (task
+    #181), so it has to be countable without the directory.
+    """
+    if not base_ref or not branch:
+        return 0
+    try:
+        repo = repo_toplevel(repo_path)
+    except WorktreeError:
+        return 0
+    return _branch_ahead(repo, base_ref, branch)
+
+
+def branch_files(repo_path: str | Path, base_ref: str, branch: str) -> list[str]:
+    """The files the branch changed against the base (empty when it cannot be
+    told), read in the repository itself.
+
+    The same as the ``files_vs_base`` of ``inspect()``, without needing the
+    worktree: what the branch carries is a fact of the repository, not of the
+    directory where it was made.
+    """
+    if not base_ref or not branch:
+        return []
+    try:
+        repo = repo_toplevel(repo_path)
+        out = _git(repo, "diff", "--name-only", "-z", f"{base_ref}...{branch}",
+                   check=False).stdout
+    except WorktreeError:
+        return []
+    return sorted({f for f in out.split("\0") if f})
+
+
 def _prune_gone_dir(repo: Path, path: Path, wt: dict[str, str], branch: str,
                     base_ref: str) -> PruneResult:
     """Prune a worktree whose directory was deleted behind our back.

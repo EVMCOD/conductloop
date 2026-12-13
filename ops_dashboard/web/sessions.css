@@ -84,6 +84,13 @@ code.path { flex:1; overflow-wrap:anywhere; }
 .actions { gap:6px; }
 .task { flex-direction:column; align-items:stretch !important; }
 .task .summary { font-size:12px; color:var(--cl-ink-muted); white-space:pre-wrap; overflow-wrap:anywhere; }
+/* The work that waits for a decision: the number it moves comes first, and
+   the link to its pull request comes with it. */
+.waiting { flex-direction:column; align-items:stretch !important; gap:6px; }
+.waiting .meta { display:flex; gap:10px; flex-wrap:wrap; font-size:12px; color:var(--cl-ink-muted); }
+.waiting-metric { font-size:14px; overflow-wrap:anywhere; }
+.waiting.no-metric .waiting-metric { font-weight:400; color:var(--cl-ink-muted); font-style:italic; }
+.waiting a.small { font-size:12px; color:var(--cl-accent-ink); }
 /* The colour of a message the script shows (the warning of a failure, the
    notice of a success): the script says which one it is, the colour lives
    here, with the rest of the styles of the page. */

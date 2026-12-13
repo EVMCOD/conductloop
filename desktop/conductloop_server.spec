@@ -273,6 +273,7 @@ hidden = (
         # the submodules of the sub-packages: collect_submodules finds
         # them too, naming them keeps the intent explicit
         "ops_dashboard.sessions.plans",
+        "ops_dashboard.sessions.pending",
         "ops_dashboard.learning.impact",
     ]
     + PACKAGE_MODULES

@@ -712,3 +712,49 @@ what the agent did.
 | `SessionRunner._leave_work` (`ops_dashboard/sessions/runner.py`) | the work left ready to be taken: the commit, the summary and the event |
 | `AgentCliRunner._restart_prompt` (`ops_dashboard/sessions/agent_cli.py`) | the prompt of a task that starts again after a CLI that could not be resumed |
 | `ops_dashboard/sessions/store.py` | the commits of the branch of a task (`session_tasks.commits`) and the context that travels with it |
+
+
+## The work that waits for a decision
+
+Every piece of work of the loop ends in a pull request (the branch
+`cl/<role>/<session id>`), and every pull request is reviewed on GitHub: the
+person has to go and look for it. The app knew the sessions, the tasks, the
+commits, the cost and the number each task moves, and it said **nothing
+about the work that was waiting for his decision**. On the night of 12 to 13
+December 2026 the loop opened 15 pull requests and every one of them was
+found on GitHub, not in the app.
+
+**The number it moves:** 0 pieces of the work of the loop that the person has
+to go to another tool to find (today: the app has no page that says which
+pull requests of the loop are waiting, what they moved and what they cost).
+
+What the app does now, in this order, because the order is the point:
+
+1. **A new API that says what is waiting**: every session whose branch has
+   commits that the base does not have (`ahead > 0`) and that has no
+   `session.applied_local` event — with the task and its title, the number
+   it moves (`metric`), the branch and the base, how many commits and how
+   many files, the cost, when it was updated and the link to its pull
+   request. A branch with nothing ahead of the base is not waiting for a
+   decision: it is not listed.
+2. **The pull request of a branch is read with the local `gh`**: `gh pr list
+   --head <branch> --state open --json number,url,state,title` — the `gh` of
+   the person, already signed in on this machine (the product does not keep a
+   token of its own). When `gh` is not there, or it is not signed in, or it
+   fails, the card still shows the work and the link that opens the pull
+   request with the title and the body already filled in, and it says plainly
+   that the pull request could not be read. It never fails and it never
+   invents the number of a pull request.
+3. **The person sees it in the app**: a section of the page of the sessions
+   that lists this work, newest first, with the number it moves and the link
+   to its pull request.
+
+**No new table is needed:** everything is derived from the sessions, the
+tasks and the events that already exist.
+
+| Where | What |
+|---|---|
+| `ops_dashboard/sessions/pending.py` | the work that waits, and the pull request read with the `gh` of the person |
+| `ops_dashboard/sessions/worktrees.py` | `branch_ahead()` and `branch_files()`: what the branch has, without the worktree |
+| `ops_dashboard/routes_sessions.py` | `GET /api/sessions/waiting`: the answer, with the link to the pull request |
+| `ops_dashboard/web/sessions.html`, `sessions.js` | the section of the page that says what waits |

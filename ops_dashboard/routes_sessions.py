@@ -40,7 +40,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import loop_budget, platform_caps
 from .routing import router
-from .sessions import commits, limits, objective, providers, trace, worktrees
+from .sessions import commits, limits, objective, pending, providers, trace, worktrees
 from .sessions.limits import SessionLimitError, SessionValidationError
 from .sessions.paths import PathConflictError
 from .sessions.store import SessionStore
@@ -570,6 +570,69 @@ def inbox(handler):
     return 200, _paged(_store().list_session_messages(None, after_id=after, limit=limit), after)
 
 
+# ── the work that waits for a decision (task #181) ─────────────────────────
+
+def _remote_url(repo: str) -> str:
+    """The URL of the remote ``origin`` of the repository ('' when it has none).
+
+    It says whether the pull request can be opened on GitHub at all: a
+    repository with no remote has no page to open.
+    """
+    if not repo:
+        return ""
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    try:
+        remote = subprocess.run(["git", "-C", repo, "remote", "get-url", "origin"], env=env,
+                                capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return remote.stdout.strip() if remote.returncode == 0 else ""
+
+
+def _waiting_item(card: dict[str, Any]) -> dict[str, Any]:
+    """The card of one piece of work, with the link to its pull request.
+
+    The pull request is read with the ``gh`` of the person (their own binary,
+    their own credentials — the product keeps no token of its own). When it
+    cannot be read, the card still shows the work and the link that opens the
+    pull request with its title and its body already filled in, and it says
+    plainly that the pull request could not be read. It never fails and it
+    never invents the number of a pull request.
+    """
+    out = dict(card)
+    remote = _remote_url(str(card.get("repo_path") or ""))
+    url = None
+    if remote:
+        url = compare_url(remote, str(card.get("base_ref") or ""), str(card.get("branch") or ""),
+                          title=str(card.get("pull_title") or "") or None,
+                          body=str(card.get("pull_body") or "") or None)
+    try:
+        pull = pending.read_pull_request(str(card.get("repo_path") or ""),
+                                          str(card.get("branch") or ""))
+    except Exception:  # noqa: BLE001 - the page must not fall for a pull request
+        pull = pending.pull_card(pending.PULL_GH_FAILED)
+    out["compare_url"] = url
+    out["pull"] = pull
+    # The link to the pull request: the one that is open, or the one that
+    # opens it (with the title and the body of the task already in it).
+    out["pull_url"] = pull.get("url") or url
+    return out
+
+
+@route("GET", "/api/sessions/waiting")
+def waiting_for_decision(handler):
+    """GET /api/sessions/waiting — the work of the loop that waits for a decision.
+
+    Every piece of work whose branch has commits that the base does not have
+    and that has not been integrated yet: the task and the number it moves,
+    the branch and the base, the commits and the files, the cost, when it was
+    updated and the link to its pull request. A branch with nothing ahead of
+    the base is not waiting for anything, and it is not in the answer.
+    """
+    items = [_waiting_item(card) for card in pending.waiting_work(_store())]
+    return 200, {"ok": True, "items": items}
+
+
 # tasks & claims are registered before /api/sessions/<sid> so the literal
 # segments win the first-match dispatch.
 
@@ -955,13 +1018,7 @@ def compare_url(remote_url: str, base_ref: str, branch: str, *,
 def _worked_task(sid: int) -> dict | None:
     """The task the session worked on: the one in flight, or the last one it
     finished. None when the session never had a task."""
-    st = _store()
-    task = st.in_flight_task(sid)
-    if task is not None:
-        return task
-    tasks = [t for t in st.list_tasks(session_id=sid, limit=500)
-             if t.get("owner_session_id") == sid]
-    return tasks[-1] if tasks else None
+    return pending.worked_task(_store(), sid)
 
 
 def _pull_request_text(sid: int) -> dict[str, str]:
