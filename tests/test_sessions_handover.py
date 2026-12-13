@@ -77,7 +77,10 @@ args = sys.argv[1:]
 dump = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dump.json")
 runs = json.load(open(dump)) if os.path.exists(dump) else []
 n = len(runs)
-prompt = args[args.index("-p") + 1] if "-p" in args else ""
+# The prompt is read back with its words joined: on Windows the launcher
+# of the test hands the arguments over one by one, and the prompt (which
+# has lines) arrives split. What the test wants to see is the prompt.
+prompt = " ".join(args[args.index("-p") + 1:]) if "-p" in args else ""
 runs.append(dict(prompt=prompt, resumed="--resume" in args))
 json.dump(runs, open(dump, "w"))
 def emit(obj):
