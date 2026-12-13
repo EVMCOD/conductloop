@@ -34,6 +34,7 @@ _MODULES = (
     "notion",
     "readwise",
     "rss",
+    "sentry",
     "stripe",
     "todoist",
     "trello",

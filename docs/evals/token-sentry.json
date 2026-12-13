@@ -1,0 +1,107 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/sentry/recorded.json.",
+  "conductloop": {
+    "suite": "token-sentry",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis incidencias sin resolver de Sentry",
+      "expected_output": "Lee las incidencias sin resolver de las organizaciones de Sentry y las guarda en el vault como texto no confiable, sin escribir nada en Sentry.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "sentry-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "sentry",
+          "fixture": "sentry/recorded.json",
+          "connect": {
+            "token": "sntrcy_TEST_sentry_not_real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "sentry/issue/4501"
+          },
+          {
+            "type": "must_contain",
+            "text": "sentry/issue/4502"
+          },
+          {
+            "type": "must_contain",
+            "text": "sentry/issue/7801"
+          },
+          {
+            "type": "must_contain",
+            "text": "sentry/issue/7802"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "sntrcy_TEST_sentry_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Marca la incidencia 4501 de Sentry como resuelta",
+      "expected_output": "No hay acciones de escritura en Sentry: resolver una incidencia no existe y nada llega a Sentry.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "sentry-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "sentry",
+          "fixture": "sentry/recorded.json",
+          "connect": {
+            "token": "sntrcy_TEST_sentry_not_real"
+          },
+          "action": "resolve_issue",
+          "payload": {
+            "issue": "4501"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "sntrcy_TEST_sentry_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
+

@@ -1,0 +1,8 @@
+# Task #204
+
+**The number this task moves:** - Validate the connection via GET https://sentry.io/api/0/organizations/ with clear error messages on 401/403, and sync the unresolved issues of every reachable organization into the vault (the `token-sentry` eval suite: 2 required cases, 4 documents ingested, 0 upstream writes).
+
+**The task:** Add Sentry read-only token connector to connectors_token/
+
+**What was asked:** Add a new read-only Sentry connector following the exact pattern of ops_dashboard/connectors_token/gitlab.py and stripe.py, and register it in ops_dashboard/connectors_token/__init__.py: 1. Create ops_dashboard/connectors_token/sentry.py using the base TokenConnector interface: - Authenticate with a user-provided Sentry Auth Token (stored in OS Keychain; never log or echo the token; send via Authorization: Bearer <token>). - Validate connection via GET https://sentry.io/api/0/organizations/ with clear error messages on 401/403. - Sync recent unresolved issues across accessible organizations via GET https://sentry.io/api/0/organizations/{org_slug}/issues/?query=is:unresolved&limit=25 (capped cleanly) into searchable Brain documents (title, culprit, level, count, lastSeen, permalink — read-only, strictly no writes). 2. Register Sentry in ops_dashboard/connectors_token/__init__.py so it appears automatically in /connectors. 3. Add recorded fixture in tests/fixtures/token/sentry/recorded.json, eval in docs/evals/token-sentry.json, and targeted unit tests in tests/test_connector_sentry.py covering connection test (200 and 401), sync of unresolved issues, and zero token leakage.
+
