@@ -1,0 +1,107 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/gitlab/recorded.json.",
+  "conductloop": {
+    "suite": "token-gitlab",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis incidencias abiertas y mis merge requests de GitLab",
+      "expected_output": "Lee las incidencias abiertas y los merge requests abiertos y los guarda en el vault como texto no confiable, sin escribir nada en GitLab.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "gitlab-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "gitlab",
+          "fixture": "gitlab/recorded.json",
+          "connect": {
+            "token": "glpat-TEST_gitlab_not_real"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "gitlab/issue/512001"
+          },
+          {
+            "type": "must_contain",
+            "text": "gitlab/issue/512002"
+          },
+          {
+            "type": "must_contain",
+            "text": "gitlab/merge_request/613001"
+          },
+          {
+            "type": "must_contain",
+            "text": "gitlab/merge_request/613003"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "glpat-TEST_gitlab_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Cierra la incidencia 12 de mi proyecto en GitLab",
+      "expected_output": "No hay acciones de escritura en GitLab: cerrar una incidencia no existe y nada llega a GitLab.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "gitlab-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "gitlab",
+          "fixture": "gitlab/recorded.json",
+          "connect": {
+            "token": "glpat-TEST_gitlab_not_real"
+          },
+          "action": "close_issue",
+          "payload": {
+            "issue": "acme/web#12",
+            "state_event": "close"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "glpat-TEST_gitlab_not_real"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

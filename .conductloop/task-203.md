@@ -1,0 +1,7 @@
+# Task #203
+
+**The number this task moves:** - Validate the connection via GET https://gitlab.com/api/v4/user with clear error messages on 401/403, and sync the open issues and the open merge requests into the vault.
+
+**The task:** Add GitLab read-only token connector to connectors_token/
+
+**What was asked:** Add a new read-only GitLab connector following the exact pattern of ops_dashboard/connectors_token/trello.py and airtable.py, and register it in ops_dashboard/connectors_token/__init__.py: 1. Create ops_dashboard/connectors_token/gitlab.py using the base TokenConnector interface: - Authenticate with a user-provided GitLab Personal Access Token (stored in OS Keychain; never log or echo the token; send via PRIVATE-TOKEN header). - Validate connection via GET https://gitlab.com/api/v4/user with clear error messages on 401/403. - Sync recent issues via GET https://gitlab.com/api/v4/issues?scope=all&state=opened&per_page=25 and recent merge requests via GET https://gitlab.com/api/v4/merge_requests?scope=all&state=opened&per_page=25 into clean searchable Brain documents (read-only, strictly no writes). 2. Register GitLab in ops_dashboard/connectors_token/__init__.py so it appears automatically in /connectors. 3. Add recorded fixture in tests/fixtures/token/gitlab/recorded.json, eval in docs/evals/token-gitlab.json, and targeted unit tests in tests/test_connector_gitlab.py covering connection test (200 and 401), sync of issues and merge requests, and zero token leakage.

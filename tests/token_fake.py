@@ -25,7 +25,9 @@ def _norm(url: str) -> str:
 class Recorded:
     """Replays recorded responses. Each entry:
     {"method", "url", "status", "json"|"text", "headers"?, "match_auth"?,
-     "match_body"? (exact JSON body), "match_partial"? (these keys of the JSON body),
+     "match_headers"? (headers the request must carry, e.g. GitLab's
+     "private-token"), "match_body"? (exact JSON body),
+     "match_partial"? (these keys of the JSON body),
      "write"? (default: method != GET)}"""
 
     def __init__(self, entries: list[dict]) -> None:
@@ -42,11 +44,15 @@ class Recorded:
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = request.content.decode("utf-8") if request.content else ""
         call = {"method": request.method, "url": str(request.url), "auth": request.headers.get("authorization"),
+                "headers": {k.lower(): v for k, v in request.headers.items()},
                 "body": json.loads(body) if body.startswith(("{", "[")) else body}
         self.calls.append(call)
         for e in self.entries:
             if e["method"] == request.method and _norm(e["url"]) == _norm(str(request.url)):
                 if "match_auth" in e and e["match_auth"] != call["auth"]:
+                    continue
+                if "match_headers" in e and not all(
+                        call["headers"].get(k.lower()) == v for k, v in e["match_headers"].items()):
                     continue
                 if "match_body" in e and e["match_body"] != call["body"]:
                     continue
