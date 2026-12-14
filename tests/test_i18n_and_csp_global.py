@@ -247,3 +247,44 @@ def test_the_scan_notices_what_it_is_looking_for():
     scan = _Scan()
     scan.feed("<script>alert(1)</script><script src=\"/app.js\"></script>")
     assert scan.inline_scripts == 1
+
+
+# ── the words of the 1-click uninstall of the MCP catalogue (task #252) ─────
+
+# The words of the removal: the button of the tile, the answers the person
+# reads when the click worked (or did not), and the pill that shows only
+# the servers that are installed.
+UNINSTALL_WORDS = (
+    "mcp_catalog_remove", "mcp_catalog_removed", "mcp_catalog_not_installed",
+    "mcp_catalog_uninstall_failed", "mcp_filter_installed",
+)
+
+
+def test_the_words_of_the_uninstall_are_in_both_languages():
+    """A word in one language and not in the other is a word nobody reads."""
+    en = load(I18N / "connectors.en.json")["connectors"]
+    es = load(I18N / "connectors.es.json")["connectors"]
+    for key in UNINSTALL_WORDS:
+        assert key in en, f"there is no {key} in English"
+        assert key in es, f"there is no {key} in Spanish"
+        assert en[key].strip(), f"{key} is empty in English"
+        assert es[key].strip(), f"{key} is empty in Spanish"
+        assert set(PLACEHOLDER.findall(en[key])) == set(PLACEHOLDER.findall(es[key])), (
+            f"{key} fills different placeholders in the two languages")
+
+
+def test_the_copy_inside_the_page_of_the_connectors_has_the_words_of_the_uninstall():
+    """The page carries a copy of its words for when the dictionary has not
+    arrived: the button of the removal has to be there in both languages."""
+    src = (WEB / "connectors.js").read_text(encoding="utf-8")
+    for key in UNINSTALL_WORDS:
+        assert f"{key}:" in src, f"there is no {key} in the copy of the page"
+
+
+def test_the_removal_of_a_server_writes_no_inline_code():
+    """The button of the removal is a listener, not an inline handler: the
+    page of the catalogue is served with a strict policy."""
+    src = (WEB / "connectors.js").read_text(encoding="utf-8")
+    block = src.split("function uninstallMcpServer")[1].split("\n  }")[0]
+    assert "addEventListener" in block or "api(" in block, (
+        "the removal does not go through the API of the page")

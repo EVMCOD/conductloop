@@ -1,4 +1,5 @@
-"""The catalogue of MCP servers (task #250) and the 1-click install (task #251).
+"""The catalogue of MCP servers (task #250), the 1-click install (#251) and
+the 1-click uninstall (#252).
 
 ``/connectors`` shows the apps a person can connect to. It showed nothing
 about the MCP servers: the popular ones (Postgres, Playwright, Stripe…) had
@@ -24,6 +25,15 @@ And the catalogue is not a list to read but a list to use (task #251):
 * the secrets are not written: the names of the keys that are missing are
   recorded, and the person types the values (they go to the keychain).
 
+And the life of a server is one click long in both directions (task #252):
+
+* ``POST /api/connectors/mcp-catalog/uninstall`` — one click and the
+  server is out of the local MCP configuration, with its secrets;
+* removing a server that is not there is not a failure: the answer says
+  it was not there;
+* the page draws a "Remove" button on the tiles of the servers that are
+  installed, and a pill that shows only those.
+
 The answers are asked over HTTP, on a real handler and an ephemeral port:
 the page asks this answer on every visit, so it must be a clean 200 and
 never a 500 with the traceback of the server.
@@ -45,6 +55,7 @@ from ops_dashboard import mcp_catalog
 WEB = Path(__file__).resolve().parent.parent / "ops_dashboard" / "web"
 API = "/api/connectors/mcp-catalog"
 INSTALL = "/api/connectors/mcp-catalog/install"
+UNINSTALL = "/api/connectors/mcp-catalog/uninstall"
 
 # The fifty servers the catalogue promises at the very least.
 MIN_SERVERS = 50
@@ -83,6 +94,11 @@ def _post(base: str, path: str, raw: bytes):
 def _install(base: str, server_id: str):
     """(status, the body) of the install of one server of the catalogue."""
     return _post(base, INSTALL, json.dumps({"id": server_id}).encode())
+
+
+def _uninstall(base: str, server_id: str):
+    """(status, the body) of the uninstall of one server of the catalogue."""
+    return _post(base, UNINSTALL, json.dumps({"id": server_id}).encode())
 
 
 @pytest.fixture()
@@ -436,3 +452,111 @@ def test_the_page_adds_a_server_with_one_click():
     assert "mcp_catalog_installed" in js, "the person is not told that the install worked"
 
 
+
+
+# ── the 1-click uninstall (task #252) ──────────────────────────────────────
+
+def test_one_click_takes_the_server_out_of_the_local_configuration(server, memory_keychain,
+                                                                   clean_registry):
+    """The other half of the one click: what was added is taken away."""
+    from ops_dashboard import db
+
+    st, body = _install(server(), "postgres")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    assert db.get_mcp_server("postgres") is not None, "the server was not installed"
+
+    st, body = _uninstall(server(), "postgres")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    data = json.loads(body)
+    assert data["ok"] is True
+    assert data["id"] == "postgres"
+    assert data["was_installed"] is True
+    assert db.get_mcp_server("postgres") is None, "the server is still in the local configuration"
+
+
+def test_the_server_that_was_taken_away_is_not_offered_as_installed(server, memory_keychain,
+                                                                    clean_registry):
+    """The page draws the "Added" badge from the API: after the removal the
+    badge has to be gone."""
+    st, body = _install(server(), "duckdb")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    st, body = _uninstall(server(), "duckdb")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    st, body, _ = _req(server(), API)
+    entries = dict((entry["id"], entry) for entry in json.loads(body)["catalog"])
+    assert entries["duckdb"]["installed"] is False
+
+
+def test_removing_a_server_that_is_not_there_is_not_a_failure(server, memory_keychain):
+    """The button can be pressed twice, and the page can be out of date:
+    removing what is not there is not an error."""
+    st, body = _uninstall(server(), "duckdb")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    data = json.loads(body)
+    assert data["ok"] is True
+    assert data["id"] == "duckdb"
+    assert data["was_installed"] is False
+
+
+def test_removing_a_server_twice_is_removing_it_once(server, memory_keychain, clean_registry):
+    """The uninstall is idempotent: the second click finds nothing there."""
+    st, body = _install(server(), "duckdb")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    st, body = _uninstall(server(), "duckdb")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    st, body = _uninstall(server(), "duckdb")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    assert json.loads(body)["was_installed"] is False
+
+
+def test_uninstalling_an_id_that_is_not_in_the_catalogue_is_a_404(server):
+    """An id of nowhere is a 404 of its own, not a failure of the server."""
+    st, body = _uninstall(server(), "northwind")
+    assert st == 404, body.decode("utf-8", "replace")[:300]
+    data = json.loads(body)
+    assert data["ok"] is False
+    assert "error" in data
+
+
+def test_a_broken_body_to_the_uninstall_is_a_400(server):
+    """A body that is broken is a 400 of its own."""
+    st, body = _post(server(), UNINSTALL, b"not json at all")
+    assert st == 400, body.decode("utf-8", "replace")[:300]
+    data = json.loads(body)
+    assert data["ok"] is False
+
+
+def test_a_body_without_an_id_to_the_uninstall_is_a_400(server):
+    """A body without the id of a server says nothing: it is a 400."""
+    st, body = _post(server(), UNINSTALL, json.dumps(dict()).encode())
+    assert st == 400, body.decode("utf-8", "replace")[:300]
+    data = json.loads(body)
+    assert data["ok"] is False
+
+
+def test_the_route_of_the_uninstall_is_registered():
+    """The route is on the shared registry, with the rest of the group."""
+    from ops_dashboard import routes_meta  # noqa: F401  (registers the routes)
+    from ops_dashboard.routing import router
+
+    assert ("POST", UNINSTALL) in set(router.registered())
+
+
+def test_the_page_removes_a_server_with_one_click():
+    """One click and the server is out of the local configuration."""
+    js = (WEB / "connectors.js").read_text(encoding="utf-8")
+    assert "mcp-catalog-remove" in js, "there is no remove button"
+    assert "/api/connectors/mcp-catalog/uninstall" in js, "the page does not ask the API"
+    assert "mcp_catalog_removed" in js, "the person is not told the removal worked"
+
+
+def test_the_page_has_the_pill_of_the_installed_servers():
+    """One click on the pill and the catalogue shows only what the person
+    added to ConductLoop."""
+    js = (WEB / "connectors.js").read_text(encoding="utf-8")
+    assert "mcp_filter_installed" in js, "there is no pill of the installed ones"
+    assert "mcp-catalog-filter-" in js, "the pills are not testable"
+    block = js.split("function mcpCatalogMatches")[1].split("\n  }")[0]
+    assert "installed" in block, "the pill does not filter"
+    pills = js.split("function renderMcpCategoryPills")[1].split("\n  }")[0]
+    assert "installed" in pills, "the pill is never drawn"

@@ -302,6 +302,34 @@ def connectors_mcp_catalog_install(handler: Any) -> None:
     _send_json(handler, 200, {"ok": True, **answer})
 
 
+@router.post("/api/connectors/mcp-catalog/uninstall")
+@_guarded
+def connectors_mcp_catalog_uninstall(handler: Any) -> None:
+    """Take a server of the catalogue out of the local MCP configuration.
+
+    The other half of the one click: what was added with one click is
+    taken away with one click too. The entry goes with it — its secrets
+    leave the keychain and it stops being one of the connectors.
+
+    The answers are clean: a body that is not JSON, or one without an id,
+    is a 400; an id that is not in the catalogue is a 404; removing a
+    server that is not there is a 200 that says it was not there; and
+    nothing here is a 500 of the server.
+    """
+    data = _body(handler)
+    raw = data.get("id")
+    if raw is None or isinstance(raw, (dict, list, bool)):
+        raise actions.ActionError("missing_id", "the body must carry the id of a server")
+    server_id = str(raw).strip()
+    if not server_id:
+        raise actions.ActionError("missing_id", "the body must carry the id of a server")
+    if mcp_catalog.by_id(server_id) is None:
+        raise actions.ActionError("unknown_catalog_id",
+                                  f"there is no server {server_id} in the catalogue", 404)
+    answer = mcp_install.uninstall_mcp_server(server_id)
+    _send_json(handler, 200, {"ok": True, **answer})
+
+
 @router.post("/api/connectors/<connector_id>/client")
 @_guarded
 def connector_client(handler: Any, connector_id: str) -> None:

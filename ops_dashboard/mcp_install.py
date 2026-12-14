@@ -15,6 +15,12 @@ Installing a server that is already there does not destroy what the person
 configured: the entry that exists is kept as it is, and only the names of
 the secrets it still lacks are recorded. Adding it twice is therefore the
 same as adding it once.
+
+Removing a server is the other half of the same promise: what was added
+with one click is taken away with one click, and what goes with it (its
+secrets, its policies, its place among the connectors) goes completely.
+Removing a server that is not there is not a failure: the answer says
+that it was not there.
 """
 from __future__ import annotations
 
@@ -102,3 +108,25 @@ def install(server: mcp_catalog.McpServer) -> dict:
         "needs_secrets": how["secret_vars"],
         "needs_values": how["needs_values"],
     }
+
+
+def uninstall_mcp_server(catalog_id: str) -> dict:
+    """Take a server of the catalogue out of the local MCP configuration.
+
+    The other half of the one click: the server that was added with one
+    click is taken away with one click too. The entry of the person goes
+    with it — its secrets leave the keychain, its policies go with it and
+    it stops being one of the connectors.
+
+    Removing a server that is not there is not a failure: the button can
+    be pressed twice, and the page can be out of date. The answer says
+    whether the server was there (``was_installed``), so the person is
+    told the truth either way.
+    """
+    name = str(catalog_id or "").strip()
+    if not name:
+        raise hub.HubError("missing_id", "the id of a server is needed")
+    was_installed = _stored(name) is not None
+    if was_installed:
+        hub.remove_server(name)
+    return {"id": name, "was_installed": was_installed}

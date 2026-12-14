@@ -94,7 +94,12 @@
       mcp_catalog_updated: '{0} ya estaba añadido a ConductLoop.',
       mcp_catalog_needs: '{0} todavía necesita: {1}',
       mcp_catalog_install_failed: 'No se pudo añadir el servidor: {0}',
+      mcp_catalog_remove: 'Quitar',
+      mcp_catalog_removed: '{0} se quitó de ConductLoop.',
+      mcp_catalog_not_installed: '{0} no estaba en ConductLoop: no había nada que quitar.',
+      mcp_catalog_uninstall_failed: 'No se pudo quitar el servidor: {0}',
       mcp_filter_all: 'Todas las categorías',
+      mcp_filter_installed: 'Añadidos',
       mcp_filter_label: 'Filtrar por categoría',
       mcp_category_database: 'Bases de datos',
       mcp_category_devtools: 'Herramientas de desarrollo y código',
@@ -185,7 +190,12 @@
       mcp_catalog_updated: '{0} was already added to ConductLoop.',
       mcp_catalog_needs: '{0} still needs: {1}',
       mcp_catalog_install_failed: 'The server could not be added: {0}',
+      mcp_catalog_remove: 'Remove',
+      mcp_catalog_removed: '{0} was removed from ConductLoop.',
+      mcp_catalog_not_installed: '{0} was not in ConductLoop: there was nothing to remove.',
+      mcp_catalog_uninstall_failed: 'The server could not be removed: {0}',
       mcp_filter_all: 'All categories',
+      mcp_filter_installed: 'Installed',
       mcp_filter_label: 'Filter by category',
       mcp_category_database: 'Databases',
       mcp_category_devtools: 'Developer tools & code',
@@ -853,7 +863,8 @@
   // starts it and the way in — one click to copy the JSON of the server.
   var mcpCatalogItems = [];
   // The section the pills have narrowed the catalogue down to. "all" is
-  // the one before any pill is pressed.
+  // the one before any pill is pressed, and "installed" is the one that
+  // shows only the servers the person added to ConductLoop.
   var mcpCatalogCategory = 'all';
 
   function mcpCatalogText(s) {
@@ -869,24 +880,47 @@
   }
 
   function mcpCatalogMatches(s, query) {
-    if (mcpCatalogCategory !== 'all' && String(s.category || '') !== mcpCatalogCategory) return false;
+    if (mcpCatalogCategory === 'installed') {
+      // The pill of the installed ones: only the servers that are really
+      // in the local configuration of ConductLoop.
+      if (!s.installed) return false;
+    } else if (mcpCatalogCategory !== 'all' && String(s.category || '') !== mcpCatalogCategory) return false;
     if (!query) return true;
     return mcpCatalogText(s).indexOf(query) >= 0;
   }
 
+  // The name of a pill: the sections have their own word, and the two
+  // pills that are not sections ("all" and "installed") have theirs.
+  function mcpCatalogPillLabel(kind) {
+    if (kind === 'all') return t('mcp_filter_all');
+    if (kind === 'installed') return t('mcp_filter_installed');
+    return t('mcp_category_' + kind);
+  }
+
   // The pills of the sections: one click and the list shows one section
-  // (the same way the catalogue of the apps does it).
+  // (the same way the catalogue of the apps does it). Beside them there
+  // is the pill of the installed ones: the servers the person added to
+  // ConductLoop are the ones they look for again.
   function renderMcpCategoryPills() {
     var box = $('mcp-catalog-categories');
     if (!box) return;
     clear(box);
     var seen = [];
+    var installed = 0;
     mcpCatalogItems.forEach(function (s) {
       var cat = String(s.category || 'all');
       if (seen.indexOf(cat) < 0) seen.push(cat);
+      if (s.installed) installed += 1;
     });
-    ['all'].concat(seen).forEach(function (kind) {
-      var label = kind === 'all' ? t('mcp_filter_all') : t('mcp_category_' + kind);
+    // The pill of the installed ones is only there when there is
+    // something to show, and the section it was showing is gone with
+    // the last server it had.
+    if (mcpCatalogCategory === 'installed' && !installed) mcpCatalogCategory = 'all';
+    var kinds = ['all'];
+    if (installed) kinds.push('installed');
+    kinds = kinds.concat(seen);
+    kinds.forEach(function (kind) {
+      var label = mcpCatalogPillLabel(kind);
       var pill = el('button', 'pill' + (kind === mcpCatalogCategory ? ' active' : ''), label);
       pill.type = 'button';
       pill.setAttribute('data-category', kind);
@@ -1056,9 +1090,17 @@
 
     var action = el('div', 'app-action');
     var row = el('div', 'row');
-    var add = button(t('mcp_catalog_add'), 'small', function () { installMcpServer(s, add); });
-    add.setAttribute('data-testid', 'mcp-catalog-add');
-    row.appendChild(add);
+    if (s.installed) {
+      // The server is already in the local configuration: the button of
+      // the tile is the one that takes it away.
+      var remove = button(t('mcp_catalog_remove'), 'danger small', function () { uninstallMcpServer(s, remove); });
+      remove.setAttribute('data-testid', 'mcp-catalog-remove');
+      row.appendChild(remove);
+    } else {
+      var add = button(t('mcp_catalog_add'), 'small', function () { installMcpServer(s, add); });
+      add.setAttribute('data-testid', 'mcp-catalog-add');
+      row.appendChild(add);
+    }
     var copy = button(t('mcp_catalog_copy'), 'ghost small', function () { copyMcpJson(s); });
     copy.setAttribute('data-testid', 'mcp-catalog-copy');
     row.appendChild(copy);
@@ -1085,6 +1127,22 @@
       load();
     }).catch(function (e) {
       toast(t('mcp_catalog_install_failed', e.message), 'error');
+      if (btn) btn.disabled = false;
+    });
+  }
+
+  // The other half of the one click: the server that was added with one
+  // click is taken away with one click too. Its secrets leave the
+  // keychain with it and the page says what happened.
+  function uninstallMcpServer(s, btn) {
+    showError('');
+    if (btn) btn.disabled = true;
+    api('/api/connectors/mcp-catalog/uninstall', { id: String(s.id || '') }).then(function (r) {
+      toast(r.was_installed ? t('mcp_catalog_removed', s.name)
+                            : t('mcp_catalog_not_installed', s.name));
+      load();
+    }).catch(function (e) {
+      toast(t('mcp_catalog_uninstall_failed', e.message), 'error');
       if (btn) btn.disabled = false;
     });
   }
