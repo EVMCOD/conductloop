@@ -38,6 +38,7 @@ _MODULES = (
     "dropbox",
     "figma",
     "flyio",
+    "freshdesk",
     "gitlab",
     "github",
     "hubspot",

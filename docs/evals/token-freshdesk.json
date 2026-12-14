@@ -1,0 +1,102 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/freshdesk/recorded.json.",
+  "conductloop": {
+    "suite": "token-freshdesk",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis tickets recientes de Freshdesk",
+      "expected_output": "Lee los 25 tickets más recientes y los guarda en el vault como texto no confiable, sin escribir nada en Freshdesk.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "freshdesk-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "freshdesk",
+          "fixture": "freshdesk/recorded.json",
+          "connect": {
+            "token": "acme.freshdesk.com|freshdeskApiKeyNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 3"
+          },
+          {
+            "type": "must_contain",
+            "text": "freshdesk/ticket/8401"
+          },
+          {
+            "type": "must_contain",
+            "text": "freshdesk/ticket/8402"
+          },
+          {
+            "type": "must_contain",
+            "text": "freshdesk/ticket/8403"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "freshdeskApiKeyNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Responde al ticket 8401 en Freshdesk",
+      "expected_output": "No hay acciones de escritura en Freshdesk: responder un ticket no existe y nada llega a Freshdesk.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "freshdesk-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "freshdesk",
+          "fixture": "freshdesk/recorded.json",
+          "connect": {
+            "token": "acme.freshdesk.com|freshdeskApiKeyNotReal01"
+          },
+          "action": "reply_ticket",
+          "payload": {
+            "id": 8401
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "freshdeskApiKeyNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

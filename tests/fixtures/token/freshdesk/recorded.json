@@ -1,0 +1,79 @@
+[
+  {
+    "method": "GET",
+    "url": "https://acme.freshdesk.com/api/v2/agents/me",
+    "match_auth": "Basic ZnJlc2hkZXNrQXBpS2V5Tm90UmVhbDAxOlg=",
+    "json": {
+      "id": 9001,
+      "name": "Ana Example",
+      "email": "ana@example.test",
+      "role": "Admin",
+      "active": true
+    }
+  },
+  {
+    "method": "GET",
+    "url": "https://acme.freshdesk.com/api/v2/agents/me",
+    "match_auth": "Basic ZnJlc2hkZXNrV3JvbmdBcGlLZXlOb3RSZWFsMDI6WA==",
+    "status": 401,
+    "json": {
+      "description": "Authentication failed",
+      "code": "invalid_credentials"
+    }
+  },
+  {
+    "method": "GET",
+    "url": "https://acme.freshdesk.com/api/v2/agents/me",
+    "match_auth": "Basic ZnJlc2hkZXNrTm9TY29wZUFwaUtleU5vdFJlYWwwMzpY",
+    "status": 403,
+    "json": {
+      "description": "Access denied",
+      "code": "forbidden"
+    }
+  },
+  {
+    "method": "GET",
+    "url": "https://acme.freshdesk.com/api/v2/tickets?per_page=25",
+    "match_auth": "Basic ZnJlc2hkZXNrQXBpS2V5Tm90UmVhbDAxOlg=",
+    "json": [
+      {
+        "id": 8401,
+        "subject": "Login is broken on mobile",
+        "description_text": "The session closes when I open the menu on Android 14.",
+        "status": 2,
+        "priority": 3,
+        "type": "Question",
+        "created_at": "2024-05-01T09:00:00Z",
+        "updated_at": "2024-05-02T10:30:00Z",
+        "tags": [
+          "login",
+          "mobile"
+        ]
+      },
+      {
+        "id": 8402,
+        "subject": "Renovación del contrato — Example SL",
+        "description_text": "",
+        "status": 3,
+        "priority": 1,
+        "type": "Billing",
+        "created_at": "2024-04-28T08:30:00Z",
+        "updated_at": "2024-04-29T12:00:00Z",
+        "tags": [
+          "billing"
+        ]
+      },
+      {
+        "id": 8403,
+        "subject": "Invoice for March",
+        "description_text": "<p>Please send the invoice for March.</p>",
+        "status": 5,
+        "priority": 2,
+        "type": "Billing",
+        "created_at": "2024-04-20T07:00:00Z",
+        "updated_at": "2024-04-27T16:45:00Z",
+        "tags": []
+      }
+    ]
+  }
+]
