@@ -40,6 +40,7 @@ _MODULES = (
     "intercom",
     "jira",
     "linear",
+    "mailchimp",
     "monday",
     "notion",
     "pipedrive",

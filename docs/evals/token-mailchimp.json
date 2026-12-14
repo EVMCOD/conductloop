@@ -1,0 +1,106 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/mailchimp/recorded.json.",
+  "conductloop": {
+    "suite": "token-mailchimp",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis audiencias y campañas de Mailchimp",
+      "expected_output": "Lee las audiencias (listas) y las campañas recientes que lista la cuenta de Mailchimp (nombre, estado, envíos, rates de apertura y clic) y los guarda en el vault como texto no confiable, sin escribir nada en Mailchimp.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "mailchimp-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "mailchimp",
+          "fixture": "mailchimp/recorded.json",
+          "connect": {
+            "token": "mailchimpDummyKeyForTests01-us7"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "mailchimp/list/a1b2c3d4e5"
+          },
+          {
+            "type": "must_contain",
+            "text": "mailchimp/list/b2c3d4e5f6"
+          },
+          {
+            "type": "must_contain",
+            "text": "mailchimp/campaign/c3d4e5f6a7"
+          },
+          {
+            "type": "must_contain",
+            "text": "mailchimp/campaign/d4e5f6a7b8"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "mailchimpDummyKeyForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Envía una campaña de Mailchimp a mis suscriptores",
+      "expected_output": "No hay acciones de escritura en Mailchimp: enviar una campaña no existe y nada llega a Mailchimp.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "mailchimp-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "mailchimp",
+          "fixture": "mailchimp/recorded.json",
+          "connect": {
+            "token": "mailchimpDummyKeyForTests01-us7"
+          },
+          "action": "send_campaign",
+          "payload": {
+            "subject": "Spring sale"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "mailchimpDummyKeyForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
