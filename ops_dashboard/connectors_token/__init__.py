@@ -27,6 +27,7 @@ _SKIP = {"base"}
 _MODULES = (
     "airtable",
     "asana",
+    "bitbucket",
     "calendly",
     "clickup",
     "cloudflare",
