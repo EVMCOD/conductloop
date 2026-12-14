@@ -1,0 +1,102 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/digitalocean/recorded.json.",
+  "conductloop": {
+    "suite": "token-digitalocean",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis droplets y apps de DigitalOcean",
+      "expected_output": "Lee los droplets y las apps de App Platform a los que da acceso el token (nombre, estado, region, tamano, IP y ultima actualizacion) y los guarda en el vault como texto no confiable, sin escribir nada en DigitalOcean.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "digitalocean-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "digitalocean",
+          "fixture": "digitalocean/recorded.json",
+          "connect": {
+            "token": "digitaloceanTestTokenNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "digitalocean/droplet/3164444"
+          },
+          {
+            "type": "must_contain",
+            "text": "digitalocean/droplet/3164446"
+          },
+          {
+            "type": "must_contain",
+            "text": "digitalocean/app/b6f1d2c3-4e5a-4f6b-8c9d-0e1f2a3b4c5d"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "digitaloceanTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un droplet nuevo en DigitalOcean",
+      "expected_output": "No hay acciones de escritura en DigitalOcean: crear un droplet no existe y nada llega a DigitalOcean.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "digitalocean-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "digitalocean",
+          "fixture": "digitalocean/recorded.json",
+          "connect": {
+            "token": "digitaloceanTestTokenNotReal01"
+          },
+          "action": "create_droplet",
+          "payload": {
+            "name": "new droplet"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "digitaloceanTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

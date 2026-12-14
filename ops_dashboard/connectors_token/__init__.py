@@ -33,6 +33,7 @@ _MODULES = (
     "cloudflare",
     "coda",
     "confluence",
+    "digitalocean",
     "dropbox",
     "figma",
     "gitlab",
