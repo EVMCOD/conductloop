@@ -1,0 +1,106 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/productboard/recorded.json.",
+  "conductloop": {
+    "suite": "token-productboard",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis funcionalidades de Productboard y las notas de mis clientes",
+      "expected_output": "Lee las funcionalidades y las notas y los guarda en el vault como texto no confiable, sin escribir nada en Productboard.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "productboard-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "productboard",
+          "fixture": "productboard/recorded.json",
+          "connect": {
+            "token": "productboardDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "productboard/feature/feat-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "productboard/feature/feat-002"
+          },
+          {
+            "type": "must_contain",
+            "text": "productboard/note/note-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "productboard/note/note-002"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "productboardDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea una funcionalidad nueva en Productboard",
+      "expected_output": "No hay acciones de escritura en Productboard: crear una funcionalidad no existe y nada llega a Productboard.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "productboard-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "productboard",
+          "fixture": "productboard/recorded.json",
+          "connect": {
+            "token": "productboardDummyTokenForTests01"
+          },
+          "action": "create_feature",
+          "payload": {
+            "name": "Nueva funcionalidad"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "productboardDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

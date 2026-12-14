@@ -66,6 +66,9 @@ NEW_TOKEN_CONNECTORS = (
     "wistia",
     "customerio",
     "honeycomb",
+    "productboard",
+    "front",
+    "attio",
 )
 
 # The words the new controls need, in both languages.

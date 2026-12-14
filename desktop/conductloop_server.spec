@@ -283,6 +283,7 @@ PACKAGE_MODULES = [
 CONNECTOR_TOKEN_MODULES = [
     "ops_dashboard.connectors_token.airtable",
     "ops_dashboard.connectors_token.asana",
+    "ops_dashboard.connectors_token.attio",
     "ops_dashboard.connectors_token.base",
     "ops_dashboard.connectors_token.beehiiv",
     "ops_dashboard.connectors_token.betterstack",
@@ -306,6 +307,7 @@ CONNECTOR_TOKEN_MODULES = [
     "ops_dashboard.connectors_token.figma",
     "ops_dashboard.connectors_token.flyio",
     "ops_dashboard.connectors_token.freshdesk",
+    "ops_dashboard.connectors_token.front",
     "ops_dashboard.connectors_token.ghost",
     "ops_dashboard.connectors_token.github",
     "ops_dashboard.connectors_token.gitlab",
@@ -331,6 +333,7 @@ CONNECTOR_TOKEN_MODULES = [
     "ops_dashboard.connectors_token.plausible",
     "ops_dashboard.connectors_token.posthog",
     "ops_dashboard.connectors_token.postmark",
+    "ops_dashboard.connectors_token.productboard",
     "ops_dashboard.connectors_token.railway",
     "ops_dashboard.connectors_token.raindrop",
     "ops_dashboard.connectors_token.readwise",

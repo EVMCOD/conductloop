@@ -27,6 +27,7 @@ _SKIP = {"base"}
 _MODULES = (
     "airtable",
     "asana",
+    "attio",
     "beehiiv",
     "betterstack",
     "bitbucket",
@@ -49,6 +50,7 @@ _MODULES = (
     "figma",
     "flyio",
     "freshdesk",
+    "front",
     "ghost",
     "gitlab",
     "github",
@@ -74,6 +76,7 @@ _MODULES = (
     "plausible",
     "posthog",
     "postmark",
+    "productboard",
     "railway",
     "raindrop",
     "readwise",

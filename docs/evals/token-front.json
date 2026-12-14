@@ -1,0 +1,107 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/front/recorded.json.",
+  "conductloop": {
+    "suite": "token-front",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis bandejas compartidas de Front y las conversaciones recientes",
+      "expected_output": "Lee las bandejas y las conversaciones y los guarda en el vault como texto no confiable, sin escribir nada en Front.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "front-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "front",
+          "fixture": "front/recorded.json",
+          "connect": {
+            "token": "frontDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "front/inbox/inbox-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "front/inbox/inbox-002"
+          },
+          {
+            "type": "must_contain",
+            "text": "front/conversation/conv-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "front/conversation/conv-002"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "frontDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Responde a una conversación de Front en mi nombre",
+      "expected_output": "No hay acciones de escritura en Front: responder a una conversación no existe y nada llega a Front.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "front-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "front",
+          "fixture": "front/recorded.json",
+          "connect": {
+            "token": "frontDummyTokenForTests01"
+          },
+          "action": "reply_conversation",
+          "payload": {
+            "conversation_id": "conv-001",
+            "body": "Hola"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "frontDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
