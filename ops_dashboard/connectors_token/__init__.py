@@ -44,6 +44,7 @@ _MODULES = (
     "mailchimp",
     "monday",
     "notion",
+    "pagerduty",
     "pipedrive",
     "plausible",
     "posthog",

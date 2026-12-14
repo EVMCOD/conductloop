@@ -1,0 +1,110 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/pagerduty/recorded.json.",
+  "conductloop": {
+    "suite": "token-pagerduty",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis incidencias de PagerDuty",
+      "expected_output": "Lee las incidencias recientes y los servicios de la cuenta (estado, urgencia, servicio, resumen y fecha) y los guarda en el vault como texto no confiable, sin escribir nada en PagerDuty.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "pagerduty-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "pagerduty",
+          "fixture": "pagerduty/recorded.json",
+          "connect": {
+            "token": "pagerdutyTestTokenNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "pagerduty/incident/PINC1"
+          },
+          {
+            "type": "must_contain",
+            "text": "pagerduty/incident/PINC2"
+          },
+          {
+            "type": "must_contain",
+            "text": "pagerduty/incident/PINC3"
+          },
+          {
+            "type": "must_contain",
+            "text": "pagerduty/service/PSRV1"
+          },
+          {
+            "type": "must_contain",
+            "text": "pagerduty/service/PSRV2"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "pagerdutyTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea una incidencia nueva en PagerDuty",
+      "expected_output": "No hay acciones de escritura en PagerDuty: crear una incidencia no existe y nada llega a PagerDuty.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "pagerduty-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "pagerduty",
+          "fixture": "pagerduty/recorded.json",
+          "connect": {
+            "token": "pagerdutyTestTokenNotReal01"
+          },
+          "action": "create_incident",
+          "payload": {
+            "title": "new incident"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "pagerdutyTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

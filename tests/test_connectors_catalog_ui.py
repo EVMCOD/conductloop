@@ -43,7 +43,7 @@ NEW_TOKEN_CONNECTORS = (
     "posthog", "asana", "clickup", "pipedrive", "intercom", "shopify",
     "zendesk", "figma", "confluence", "vercel", "cloudflare", "supabase",
     "monday", "plausible", "calendly", "typeform", "resend", "webflow", "coda",
-    "dropbox", "mailchimp", "bitbucket",
+    "dropbox", "mailchimp", "bitbucket", "pagerduty",
 )
 
 # The words the new controls need, in both languages.
