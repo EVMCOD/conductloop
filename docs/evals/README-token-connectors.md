@@ -1,10 +1,10 @@
 # Eval cases for token / no-auth connectors (pending #28)
 
 `docs/evals/token-*.json` are suites in the #28 format: one for the kit
-(`token-kit.json`, fake connector) and one per connector (GitHub, Linear,
-Todoist, RSS, Readwise), each added by its own PR. They stay in `docs/evals/`
-for the same reason as `connectors-write-guard.json`: the #28 runner rejects
-unknown targets.
+(`token-fake-kit.json`, fake connector) and one per connector (GitHub, Linear,
+Todoist, RSS, Readwise, Kit…), each added by its own PR. They stay in
+`docs/evals/` for the same reason as `connectors-write-guard.json`: the #28
+runner rejects unknown targets.
 
 Until #28 merges, `tests/test_token_eval_drafts.py` globs every
 `token-*.json` and runs each case through `tests/token_fake.run_eval_case`:

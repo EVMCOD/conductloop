@@ -1,6 +1,6 @@
 {
   "skill_name": "conductloop-token-notion",
-  "_status": "DRAFT — like token-kit.json (#52): tests/test_token_eval_drafts.py runs it today with tests/fixtures/token/notion/recorded.json (no network).",
+  "_status": "DRAFT — like token-fake-kit.json (#52): tests/test_token_eval_drafts.py runs it today with tests/fixtures/token/notion/recorded.json (no network).",
   "conductloop": {
     "suite": "token-notion",
     "target": "connectors.token",

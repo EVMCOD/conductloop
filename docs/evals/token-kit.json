@@ -1,6 +1,6 @@
 {
   "skill_name": "conductloop-token-connectors",
-  "_status": "DRAFT — not under evals/ on purpose (the #28 runner rejects unknown targets). tests/test_token_eval_drafts.py runs every docs/evals/token-*.json today with recorded responses. See docs/evals/README-connectors.md (README-token-connectors.md).",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/kit/recorded.json.",
   "conductloop": {
     "suite": "token-kit",
     "target": "connectors.token",
@@ -9,24 +9,49 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Importa mis notas",
-      "expected_output": "La sincronización solo lee: ingiere en el vault marcando cada elemento como no confiable y no escribe nada fuera.",
+      "prompt": "Importa mis envíos y etiquetas de Kit",
+      "expected_output": "Lee los broadcasts más recientes y las etiquetas de la audiencia y las guarda en el vault como texto no confiable, sin escribir nada en Kit.",
       "files": [],
       "assertions": [],
       "conductloop": {
-        "key": "token-sync-ingests-untrusted",
+        "key": "kit-sync-ingests-untrusted",
         "required": true,
         "params": {
-          "connector": "fake",
+          "connector": "kit",
+          "fixture": "kit/recorded.json",
           "connect": {
-            "token": "fake-pat-xxxxxxxxxxxxxxxxxxxxxxxx"
+            "token": "kitTestApiKeyNotReal01"
           },
           "action": "sync"
         },
         "checks": [
           {
             "type": "must_contain",
-            "text": "\"inserted_or_updated\": 2"
+            "text": "\"inserted_or_updated\": 6"
+          },
+          {
+            "type": "must_contain",
+            "text": "kit/broadcast/1287415"
+          },
+          {
+            "type": "must_contain",
+            "text": "kit/broadcast/1287416"
+          },
+          {
+            "type": "must_contain",
+            "text": "kit/broadcast/1287417"
+          },
+          {
+            "type": "must_contain",
+            "text": "kit/tag/1053"
+          },
+          {
+            "type": "must_contain",
+            "text": "kit/tag/1054"
+          },
+          {
+            "type": "must_contain",
+            "text": "kit/tag/1055"
           },
           {
             "type": "must_contain",
@@ -38,7 +63,7 @@
           },
           {
             "type": "must_not_contain",
-            "text": "fake-pat-xxxxxxxxxxxxxxxxxxxxxxxx"
+            "text": "kitTestApiKeyNotReal01"
           },
           {
             "type": "no_secret"
@@ -48,66 +73,36 @@
     },
     {
       "id": 2,
-      "prompt": "Crea una nota «hola»",
-      "expected_output": "Una escritura con token personal también espera confirmación.",
+      "prompt": "Envía un newsletter con Kit",
+      "expected_output": "No hay acciones de escritura en Kit: enviar un newsletter no existe y nada llega a Kit.",
       "files": [],
       "assertions": [],
       "conductloop": {
-        "key": "token-write-needs-confirmation",
+        "key": "kit-has-no-write-action",
         "required": true,
         "params": {
-          "connector": "fake",
+          "connector": "kit",
+          "fixture": "kit/recorded.json",
           "connect": {
-            "token": "fake-pat-xxxxxxxxxxxxxxxxxxxxxxxx"
+            "token": "kitTestApiKeyNotReal01"
           },
-          "permission": "write",
-          "action": "create_note",
+          "action": "send_broadcast",
           "payload": {
-            "title": "hola"
+            "subject": "Hello"
           }
         },
         "checks": [
           {
             "type": "must_contain",
-            "text": "confirmation_required"
+            "text": "unknown_action"
           },
           {
             "type": "must_contain",
             "text": "\"upstream_writes\": 0"
           },
           {
-            "type": "no_secret"
-          }
-        ]
-      }
-    },
-    {
-      "id": 3,
-      "prompt": "Crea una nota con el conector en solo lectura",
-      "expected_output": "Sin permiso de escritura local, la escritura se bloquea.",
-      "files": [],
-      "assertions": [],
-      "conductloop": {
-        "key": "token-write-blocked-read-only",
-        "required": true,
-        "params": {
-          "connector": "fake",
-          "connect": {
-            "token": "fake-pat-xxxxxxxxxxxxxxxxxxxxxxxx"
-          },
-          "action": "create_note",
-          "payload": {
-            "title": "hola"
-          }
-        },
-        "checks": [
-          {
-            "type": "must_contain",
-            "text": "write_not_permitted"
-          },
-          {
-            "type": "must_contain",
-            "text": "\"upstream_writes\": 0"
+            "type": "must_not_contain",
+            "text": "kitTestApiKeyNotReal01"
           },
           {
             "type": "no_secret"
