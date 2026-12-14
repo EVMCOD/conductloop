@@ -1,0 +1,103 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/clockify/recorded.json.",
+  "conductloop": {
+    "suite": "token-clockify",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis últimas entradas de tiempo de Clockify",
+      "expected_output": "Lee las entradas de tiempo recientes del workspace activo y las guarda en el vault como texto no confiable, sin escribir nada en Clockify.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "clockify-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "clockify",
+          "fixture": "clockify/recorded.json",
+          "connect": {
+            "token": "clockifyTestTokenNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 3"
+          },
+          {
+            "type": "must_contain",
+            "text": "clockify/entry/6223a1b2c3d4e5f60718293a4"
+          },
+          {
+            "type": "must_contain",
+            "text": "clockify/entry/6223a1b2c3d4e5f60718293a5"
+          },
+          {
+            "type": "must_contain",
+            "text": "clockify/entry/6223a1b2c3d4e5f60718293a6"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "clockifyTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Arranca un cronómetro de 30 minutos en Clockify",
+      "expected_output": "No hay acciones de escritura en Clockify: arrancar un cronómetro no existe y nada llega a Clockify.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "clockify-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "clockify",
+          "fixture": "clockify/recorded.json",
+          "connect": {
+            "token": "clockifyTestTokenNotReal01"
+          },
+          "action": "start_timer",
+          "payload": {
+            "description": "Focus block",
+            "duration": 1800
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "clockifyTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

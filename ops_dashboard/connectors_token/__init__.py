@@ -32,6 +32,7 @@ _MODULES = (
     "calendly",
     "circleci",
     "clickup",
+    "clockify",
     "cloudflare",
     "coda",
     "confluence",

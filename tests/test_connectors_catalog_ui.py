@@ -46,6 +46,7 @@ NEW_TOKEN_CONNECTORS = (
     "dropbox", "mailchimp", "bitbucket", "pagerduty", "netlify", "digitalocean",
     "render", "flyio", "railway", "datadog", "freshdesk", "lemonsqueezy",
     "gumroad", "kit", "beehiiv", "ghost", "raindrop", "circleci", "toggl",
+    "clockify",
 )
 
 # The words the new controls need, in both languages.
