@@ -36,6 +36,7 @@ _MODULES = (
     "digitalocean",
     "dropbox",
     "figma",
+    "flyio",
     "gitlab",
     "github",
     "hubspot",

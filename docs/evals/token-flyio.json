@@ -1,0 +1,105 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/flyio/recorded.json.",
+  "conductloop": {
+    "suite": "token-flyio",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis apps de Fly.io",
+      "expected_output": "Lee las apps de la organizacion a las que da acceso el token (nombre, id, estado, numero de maquinas, red y ultima actualizacion) y las guarda en el vault como texto no confiable, sin escribir nada en Fly.io.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "flyio-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "flyio",
+          "fixture": "flyio/recorded.json",
+          "connect": {
+            "token": "flyTestTokenNotReal01",
+            "config": {
+              "org_slug": "personal"
+            }
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 3"
+          },
+          {
+            "type": "must_contain",
+            "text": "flyio/app/app-1a2b3c4d5e"
+          },
+          {
+            "type": "must_contain",
+            "text": "flyio/app/app-2b3c4d5e6f"
+          },
+          {
+            "type": "must_contain",
+            "text": "flyio/app/app-3c4d5e6f70"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "flyTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea una app nueva en Fly.io",
+      "expected_output": "No hay acciones de escritura en Fly.io: crear una app no existe y nada llega a Fly.io.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "flyio-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "flyio",
+          "fixture": "flyio/recorded.json",
+          "connect": {
+            "token": "flyTestTokenNotReal01"
+          },
+          "action": "create_app",
+          "payload": {
+            "name": "new app"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "flyTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
