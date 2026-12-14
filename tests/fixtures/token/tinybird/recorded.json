@@ -1,0 +1,84 @@
+[
+  {
+    "method": "GET",
+    "url": "https://api.tinybird.co/v0/datasources",
+    "match_auth": "Bearer tinybirdDummyTokenForTests01",
+    "json": [
+      {
+        "name": "events",
+        "columns": [
+          {
+            "name": "timestamp",
+            "type": "DateTime"
+          },
+          {
+            "name": "user_id",
+            "type": "String"
+          }
+        ],
+        "rows": 128450,
+        "type": "versioned",
+        "active": true,
+        "token": "tinybirdDatasourceTokenForTests01",
+        "created": "2023-03-08T10:00:00Z",
+        "last_update": "2024-06-01T09:30:00Z"
+      },
+      {
+        "name": "page_views",
+        "columns": [
+          {
+            "name": "path",
+            "type": "String"
+          }
+        ],
+        "rows": 5120,
+        "type": "versioned",
+        "active": true,
+        "token": "tinybirdDatasourceTokenForTests01",
+        "created": "2023-04-19T08:00:00Z",
+        "last_update": "2024-05-30T16:20:00Z"
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "url": "https://api.tinybird.co/v0/datasources",
+    "match_auth": "Bearer tinybirdWrongTokenForTests01",
+    "status": 401,
+    "json": {
+      "error": "unauthorized",
+      "message": "Invalid API token"
+    }
+  },
+  {
+    "method": "GET",
+    "url": "https://api.tinybird.co/v0/datasources",
+    "match_auth": "Bearer tinybirdNoScopeTokenForTests01",
+    "status": 403,
+    "json": {
+      "error": "forbidden",
+      "message": "The token cannot read this workspace"
+    }
+  },
+  {
+    "method": "GET",
+    "url": "https://api.tinybird.co/v0/pipes",
+    "match_auth": "Bearer tinybirdDummyTokenForTests01",
+    "json": [
+      {
+        "name": "daily_users",
+        "description": "Unique users per day",
+        "datasource": "events",
+        "type": "endpoint",
+        "active": true
+      },
+      {
+        "name": "top_paths",
+        "description": "The most visited paths",
+        "datasource": "page_views",
+        "type": "endpoint",
+        "active": false
+      }
+    ]
+  }
+]

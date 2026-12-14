@@ -1,0 +1,106 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/tinybird/recorded.json.",
+  "conductloop": {
+    "suite": "token-tinybird",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis datasources de Tinybird y sus pipes",
+      "expected_output": "Lee los datasources y los pipes y los guarda en el vault como texto no confiable, sin escribir nada en Tinybird.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "tinybird-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "tinybird",
+          "fixture": "tinybird/recorded.json",
+          "connect": {
+            "token": "tinybirdDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "tinybird/datasource/events"
+          },
+          {
+            "type": "must_contain",
+            "text": "tinybird/datasource/page_views"
+          },
+          {
+            "type": "must_contain",
+            "text": "tinybird/pipe/daily_users"
+          },
+          {
+            "type": "must_contain",
+            "text": "tinybird/pipe/top_paths"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "tinybirdDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un datasource nuevo en Tinybird",
+      "expected_output": "No hay acciones de escritura en tinybird: crear un datasource no existe y nada llega a tinybird.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "tinybird-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "tinybird",
+          "fixture": "tinybird/recorded.json",
+          "connect": {
+            "token": "tinybirdDummyTokenForTests01"
+          },
+          "action": "create_datasource",
+          "payload": {
+            "name": "orders"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "tinybirdDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

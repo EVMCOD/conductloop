@@ -1,0 +1,89 @@
+[
+  {
+    "method": "GET",
+    "url": "https://console.neon.tech/api/v2/projects",
+    "match_auth": "Bearer neonDummyTokenForTests01",
+    "json": [
+      {
+        "id": "prj-001",
+        "name": "Storefront",
+        "plan": "pro",
+        "region_id": "aws-us-east-1",
+        "pg_version": "16",
+        "created_at": "2023-06-14T09:00:00Z"
+      },
+      {
+        "id": "prj-002",
+        "name": "Analytics",
+        "plan": "free",
+        "region_id": "aws-eu-west-1",
+        "pg_version": "16",
+        "created_at": "2024-02-02T15:30:00Z"
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "url": "https://console.neon.tech/api/v2/projects",
+    "match_auth": "Bearer neonWrongTokenForTests01",
+    "status": 401,
+    "json": {
+      "error": "unauthorized",
+      "message": "Invalid API key"
+    }
+  },
+  {
+    "method": "GET",
+    "url": "https://console.neon.tech/api/v2/projects",
+    "match_auth": "Bearer neonNoScopeTokenForTests01",
+    "status": 403,
+    "json": {
+      "error": "forbidden",
+      "message": "The key cannot read this project"
+    }
+  },
+  {
+    "method": "GET",
+    "url": "https://console.neon.tech/api/v2/projects/prj-001/branches",
+    "match_auth": "Bearer neonDummyTokenForTests01",
+    "json": [
+      {
+        "id": "br-001",
+        "project_id": "prj-001",
+        "name": "main",
+        "active": true,
+        "default_branch": true,
+        "current_state": "active",
+        "created_at": "2023-06-14T09:00:00Z",
+        "last_active_at": "2024-06-01T07:45:00Z"
+      },
+      {
+        "id": "br-002",
+        "project_id": "prj-001",
+        "name": "staging",
+        "active": false,
+        "default_branch": false,
+        "current_state": "idle",
+        "created_at": "2023-09-20T11:00:00Z",
+        "last_active_at": "2024-05-28T18:10:00Z"
+      }
+    ]
+  },
+  {
+    "method": "GET",
+    "url": "https://console.neon.tech/api/v2/projects/prj-002/branches",
+    "match_auth": "Bearer neonDummyTokenForTests01",
+    "json": [
+      {
+        "id": "br-003",
+        "project_id": "prj-002",
+        "name": "main",
+        "active": true,
+        "default_branch": true,
+        "current_state": "active",
+        "created_at": "2024-02-02T15:30:00Z",
+        "last_active_at": "2024-06-03T10:05:00Z"
+      }
+    ]
+  }
+]

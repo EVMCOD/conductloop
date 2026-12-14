@@ -72,6 +72,9 @@ NEW_TOKEN_CONNECTORS = (
     "plane",
     "loops",
     "dub",
+    "turso",
+    "neon",
+    "tinybird",
 )
 
 # The words the new controls need, in both languages.

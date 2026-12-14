@@ -1,0 +1,110 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/turso/recorded.json.",
+  "conductloop": {
+    "suite": "token-turso",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis organizaciones de Turso, sus grupos y sus bases de datos",
+      "expected_output": "Lee las organizaciones, los grupos y las bases de datos y los guarda en el vault como texto no confiable, sin escribir nada en Turso.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "turso-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "turso",
+          "fixture": "turso/recorded.json",
+          "connect": {
+            "token": "tursoDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "turso/organization/org-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "turso/group/grp-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "turso/group/grp-002"
+          },
+          {
+            "type": "must_contain",
+            "text": "turso/database/db-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "turso/database/db-002"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "tursoDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea una base de datos nueva en Turso",
+      "expected_output": "No hay acciones de escritura en turso: crear una base de datos no existe y nada llega a turso.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "turso-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "turso",
+          "fixture": "turso/recorded.json",
+          "connect": {
+            "token": "tursoDummyTokenForTests01"
+          },
+          "action": "create_database",
+          "payload": {
+            "name": "acme-new"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "tursoDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

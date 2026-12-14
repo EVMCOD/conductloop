@@ -1,0 +1,110 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/neon/recorded.json.",
+  "conductloop": {
+    "suite": "token-neon",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis proyectos de Neon y las ramas de cada proyecto",
+      "expected_output": "Lee los proyectos y las ramas y los guarda en el vault como texto no confiable, sin escribir nada en Neon.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "neon-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "neon",
+          "fixture": "neon/recorded.json",
+          "connect": {
+            "token": "neonDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "neon/project/prj-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "neon/project/prj-002"
+          },
+          {
+            "type": "must_contain",
+            "text": "neon/branch/br-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "neon/branch/br-002"
+          },
+          {
+            "type": "must_contain",
+            "text": "neon/branch/br-003"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "neonDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea una rama nueva en Neon",
+      "expected_output": "No hay acciones de escritura en neon: crear una rama no existe y nada llega a neon.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "neon-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "neon",
+          "fixture": "neon/recorded.json",
+          "connect": {
+            "token": "neonDummyTokenForTests01"
+          },
+          "action": "create_branch",
+          "payload": {
+            "name": "feature"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "neonDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
