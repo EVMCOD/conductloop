@@ -40,6 +40,7 @@ _MODULES = (
     "figma",
     "flyio",
     "freshdesk",
+    "ghost",
     "gitlab",
     "github",
     "gumroad",
