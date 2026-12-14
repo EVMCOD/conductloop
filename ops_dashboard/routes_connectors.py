@@ -51,8 +51,11 @@ PAGE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 's
 MAX_BODY = 128 * 1024
 _LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 _CLIENT_ID_RE = re.compile(r"^[\x21-\x7e]{1,256}$")
-# The largest integer SQLite holds: an action id above it cannot be a row.
-_MAX_ACTION_ID = 2 ** 63 - 1
+# The largest integer SQLite holds: a value above it cannot be a row, and
+# the driver answers with an overflow that is not the caller's fault.
+_MAX_SQLITE_INT = 2 ** 63 - 1
+# The same number, named for what it is where an action id is expected.
+_MAX_ACTION_ID = _MAX_SQLITE_INT
 
 
 def _send_json(handler: Any, status: int, obj: dict) -> None:
@@ -134,6 +137,68 @@ def _body(handler: Any) -> dict:
     if not isinstance(data, dict):
         raise actions.ActionError("bad_json", "body must be a JSON object")
     return data
+
+
+# ── the shape of a body ────────────────────────────────────────────────────
+#
+# The guard of the request layer (the server) already refuses a body that is
+# not an object. What is left is the shape of the fields *inside* it: a name
+# that is a list, an id that is a string, a permission that is a number. Those
+# are the 400 of their own — never an overflow of SQLite, never a 500.
+
+
+def _text_field(data: dict, key: str, *, code: str, missing_code: str | None = None,
+                required: bool = True, allow_empty: bool = False,
+                max_len: int = 4096) -> str | None:
+    """A field of the body, as text.
+
+    A field that is not text — a list, a number, a bool, null — is a 400 of
+    its own: the body of a request carries text where text is expected, and a
+    value of another kind is not a name, a slug or a token.
+    """
+    raw = data.get(key)
+    if raw is None:
+        if required:
+            raise actions.ActionError(missing_code or code, f"{key} is required")
+        return None
+    if not isinstance(raw, str):
+        raise actions.ActionError(code, f"{key} must be a string")
+    value = raw.strip()
+    if not value and not allow_empty:
+        raise actions.ActionError(missing_code or code, f"{key} is required")
+    if len(value) > max_len:
+        raise actions.ActionError(code, f"{key} must be at most {max_len} characters")
+    return value
+
+
+def _int_field(data: dict, key: str, *, code: str, required: bool = False) -> int | None:
+    """A field of the body, as an integer a database can hold.
+
+    A number too big for SQLite is a 400 of its own: the row it would name
+    cannot exist, and the overflow of the driver is not the caller's fault.
+    """
+    raw = data.get(key)
+    if raw is None:
+        if required:
+            raise actions.ActionError(code, f"{key} is required")
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise actions.ActionError(code, f"{key} must be an integer")
+    if raw > _MAX_SQLITE_INT or raw < -_MAX_SQLITE_INT:
+        raise actions.ActionError(code, f"{key} is too large to be an id")
+    return raw
+
+
+def _dict_field(data: dict, key: str, *, code: str, required: bool = False) -> dict | None:
+    """A field of the body, as an object."""
+    raw = data.get(key)
+    if raw is None:
+        if required:
+            raise actions.ActionError(code, f"{key} is required")
+        return None
+    if not isinstance(raw, dict):
+        raise actions.ActionError(code, f"{key} must be an object")
+    return raw
 
 
 def _spec(connector_id: str) -> registry.ConnectorSpec:
@@ -288,10 +353,7 @@ def connectors_mcp_catalog_install(handler: Any) -> None:
     here is a 500 of the server.
     """
     data = _body(handler)
-    raw = data.get("id")
-    if raw is None or isinstance(raw, (dict, list, bool)):
-        raise actions.ActionError("missing_id", "the body must carry the id of a server")
-    server_id = str(raw).strip()
+    server_id = _text_field(data, "id", code="bad_id", missing_code="missing_id", max_len=64)
     if not server_id:
         raise actions.ActionError("missing_id", "the body must carry the id of a server")
     server = mcp_catalog.by_id(server_id)
@@ -317,10 +379,7 @@ def connectors_mcp_catalog_uninstall(handler: Any) -> None:
     nothing here is a 500 of the server.
     """
     data = _body(handler)
-    raw = data.get("id")
-    if raw is None or isinstance(raw, (dict, list, bool)):
-        raise actions.ActionError("missing_id", "the body must carry the id of a server")
-    server_id = str(raw).strip()
+    server_id = _text_field(data, "id", code="bad_id", missing_code="missing_id", max_len=64)
     if not server_id:
         raise actions.ActionError("missing_id", "the body must carry the id of a server")
     if mcp_catalog.by_id(server_id) is None:
@@ -342,8 +401,10 @@ def connector_client(handler: Any, connector_id: str) -> None:
         raise actions.ActionError("bad_client_id", "client_id must be printable ASCII (<= 256)")
     cid = cid.strip()
     secret = data.get("client_secret")
+    if secret is not None and not isinstance(secret, str):
+        raise actions.ActionError("bad_client_secret", "client_secret must be printable ASCII")
     if cid and secret:
-        if not isinstance(secret, str) or not _CLIENT_ID_RE.match(secret.strip()):
+        if not _CLIENT_ID_RE.match(secret.strip()):
             raise actions.ActionError("bad_client_secret", "client_secret must be printable ASCII")
         tokens.save_client_secret(spec.id, secret.strip())
     if not cid:
@@ -364,7 +425,7 @@ def connector_connect(handler: Any, connector_id: str) -> None:
                                   f"{connector_id} uses a token: POST /api/connectors/token/{connector_id}/token")
     data = _body(handler)
     permission = data.get("permission", "read")
-    if permission not in registry.PERMISSIONS:
+    if not isinstance(permission, str) or permission not in registry.PERMISSIONS:
         raise actions.ActionError("bad_permission", "permission must be read or write")
     _send_json(handler, 200, {"ok": True, **oauth.start(connector_id, permission)})
 
@@ -381,7 +442,12 @@ def connector_connect_token(handler: Any, connector_id: str) -> None:
     """
     spec = _spec(connector_id)
     data = _body(handler)
-    token = str(data.get("token") or "").strip()
+    raw_token = data.get("token")
+    if raw_token is None:
+        raw_token = ""
+    if not isinstance(raw_token, str):
+        raise actions.ActionError("bad_token", "token must be a string", 400)
+    token = raw_token.strip()
     if not token:
         raise actions.ActionError("bad_token", "paste the token without spaces", 400)
     if len(token) > 4096 or any(c.isspace() for c in token):
@@ -438,7 +504,10 @@ def connector_permission(handler: Any, connector_id: str) -> None:
     write needs a new consent: POST /connect with permission=write."""
     spec = _spec(connector_id)
     data = _body(handler)
-    if data.get("permission") != "read":
+    permission = data.get("permission")
+    if permission is not None and not isinstance(permission, str):
+        raise actions.ActionError("bad_permission", "permission must be read or write")
+    if permission != "read":
         raise actions.ActionError("reconnect_required", "granting write needs a new consent (connect)", 409)
     store.upsert_account(spec.id, permission="read")
     expired = actions.expire_for_connector(spec.id)
@@ -467,7 +536,16 @@ def connector_actions_list(handler: Any) -> None:
 @_guarded
 def connector_action_confirm(handler: Any, action_id: str) -> None:
     data = _body(handler)
-    _send_json(handler, 200, actions.confirm(_action_id(action_id), str(data.get("payload_hash") or "")))
+    # The id of the action first: an id that cannot exist is a 404, and the
+    # hash is only looked at when there is an action to confirm.
+    action = _action_id(action_id)
+    payload_hash = data.get("payload_hash")
+    if payload_hash is None:
+        payload_hash = ""
+    if not isinstance(payload_hash, str):
+        raise actions.ActionError("bad_payload_hash",
+                                  "payload_hash must be the hash the card of the action shows")
+    _send_json(handler, 200, actions.confirm(action, payload_hash))
 
 
 @router.post("/api/connectors/actions/<action_id>/reject")

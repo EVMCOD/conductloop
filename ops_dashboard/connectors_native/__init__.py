@@ -116,7 +116,13 @@ def _install_routes() -> None:
     def connector_share_client(handler: Any, group: str) -> None:
         """Reuse one connector's BYOK app (client ID + secret) for its group."""
         data = rc._body(handler)
-        rc._send_json(handler, 200, {"ok": True, "shared_with": share_client(group, str(data.get("from") or ""))})
+        if group not in CLIENT_GROUPS:
+            raise actions.ActionError("unknown_group", f"there is no group {group}", 404)
+        source = data.get("from")
+        if not isinstance(source, str) or not source.strip():
+            raise actions.ActionError("missing_from",
+                                      "the body must carry the connector that shares its client")
+        rc._send_json(handler, 200, {"ok": True, "shared_with": share_client(group, source.strip())})
 
     @router.post("/api/connectors-sync/<connector_id>")
     @rc._guarded

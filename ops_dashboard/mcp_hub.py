@@ -209,6 +209,10 @@ def save_server(name: str, transport: str, *, command: Any = None, url: str | No
         raise HubError("bad_name", "name: lowercase letters, digits, - and _ (max 36)")
     if transport not in ("stdio", "http"):
         raise HubError("bad_transport", "transport must be stdio or http (Streamable HTTP)")
+    if url is not None and not isinstance(url, str):
+        # An address that is not text is not an address: the parser of the
+        # URLs would break on it, and the person would see nothing.
+        raise HubError("bad_url", "url must be a string")
     prev = _row(name)
     vars_: dict[str, str] = {}
     for k, v in (env or {}).items():

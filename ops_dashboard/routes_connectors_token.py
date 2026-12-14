@@ -18,7 +18,7 @@ from typing import Any
 from . import connector_actions as actions
 from . import connectors_token
 from .connectors_token import base
-from .routes_connectors import _body, _guarded, _send_json, connector_view
+from .routes_connectors import _body, _guarded, _int_field, _send_json, connector_view
 from .routing import router
 
 connectors_token.load_all()
@@ -42,11 +42,12 @@ def token_list(handler: Any) -> None:
 @_guarded
 def token_token(handler: Any, connector_id: str) -> None:
     data = _body(handler)
-    token, cid = data.get("token"), data.get("connection_id")
+    token = data.get("token")
     if token is not None and not isinstance(token, str):
         raise actions.ActionError("bad_token", "token must be a string")
-    if cid is not None and (isinstance(cid, bool) or not isinstance(cid, int)):
-        raise actions.ActionError("bad_connection", "connection_id must be an integer")
+    # A number too big for the database cannot name a connection: the
+    # overflow of the driver is not a failure of the server.
+    cid = _int_field(data, "connection_id", code="bad_connection")
     base.connect(connector_id, token=token, connection_id=cid)
     _send_json(handler, 200, {"ok": True, **_payload(connector_id)})
 
@@ -54,14 +55,20 @@ def token_token(handler: Any, connector_id: str) -> None:
 @router.post("/api/connectors/token/<connector_id>/permission")
 @_guarded
 def token_permission(handler: Any, connector_id: str) -> None:
-    base.set_permission(connector_id, str(_body(handler).get("permission") or ""))
+    permission = _body(handler).get("permission")
+    if permission is not None and not isinstance(permission, str):
+        raise actions.ActionError("bad_permission", "permission must be a string")
+    base.set_permission(connector_id, str(permission or ""))
     _send_json(handler, 200, {"ok": True, **_payload(connector_id)})
 
 
 @router.post("/api/connectors/token/<connector_id>/config")
 @_guarded
 def token_config(handler: Any, connector_id: str) -> None:
-    base.save_config(connector_id, _body(handler).get("config"))
+    config = _body(handler).get("config")
+    if config is not None and not isinstance(config, dict):
+        raise actions.ActionError("bad_config", "config must be an object")
+    base.save_config(connector_id, config)
     _send_json(handler, 200, {"ok": True, **_payload(connector_id)})
 
 

@@ -23,7 +23,7 @@ from . import connector_actions as actions
 from . import connector_tokens as tokens
 from . import db
 from . import mcp_hub as hub
-from .routes_connectors import _body, _guarded, _send_json
+from .routes_connectors import _body, _dict_field, _guarded, _send_json, _text_field
 from .routing import router
 
 log = logging.getLogger(__name__)
@@ -69,14 +69,18 @@ def mcp_list(handler: Any) -> None:
 @_guarded
 def mcp_save(handler: Any) -> None:
     d = _body(handler)
+    name = _text_field(d, "name", code="bad_name", max_len=64)
+    transport = _text_field(d, "transport", code="bad_transport", max_len=16)
     for k in ("env", "secret_env"):
-        if d.get(k) is not None and not isinstance(d.get(k), dict):
-            raise hub.HubError("bad_env", f"{k} must be an object")
+        _dict_field(d, k, code="bad_env")
     token = d.get("token")
     if token is not None and not isinstance(token, str):
         raise hub.HubError("bad_token", "token must be a string")
-    view = _hub(handler, hub.save_server, str(d.get("name") or ""), str(d.get("transport") or ""),
-                command=d.get("command"), url=d.get("url"), env=d.get("env"),
+    url = d.get("url")
+    if url is not None and not isinstance(url, str):
+        raise hub.HubError("bad_url", "url must be a string")
+    view = _hub(handler, hub.save_server, name or "", transport or "",
+                command=d.get("command"), url=url, env=d.get("env"),
                 secret_env=d.get("secret_env"), token=token)
     if view is None:
         return
@@ -97,7 +101,10 @@ def mcp_refresh(handler: Any, name: str) -> None:
 @_guarded
 def mcp_permission(handler: Any, name: str) -> None:
     d = _body(handler)
-    server = _hub(handler, hub.set_permission, name, str(d.get("permission") or ""))
+    permission = d.get("permission")
+    if permission is not None and not isinstance(permission, str):
+        raise hub.HubError("bad_permission", "permission must be a string")
+    server = _hub(handler, hub.set_permission, name, str(permission or ""))
     if server is None:
         return
     _send_json(handler, 200, {"ok": True, "server": server})
@@ -107,7 +114,10 @@ def mcp_permission(handler: Any, name: str) -> None:
 @_guarded
 def mcp_tool_mode(handler: Any, name: str, tool: str) -> None:
     d = _body(handler)
-    server = _hub(handler, hub.set_tool_mode, name, tool, str(d.get("mode") or ""))
+    mode = d.get("mode")
+    if mode is not None and not isinstance(mode, str):
+        raise hub.HubError("bad_mode", "mode must be a string")
+    server = _hub(handler, hub.set_tool_mode, name, tool, str(mode or ""))
     if server is None:
         return
     _send_json(handler, 200, {"ok": True, "server": server})
@@ -119,9 +129,15 @@ def mcp_tool_call(handler: Any, name: str, tool: str) -> None:
     """Read tools run now (result is untrusted data); write tools are queued
     and must be confirmed via /api/connectors/actions/<id>/confirm."""
     d = _body(handler)
-    args = d.get("arguments") or {}
-    if not isinstance(args, dict):
+    raw_args = d.get("arguments")
+    if raw_args is None:
+        args = {}
+    elif not isinstance(raw_args, dict):
+        # An empty list is not an object either: the arguments of a tool are
+        # a map, whatever it holds.
         raise hub.HubError("bad_arguments", "arguments must be an object")
+    else:
+        args = raw_args
     result = _hub(handler, hub.invoke, name, tool, args)
     if result is None:
         return
@@ -258,12 +274,29 @@ def mcp_servers_create(handler: Any) -> None:
     if not name or transport not in ("stdio", "http", "sse"):
         handler._send(400, b'{"error":"name required, transport in {stdio,http,sse}"}', "application/json")
         return
-    command = data.get("command") or []
-    if isinstance(command, str):
+    if len(name) > 64:
+        handler._send(400, b'{"error":"name must be at most 64 characters"}', "application/json")
+        return
+    command = data.get("command")
+    if command is None:
+        command = []
+    elif isinstance(command, str):
         command = command.split()
+    elif not isinstance(command, list) or not all(isinstance(c, str) for c in command):
+        # A command that is not a program plus arguments is not a command.
+        handler._send(400, b'{"error":"command must be a list of strings"}', "application/json")
+        return
+    url = data.get("url")
+    if url is not None and not isinstance(url, str):
+        handler._send(400, b'{"error":"url must be a string"}', "application/json")
+        return
+    env = data.get("env")
+    if env is not None and not isinstance(env, dict):
+        handler._send(400, b'{"error":"env must be an object"}', "application/json")
+        return
     try:
         sid = db.upsert_mcp_server(name, transport, command=command,
-                                    url=data.get("url"), env=data.get("env"))
+                                    url=url, env=env)
     except Exception as e:
         handler._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
         return
@@ -331,9 +364,22 @@ def mcp_servers_update(handler: Any, rest: str) -> None:
                                           "message": "the server could not be updated"}).encode(),
                               "application/json")
                 return
-        command = payload.get("command") or []
-        if isinstance(command, str):
+        command = payload.get("command")
+        if command is None:
+            command = []
+        elif isinstance(command, str):
             command = command.split()
+        elif not isinstance(command, list) or not all(isinstance(c, str) for c in command):
+            handler._send(400, b'{"error":"command must be a list of strings"}', "application/json")
+            return
+        url = payload.get("url")
+        if url is not None and not isinstance(url, str):
+            handler._send(400, b'{"error":"url must be a string"}', "application/json")
+            return
+        env = payload.get("env")
+        if env is not None and not isinstance(env, dict):
+            handler._send(400, b'{"error":"env must be an object"}', "application/json")
+            return
         # Only overwrite the server configuration when the payload actually
         # carries one: a trust-only update must not wipe the command, url or
         # env (2026-10-23).
@@ -341,9 +387,11 @@ def mcp_servers_update(handler: Any, rest: str) -> None:
             transport = payload.get("transport", "stdio")
             if not isinstance(transport, str):
                 transport = "stdio"
+            elif transport not in ("stdio", "http", "sse"):
+                handler._send(400, b'{"error":"transport in {stdio,http,sse}"}', "application/json")
+                return
             try:
-                db.upsert_mcp_server(name, transport, command=command, url=payload.get("url"),
-                                     env=payload.get("env"))
+                db.upsert_mcp_server(name, transport, command=command, url=url, env=env)
             except Exception as e:
                 log.warning("the MCP server %s could not be saved: %s", name, e)
                 handler._send(400, b'{"error":"the server could not be saved"}', "application/json")

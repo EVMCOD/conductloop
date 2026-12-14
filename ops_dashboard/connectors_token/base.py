@@ -57,6 +57,8 @@ MAX_RESPONSE = 5 * 1024 * 1024
 MAX_CONTENT = 100_000
 MAX_ITEMS = 500
 CONNECTIONS_NAME = "conectores"
+# The largest integer SQLite holds: an id above it cannot be a row.
+MAX_SQLITE_INT = 2 ** 63 - 1
 
 # Extra audit events (appended at runtime so this kit never edits the shared tuple).
 _EVENTS = ("synced", "sync_failed", "data_forgotten")
@@ -374,6 +376,10 @@ class TokenClient:
 
 def _connection_token(nc: TokenConnector, connection_id: int) -> str | None:
     from .. import db
+    if connection_id > MAX_SQLITE_INT or connection_id < -MAX_SQLITE_INT:
+        # A number too big for the database cannot name a connection: the
+        # overflow of the driver is not a failure of the server.
+        raise TokenError("bad_connection", "connection_id is too large to be an id")
     row = db.get_connection_by_id(int(connection_id))
     if not row or row.get("provider") != nc.connections_provider:
         return None
