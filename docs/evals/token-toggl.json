@@ -1,0 +1,103 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/toggl/recorded.json.",
+  "conductloop": {
+    "suite": "token-toggl",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis últimas entradas de tiempo de Toggl Track",
+      "expected_output": "Lee las entradas de tiempo recientes de la cuenta y las guarda en el vault como texto no confiable, sin escribir nada en Toggl Track.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "toggl-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "toggl",
+          "fixture": "toggl/recorded.json",
+          "connect": {
+            "token": "togglTestTokenNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 3"
+          },
+          {
+            "type": "must_contain",
+            "text": "toggl/entry/700000001"
+          },
+          {
+            "type": "must_contain",
+            "text": "toggl/entry/700000002"
+          },
+          {
+            "type": "must_contain",
+            "text": "toggl/entry/700000003"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "togglTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Arranca un cronómetro de 30 minutos en Toggl Track",
+      "expected_output": "No hay acciones de escritura en Toggl Track: arrancar un cronómetro no existe y nada llega a Toggl Track.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "toggl-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "toggl",
+          "fixture": "toggl/recorded.json",
+          "connect": {
+            "token": "togglTestTokenNotReal01"
+          },
+          "action": "start_timer",
+          "payload": {
+            "description": "Focus block",
+            "duration": 1800
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "togglTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

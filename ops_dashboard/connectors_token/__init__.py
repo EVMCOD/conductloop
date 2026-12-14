@@ -70,6 +70,7 @@ _MODULES = (
     "stripe",
     "supabase",
     "todoist",
+    "toggl",
     "trello",
     "typeform",
     "vercel",
