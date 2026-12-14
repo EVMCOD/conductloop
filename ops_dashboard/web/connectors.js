@@ -88,6 +88,12 @@
       mcp_catalog_use: 'Usar este servidor',
       mcp_catalog_used: 'Formulario rellenado con {0}: pega el secreto y guarda.',
       mcp_catalog_docs: 'Documentación',
+      mcp_catalog_add: 'Añadir a ConductLoop',
+      mcp_catalog_added: 'Añadido',
+      mcp_catalog_installed: '{0} se añadió a ConductLoop.',
+      mcp_catalog_updated: '{0} ya estaba añadido a ConductLoop.',
+      mcp_catalog_needs: '{0} todavía necesita: {1}',
+      mcp_catalog_install_failed: 'No se pudo añadir el servidor: {0}',
       mcp_filter_all: 'Todas las categorías',
       mcp_filter_label: 'Filtrar por categoría',
       mcp_category_database: 'Bases de datos',
@@ -173,6 +179,12 @@
       mcp_catalog_use: 'Use this server',
       mcp_catalog_used: 'Form filled with {0}: paste the secret and save.',
       mcp_catalog_docs: 'Docs',
+      mcp_catalog_add: 'Add to ConductLoop',
+      mcp_catalog_added: 'Added',
+      mcp_catalog_installed: '{0} was added to ConductLoop.',
+      mcp_catalog_updated: '{0} was already added to ConductLoop.',
+      mcp_catalog_needs: '{0} still needs: {1}',
+      mcp_catalog_install_failed: 'The server could not be added: {0}',
       mcp_filter_all: 'All categories',
       mcp_filter_label: 'Filter by category',
       mcp_category_database: 'Databases',
@@ -1008,7 +1020,7 @@
   }
 
   // One tile of the catalogue: the mark, the name, what the server is for,
-  // the command that starts it and the two ways in.
+  // the command that starts it and the ways in.
   function mcpCatalogTile(s) {
     var tile = el('div', 'app-card');
     tile.setAttribute('data-mcp-catalog', String(s.id || ''));
@@ -1020,6 +1032,13 @@
     var name = el('div', 'app-name');
     name.appendChild(el('span', null, s.name));
     name.appendChild(el('span', 'badge', t('mcp_category_' + s.category)));
+    // The server that is already in the local configuration says so: a
+    // tile that still offers to add it makes the person think it failed.
+    if (s.installed) {
+      var added = el('span', 'badge connected', t('mcp_catalog_added'));
+      added.setAttribute('data-testid', 'mcp-catalog-added');
+      name.appendChild(added);
+    }
     info.appendChild(name);
     info.appendChild(el('div', 'app-desc',
       ES ? (s.description_es || s.description_en) : (s.description_en || s.description_es)));
@@ -1037,7 +1056,10 @@
 
     var action = el('div', 'app-action');
     var row = el('div', 'row');
-    var copy = button(t('mcp_catalog_copy'), 'small', function () { copyMcpJson(s); });
+    var add = button(t('mcp_catalog_add'), 'small', function () { installMcpServer(s, add); });
+    add.setAttribute('data-testid', 'mcp-catalog-add');
+    row.appendChild(add);
+    var copy = button(t('mcp_catalog_copy'), 'ghost small', function () { copyMcpJson(s); });
     copy.setAttribute('data-testid', 'mcp-catalog-copy');
     row.appendChild(copy);
     var use = button(t('mcp_catalog_use'), 'ghost small', function () { useMcpServer(s); });
@@ -1046,6 +1068,25 @@
     action.appendChild(row);
     tile.appendChild(action);
     return tile;
+  }
+
+  // One click and the server is in the local MCP configuration: the same
+  // store the form of the page writes, so the card of the server shows it
+  // right away. The secrets are not written: the page says which ones are
+  // still missing and the person types them (they go to the keychain).
+  function installMcpServer(s, btn) {
+    showError('');
+    if (btn) btn.disabled = true;
+    api('/api/connectors/mcp-catalog/install', { id: String(s.id || '') }).then(function (r) {
+      toast(r.already_installed ? t('mcp_catalog_updated', s.name)
+                                : t('mcp_catalog_installed', s.name));
+      var needs = r.needs_secrets || [];
+      if (needs.length) toast(t('mcp_catalog_needs', s.name, needs.join(', ')));
+      load();
+    }).catch(function (e) {
+      toast(t('mcp_catalog_install_failed', e.message), 'error');
+      if (btn) btn.disabled = false;
+    });
   }
 
   function load() {

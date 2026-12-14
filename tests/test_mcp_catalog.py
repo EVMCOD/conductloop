@@ -1,4 +1,4 @@
-"""The catalogue of MCP servers (task #250).
+"""The catalogue of MCP servers (task #250) and the 1-click install (task #251).
 
 ``/connectors`` shows the apps a person can connect to. It showed nothing
 about the MCP servers: the popular ones (Postgres, Playwright, Stripe…) had
@@ -13,6 +13,16 @@ per section to narrow the list down. The API answers with it:
   command starts it, and says where its documentation is;
 * nothing here runs a server and no secret is here: an entry says which
   key a server needs, and the person types the key.
+
+And the catalogue is not a list to read but a list to use (task #251):
+
+* ``POST /api/connectors/mcp-catalog/install`` — one click and the server
+  is written in the local MCP configuration, the same store the form of the
+  page writes;
+* adding it twice is adding it once: the entry of the person is never
+  destroyed and the server is never written twice;
+* the secrets are not written: the names of the keys that are missing are
+  recorded, and the person types the values (they go to the keychain).
 
 The answers are asked over HTTP, on a real handler and an ephemeral port:
 the page asks this answer on every visit, so it must be a clean 200 and
@@ -34,6 +44,7 @@ from ops_dashboard import mcp_catalog
 
 WEB = Path(__file__).resolve().parent.parent / "ops_dashboard" / "web"
 API = "/api/connectors/mcp-catalog"
+INSTALL = "/api/connectors/mcp-catalog/install"
 
 # The fifty servers the catalogue promises at the very least.
 MIN_SERVERS = 50
@@ -51,6 +62,27 @@ def _req(base: str, path: str, method: str = "GET"):
             return r.status, r.read(), r.headers.get("Content-Type")
     except urllib.error.HTTPError as e:
         return e.code, e.read(), e.headers.get("Content-Type")
+
+
+def _post(base: str, path: str, raw: bytes):
+    """(status, the body) of a POST: the body goes on the wire as it is.
+
+    The body is sent as it is written here, so a broken one is broken on
+    the wire too (and the answer of the server is the one of a broken
+    request).
+    """
+    req = urllib.request.Request(f"{base}{path}", data=raw, method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def _install(base: str, server_id: str):
+    """(status, the body) of the install of one server of the catalogue."""
+    return _post(base, INSTALL, json.dumps({"id": server_id}).encode())
 
 
 @pytest.fixture()
@@ -247,4 +279,160 @@ def test_the_two_languages_say_the_same_about_the_catalogue():
         key = "mcp_category_" + category
         assert key in en["connectors"], f"there is no {key} in English"
         assert key in es["connectors"], f"there is no {key} in Spanish"
+
+
+# ── the 1-click install (task #251) ────────────────────────────────────────
+
+@pytest.fixture()
+def memory_keychain():
+    """The secrets live in memory: a test never writes to the keychain of the
+    machine that runs it."""
+    from ops_dashboard import connector_tokens as tokens
+
+    prev = tokens.use_backend(tokens.MemoryBackend())
+    yield tokens.backend()
+    tokens.use_backend(prev)
+
+
+@pytest.fixture()
+def clean_registry():
+    """The servers that a test installs do not stay in the registry of the
+    connectors of the whole test session."""
+    from ops_dashboard import connector_registry as registry
+
+    yield
+    for spec in list(registry.all_specs()):
+        if spec.id.startswith("mcp-"):
+            registry.unregister(spec.id)
+
+
+def test_one_click_writes_the_server_in_the_local_configuration(server, clean_registry):
+    """The point of the catalogue: one click and the server is there."""
+    from ops_dashboard import db
+
+    st, body = _install(server(), "postgres")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    data = json.loads(body)
+    assert data["ok"] is True
+    assert data["id"] == "postgres"
+    assert data["already_installed"] is False
+    row = db.get_mcp_server("postgres")
+    assert row is not None, "the server was not written in the local configuration"
+    assert row["transport"] == "stdio"
+    assert row["command"][0] == "npx"
+    assert "@modelcontextprotocol/server-postgres" in row["command"]
+
+
+def test_adding_the_same_server_twice_is_adding_it_once(server, clean_registry):
+    """The button can be pressed again: the server is not written twice and
+    the answer says that it was already there."""
+    from ops_dashboard import db
+
+    st, body = _install(server(), "duckdb")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    st, body = _install(server(), "duckdb")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    data = json.loads(body)
+    assert data["ok"] is True
+    assert data["id"] == "duckdb"
+    assert data["already_installed"] is True
+    rows = [r for r in db.list_mcp_servers() if r["name"] == "duckdb"]
+    assert len(rows) == 1, "the server was written twice"
+
+
+def test_adding_a_server_again_does_not_destroy_what_the_person_configured(server, clean_registry):
+    """The entry of the person is theirs: the catalogue does not overwrite it."""
+    from ops_dashboard import db
+
+    st, body = _install(server(), "postgres")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    with db.db() as conn:
+        conn.execute("UPDATE mcp_servers SET command = ? WHERE name = ?",
+                     (json.dumps(["/my/own/postgres"]), "postgres"))
+    st, body = _install(server(), "postgres")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    row = db.get_mcp_server("postgres")
+    assert row["command"] == ["/my/own/postgres"], "the configuration of the person was overwritten"
+
+
+def test_an_id_that_is_not_in_the_catalogue_is_a_404(server):
+    """An id of nowhere is a 404 of its own, not a failure of the server."""
+    st, body = _install(server(), "northwind")
+    assert st == 404, body.decode("utf-8", "replace")[:300]
+    data = json.loads(body)
+    assert data["ok"] is False
+    assert "error" in data
+
+
+def test_a_body_that_is_not_json_is_a_400(server):
+    """A body that is broken is a 400 of its own."""
+    st, body = _post(server(), INSTALL, b"{not json at all")
+    assert st == 400, body.decode("utf-8", "replace")[:300]
+    data = json.loads(body)
+    assert data["ok"] is False
+
+
+def test_a_body_without_an_id_is_a_400(server):
+    """A body without the id of a server says nothing: it is a 400."""
+    st, body = _post(server(), INSTALL, b"{}")
+    assert st == 400, body.decode("utf-8", "replace")[:300]
+    data = json.loads(body)
+    assert data["ok"] is False
+
+
+def test_the_secrets_of_an_installed_server_are_not_written(server, memory_keychain, clean_registry):
+    """The key is typed by the person: the catalogue only says which one."""
+    from ops_dashboard import db
+
+    st, body = _install(server(), "mysql")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    data = json.loads(body)
+    assert data["needs_secrets"] == ["MYSQL_PASS"]
+    assert memory_keychain.items == {}, "the install wrote something in the keychain"
+    env = db.get_mcp_server("mysql")["env"]
+    assert "MYSQL_PASS" in env["secret_vars"], "the person is not told which key is missing"
+    assert "MYSQL_PASS" not in env["vars"], "the secret was written as a plain variable"
+
+
+def test_a_server_that_is_hosted_is_installed_with_its_address(server, clean_registry):
+    """The hosted servers are reached over HTTP: that is what is written."""
+    from ops_dashboard import db
+
+    st, body = _install(server(), "notion")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    row = db.get_mcp_server("notion")
+    assert row["transport"] == "http"
+    assert row["url"] == "https://mcp.notion.com/mcp"
+
+
+def test_the_catalogue_says_which_servers_are_already_installed(server, clean_registry):
+    """The page draws an "Added" badge: it has to know what is there."""
+    st, body, _ = _req(server(), API)
+    assert st == 200
+    entries = json.loads(body)["catalog"]
+    assert all(entry["installed"] is False for entry in entries)
+    st, body = _install(server(), "duckdb")
+    assert st == 200, body.decode("utf-8", "replace")[:300]
+    st, body, _ = _req(server(), API)
+    entries = {entry["id"]: entry for entry in json.loads(body)["catalog"]}
+    assert entries["duckdb"]["installed"] is True
+    assert entries["postgres"]["installed"] is False
+
+
+def test_the_route_of_the_install_is_registered():
+    """The route is on the shared registry, with the rest of the group."""
+    from ops_dashboard import routes_meta  # noqa: F401  (registers the routes)
+    from ops_dashboard.routing import router
+
+    assert ("POST", INSTALL) in set(router.registered())
+
+
+def test_the_page_adds_a_server_with_one_click():
+    """One click and the server is in the local configuration."""
+    js = (WEB / "connectors.js").read_text(encoding="utf-8")
+    assert "mcp-catalog-add" in js, "there is no add button"
+    assert "/api/connectors/mcp-catalog/install" in js, "the page does not ask the API"
+    assert "mcp_catalog_added" in js, "the page does not say that the server is there"
+    assert "mcp_catalog_installed" in js, "the person is not told that the install worked"
+
 

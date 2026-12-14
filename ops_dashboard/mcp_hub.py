@@ -34,7 +34,7 @@ import json
 import re
 import shlex
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from . import connector_actions as actions
@@ -270,6 +270,37 @@ def save_server(name: str, transport: str, *, command: Any = None, url: str | No
         store.audit(cid, "mcp_secret_saved", {"secret_vars": sorted(secrets_in), "token": bool(token)})
     _register(name)
     return server_view(name)
+
+
+def note_secret_vars(name: str, names: Iterable[str]) -> list[str]:
+    """Record the secret variables a server needs and does not have yet.
+
+    The catalogue of MCP servers says which key a server needs; the key
+    itself is typed by the person, and it goes to the keychain. The *name*
+    is kept here, so the page can say "missing" instead of pretending the
+    server is ready to run.
+
+    Nothing is written to the keychain and no value is stored: only the
+    names of the variables that are still missing.
+    """
+    wanted = sorted({str(n).strip() for n in names if str(n).strip()})
+    if not wanted:
+        return []
+    with _dbmod.db() as conn:
+        row = conn.execute("SELECT env FROM mcp_servers WHERE name = ?", (name,)).fetchone()
+    if row is None:
+        return []
+    env = _jl(dict(row).get("env"), {})
+    if not isinstance(env, dict) or "vars" not in env:
+        # A row of the old view: its variables are not named, and moving
+        # them here would put secrets where they do not belong.
+        return []
+    every = sorted(set(env.get("secret_vars") or []) | set(wanted))
+    env["secret_vars"] = every
+    with _dbmod.db() as conn:
+        conn.execute("UPDATE mcp_servers SET env = ?, updated_at = ? WHERE name = ?",
+                     (json.dumps(env), int(time.time()), name))
+    return every
 
 
 def _config_changed(prev: dict, transport: str, cmd: list | None, url: str | None) -> bool:

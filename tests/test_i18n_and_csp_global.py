@@ -181,6 +181,50 @@ def test_no_page_has_an_inline_script_block():
     assert not broken, "inline scripts: " + ", ".join(broken)
 
 
+# ── the words of the 1-click install of the MCP catalogue (task #251) ───────
+
+# The words the button of the catalogue asks for: the button itself, the
+# badge of a server that is already there, and the answers the person reads
+# when the click worked (or did not).
+INSTALL_WORDS = (
+    "mcp_catalog_add", "mcp_catalog_added", "mcp_catalog_installed",
+    "mcp_catalog_updated", "mcp_catalog_needs", "mcp_catalog_install_failed",
+)
+
+
+def test_the_words_of_the_install_are_in_both_languages():
+    """A word in one language and not in the other is a word nobody reads."""
+    en = load(I18N / "connectors.en.json")["connectors"]
+    es = load(I18N / "connectors.es.json")["connectors"]
+    for key in INSTALL_WORDS:
+        assert key in en, f"there is no {key} in English"
+        assert key in es, f"there is no {key} in Spanish"
+        assert en[key].strip(), f"{key} is empty in English"
+        assert es[key].strip(), f"{key} is empty in Spanish"
+        assert set(PLACEHOLDER.findall(en[key])) == set(PLACEHOLDER.findall(es[key])), (
+            f"{key} fills different placeholders in the two languages")
+
+
+def test_the_copy_inside_the_page_of_the_connectors_has_the_words_of_the_install():
+    """The page carries a copy of its words for when the dictionary has not
+    arrived: the button of the install has to be there in both languages."""
+    src = (WEB / "connectors.js").read_text(encoding="utf-8")
+    for key in INSTALL_WORDS:
+        assert f"{key}:" in src, f"there is no {key} in the copy of the page"
+
+
+def test_the_page_of_the_connectors_keeps_a_strict_policy():
+    """The page of the catalogue is served with a policy that allows no
+    inline code: the button of the install is a file of its own."""
+    from ops_dashboard.routes_connectors import PAGE_CSP
+
+    assert "script-src 'self'" in PAGE_CSP
+    assert "'unsafe-inline'" not in PAGE_CSP
+    assert "'unsafe-eval'" not in PAGE_CSP
+    assert "object-src 'none'" in PAGE_CSP
+    assert "base-uri 'none'" in PAGE_CSP
+
+
 def test_no_script_writes_an_inline_event_handler():
     """The markup the panels build may not carry an inline handler either:
     the browser refuses to run it under a strict policy, and the button

@@ -39,7 +39,7 @@ from . import connector_oauth as oauth
 from . import connector_registry as registry
 from . import connector_store as store
 from . import connector_tokens as tokens
-from . import mcp_catalog
+from . import mcp_catalog, mcp_install
 from .routing import router
 
 log = logging.getLogger(__name__)
@@ -143,6 +143,22 @@ def _spec(connector_id: str) -> registry.ConnectorSpec:
     return spec
 
 
+def _installed_mcp_names() -> set[str]:
+    """The names of the MCP servers that are already in the local store.
+
+    The catalogue says which of its servers are already there, so the page
+    draws an "Added" badge instead of offering to add them again. A store
+    that cannot be read is an empty store: the page offers the button, and
+    the install answers the truth of what it finds.
+    """
+    from . import db
+    try:
+        return {str(row.get("name") or "") for row in db.list_mcp_servers()}
+    except Exception as e:
+        log.warning("the MCP servers could not be listed: %s", e)
+        return set()
+
+
 def _action_id(raw: str) -> int:
     """The id of a pending action — or a clean 404.
 
@@ -237,6 +253,10 @@ def connectors_mcp_catalog(handler: Any) -> None:
     learns at runtime. Nothing here runs a server and no secret is here:
     the entry says which key a server needs, and the person types it.
 
+    Every entry says whether the server is already in the local MCP
+    configuration (``installed``), so the page can draw an "Added" badge
+    instead of offering to add it again.
+
     A catalogue that cannot be read is an empty catalogue: the page shows
     nothing and it is not a 500 of the server.
     """
@@ -245,7 +265,41 @@ def connectors_mcp_catalog(handler: Any) -> None:
     except Exception as e:
         log.warning("the MCP catalogue could not be read: %s", e)
         entries = []
+    installed = _installed_mcp_names()
+    for entry in entries:
+        entry["installed"] = entry.get("id") in installed
     _send_json(handler, 200, {"ok": True, "catalog": entries, "count": len(entries)})
+
+
+@router.post("/api/connectors/mcp-catalog/install")
+@_guarded
+def connectors_mcp_catalog_install(handler: Any) -> None:
+    """Add a server of the catalogue to the local MCP configuration.
+
+    One click on the catalogue: the server is written into the local MCP
+    store, the same store the form of the page writes, so the card of the
+    server shows it right away.
+
+    The secrets are not written: their names are recorded (the card says
+    "missing") and the person types the values, which go to the keychain.
+
+    The answers are clean: a body that is not JSON, or one without an id,
+    is a 400; an id that is not in the catalogue is a 404; and nothing
+    here is a 500 of the server.
+    """
+    data = _body(handler)
+    raw = data.get("id")
+    if raw is None or isinstance(raw, (dict, list, bool)):
+        raise actions.ActionError("missing_id", "the body must carry the id of a server")
+    server_id = str(raw).strip()
+    if not server_id:
+        raise actions.ActionError("missing_id", "the body must carry the id of a server")
+    server = mcp_catalog.by_id(server_id)
+    if server is None:
+        raise actions.ActionError("unknown_catalog_id",
+                                  f"there is no server {server_id} in the catalogue", 404)
+    answer = mcp_install.install(server)
+    _send_json(handler, 200, {"ok": True, **answer})
 
 
 @router.post("/api/connectors/<connector_id>/client")
