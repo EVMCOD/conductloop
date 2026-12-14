@@ -5,9 +5,9 @@ the 1-click uninstall (#252).
 about the MCP servers: the popular ones (Postgres, Playwright, Stripe…) had
 to be remembered and written by hand.
 
-The catalogue is sixty-five servers in six sections, curated in the code of
-the app, and the page shows them next to the other connectors, with a pill
-per section to narrow the list down. The API answers with it:
+The catalogue is a hundred and twenty-six servers in six sections, curated in
+the code of the app, and the page shows them next to the other connectors,
+with a pill per section to narrow the list down. The API answers with it:
 
 * ``GET /api/connectors/mcp-catalog`` — the whole catalogue, in JSON;
 * every server says what it is for in English and in Spanish, says which
@@ -57,8 +57,8 @@ API = "/api/connectors/mcp-catalog"
 INSTALL = "/api/connectors/mcp-catalog/install"
 UNINSTALL = "/api/connectors/mcp-catalog/uninstall"
 
-# The fifty servers the catalogue promises at the very least.
-MIN_SERVERS = 50
+# The hundred servers the catalogue promises at the very least.
+MIN_SERVERS = 100
 
 # The words of a person reads: the page must not answer with a key.
 REQUIRED_FIELDS = ("id", "name", "category", "description_en", "description_es",
@@ -135,7 +135,7 @@ def server(tmp_path, monkeypatch):
 
 # ── the catalogue itself ───────────────────────────────────────────────────
 
-def test_the_catalogue_holds_fifty_servers():
+def test_the_catalogue_holds_a_hundred_servers():
     """The catalogue is what a person finds in one click: it has to be there."""
     assert len(mcp_catalog.SERVERS) >= MIN_SERVERS
     ids = [s.id for s in mcp_catalog.SERVERS]
@@ -145,6 +145,18 @@ def test_the_catalogue_holds_fifty_servers():
         assert server.category in mcp_catalog.CATEGORIES, server.id
         assert server.command, server.id
         assert server.docs_url.startswith("https://"), server.id
+
+
+def test_the_catalogue_holds_a_hundred_different_servers():
+    """A hundred servers, and a hundred different ones: the person finds
+    something new on every page of the list."""
+    ids = [s.id for s in mcp_catalog.SERVERS]
+    assert len(ids) >= MIN_SERVERS
+    assert len(set(ids)) == len(ids), "two servers share an id"
+    for server in mcp_catalog.SERVERS:
+        assert server.id == server.id.strip().lower(), server.id
+        assert "-" in server.id or server.id.isalnum(), server.id
+        assert server.args or server.transport == "http", server.id
 
 
 def test_no_two_servers_are_the_same():

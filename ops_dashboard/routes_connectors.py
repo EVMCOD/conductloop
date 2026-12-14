@@ -246,7 +246,7 @@ def connectors_list(handler: Any) -> None:
 @router.get("/api/connectors/mcp-catalog")
 @_guarded
 def connectors_mcp_catalog(handler: Any) -> None:
-    """The curated catalogue of MCP servers: sixty-five popular ones, one click away.
+    """The curated catalogue of MCP servers: a hundred and twenty-six popular ones, one click away.
 
     The list is written in the code (``mcp_catalog.py``): what a person
     finds in one click is a product decision, not something the machine

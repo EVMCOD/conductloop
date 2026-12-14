@@ -98,7 +98,7 @@
     "mcp_secret_missing": "missing",
     "mcp_token_set": "token in keychain",
     "mcp_catalog_title": "MCP catalog",
-    "mcp_catalog_hint": "Sixty-five curated MCP servers: copy the JSON of one and paste it into your client. The search box above filters this list too.",
+    "mcp_catalog_hint": "A hundred and twenty-six curated MCP servers: copy the JSON of one and paste it into your client. The search box above filters this list too.",
     "mcp_catalog_servers": "{0} MCP servers",
     "mcp_catalog_empty": "No MCP server matches the search.",
     "mcp_catalog_copy": "Copy MCP JSON",

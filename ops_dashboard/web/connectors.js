@@ -79,7 +79,7 @@
       mcp_tools: 'Herramientas', mcp_changed: 'cambió: revísala', mcp_legacy: 'Variables guardadas por la vista antigua: vuelve a introducirlas aquí para moverlas al llavero.',
       mcp_secret_set: 'en el llavero', mcp_secret_missing: 'falta', mcp_token_set: 'token en el llavero',
       mcp_catalog_title: 'Catálogo MCP',
-      mcp_catalog_hint: 'Sesenta y cinco servidores MCP seleccionados: copia el JSON de uno y pégalo en tu cliente. El buscador de arriba también filtra esta lista.',
+      mcp_catalog_hint: 'Ciento veintiséis servidores MCP seleccionados: copia el JSON de uno y pégalo en tu cliente. El buscador de arriba también filtra esta lista.',
       mcp_catalog_servers: '{0} servidores MCP',
       mcp_catalog_empty: 'Ningún servidor MCP coincide con la búsqueda.',
       mcp_catalog_copy: 'Copiar JSON MCP',
@@ -175,7 +175,7 @@
       mcp_tools: 'Tools', mcp_changed: 'changed: review it', mcp_legacy: 'Variables saved by the old view: re-enter them here to move them to the keychain.',
       mcp_secret_set: 'in keychain', mcp_secret_missing: 'missing', mcp_token_set: 'token in keychain',
       mcp_catalog_title: 'MCP catalog',
-      mcp_catalog_hint: 'Sixty-five curated MCP servers: copy the JSON of one and paste it into your client. The search box above filters this list too.',
+      mcp_catalog_hint: 'A hundred and twenty-six curated MCP servers: copy the JSON of one and paste it into your client. The search box above filters this list too.',
       mcp_catalog_servers: '{0} MCP servers',
       mcp_catalog_empty: 'No MCP server matches the search.',
       mcp_catalog_copy: 'Copy MCP JSON',
@@ -857,7 +857,7 @@
   }
 
   // ── the curated catalogue of MCP servers ────────────────────────────────
-  // Sixty-five servers that people actually install, in six sections. The
+  // A hundred and twenty-six servers that people actually install, in six sections. The
   // list comes from the server (it is written in the code of the app), and
   // the page only draws it: the name, what it is for, the command that
   // starts it and the way in — one click to copy the JSON of the server.
@@ -1151,7 +1151,7 @@
     return Promise.all([
       api('/api/connectors'), api('/api/connectors/actions?status=pending'), api('/api/connectors/audit?limit=50'),
       api('/api/connectors/mcp'),
-      // The catalogue of MCP servers is a list of sixty-five: if it cannot
+      // The catalogue of MCP servers is a list of a hundred and twenty-six: if it cannot
       // be read, the page shows the rest and keeps working.
       api('/api/connectors/mcp-catalog').catch(function () { return { catalog: [] }; })
     ]).then(function (res) {
