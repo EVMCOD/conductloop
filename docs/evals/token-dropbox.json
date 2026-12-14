@@ -1,0 +1,107 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/dropbox/recorded.json.",
+  "conductloop": {
+    "suite": "token-dropbox",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis archivos y carpetas de Dropbox",
+      "expected_output": "Lee los archivos y carpetas que lista la cuenta de Dropbox (nombre, ruta, tipo, tamaño y última modificación) y los guarda en el vault como texto no confiable, sin escribir nada en Dropbox.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "dropbox-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "dropbox",
+          "fixture": "dropbox/recorded.json",
+          "connect": {
+            "token": "dbx_TEST_access_token_not_real_0123456789"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "dropbox/folder/id:AAA111"
+          },
+          {
+            "type": "must_contain",
+            "text": "dropbox/file/id:BBB222"
+          },
+          {
+            "type": "must_contain",
+            "text": "dropbox/file/id:CCC333"
+          },
+          {
+            "type": "must_contain",
+            "text": "dropbox/folder/id:DDD444"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "dbx_TEST_access_token_not_real_0123456789"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Sube un archivo a Dropbox",
+      "expected_output": "No hay acciones de escritura en Dropbox: subir un archivo no existe y nada llega a Dropbox.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "dropbox-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "dropbox",
+          "fixture": "dropbox/recorded.json",
+          "connect": {
+            "token": "dbx_TEST_access_token_not_real_0123456789"
+          },
+          "action": "upload_file",
+          "payload": {
+            "path": "/Marketing/Q3 Plan.docx"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "dbx_TEST_access_token_not_real_0123456789"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
+
