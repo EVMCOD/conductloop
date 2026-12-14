@@ -42,6 +42,18 @@
       catalog_section_work: 'Trabajo',
       catalog_section_reading: 'Lectura',
       catalog_section_other: 'Otras',
+      health_connected: 'Conectadas',
+      health_connected_detail: '{0} nativas · {1} con token',
+      health_mcp: 'Servidores MCP instalados',
+      health_mcp_detail: '{0} en el catálogo',
+      health_total: 'Integraciones disponibles',
+      health_total_detail: '{0} nativas · {1} con token · {2} MCP',
+      sync_all: 'Sincronizar todo',
+      sync_all_none: 'No hay ningún conector conectado todavía: no hay nada que sincronizar.',
+      sync_all_not_syncable: 'Ninguno de los conectores conectados puede sincronizarse en la bóveda.',
+      sync_all_running: 'Sincronizando {0} de {1}…',
+      sync_all_done: 'Sincronizados {0} de {1} conectores.',
+      sync_all_partial: 'Sincronizados {0} de {1}: fallaron {2}.',
       no_connectors: 'Aún no hay conectores instalados. El marco está listo; los conectores (Google, Microsoft, Slack, Notion…) llegarán en próximas versiones.',
       audit: 'Registro de auditoría (local)', refresh: 'Actualizar',
       when: 'Cuándo', connector: 'Conector', event: 'Evento', detail: 'Detalle',
@@ -138,6 +150,18 @@
       catalog_section_work: 'Work',
       catalog_section_reading: 'Reading',
       catalog_section_other: 'Other',
+      health_connected: 'Connected',
+      health_connected_detail: '{0} native · {1} token',
+      health_mcp: 'Installed MCP servers',
+      health_mcp_detail: '{0} in the catalogue',
+      health_total: 'Available integrations',
+      health_total_detail: '{0} native · {1} token · {2} MCP',
+      sync_all: 'Sync all connected',
+      sync_all_none: 'No connectors are connected yet: there is nothing to sync.',
+      sync_all_not_syncable: 'None of the connected connectors can be synced into the vault.',
+      sync_all_running: 'Syncing {0} of {1}…',
+      sync_all_done: 'Synced {0} of {1} connectors.',
+      sync_all_partial: 'Synced {0} of {1}: {2} failed.',
       no_connectors: 'No connectors installed yet. The framework is ready; connectors (Google, Microsoft, Slack, Notion…) ship in upcoming releases.',
       audit: 'Audit log (local)', refresh: 'Refresh',
       when: 'When', connector: 'Connector', event: 'Event', detail: 'Detail',
@@ -1147,13 +1171,120 @@
     });
   }
 
+  // ── The health of the connections ────────────────────────────────────────
+  // What the page opens with: how many connectors are connected, how many
+  // MCP servers are installed, how many integrations there are in all — and
+  // one button that syncs every connected connector, one after the other.
+  var health = { connectors: [], servers: [], catalog: [], syncable: {} };
+
+  // The numbers of the strip. The connectors are the ones the API returns;
+  // the MCP servers are the ones in the local configuration; the catalogue is
+  // the curated list of servers that can be installed with one click.
+  function healthCounts() {
+    var native = 0, token = 0, connected = 0, connectedNative = 0, connectedToken = 0;
+    health.connectors.forEach(function (c) {
+      var isToken = c.auth === 'token';
+      if (isToken) token++; else native++;
+      if (c.status === 'connected') {
+        connected++;
+        if (isToken) connectedToken++; else connectedNative++;
+      }
+    });
+    var catalogueIds = {};
+    health.catalog.forEach(function (s) { catalogueIds[String(s.id || '')] = true; });
+    // A server that is installed but is not in the catalogue is still an
+    // integration the person added by hand: it counts too.
+    var extra = 0;
+    health.servers.forEach(function (sv) {
+      if (!Object.prototype.hasOwnProperty.call(catalogueIds, String(sv.name || ''))) extra++;
+    });
+    var mcpAvailable = health.catalog.length + extra;
+    return {
+      native: native, token: token,
+      connected: connected, connectedNative: connectedNative, connectedToken: connectedToken,
+      mcpInstalled: health.servers.length,
+      mcpCatalog: health.catalog.length,
+      mcpAvailable: mcpAvailable,
+      total: native + token + mcpAvailable
+    };
+  }
+
+  function renderHealth() {
+    var n = healthCounts();
+    var set = function (id, value) { var node = $(id); if (node) node.textContent = String(value); };
+    set('health-connected-count', n.connected);
+    set('health-mcp-count', n.mcpInstalled);
+    set('health-total-count', n.total);
+    var cd = $('health-connected-detail');
+    if (cd) cd.textContent = t('health_connected_detail', String(n.connectedNative), String(n.connectedToken));
+    var md = $('health-mcp-detail');
+    if (md) md.textContent = t('health_mcp_detail', String(n.mcpCatalog));
+    var td = $('health-total-detail');
+    if (td) td.textContent = t('health_total_detail', String(n.native), String(n.token), String(n.mcpAvailable));
+  }
+
+  // One click and every connected connector is synced, one after the other:
+  // a sync at the same time would fight over the same vault, so they go one
+  // by one, and the strip says how far it has got.
+  var syncing = false;
+  function syncAll() {
+    if (syncing) return;
+    var btn = $('sync-all');
+    var status = $('sync-all-status');
+    // Only the connectors that are connected and that can ingest into the
+    // vault: the API says which ones those are.
+    var connected = health.connectors.filter(function (c) { return c.status === 'connected'; });
+    var targets = connected.filter(function (c) {
+      return Object.prototype.hasOwnProperty.call(health.syncable, c.id);
+    });
+    if (!targets.length) {
+      // Nothing to sync: say so instead of pretending to work.
+      var none = connected.length ? t('sync_all_not_syncable') : t('sync_all_none');
+      if (status) status.textContent = none;
+      toast(none);
+      return;
+    }
+    syncing = true;
+    if (btn) btn.disabled = true;
+    var done = 0, failed = [];
+    var index = 0;
+    function next() {
+      if (index >= targets.length) { finish(); return; }
+      var c = targets[index];
+      if (status) status.textContent = t('sync_all_running', String(index + 1), String(targets.length));
+      api('/api/connectors-sync/' + encodeURIComponent(c.id), {}).then(function () {
+        done++;
+      }).catch(function (e) {
+        failed.push(c.name || c.id);
+      }).then(function () { index++; next(); });
+    }
+    function finish() {
+      syncing = false;
+      if (btn) btn.disabled = false;
+      var message;
+      if (failed.length) {
+        message = t('sync_all_partial', String(done), String(targets.length), failed.join(', '));
+        if (status) status.textContent = message;
+        toast(message, 'error');
+      } else {
+        message = t('sync_all_done', String(done), String(targets.length));
+        if (status) status.textContent = message;
+        toast(message);
+      }
+    }
+    next();
+  }
+
   function load() {
     return Promise.all([
       api('/api/connectors'), api('/api/connectors/actions?status=pending'), api('/api/connectors/audit?limit=50'),
       api('/api/connectors/mcp'),
       // The catalogue of MCP servers is a list of a hundred and twenty-six: if it cannot
       // be read, the page shows the rest and keeps working.
-      api('/api/connectors/mcp-catalog').catch(function () { return { catalog: [] }; })
+      api('/api/connectors/mcp-catalog').catch(function () { return { catalog: [] }; }),
+      // The connectors that can ingest into the vault: the "sync all" button
+      // only syncs those, and a list that cannot be read is an empty one.
+      api('/api/connectors-sync').catch(function () { return { connectors: [] }; })
     ]).then(function (res) {
       renderMcp(res[3]);
       renderMcpCatalog(res[4].catalog || []);
@@ -1168,6 +1299,14 @@
       renderCatalog(data.connectors);
       renderPending(res[1].actions || []);
       renderAudit(res[2].events || []);
+      // The strip of the health of the connections: what is connected, what is
+      // installed, how much there is in all.
+      health.connectors = data.connectors || [];
+      health.servers = res[3].servers || [];
+      health.catalog = res[4].catalog || [];
+      health.syncable = {};
+      (res[5].connectors || []).forEach(function (id) { health.syncable[id] = true; });
+      renderHealth();
     }).catch(function (e) { showError(e.message); });
   }
 
@@ -1180,11 +1319,16 @@
     paintedLocale = loc;
     pickLocale();
     applyStatic();
+    // The strip says its numbers in the language of the app.
+    renderHealth();
     if (changed) load();
   }
 
   document.addEventListener('DOMContentLoaded', function () {
     $('audit-refresh').addEventListener('click', load);
+    // The strip's button: one click and every connected connector is synced.
+    var syncAllBtn = $('sync-all');
+    if (syncAllBtn) syncAllBtn.addEventListener('click', syncAll);
     $('catalog-search').addEventListener('input', function () {
       // One search box for the two catalogues: the apps and the MCP servers.
       renderCatalog(catalogItems);

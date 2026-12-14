@@ -31,6 +31,34 @@
   <div id="global-error" class="error" role="alert" hidden></div>
   <div id="keychain-warning" class="banner warn" hidden data-i18n="connectors.keychain_off">No hay llavero del sistema disponible: no se puede conectar nada (los tokens nunca se guardan en un fichero).</div>
 
+  <!-- The health of the connections, in one line: what is connected, how many
+       MCP servers are installed, how much there is to try — and one click to
+       sync everything that is connected. -->
+  <section class="health-strip" id="health-strip" data-testid="health-strip">
+    <div class="health-stats">
+      <div class="health-stat" data-testid="health-connected">
+        <span class="health-value" id="health-connected-count">0</span>
+        <span class="health-label" data-i18n="connectors.health_connected">Conectadas</span>
+        <span class="health-sub" id="health-connected-detail" data-testid="health-connected-detail"></span>
+      </div>
+      <div class="health-stat" data-testid="health-mcp">
+        <span class="health-value" id="health-mcp-count">0</span>
+        <span class="health-label" data-i18n="connectors.health_mcp">Servidores MCP instalados</span>
+        <span class="health-sub" id="health-mcp-detail" data-testid="health-mcp-detail"></span>
+      </div>
+      <div class="health-stat" data-testid="health-total">
+        <span class="health-value" id="health-total-count">0</span>
+        <span class="health-label" data-i18n="connectors.health_total">Integraciones disponibles</span>
+        <span class="health-sub" id="health-total-detail" data-testid="health-total-detail"></span>
+      </div>
+    </div>
+    <div class="health-actions">
+      <button type="button" id="sync-all" class="small" data-testid="sync-all"
+              data-i18n="connectors.sync_all">Sincronizar todo</button>
+      <span class="hint" id="sync-all-status" data-testid="sync-all-status" aria-live="polite"></span>
+    </div>
+  </section>
+
   <!-- The catalogue: what the apps are for, and the way in. -->
   <section class="catalog-section" id="catalog-card">
     <div class="catalog-head">

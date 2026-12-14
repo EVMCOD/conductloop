@@ -54,6 +54,19 @@ details.guide ol.steps, details.guide ul.warnings { margin:4px 0; padding-left:2
 details.guide ul.warnings li { color:var(--cl-warn); }
 details.guide li.unverified { color:var(--cl-warn); font-style:italic; }
 
+/* ── The health strip ──────────────────────────────────────────────────────
+   The page opens with the state of the connections: three numbers and one
+   button. The numbers say what is connected, what is installed and how much
+   there is to try; the button syncs everything that is connected. */
+.health-strip { max-width:1300px; margin:12px auto 0; padding:8px 24px 0; display:flex; align-items:flex-start; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+.health-stats { display:flex; gap:10px; flex-wrap:wrap; }
+.health-stat { background:var(--cl-bg-soft); border:1px solid var(--cl-border); border-radius:12px; padding:8px 14px; display:flex; flex-direction:column; gap:1px; min-width:130px; }
+.health-value { font-size:20px; font-weight:700; line-height:1.2; }
+.health-label { color:var(--cl-ink); font-size:12px; font-weight:600; }
+.health-sub { color:var(--cl-ink-muted); font-size:11px; }
+.health-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+#sync-all-status { margin:0; max-width:420px; }
+
 /* ── The catalogue ─────────────────────────────────────────────────────────
    The page opens with what the apps are for. The tiles are a grid, two
    across on a wide window, one on a narrow one. The mark carries the app's
