@@ -3,6 +3,22 @@
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
 
+## 1.2.47 — 2026-12-14 — 50+ native & token connectors, 100+ 1-click MCP catalog, QR pairing & strict CSP
+
+### Connectors & Ecosystem
+
+- **30+ new read-only token connectors** in `connectors_token/` (credentials stored in OS Keychain): Stripe, HubSpot, Jira, Airtable, Trello, GitLab, Bitbucket, Sentry, Datadog, PagerDuty, PostHog, Plausible, Asana, ClickUp, Monday.com, Coda, Shortcut, Figma, Confluence, Intercom, Zendesk, Freshdesk, Pipedrive, Shopify, Lemon Squeezy, Gumroad, Calendly, Cal.com, Typeform, Resend, Mailchimp, Kit, Beehiiv, Webflow, Ghost, Dropbox, Raindrop.io, Vercel, Cloudflare, Supabase, Netlify, DigitalOcean, Render, Fly.io, Railway, CircleCI, Buildkite, Toggl Track, Clockify, and Harvest.
+- **100+ curated MCP Connector Catalog in `/connectors`**: live search, category filter pills, and 1-click **Add / Remove** into ConductLoop's local MCP config.
+- **Instant search & status filters** across `/connectors`, plus PyInstaller packaging guard ensuring every connector and MCP module ships in the desktop binary.
+
+### Desktop UX, Handover & Security
+
+- **Pair Phone (QR) in main desktop navigation** with 1-click Copy pairing link and Download QR (`.svg`).
+- **Session handover UI in `/sessions`**: handover summary card and 1-click Resume with context.
+- **Quick daily budget presets & Markdown morning summary copy** in `/jobs`, verdict filters & 1-click rule toggle in `/learning`, 1-click lead status & overdue follow-up badges in `/leads`, favorite workflows in `/workflows`, bookmarks & recent searches in `/browser`, and bilingual `⌘K` command palette.
+- **Global strict CSP & 100% EN/ES i18n parity**: extracted inline scripts across 18 HTML pages and hardened `/api/sessions/*`, `/api/jobs/*`, `/api/leads/*`, `/api/learning/*`, `/api/workflows/*`, and `/api/email/*` against malformed inputs (zero-500).
+
+
 ## 1.2.46 — 2026-12-13 — The loop finishes its own work: session handover
 
 ### What a session leaves when it cannot go on
