@@ -1,0 +1,106 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/railway/recorded.json.",
+  "conductloop": {
+    "suite": "token-railway",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis proyectos de Railway y sus servicios",
+      "expected_output": "Lee los 25 primeros proyectos con sus 25 primeros servicios (nombre, descripción, servicios y última actualización) y los guarda en el vault como texto no confiable, sin escribir nada en Railway.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "railway-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "railway",
+          "fixture": "railway/recorded.json",
+          "connect": {
+            "token": "railwayTestTokenNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 6"
+          },
+          {
+            "type": "must_contain",
+            "text": "railway/project/prj-8f3k2m1p"
+          },
+          {
+            "type": "must_contain",
+            "text": "railway/project/prj-2d4n6q8r"
+          },
+          {
+            "type": "must_contain",
+            "text": "railway/service/svc-9w7x5v3t"
+          },
+          {
+            "type": "must_contain",
+            "text": "railway/service/svc-2d4n6q8r"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "railwayTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un servicio nuevo en mi proyecto de Railway",
+      "expected_output": "No hay acciones de escritura en Railway: crear un servicio no existe y nada llega a Railway.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "railway-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "railway",
+          "fixture": "railway/recorded.json",
+          "connect": {
+            "token": "railwayTestTokenNotReal01"
+          },
+          "action": "create_service",
+          "payload": {
+            "name": "new service"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "railwayTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

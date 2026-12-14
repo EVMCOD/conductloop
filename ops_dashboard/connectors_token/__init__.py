@@ -51,6 +51,7 @@ _MODULES = (
     "pipedrive",
     "plausible",
     "posthog",
+    "railway",
     "readwise",
     "render",
     "resend",

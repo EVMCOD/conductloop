@@ -44,7 +44,7 @@ NEW_TOKEN_CONNECTORS = (
     "zendesk", "figma", "confluence", "vercel", "cloudflare", "supabase",
     "monday", "plausible", "calendly", "typeform", "resend", "webflow", "coda",
     "dropbox", "mailchimp", "bitbucket", "pagerduty", "netlify", "digitalocean",
-    "render", "flyio",
+    "render", "flyio", "railway",
 )
 
 # The words the new controls need, in both languages.
