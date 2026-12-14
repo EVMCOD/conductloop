@@ -1,11 +1,12 @@
-"""The catalogue of MCP servers (task #249).
+"""The catalogue of MCP servers (task #250).
 
 ``/connectors`` shows the apps a person can connect to. It showed nothing
 about the MCP servers: the popular ones (Postgres, Playwright, Stripe…) had
 to be remembered and written by hand.
 
-The catalogue is twenty servers, curated in the code of the app, and the
-page shows them next to the other connectors. The API answers with it:
+The catalogue is sixty-five servers in six sections, curated in the code of
+the app, and the page shows them next to the other connectors, with a pill
+per section to narrow the list down. The API answers with it:
 
 * ``GET /api/connectors/mcp-catalog`` — the whole catalogue, in JSON;
 * every server says what it is for in English and in Spanish, says which
@@ -34,8 +35,8 @@ from ops_dashboard import mcp_catalog
 WEB = Path(__file__).resolve().parent.parent / "ops_dashboard" / "web"
 API = "/api/connectors/mcp-catalog"
 
-# The twenty servers the catalogue promises.
-MIN_SERVERS = 20
+# The fifty servers the catalogue promises at the very least.
+MIN_SERVERS = 50
 
 # The words of a person reads: the page must not answer with a key.
 REQUIRED_FIELDS = ("id", "name", "category", "description_en", "description_es",
@@ -86,7 +87,7 @@ def server(tmp_path, monkeypatch):
 
 # ── the catalogue itself ───────────────────────────────────────────────────
 
-def test_the_catalogue_holds_twenty_servers():
+def test_the_catalogue_holds_fifty_servers():
     """The catalogue is what a person finds in one click: it has to be there."""
     assert len(mcp_catalog.SERVERS) >= MIN_SERVERS
     ids = [s.id for s in mcp_catalog.SERVERS]
@@ -96,6 +97,35 @@ def test_the_catalogue_holds_twenty_servers():
         assert server.category in mcp_catalog.CATEGORIES, server.id
         assert server.command, server.id
         assert server.docs_url.startswith("https://"), server.id
+
+
+def test_no_two_servers_are_the_same():
+    """A catalogue with the same server twice is a list that lies about its
+    size: the person clicks and finds the same thing again."""
+    ids = [s.id.lower() for s in mcp_catalog.SERVERS]
+    names = [s.name.lower() for s in mcp_catalog.SERVERS]
+    assert len(set(ids)) == len(ids), "two servers share an id"
+    assert len(set(names)) == len(names), "two servers share a name"
+    rows = [(s.id, s.name, s.category, s.description_en, s.description_es, s.command,
+             s.args, s.env, s.secret_env, s.url, s.docs_url, s.transport)
+            for s in mcp_catalog.SERVERS]
+    assert len(set(rows)) == len(rows), "the same server is listed twice"
+
+
+def test_every_section_of_the_catalogue_has_servers():
+    """The pills are the sections of the list: a section with nothing in it
+    is a pill that shows an empty page."""
+    used = mcp_catalog.categories_used()
+    assert used == list(mcp_catalog.CATEGORIES), (
+        "a section of the catalogue has no servers: " + str(used))
+    for category in mcp_catalog.CATEGORIES:
+        assert any(s.category == category for s in mcp_catalog.SERVERS), category
+
+
+def test_the_sections_are_the_ones_the_task_asks_for():
+    """The six sections the catalogue is organised in."""
+    assert set(mcp_catalog.CATEGORIES) == {
+        "database", "devtools", "cloud", "productivity", "sales", "web"}
 
 
 def test_every_server_says_what_it_is_for_in_both_languages():
@@ -123,7 +153,7 @@ def test_the_json_of_a_server_is_the_json_a_client_reads():
 # ── the API ────────────────────────────────────────────────────────────────
 
 def test_the_api_answers_with_the_catalogue(server):
-    """The list of the twenty servers, with everything the page needs."""
+    """The list of the servers, with everything the page needs."""
     st, body, ctype = _req(server(), API)
     assert st == 200, body.decode("utf-8", "replace")[:300]
     assert "json" in (ctype or "")
@@ -189,13 +219,25 @@ def test_the_search_of_the_page_filters_the_catalogue_too():
     assert "renderMcpCatalog" in block, "the search does not reach the MCP catalogue"
 
 
+def test_the_page_has_the_pills_of_the_sections():
+    """One pill per section: one click and the catalogue shows one section."""
+    html = (WEB / "connectors.html").read_text(encoding="utf-8")
+    assert 'id="mcp-catalog-categories"' in html, "there are no pills for the sections"
+    js = (WEB / "connectors.js").read_text(encoding="utf-8")
+    assert "renderMcpCategoryPills" in js, "the pills are never drawn"
+    assert "setMcpCatalogCategory" in js, "the pills do not narrow the catalogue down"
+    block = js.split("function mcpCatalogMatches")[1].split("\n  }")[0]
+    assert "mcpCatalogCategory" in block, "the section of the pill does not filter"
+
+
 def test_the_two_languages_say_the_same_about_the_catalogue():
     """The words of the catalogue are in both languages, and the same."""
     en = json.loads((WEB / "i18n" / "connectors.en.json").read_text(encoding="utf-8"))
     es = json.loads((WEB / "i18n" / "connectors.es.json").read_text(encoding="utf-8"))
     words = ("mcp_catalog_title", "mcp_catalog_hint", "mcp_catalog_servers",
              "mcp_catalog_empty", "mcp_catalog_copy", "mcp_catalog_copied",
-             "mcp_catalog_use", "mcp_catalog_used", "mcp_catalog_docs")
+             "mcp_catalog_use", "mcp_catalog_used", "mcp_catalog_docs",
+             "mcp_filter_all", "mcp_filter_label")
     for key in words:
         assert key in en["connectors"], f"there is no {key} in English"
         assert key in es["connectors"], f"there is no {key} in Spanish"
