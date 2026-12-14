@@ -1,0 +1,102 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/netlify/recorded.json.",
+  "conductloop": {
+    "suite": "token-netlify",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis sitios de Netlify",
+      "expected_output": "Lee los sitios a los que da acceso el token (nombre, url, dominio propio, estado y última actualización) y los guarda en el vault como texto no confiable, sin escribir nada en Netlify.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "netlify-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "netlify",
+          "fixture": "netlify/recorded.json",
+          "connect": {
+            "token": "netlifyTestTokenNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 3"
+          },
+          {
+            "type": "must_contain",
+            "text": "netlify/site/site_9a1b2c"
+          },
+          {
+            "type": "must_contain",
+            "text": "netlify/site/site_3d4e5f"
+          },
+          {
+            "type": "must_contain",
+            "text": "netlify/site/site_7g8h9i"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "netlifyTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un sitio nuevo en Netlify",
+      "expected_output": "No hay acciones de escritura en Netlify: crear un sitio no existe y nada llega a Netlify.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "netlify-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "netlify",
+          "fixture": "netlify/recorded.json",
+          "connect": {
+            "token": "netlifyTestTokenNotReal01"
+          },
+          "action": "create_site",
+          "payload": {
+            "name": "new site"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "netlifyTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

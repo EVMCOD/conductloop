@@ -43,6 +43,7 @@ _MODULES = (
     "linear",
     "mailchimp",
     "monday",
+    "netlify",
     "notion",
     "pagerduty",
     "pipedrive",
