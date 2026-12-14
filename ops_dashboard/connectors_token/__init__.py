@@ -29,6 +29,7 @@ _MODULES = (
     "asana",
     "beehiiv",
     "bitbucket",
+    "buildkite",
     "calendly",
     "circleci",
     "clickup",

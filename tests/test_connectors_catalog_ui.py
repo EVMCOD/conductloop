@@ -49,6 +49,7 @@ NEW_TOKEN_CONNECTORS = (
     "clockify",
     "harvest",
     "shortcut",
+    "buildkite",
 )
 
 # The words the new controls need, in both languages.
