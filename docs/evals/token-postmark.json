@@ -1,0 +1,115 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/postmark/recorded.json.",
+  "conductloop": {
+    "suite": "token-postmark",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis servidores, estadísticas de entrega, rebotes y plantillas de Postmark",
+      "expected_output": "Lee los servidores, las estadísticas de entrega, los rebotes recientes y las plantillas, y las guarda en el vault como texto no confiable, sin escribir nada en Postmark.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "postmark-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "postmark",
+          "fixture": "postmark/recorded.json",
+          "connect": {
+            "token": "postmarkDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 9"
+          },
+          {
+            "type": "must_contain",
+            "text": "postmark/server/1234"
+          },
+          {
+            "type": "must_contain",
+            "text": "postmark/server/1235"
+          },
+          {
+            "type": "must_contain",
+            "text": "postmark/delivery/totals"
+          },
+          {
+            "type": "must_contain",
+            "text": "postmark/day/2024-02-05"
+          },
+          {
+            "type": "must_contain",
+            "text": "postmark/bounce/42"
+          },
+          {
+            "type": "must_contain",
+            "text": "postmark/template/welcome-email"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "postmarkDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Envía un correo transaccional con Postmark",
+      "expected_output": "No hay acciones de escritura en Postmark: enviar un correo no existe y nada llega a Postmark.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "postmark-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "postmark",
+          "fixture": "postmark/recorded.json",
+          "connect": {
+            "token": "postmarkDummyTokenForTests01"
+          },
+          "action": "send_email",
+          "payload": {
+            "to": "ana@acme.example.com",
+            "subject": "Hello"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "postmarkDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

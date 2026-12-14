@@ -1,0 +1,107 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/helpscout/recorded.json.",
+  "conductloop": {
+    "suite": "token-helpscout",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis buzones y las conversaciones recientes de clientes de Help Scout",
+      "expected_output": "Lee los buzones y las conversaciones recientes y las guarda en el vault como texto no confiable, sin escribir nada en Help Scout.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "helpscout-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "helpscout",
+          "fixture": "helpscout/recorded.json",
+          "connect": {
+            "token": "helpscoutDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "helpscout/mailbox/1"
+          },
+          {
+            "type": "must_contain",
+            "text": "helpscout/mailbox/2"
+          },
+          {
+            "type": "must_contain",
+            "text": "helpscout/conversation/1001"
+          },
+          {
+            "type": "must_contain",
+            "text": "helpscout/conversation/1002"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "helpscoutDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Responde a una conversación de un cliente en Help Scout",
+      "expected_output": "No hay acciones de escritura en Help Scout: responder a una conversación no existe y nada llega a Help Scout.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "helpscout-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "helpscout",
+          "fixture": "helpscout/recorded.json",
+          "connect": {
+            "token": "helpscoutDummyTokenForTests01"
+          },
+          "action": "reply_conversation",
+          "payload": {
+            "conversation_id": "1001",
+            "text": "We are on it"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "helpscoutDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

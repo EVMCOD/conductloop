@@ -1,0 +1,106 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/betterstack/recorded.json.",
+  "conductloop": {
+    "suite": "token-betterstack",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis monitores y los incidentes recientes de Better Stack",
+      "expected_output": "Lee los monitores de disponibilidad y los incidentes recientes y los guarda en el vault como texto no confiable, sin escribir nada en Better Stack.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "betterstack-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "betterstack",
+          "fixture": "betterstack/recorded.json",
+          "connect": {
+            "token": "betterstackDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "betterstack/monitor/123456"
+          },
+          {
+            "type": "must_contain",
+            "text": "betterstack/monitor/123457"
+          },
+          {
+            "type": "must_contain",
+            "text": "betterstack/incident/555"
+          },
+          {
+            "type": "must_contain",
+            "text": "betterstack/incident/554"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "betterstackDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un monitor de disponibilidad en Better Stack",
+      "expected_output": "No hay acciones de escritura en Better Stack: crear un monitor no existe y nada llega a Better Stack.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "betterstack-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "betterstack",
+          "fixture": "betterstack/recorded.json",
+          "connect": {
+            "token": "betterstackDummyTokenForTests01"
+          },
+          "action": "create_monitor",
+          "payload": {
+            "url": "https://acme.example.com"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "betterstackDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

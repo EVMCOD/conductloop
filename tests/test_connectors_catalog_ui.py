@@ -54,6 +54,9 @@ NEW_TOKEN_CONNECTORS = (
     "paddle",
     "sendgrid",
     "brevo",
+    "postmark",
+    "helpscout",
+    "betterstack",
 )
 
 # The words the new controls need, in both languages.
