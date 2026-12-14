@@ -1,0 +1,207 @@
+[
+  {
+    "method": "GET",
+    "url": "https://api.lemonsqueezy.com/v1/users/me",
+    "match_auth": "Bearer lemonSqueezyApiKeyNotReal01",
+    "match_headers": {"accept": "application/vnd.api+json"},
+    "json": {
+      "data": {
+        "id": 1,
+        "type": "users",
+        "attributes": {
+          "name": "Ana Example",
+          "email": "ana@example.test",
+          "store_name": "Example Store"
+        }
+      }
+    },
+    "write": false
+  },
+  {
+    "method": "GET",
+    "url": "https://api.lemonsqueezy.com/v1/users/me",
+    "match_auth": "Bearer lemonSqueezyWrongApiKeyNotReal02",
+    "match_headers": {"accept": "application/vnd.api+json"},
+    "status": 401,
+    "json": {
+      "errors": [
+        {
+          "status": "401",
+          "title": "Unauthenticated."
+        }
+      ]
+    },
+    "write": false
+  },
+  {
+    "method": "GET",
+    "url": "https://api.lemonsqueezy.com/v1/users/me",
+    "match_auth": "Bearer lemonSqueezyNoScopeApiKeyNotReal03",
+    "match_headers": {"accept": "application/vnd.api+json"},
+    "status": 403,
+    "json": {
+      "errors": [
+        {
+          "status": "403",
+          "title": "Forbidden."
+        }
+      ]
+    },
+    "write": false
+  },
+  {
+    "method": "GET",
+    "url": "https://api.lemonsqueezy.com/v1/orders?page[size]=25",
+    "match_auth": "Bearer lemonSqueezyApiKeyNotReal01",
+    "match_headers": {"accept": "application/vnd.api+json"},
+    "json": {
+      "data": [
+        {
+          "id": 5101,
+          "type": "orders",
+          "attributes": {
+            "identifier": "0d1f2e3a-4b5c-6d7e-8f90-1234567890ab",
+            "order_number": 1001,
+            "store_name": "Example Store",
+            "customer_email": "ana@example.test",
+            "customer_name": "Ana Example",
+            "product_name": "Pro plan",
+            "product_id": 12,
+            "variant_id": 34,
+            "variant_name": "Monthly",
+            "currency": "USD",
+            "total": 1999,
+            "status": "paid",
+            "created_at": "2024-05-01T10:00:00.000000Z",
+            "updated_at": "2024-05-02T11:30:00.000000Z"
+          }
+        },
+        {
+          "id": 5102,
+          "type": "orders",
+          "attributes": {
+            "identifier": "1e2d3c4b-5a6f-7081-92a3-2345678901bc",
+            "order_number": 1002,
+            "store_name": "Example Store",
+            "customer_email": "luis@example.test",
+            "customer_name": "Luis Ejemplo",
+            "product_name": "Course",
+            "product_id": 13,
+            "variant_id": 35,
+            "variant_name": "One-time",
+            "currency": "EUR",
+            "total": 4900,
+            "status": "refunded",
+            "created_at": "2024-04-20T08:15:00.000000Z",
+            "updated_at": "2024-04-21T09:00:00.000000Z"
+          }
+        },
+        {
+          "id": 5103,
+          "type": "orders",
+          "attributes": {
+            "identifier": "2f3e4d5c-6b7a-8192-a3b4-3456789012cd",
+            "order_number": 1003,
+            "store_name": "Example Store",
+            "customer_email": "",
+            "customer_name": "",
+            "product_name": "Addon",
+            "product_id": 14,
+            "variant_id": 36,
+            "variant_name": "",
+            "currency": "USD",
+            "total": 0,
+            "status": "pending",
+            "created_at": "2024-04-18T17:45:00.000000Z",
+            "updated_at": "2024-04-18T17:45:00.000000Z"
+          }
+        }
+      ],
+      "meta": {
+        "page": {
+          "current_page": 1,
+          "total_pages": 1,
+          "total_count": 3,
+          "per_page": 25
+        }
+      }
+    },
+    "write": false
+  },
+  {
+    "method": "GET",
+    "url": "https://api.lemonsqueezy.com/v1/subscriptions?page[size]=25",
+    "match_auth": "Bearer lemonSqueezyApiKeyNotReal01",
+    "match_headers": {"accept": "application/vnd.api+json"},
+    "json": {
+      "data": [
+        {
+          "id": 7201,
+          "type": "subscriptions",
+          "attributes": {
+            "store_id": 1,
+            "customer_id": 11,
+            "order_id": 5101,
+            "product_id": 12,
+            "product_name": "Pro plan",
+            "variant_id": 34,
+            "variant_name": "Monthly",
+            "status": "active",
+            "created_at": "2024-05-01T10:00:00.000000Z",
+            "updated_at": "2024-05-01T10:00:00.000000Z",
+            "renews_at": "2024-06-01T10:00:00.000000Z",
+            "ends_at": null,
+            "trial_end": null
+          }
+        },
+        {
+          "id": 7202,
+          "type": "subscriptions",
+          "attributes": {
+            "store_id": 1,
+            "customer_id": 12,
+            "order_id": 5102,
+            "product_id": 13,
+            "product_name": "Course",
+            "variant_id": 35,
+            "variant_name": "One-time",
+            "status": "cancelled",
+            "created_at": "2024-04-20T08:15:00.000000Z",
+            "updated_at": "2024-04-28T12:00:00.000000Z",
+            "renews_at": null,
+            "ends_at": "2024-04-28T12:00:00.000000Z",
+            "trial_end": null
+          }
+        },
+        {
+          "id": 7203,
+          "type": "subscriptions",
+          "attributes": {
+            "store_id": 1,
+            "customer_id": 13,
+            "order_id": 5103,
+            "product_id": 14,
+            "product_name": "Addon",
+            "variant_id": 36,
+            "variant_name": "Yearly",
+            "status": "on_trial",
+            "created_at": "2024-04-18T17:45:00.000000Z",
+            "updated_at": "2024-04-18T17:45:00.000000Z",
+            "renews_at": "2024-05-18T17:45:00.000000Z",
+            "ends_at": null,
+            "trial_end": "2024-05-02T17:45:00.000000Z"
+          }
+        }
+      ],
+      "meta": {
+        "page": {
+          "current_page": 1,
+          "total_pages": 1,
+          "total_count": 3,
+          "per_page": 25
+        }
+      }
+    },
+    "write": false
+  }
+]

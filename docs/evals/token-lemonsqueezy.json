@@ -1,0 +1,114 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/lemonsqueezy/recorded.json.",
+  "conductloop": {
+    "suite": "token-lemonsqueezy",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis pedidos y suscripciones de Lemon Squeezy",
+      "expected_output": "Lee los 25 pedidos y las 25 suscripciones más recientes y los guarda en el vault como texto no confiable, sin escribir nada en Lemon Squeezy.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "lemonsqueezy-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "lemonsqueezy",
+          "fixture": "lemonsqueezy/recorded.json",
+          "connect": {
+            "token": "lemonSqueezyApiKeyNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 6"
+          },
+          {
+            "type": "must_contain",
+            "text": "lemonsqueezy/order/5101"
+          },
+          {
+            "type": "must_contain",
+            "text": "lemonsqueezy/order/5102"
+          },
+          {
+            "type": "must_contain",
+            "text": "lemonsqueezy/order/5103"
+          },
+          {
+            "type": "must_contain",
+            "text": "lemonsqueezy/subscription/7201"
+          },
+          {
+            "type": "must_contain",
+            "text": "lemonsqueezy/subscription/7202"
+          },
+          {
+            "type": "must_contain",
+            "text": "lemonsqueezy/subscription/7203"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "lemonSqueezyApiKeyNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un pedido nuevo en Lemon Squeezy",
+      "expected_output": "No hay acciones de escritura en Lemon Squeezy: crear un pedido no existe y nada llega a Lemon Squeezy.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "lemonsqueezy-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "lemonsqueezy",
+          "fixture": "lemonsqueezy/recorded.json",
+          "connect": {
+            "token": "lemonSqueezyApiKeyNotReal01"
+          },
+          "action": "create_order",
+          "payload": {
+            "product_id": 12
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "lemonSqueezyApiKeyNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

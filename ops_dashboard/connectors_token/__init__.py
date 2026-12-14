@@ -44,6 +44,7 @@ _MODULES = (
     "hubspot",
     "intercom",
     "jira",
+    "lemonsqueezy",
     "linear",
     "mailchimp",
     "monday",
