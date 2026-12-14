@@ -1,0 +1,157 @@
+[
+  {
+    "method": "GET",
+    "url": "https://api.gumroad.com/v2/user",
+    "match_auth": "Bearer gumroadAccessTokenNotReal01",
+    "json": {
+      "user": {
+        "id": "usr_1042",
+        "email": "ana@example.test",
+        "name": "Ana Example",
+        "profile_url": "https://anaexample.gumroad.com",
+        "url": "https://anaexample.gumroad.com",
+        "bio": "Sells courses",
+        "twitter": null,
+        "created_at": "2023-11-02T09:00:00.000Z"
+      },
+      "features": {
+        "can_create_products": true,
+        "can_publish": true
+      }
+    },
+    "write": false
+  },
+  {
+    "method": "GET",
+    "url": "https://api.gumroad.com/v2/user",
+    "match_auth": "Bearer gumroadWrongTokenNotReal02",
+    "status": 401,
+    "json": {
+      "message": "Invalid access token.",
+      "errors": ["Invalid access token."]
+    },
+    "write": false
+  },
+  {
+    "method": "GET",
+    "url": "https://api.gumroad.com/v2/user",
+    "match_auth": "Bearer gumroadNoScopeTokenNotReal03",
+    "status": 403,
+    "json": {
+      "message": "Forbidden.",
+      "errors": ["Forbidden."]
+    },
+    "write": false
+  },
+  {
+    "method": "GET",
+    "url": "https://api.gumroad.com/v2/products",
+    "match_auth": "Bearer gumroadAccessTokenNotReal01",
+    "json": {
+      "products": [
+        {
+          "id": "prod_course",
+          "name": "Course",
+          "description": "A complete course of photography",
+          "price": 4900,
+          "currency": "EUR",
+          "archived": false,
+          "product_type": "product",
+          "created_at": "2024-04-01T10:00:00.000Z",
+          "updated_at": "2024-04-20T09:30:00.000Z"
+        },
+        {
+          "id": "prod_membership",
+          "name": "Membership",
+          "description": "Monthly membership of the studio",
+          "price": 1500,
+          "currency": "USD",
+          "archived": false,
+          "product_type": "membership",
+          "created_at": "2024-03-01T08:00:00.000Z",
+          "updated_at": "2024-05-02T11:00:00.000Z"
+        },
+        {
+          "id": "prod_old_pack",
+          "name": "Old pack",
+          "description": "",
+          "price": 0,
+          "currency": "USD",
+          "archived": true,
+          "product_type": "product",
+          "created_at": "2023-11-05T12:00:00.000Z",
+          "updated_at": "2024-01-02T09:00:00.000Z"
+        }
+      ],
+      "next_page": null
+    },
+    "write": false
+  },
+  {
+    "method": "GET",
+    "url": "https://api.gumroad.com/v2/sales",
+    "match_auth": "Bearer gumroadAccessTokenNotReal01",
+    "json": {
+      "sales": [
+        {
+          "id": "sale_9001",
+          "sale_number": 9001,
+          "product_id": "prod_course",
+          "product_name": "Course",
+          "product_type": "product",
+          "amount": 4900,
+          "amount_refunded": 0,
+          "currency": "EUR",
+          "email": "luis@example.test",
+          "refunded": false,
+          "refund_requested": false,
+          "disputed": false,
+          "buyer_can_revoke": true,
+          "sale_timestamp": "2024-05-01T10:15:00.000Z",
+          "created_at": "2024-05-01T10:15:00.000Z",
+          "updated_at": "2024-05-01T10:15:00.000Z"
+        },
+        {
+          "id": "sale_9002",
+          "sale_number": 9002,
+          "product_id": "prod_membership",
+          "product_name": "Membership",
+          "product_type": "membership",
+          "amount": 1500,
+          "amount_refunded": 1500,
+          "currency": "USD",
+          "email": "maria@example.test",
+          "refunded": true,
+          "refund_requested": false,
+          "disputed": false,
+          "buyer_can_revoke": true,
+          "sale_timestamp": "2024-04-25T18:00:00.000Z",
+          "created_at": "2024-04-25T18:00:00.000Z",
+          "updated_at": "2024-04-26T09:00:00.000Z"
+        },
+        {
+          "id": "sale_9003",
+          "sale_number": 9003,
+          "product_id": "prod_course",
+          "product_name": "Course",
+          "product_type": "product",
+          "amount": 4900,
+          "amount_refunded": 0,
+          "currency": "EUR",
+          "email": "",
+          "refunded": false,
+          "refund_requested": false,
+          "disputed": true,
+          "buyer_can_revoke": false,
+          "sale_timestamp": "2024-04-10T08:00:00.000Z",
+          "created_at": "2024-04-10T08:00:00.000Z",
+          "updated_at": "2024-04-11T08:00:00.000Z"
+        }
+      ],
+      "next_page": null,
+      "url": "https://api.gumroad.com/v2/sales"
+    },
+    "write": false
+  }
+]
+

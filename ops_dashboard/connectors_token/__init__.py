@@ -41,6 +41,7 @@ _MODULES = (
     "freshdesk",
     "gitlab",
     "github",
+    "gumroad",
     "hubspot",
     "intercom",
     "jira",

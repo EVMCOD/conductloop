@@ -1,0 +1,116 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/gumroad/recorded.json.",
+  "conductloop": {
+    "suite": "token-gumroad",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis productos y ventas recientes de Gumroad",
+      "expected_output": "Lee los productos y las ventas más recientes y los guarda en el vault como texto no confiable, sin escribir nada en Gumroad.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "gumroad-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "gumroad",
+          "fixture": "gumroad/recorded.json",
+          "connect": {
+            "token": "gumroadAccessTokenNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 6"
+          },
+          {
+            "type": "must_contain",
+            "text": "gumroad/product/prod_course"
+          },
+          {
+            "type": "must_contain",
+            "text": "gumroad/product/prod_membership"
+          },
+          {
+            "type": "must_contain",
+            "text": "gumroad/product/prod_old_pack"
+          },
+          {
+            "type": "must_contain",
+            "text": "gumroad/sale/sale_9001"
+          },
+          {
+            "type": "must_contain",
+            "text": "gumroad/sale/sale_9002"
+          },
+          {
+            "type": "must_contain",
+            "text": "gumroad/sale/sale_9003"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "gumroadAccessTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un producto nuevo en Gumroad",
+      "expected_output": "No hay acciones de escritura en Gumroad: crear un producto no existe y nada llega a Gumroad.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "gumroad-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "gumroad",
+          "fixture": "gumroad/recorded.json",
+          "connect": {
+            "token": "gumroadAccessTokenNotReal01"
+          },
+          "action": "create_product",
+          "payload": {
+            "name": "New product",
+            "price": 1000
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "gumroadAccessTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
+
