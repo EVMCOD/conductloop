@@ -1,0 +1,107 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/loops/recorded.json.",
+  "conductloop": {
+    "suite": "token-loops",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis listas de correo de Loops y mis plantillas de correo transaccional",
+      "expected_output": "Lee las listas y las plantillas y las guarda en el vault como texto no confiable, sin escribir nada en Loops.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "loops-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "loops",
+          "fixture": "loops/recorded.json",
+          "connect": {
+            "token": "loopsDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "loops/list/list-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "loops/list/list-002"
+          },
+          {
+            "type": "must_contain",
+            "text": "loops/template/tpl-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "loops/template/tpl-002"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "loopsDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Envía una campaña nueva a una lista de Loops",
+      "expected_output": "No hay acciones de escritura en Loops: enviar una campaña no existe y nada llega a Loops.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "loops-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "loops",
+          "fixture": "loops/recorded.json",
+          "connect": {
+            "token": "loopsDummyTokenForTests01"
+          },
+          "action": "send_campaign",
+          "payload": {
+            "list": "Newsletter subscribers",
+            "subject": "Spring news"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "loopsDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+[
+  { "method": "GET", "url": "https://api.plane.so/api/v1/users/me/",
+    "match_headers": { "x-api-key": "planeDummyTokenForTests01" },
+    "json": { "count": 1, "next": null, "previous": null, "results": [
+      { "id": "usr-001", "display_name": "Ana Ruiz", "first_name": "Ana",
+        "last_name": "Ruiz", "email": "ana@acme.test",
+        "created_at": "2023-05-04T09:00:00Z" }] } },
+  { "method": "GET", "url": "https://api.plane.so/api/v1/users/me/",
+    "match_headers": { "x-api-key": "planeWrongTokenForTests01" },
+    "status": 401,
+    "json": { "error": "unauthorized", "message": "The API key is invalid" } },
+  { "method": "GET", "url": "https://api.plane.so/api/v1/users/me/",
+    "match_headers": { "x-api-key": "planeNoScopeTokenForTests01" },
+    "status": 403,
+    "json": { "error": "forbidden", "message": "This key cannot read the workspace" } },
+  { "method": "GET", "url": "https://api.plane.so/api/v1/workspaces/",
+    "match_headers": { "x-api-key": "planeDummyTokenForTests01" },
+    "json": { "count": 1, "next": null, "previous": null, "results": [
+      { "id": "ws-001", "name": "Acme Product", "slug": "acme" }] } },
+  { "method": "GET", "url": "https://api.plane.so/api/v1/workspaces/acme/projects/",
+    "match_headers": { "x-api-key": "planeDummyTokenForTests01" },
+    "json": { "count": 2, "next": null, "previous": null, "results": [
+      { "id": "prj-001", "name": "Website Redesign",
+        "description": "The new public site", "state": "in-progress",
+        "workspace_detail": { "id": "ws-001", "name": "Acme Product", "slug": "acme" },
+        "lead_detail": { "id": "usr-001", "display_name": "Ana Ruiz" },
+        "created_at": "2024-01-05T09:00:00Z", "updated_at": "2024-02-11T16:20:00Z" },
+      { "id": "prj-002", "name": "Mobile app v2",
+        "description": "The second version of the mobile app", "state": "backlog",
+        "workspace_detail": { "id": "ws-001", "name": "Acme Product", "slug": "acme" },
+        "lead_detail": { "id": "usr-002", "display_name": "Sam Lee" },
+        "created_at": "2024-02-01T11:00:00Z", "updated_at": "2024-02-20T08:45:00Z" }] } }
+]

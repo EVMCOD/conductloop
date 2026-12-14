@@ -1,0 +1,107 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/dub/recorded.json.",
+  "conductloop": {
+    "suite": "token-dub",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis dominios de Dub y los enlaces que acorté en ellos",
+      "expected_output": "Lee los dominios y los enlaces y los guarda en el vault como texto no confiable, sin escribir nada en Dub.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "dub-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "dub",
+          "fixture": "dub/recorded.json",
+          "connect": {
+            "token": "dubDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "dub/domain/dom-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "dub/domain/dom-002"
+          },
+          {
+            "type": "must_contain",
+            "text": "dub/link/lnk-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "dub/link/lnk-002"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "dubDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un enlace corto nuevo en Dub",
+      "expected_output": "No hay acciones de escritura en Dub: crear un enlace no existe y nada llega a Dub.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "dub-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "dub",
+          "fixture": "dub/recorded.json",
+          "connect": {
+            "token": "dubDummyTokenForTests01"
+          },
+          "action": "create_link",
+          "payload": {
+            "domain": "acme.com",
+            "url": "https://acme.test/spring"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "dubDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -69,6 +69,9 @@ NEW_TOKEN_CONNECTORS = (
     "productboard",
     "front",
     "attio",
+    "plane",
+    "loops",
+    "dub",
 )
 
 # The words the new controls need, in both languages.
