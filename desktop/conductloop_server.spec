@@ -155,8 +155,10 @@ PACKAGE_MODULES = [
     "ops_dashboard.logging_setup",
     "ops_dashboard.loop_budget",
     "ops_dashboard.mcp",
+    "ops_dashboard.mcp_catalog",
     "ops_dashboard.mcp_client",
     "ops_dashboard.mcp_hub",
+    "ops_dashboard.mcp_install",
     "ops_dashboard.mcp_server",
     "ops_dashboard.media",
     "ops_dashboard.media_backends",
@@ -265,9 +267,99 @@ PACKAGE_MODULES = [
     "ops_dashboard.workflows_catalog",
 ]
 
+# Every connector module of the token package, one per line and sorted
+# alphabetically.
+#
+# These modules live in a SUB-package (ops_dashboard/connectors_token/),
+# so the PACKAGE_MODULES list above — which holds the top-level modules of
+# the package — does not name them. They register themselves with a string
+# import (connectors_token/__init__.py imports them by name), so the
+# analyser of PyInstaller never sees them: without this list the frozen
+# app has zero connectors and says nothing about it.
+#
+# The list is complete on purpose: tests/test_pyinstaller_connectors_spec.py
+# fails when a module of the folder is not in it, so a connector added
+# later can never be left out of the shipped app by accident.
+CONNECTOR_TOKEN_MODULES = [
+    "ops_dashboard.connectors_token.airtable",
+    "ops_dashboard.connectors_token.asana",
+    "ops_dashboard.connectors_token.base",
+    "ops_dashboard.connectors_token.beehiiv",
+    "ops_dashboard.connectors_token.bitbucket",
+    "ops_dashboard.connectors_token.buildkite",
+    "ops_dashboard.connectors_token.calcom",
+    "ops_dashboard.connectors_token.calendly",
+    "ops_dashboard.connectors_token.circleci",
+    "ops_dashboard.connectors_token.clickup",
+    "ops_dashboard.connectors_token.clockify",
+    "ops_dashboard.connectors_token.cloudflare",
+    "ops_dashboard.connectors_token.coda",
+    "ops_dashboard.connectors_token.confluence",
+    "ops_dashboard.connectors_token.datadog",
+    "ops_dashboard.connectors_token.digitalocean",
+    "ops_dashboard.connectors_token.dropbox",
+    "ops_dashboard.connectors_token.figma",
+    "ops_dashboard.connectors_token.flyio",
+    "ops_dashboard.connectors_token.freshdesk",
+    "ops_dashboard.connectors_token.ghost",
+    "ops_dashboard.connectors_token.github",
+    "ops_dashboard.connectors_token.gitlab",
+    "ops_dashboard.connectors_token.gumroad",
+    "ops_dashboard.connectors_token.harvest",
+    "ops_dashboard.connectors_token.hubspot",
+    "ops_dashboard.connectors_token.intercom",
+    "ops_dashboard.connectors_token.jira",
+    "ops_dashboard.connectors_token.kit",
+    "ops_dashboard.connectors_token.lemonsqueezy",
+    "ops_dashboard.connectors_token.linear",
+    "ops_dashboard.connectors_token.mailchimp",
+    "ops_dashboard.connectors_token.monday",
+    "ops_dashboard.connectors_token.netlify",
+    "ops_dashboard.connectors_token.notion",
+    "ops_dashboard.connectors_token.pagerduty",
+    "ops_dashboard.connectors_token.pipedrive",
+    "ops_dashboard.connectors_token.plausible",
+    "ops_dashboard.connectors_token.posthog",
+    "ops_dashboard.connectors_token.railway",
+    "ops_dashboard.connectors_token.raindrop",
+    "ops_dashboard.connectors_token.readwise",
+    "ops_dashboard.connectors_token.render",
+    "ops_dashboard.connectors_token.resend",
+    "ops_dashboard.connectors_token.rss",
+    "ops_dashboard.connectors_token.sentry",
+    "ops_dashboard.connectors_token.shopify",
+    "ops_dashboard.connectors_token.shortcut",
+    "ops_dashboard.connectors_token.stripe",
+    "ops_dashboard.connectors_token.supabase",
+    "ops_dashboard.connectors_token.todoist",
+    "ops_dashboard.connectors_token.toggl",
+    "ops_dashboard.connectors_token.trello",
+    "ops_dashboard.connectors_token.typeform",
+    "ops_dashboard.connectors_token.vercel",
+    "ops_dashboard.connectors_token.webflow",
+    "ops_dashboard.connectors_token.zendesk",
+]
+
+# The collection of the sub-package is a second, independent way to get the
+# same modules into the bundle: if a module is added to the folder and
+# forgotten in the list above, the collection still finds it. The guard
+# below fails the build when the two disagree, so nothing is lost silently.
+_token_submodules = collect_submodules("ops_dashboard.connectors_token")
+assert _token_submodules, (
+    "collect_submodules('ops_dashboard.connectors_token') found nothing — "
+    "is the repo root on sys.path? A frozen build without these modules "
+    "loses every connector."
+)
+_missing_token = [m for m in CONNECTOR_TOKEN_MODULES if m not in _token_submodules]
+assert not _missing_token, (
+    "these connector modules are named in the spec but not found in the "
+    f"package: the build would fail later -> {_missing_token}"
+)
+
 hidden = (
     pkg_hidden
     + _pkg_submodules
+    + _token_submodules
     + [
         "typer", "rich", "httpx", "segno", "sqlite3",
         # the submodules of the sub-packages: collect_submodules finds
@@ -276,6 +368,7 @@ hidden = (
         "ops_dashboard.learning.impact",
     ]
     + PACKAGE_MODULES
+    + CONNECTOR_TOKEN_MODULES
 )
 
 # The local embedding engine: ONNX instead of torch, so the app embeds
