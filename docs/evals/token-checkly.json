@@ -1,0 +1,106 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/checkly/recorded.json.",
+  "conductloop": {
+    "suite": "token-checkly",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis comprobaciones de Checkly y sus estados recientes",
+      "expected_output": "Lee las comprobaciones sintéticas y sus estados recientes y los guarda en el vault como texto no confiable, sin escribir nada en Checkly.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "checkly-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "checkly",
+          "fixture": "checkly/recorded.json",
+          "connect": {
+            "token": "checklyDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "checkly/check/ck1"
+          },
+          {
+            "type": "must_contain",
+            "text": "checkly/check/ck2"
+          },
+          {
+            "type": "must_contain",
+            "text": "checkly/status/st1"
+          },
+          {
+            "type": "must_contain",
+            "text": "checkly/status/st2"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "checklyDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Pausa la comprobación de la portada en Checkly",
+      "expected_output": "No hay acciones de escritura en Checkly: pausar una comprobación no existe y nada llega a Checkly.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "checkly-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "checkly",
+          "fixture": "checkly/recorded.json",
+          "connect": {
+            "token": "checklyDummyTokenForTests01"
+          },
+          "action": "pause_check",
+          "payload": {
+            "check": "ck1"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "checklyDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

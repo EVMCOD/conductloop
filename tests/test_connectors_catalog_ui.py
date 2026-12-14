@@ -60,6 +60,9 @@ NEW_TOKEN_CONNECTORS = (
     "miro",
     "vimeo",
     "launchdarkly",
+    "discord",
+    "statuspage",
+    "checkly",
 )
 
 # The words the new controls need, in both languages.

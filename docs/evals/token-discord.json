@@ -1,0 +1,115 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/discord/recorded.json.",
+  "conductloop": {
+    "suite": "token-discord",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mi bot de Discord, sus servidores y sus canales",
+      "expected_output": "Lee el perfil del bot, los servidores donde está y sus canales y los guarda en el vault como texto no confiable, sin escribir nada en Discord.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "discord-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "discord",
+          "fixture": "discord/recorded.json",
+          "connect": {
+            "token": "discordDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 6"
+          },
+          {
+            "type": "must_contain",
+            "text": "discord/bot/9001"
+          },
+          {
+            "type": "must_contain",
+            "text": "discord/guild/1111"
+          },
+          {
+            "type": "must_contain",
+            "text": "discord/guild/2222"
+          },
+          {
+            "type": "must_contain",
+            "text": "discord/channel/1111_3333"
+          },
+          {
+            "type": "must_contain",
+            "text": "discord/channel/1111_4444"
+          },
+          {
+            "type": "must_contain",
+            "text": "discord/channel/2222_5555"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "discordDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Envía un mensaje al canal general de Discord",
+      "expected_output": "No hay acciones de escritura en Discord: enviar un mensaje no existe y nada llega a Discord.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "discord-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "discord",
+          "fixture": "discord/recorded.json",
+          "connect": {
+            "token": "discordDummyTokenForTests01"
+          },
+          "action": "send_message",
+          "payload": {
+            "channel": "general",
+            "text": "Hola"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "discordDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

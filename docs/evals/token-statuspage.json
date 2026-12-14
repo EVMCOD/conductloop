@@ -1,0 +1,123 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/statuspage/recorded.json.",
+  "conductloop": {
+    "suite": "token-statuspage",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis páginas de estado, sus componentes y los incidentes recientes de Statuspage",
+      "expected_output": "Lee las páginas de estado, sus componentes y los incidentes recientes y los guarda en el vault como texto no confiable, sin escribir nada en Statuspage.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "statuspage-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "statuspage",
+          "fixture": "statuspage/recorded.json",
+          "connect": {
+            "token": "statuspageDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 8"
+          },
+          {
+            "type": "must_contain",
+            "text": "statuspage/page/abc123"
+          },
+          {
+            "type": "must_contain",
+            "text": "statuspage/page/def456"
+          },
+          {
+            "type": "must_contain",
+            "text": "statuspage/component/abc123_c1"
+          },
+          {
+            "type": "must_contain",
+            "text": "statuspage/component/abc123_c2"
+          },
+          {
+            "type": "must_contain",
+            "text": "statuspage/component/def456_c3"
+          },
+          {
+            "type": "must_contain",
+            "text": "statuspage/incident/abc123_i1"
+          },
+          {
+            "type": "must_contain",
+            "text": "statuspage/incident/abc123_i2"
+          },
+          {
+            "type": "must_contain",
+            "text": "statuspage/incident/def456_i3"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "statuspageDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un incidente en Statuspage",
+      "expected_output": "No hay acciones de escritura en Statuspage: crear un incidente no existe y nada llega a Statuspage.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "statuspage-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "statuspage",
+          "fixture": "statuspage/recorded.json",
+          "connect": {
+            "token": "statuspageDummyTokenForTests01"
+          },
+          "action": "create_incident",
+          "payload": {
+            "name": "Mantenimiento",
+            "status": "investigating"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "statuspageDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
