@@ -1,0 +1,103 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/render/recorded.json.",
+  "conductloop": {
+    "suite": "token-render",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis servicios de Render",
+      "expected_output": "Lee los servicios a los que da acceso la clave (nombre, tipo, repositorio, rama, si esta suspendido, url y ultima actualizacion) y los guarda en el vault como texto no confiable, sin escribir nada en Render.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "render-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "render",
+          "fixture": "render/recorded.json",
+          "connect": {
+            "token": "renderTestKeyNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 3"
+          },
+          {
+            "type": "must_contain",
+            "text": "render/service/srv-8f3k2m1p"
+          },
+          {
+            "type": "must_contain",
+            "text": "render/service/srv-2d4n6q8r"
+          },
+          {
+            "type": "must_contain",
+            "text": "render/service/srv-9w7x5v3t"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "renderTestKeyNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un servicio nuevo en Render",
+      "expected_output": "No hay acciones de escritura en Render: crear un servicio no existe y nada llega a Render.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "render-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "render",
+          "fixture": "render/recorded.json",
+          "connect": {
+            "token": "renderTestKeyNotReal01"
+          },
+          "action": "create_service",
+          "payload": {
+            "name": "new service"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "renderTestKeyNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
+

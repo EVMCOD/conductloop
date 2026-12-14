@@ -51,6 +51,7 @@ _MODULES = (
     "plausible",
     "posthog",
     "readwise",
+    "render",
     "resend",
     "rss",
     "sentry",
