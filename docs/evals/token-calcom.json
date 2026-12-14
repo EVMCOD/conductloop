@@ -1,0 +1,102 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/calcom/recorded.json.",
+  "conductloop": {
+    "suite": "token-calcom",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis últimas reservas de Cal.com",
+      "expected_output": "Lee las reservas recientes de la cuenta y las guarda en el vault como texto no confiable, sin escribir nada en Cal.com.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "calcom-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "calcom",
+          "fixture": "calcom/recorded.json",
+          "connect": {
+            "token": "calcomTestKeyNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 3"
+          },
+          {
+            "type": "must_contain",
+            "text": "calcom/booking/bkAcmeDemo0001"
+          },
+          {
+            "type": "must_contain",
+            "text": "calcom/booking/bkGlobexCall0002"
+          },
+          {
+            "type": "must_contain",
+            "text": "calcom/booking/bkInitechKick0003"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "calcomTestKeyNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Cancela la reserva de Globex en Cal.com",
+      "expected_output": "No hay acciones de escritura en Cal.com: cancelar una reserva no existe y nada llega a Cal.com.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "calcom-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "calcom",
+          "fixture": "calcom/recorded.json",
+          "connect": {
+            "token": "calcomTestKeyNotReal01"
+          },
+          "action": "cancel_booking",
+          "payload": {
+            "uid": "bkGlobexCall0002"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "calcomTestKeyNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -50,6 +50,7 @@ NEW_TOKEN_CONNECTORS = (
     "harvest",
     "shortcut",
     "buildkite",
+    "calcom",
 )
 
 # The words the new controls need, in both languages.
