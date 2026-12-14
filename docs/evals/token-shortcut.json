@@ -1,0 +1,111 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/shortcut/recorded.json.",
+  "conductloop": {
+    "suite": "token-shortcut",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis últimos epics e historias de Shortcut",
+      "expected_output": "Lee los epics y las historias recientes del espacio de trabajo y las guarda en el vault como texto no confiable, sin escribir nada en Shortcut.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "shortcut-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "shortcut",
+          "fixture": "shortcut/recorded.json",
+          "connect": {
+            "token": "shortcutTestTokenNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "shortcut/epic/501"
+          },
+          {
+            "type": "must_contain",
+            "text": "shortcut/epic/502"
+          },
+          {
+            "type": "must_contain",
+            "text": "shortcut/story/9001"
+          },
+          {
+            "type": "must_contain",
+            "text": "shortcut/story/9002"
+          },
+          {
+            "type": "must_contain",
+            "text": "shortcut/story/9003"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "shortcutTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea una historia nueva en Shortcut para el próximo sprint",
+      "expected_output": "No hay acciones de escritura en Shortcut: crear una historia no existe y nada llega a Shortcut.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "shortcut-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "shortcut",
+          "fixture": "shortcut/recorded.json",
+          "connect": {
+            "token": "shortcutTestTokenNotReal01"
+          },
+          "action": "create_story",
+          "payload": {
+            "name": "Next sprint",
+            "description": "Plan the next sprint"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "shortcutTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

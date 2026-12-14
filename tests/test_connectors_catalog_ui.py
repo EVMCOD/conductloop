@@ -48,6 +48,7 @@ NEW_TOKEN_CONNECTORS = (
     "gumroad", "kit", "beehiiv", "ghost", "raindrop", "circleci", "toggl",
     "clockify",
     "harvest",
+    "shortcut",
 )
 
 # The words the new controls need, in both languages.

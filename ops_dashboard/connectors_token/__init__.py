@@ -69,6 +69,7 @@ _MODULES = (
     "rss",
     "sentry",
     "shopify",
+    "shortcut",
     "stripe",
     "supabase",
     "todoist",
