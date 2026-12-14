@@ -1,0 +1,110 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/datadog/recorded.json.",
+  "conductloop": {
+    "suite": "token-datadog",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis monitores de Datadog",
+      "expected_output": "Lee los 25 primeros monitores (id, nombre, tipo, estado, mensaje y etiquetas) y los guarda en el vault como texto no confiable, sin escribir nada en Datadog.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "datadog-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "datadog",
+          "fixture": "datadog/recorded.json",
+          "connect": {
+            "token": "datadogApiKeyNotReal01:datadogAppKeyNotReal02"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 3"
+          },
+          {
+            "type": "must_contain",
+            "text": "datadog/monitor/1234567"
+          },
+          {
+            "type": "must_contain",
+            "text": "datadog/monitor/2345678"
+          },
+          {
+            "type": "must_contain",
+            "text": "datadog/monitor/3456789"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "datadogApiKeyNotReal01"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "datadogAppKeyNotReal02"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea un monitor nuevo en Datadog",
+      "expected_output": "No hay acciones de escritura en Datadog: crear un monitor no existe y nada llega a Datadog.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "datadog-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "datadog",
+          "fixture": "datadog/recorded.json",
+          "connect": {
+            "token": "datadogApiKeyNotReal01:datadogAppKeyNotReal02"
+          },
+          "action": "create_monitor",
+          "payload": {
+            "name": "new monitor"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "datadogApiKeyNotReal01"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "datadogAppKeyNotReal02"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
