@@ -3,6 +3,18 @@
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
 
+## 1.2.48 — 2026-12-14 — 80 native connectors, Connector Health & Sync All, Zero-500 API hardening
+
+### Connectors & Ecosystem
+
+- **21 new read-only token connectors** (bringing the native library to **80 connectors**, all stored exclusively in the OS Keychain): Paddle, SendGrid, Brevo, Postmark, Help Scout, Better Stack, Miro, Vimeo, LaunchDarkly, Discord, Statuspage, Checkly, Wistia, Customer.io, Honeycomb, Productboard, Front, Attio, Plane, Loops, Dub, Turso, Neon, and Tinybird.
+- **Connector Health summary strip & 1-click Sync All** in `/connectors` with full EN/ES i18n and strict CSP compliance.
+
+### Stability & Security
+
+- **Zero-500 API hardening on `/api/connectors/*` and `/api/mcp/*`**: malformed JSON bodies, invalid types, unknown slugs/IDs, and missing fields always return clean 4xx JSON responses instead of 500 tracebacks (backed by 218 regression tests).
+
+
 ## 1.2.47 — 2026-12-14 — 50+ native & token connectors, 100+ 1-click MCP catalog, QR pairing & strict CSP
 
 ### Connectors & Ecosystem
