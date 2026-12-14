@@ -30,6 +30,7 @@ _MODULES = (
     "beehiiv",
     "bitbucket",
     "calendly",
+    "circleci",
     "clickup",
     "cloudflare",
     "coda",

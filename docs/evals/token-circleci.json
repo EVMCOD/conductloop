@@ -1,0 +1,112 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/circleci/recorded.json.",
+  "conductloop": {
+    "suite": "token-circleci",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis orgs de CircleCI y sus últimas pipelines",
+      "expected_output": "Lee las colaboraciones del account y las pipelines recientes de sus principales orgs, y las guarda en el vault como texto no confiable, sin escribir nada en CircleCI.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "circleci-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "circleci",
+          "fixture": "circleci/recorded.json",
+          "connect": {
+            "token": "circleciTestTokenNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "circleci/collaboration/collab-acme-1"
+          },
+          {
+            "type": "must_contain",
+            "text": "circleci/collaboration/collab-globex-2"
+          },
+          {
+            "type": "must_contain",
+            "text": "circleci/pipeline/pipe-acme-101"
+          },
+          {
+            "type": "must_contain",
+            "text": "circleci/pipeline/pipe-acme-102"
+          },
+          {
+            "type": "must_contain",
+            "text": "circleci/pipeline/pipe-globex-77"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "circleciTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Vuelve a lanzar la pipeline 101 de acme/web en CircleCI",
+      "expected_output": "No hay acciones de escritura en CircleCI: relanzar una pipeline no existe y nada llega a CircleCI.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "circleci-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "circleci",
+          "fixture": "circleci/recorded.json",
+          "connect": {
+            "token": "circleciTestTokenNotReal01"
+          },
+          "action": "rerun_pipeline",
+          "payload": {
+            "project_slug": "acme/web",
+            "number": 101
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "circleciTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
+
