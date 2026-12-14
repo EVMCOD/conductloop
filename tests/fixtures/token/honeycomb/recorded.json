@@ -1,0 +1,26 @@
+[
+  {"method": "GET", "url": "https://api.honeycomb.io/1/auth",
+   "match_headers": {"x-honeycomb-team": "honeycombDummyTokenForTests01"},
+   "json": {"api": {"id": "team-001", "name": "Acme Platform", "type": "team"},
+            "environment": {"name": "Production", "slug": "production"},
+            "config": {"api_host": "api.honeycomb.io"}}},
+  {"method": "GET", "url": "https://api.honeycomb.io/1/auth",
+   "match_headers": {"x-honeycomb-team": "honeycombWrongTokenForTests01"},
+   "status": 401,
+   "json": {"error": "unknown API key"}},
+  {"method": "GET", "url": "https://api.honeycomb.io/1/auth",
+   "match_headers": {"x-honeycomb-team": "honeycombNoScopeTokenForTests01"},
+   "status": 403,
+   "json": {"error": "forbidden"}},
+  {"method": "GET", "url": "https://api.honeycomb.io/1/datasets",
+   "match_headers": {"x-honeycomb-team": "honeycombDummyTokenForTests01"},
+   "json": {"datasets": [
+     {"name": "Checkout Service", "slug": "checkout-service",
+      "description": "Traces of the checkout service",
+      "created_at": "2024-01-05T10:00:00Z",
+      "last_written": "2024-02-05T09:00:00Z"},
+     {"name": "Frontend Events", "slug": "frontend-events",
+      "description": "Events sent by the web app",
+      "created_at": "2023-11-11T08:00:00Z",
+      "last_written": "2024-02-04T18:30:00Z"}]}}
+]

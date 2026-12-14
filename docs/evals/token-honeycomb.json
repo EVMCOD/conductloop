@@ -1,0 +1,103 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/honeycomb/recorded.json.",
+  "conductloop": {
+    "suite": "token-honeycomb",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mi equipo de Honeycomb y sus datasets",
+      "expected_output": "Lee el equipo y los datasets y los guarda en el vault como texto no confiable, sin escribir nada en Honeycomb.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "honeycomb-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "honeycomb",
+          "fixture": "honeycomb/recorded.json",
+          "connect": {
+            "token": "honeycombDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 3"
+          },
+          {
+            "type": "must_contain",
+            "text": "honeycomb/team/team-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "honeycomb/dataset/checkout-service"
+          },
+          {
+            "type": "must_contain",
+            "text": "honeycomb/dataset/frontend-events"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "honeycombDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Envía un evento nuevo a Honeycomb",
+      "expected_output": "No hay acciones de escritura en Honeycomb: enviar un evento no existe y nada llega a Honeycomb.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "honeycomb-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "honeycomb",
+          "fixture": "honeycomb/recorded.json",
+          "connect": {
+            "token": "honeycombDummyTokenForTests01"
+          },
+          "action": "send_event",
+          "payload": {
+            "dataset": "checkout-service",
+            "message": "Hola"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "honeycombDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

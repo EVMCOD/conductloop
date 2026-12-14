@@ -298,6 +298,7 @@ CONNECTOR_TOKEN_MODULES = [
     "ops_dashboard.connectors_token.cloudflare",
     "ops_dashboard.connectors_token.coda",
     "ops_dashboard.connectors_token.confluence",
+    "ops_dashboard.connectors_token.customerio",
     "ops_dashboard.connectors_token.datadog",
     "ops_dashboard.connectors_token.digitalocean",
     "ops_dashboard.connectors_token.discord",
@@ -311,6 +312,7 @@ CONNECTOR_TOKEN_MODULES = [
     "ops_dashboard.connectors_token.gumroad",
     "ops_dashboard.connectors_token.harvest",
     "ops_dashboard.connectors_token.helpscout",
+    "ops_dashboard.connectors_token.honeycomb",
     "ops_dashboard.connectors_token.hubspot",
     "ops_dashboard.connectors_token.intercom",
     "ops_dashboard.connectors_token.jira",
@@ -349,6 +351,7 @@ CONNECTOR_TOKEN_MODULES = [
     "ops_dashboard.connectors_token.vercel",
     "ops_dashboard.connectors_token.vimeo",
     "ops_dashboard.connectors_token.webflow",
+    "ops_dashboard.connectors_token.wistia",
     "ops_dashboard.connectors_token.zendesk",
 ]
 

@@ -41,6 +41,7 @@ _MODULES = (
     "cloudflare",
     "coda",
     "confluence",
+    "customerio",
     "datadog",
     "digitalocean",
     "discord",
@@ -54,6 +55,7 @@ _MODULES = (
     "gumroad",
     "harvest",
     "helpscout",
+    "honeycomb",
     "hubspot",
     "intercom",
     "jira",
@@ -92,6 +94,7 @@ _MODULES = (
     "vercel",
     "vimeo",
     "webflow",
+    "wistia",
     "zendesk",
 )
 

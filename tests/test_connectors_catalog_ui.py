@@ -63,6 +63,9 @@ NEW_TOKEN_CONNECTORS = (
     "discord",
     "statuspage",
     "checkly",
+    "wistia",
+    "customerio",
+    "honeycomb",
 )
 
 # The words the new controls need, in both languages.

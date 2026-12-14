@@ -1,0 +1,107 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/customerio/recorded.json.",
+  "conductloop": {
+    "suite": "token-customerio",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis campañas y mis envíos de Customer.io",
+      "expected_output": "Lee las campañas y los envíos y los guarda en el vault como texto no confiable, sin escribir nada en Customer.io.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "customerio-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "customerio",
+          "fixture": "customerio/recorded.json",
+          "connect": {
+            "token": "customerioDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "customerio/campaign/cmp-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "customerio/campaign/cmp-002"
+          },
+          {
+            "type": "must_contain",
+            "text": "customerio/broadcast/bc-001"
+          },
+          {
+            "type": "must_contain",
+            "text": "customerio/broadcast/bc-002"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "customerioDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Envía un correo nuevo a mis clientes de Customer.io",
+      "expected_output": "No hay acciones de escritura en Customer.io: enviar un correo no existe y nada llega a Customer.io.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "customerio-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "customerio",
+          "fixture": "customerio/recorded.json",
+          "connect": {
+            "token": "customerioDummyTokenForTests01"
+          },
+          "action": "send_broadcast",
+          "payload": {
+            "campaign_id": "cmp-001",
+            "subject": "Hola"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "customerioDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

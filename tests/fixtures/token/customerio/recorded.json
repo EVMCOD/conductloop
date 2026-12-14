@@ -1,0 +1,30 @@
+[
+  {"method": "GET", "url": "https://api.customer.io/v1/campaigns",
+   "match_auth": "Bearer customerioDummyTokenForTests01",
+   "json": [
+     {"id": "cmp-001", "name": "Onboarding series", "type": "regular",
+      "created": 1706745600, "updated": 1709251200},
+     {"id": "cmp-002", "name": "Spring sale", "type": "regular",
+      "created": 1711929600, "updated": 1714521600}]},
+  {"method": "GET", "url": "https://api.customer.io/v1/campaigns",
+   "match_auth": "Bearer customerioWrongTokenForTests01",
+   "status": 401,
+   "json": {"errors": [{"title": "Unauthorized"}]}},
+  {"method": "GET", "url": "https://api.customer.io/v1/campaigns",
+   "match_auth": "Bearer customerioNoScopeTokenForTests01",
+   "status": 403,
+   "json": {"errors": [{"title": "Forbidden"}]}},
+  {"method": "GET", "url": "https://api.customer.io/v1/broadcasts",
+   "match_auth": "Bearer customerioDummyTokenForTests01",
+   "json": {"broadcasts": [
+     {"id": "bc-001", "name": "March newsletter",
+      "subject": "What is new in March", "state": "sent",
+      "campaign_id": "cmp-001", "segment_id": "seg-001",
+      "created": "2024-03-01T08:00:00Z", "sent_at": "2024-03-01T10:00:00Z",
+      "updated": "2024-03-01T10:05:00Z",
+      "stats": {"recipients": 1240, "delivered": 1231}},
+     {"id": "bc-002", "name": "Spring sale teaser",
+      "subject": "Two days left", "state": "draft",
+      "campaign_id": "cmp-002", "segment_id": "seg-002",
+      "created": "2024-04-02T09:00:00Z", "updated": "2024-04-03T09:00:00Z"}]}}
+]
