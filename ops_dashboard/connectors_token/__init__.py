@@ -59,6 +59,7 @@ _MODULES = (
     "plausible",
     "posthog",
     "railway",
+    "raindrop",
     "readwise",
     "render",
     "resend",

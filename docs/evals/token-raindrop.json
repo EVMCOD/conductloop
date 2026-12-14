@@ -1,0 +1,107 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/raindrop/recorded.json.",
+  "conductloop": {
+    "suite": "token-raindrop",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis marcadores de Raindrop.io",
+      "expected_output": "Lee los marcadores recientes de la cuenta y los guarda en el vault como texto no confiable, sin escribir nada en Raindrop.io.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "raindrop-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "raindrop",
+          "fixture": "raindrop/recorded.json",
+          "connect": {
+            "token": "raindropTestTokenNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "raindrop/bookmark/rm_9x6mnroom1"
+          },
+          {
+            "type": "must_contain",
+            "text": "raindrop/bookmark/rm_8k2pnroom2"
+          },
+          {
+            "type": "must_contain",
+            "text": "raindrop/bookmark/rm_7d4lnroom3"
+          },
+          {
+            "type": "must_contain",
+            "text": "raindrop/bookmark/rm_6f8bnroom4"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "raindropTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Guarda un marcador nuevo en Raindrop.io",
+      "expected_output": "No hay acciones de escritura en Raindrop.io: guardar un marcador no existe y nada llega a Raindrop.io.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "raindrop-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "raindrop",
+          "fixture": "raindrop/recorded.json",
+          "connect": {
+            "token": "raindropTestTokenNotReal01"
+          },
+          "action": "create_bookmark",
+          "payload": {
+            "link": "https://example.com",
+            "title": "Hello"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "raindropTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
