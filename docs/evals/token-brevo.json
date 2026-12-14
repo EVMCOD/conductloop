@@ -1,0 +1,106 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/brevo/recorded.json.",
+  "conductloop": {
+    "suite": "token-brevo",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis campañas y listas de contactos de Brevo",
+      "expected_output": "Lee las campañas de correo y las listas de contactos más recientes y las guarda en el vault como texto no confiable, sin escribir nada en Brevo.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "brevo-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "brevo",
+          "fixture": "brevo/recorded.json",
+          "connect": {
+            "token": "brevoDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "brevo/campaign/231"
+          },
+          {
+            "type": "must_contain",
+            "text": "brevo/campaign/232"
+          },
+          {
+            "type": "must_contain",
+            "text": "brevo/list/12"
+          },
+          {
+            "type": "must_contain",
+            "text": "brevo/list/13"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "brevoDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Envía una campaña de correo con Brevo",
+      "expected_output": "No hay acciones de escritura en Brevo: enviar una campaña no existe y nada llega a Brevo.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "brevo-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "brevo",
+          "fixture": "brevo/recorded.json",
+          "connect": {
+            "token": "brevoDummyTokenForTests01"
+          },
+          "action": "send_campaign",
+          "payload": {
+            "name": "Spring sale"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "brevoDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

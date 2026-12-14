@@ -51,6 +51,9 @@ NEW_TOKEN_CONNECTORS = (
     "shortcut",
     "buildkite",
     "calcom",
+    "paddle",
+    "sendgrid",
+    "brevo",
 )
 
 # The words the new controls need, in both languages.

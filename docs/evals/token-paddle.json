@@ -1,0 +1,110 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/paddle/recorded.json.",
+  "conductloop": {
+    "suite": "token-paddle",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis suscripciones, transacciones y productos de Paddle",
+      "expected_output": "Lee las suscripciones, las transacciones, los productos y los precios más recientes y los guarda en el vault como texto no confiable, sin escribir nada en Paddle.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "paddle-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "paddle",
+          "fixture": "paddle/recorded.json",
+          "connect": {
+            "token": "paddleDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 8"
+          },
+          {
+            "type": "must_contain",
+            "text": "paddle/subscription/sub_01hqz3k6ijkl"
+          },
+          {
+            "type": "must_contain",
+            "text": "paddle/subscription/sub_01hqz3k8qrst"
+          },
+          {
+            "type": "must_contain",
+            "text": "paddle/transaction/txn_01hqz3kbyz12"
+          },
+          {
+            "type": "must_contain",
+            "text": "paddle/product/pri_01hqz3k4abcd"
+          },
+          {
+            "type": "must_contain",
+            "text": "paddle/price/pri_01hqz3k5efgh_monthly"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "paddleDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea una suscripción nueva en Paddle",
+      "expected_output": "No hay acciones de escritura en Paddle: crear una suscripción no existe y nada llega a Paddle.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "paddle-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "paddle",
+          "fixture": "paddle/recorded.json",
+          "connect": {
+            "token": "paddleDummyTokenForTests01"
+          },
+          "action": "create_subscription",
+          "payload": {
+            "price_id": "pri_01hqz3k5efgh_monthly"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "paddleDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

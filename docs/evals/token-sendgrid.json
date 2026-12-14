@@ -1,0 +1,107 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/sendgrid/recorded.json.",
+  "conductloop": {
+    "suite": "token-sendgrid",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis estadísticas, plantillas y remitentes de SendGrid",
+      "expected_output": "Lee las estadísticas globales de correo, las plantillas y las identidades de remitente, y las guarda en el vault como texto no confiable, sin escribir nada en SendGrid.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "sendgrid-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "sendgrid",
+          "fixture": "sendgrid/recorded.json",
+          "connect": {
+            "token": "sendgridDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 6"
+          },
+          {
+            "type": "must_contain",
+            "text": "sendgrid/stat/2024-02-05"
+          },
+          {
+            "type": "must_contain",
+            "text": "sendgrid/stat/2024-02-04"
+          },
+          {
+            "type": "must_contain",
+            "text": "sendgrid/template/d-8f2a1b3c4d5e"
+          },
+          {
+            "type": "must_contain",
+            "text": "sendgrid/sender/12345"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "sendgridDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Envía un correo con SendGrid",
+      "expected_output": "No hay acciones de escritura en SendGrid: enviar un correo no existe y nada llega a SendGrid.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "sendgrid-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "sendgrid",
+          "fixture": "sendgrid/recorded.json",
+          "connect": {
+            "token": "sendgridDummyTokenForTests01"
+          },
+          "action": "send_email",
+          "payload": {
+            "to": "ana@acme.example.com",
+            "subject": "Hello"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "sendgridDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
