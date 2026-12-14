@@ -1,0 +1,106 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/vimeo/recorded.json.",
+  "conductloop": {
+    "suite": "token-vimeo",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis vídeos, carpetas y proyectos de Vimeo",
+      "expected_output": "Lee los vídeos recientes, las carpetas y los proyectos y los guarda en el vault como texto no confiable, sin escribir nada en Vimeo.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "vimeo-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "vimeo",
+          "fixture": "vimeo/recorded.json",
+          "connect": {
+            "token": "vimeoDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 4"
+          },
+          {
+            "type": "must_contain",
+            "text": "vimeo/video/987654321"
+          },
+          {
+            "type": "must_contain",
+            "text": "vimeo/video/987654322"
+          },
+          {
+            "type": "must_contain",
+            "text": "vimeo/folder/111222"
+          },
+          {
+            "type": "must_contain",
+            "text": "vimeo/project/333444"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "vimeoDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Sube un vídeo nuevo a Vimeo",
+      "expected_output": "No hay acciones de escritura en Vimeo: subir un vídeo no existe y nada llega a Vimeo.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "vimeo-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "vimeo",
+          "fixture": "vimeo/recorded.json",
+          "connect": {
+            "token": "vimeoDummyTokenForTests01"
+          },
+          "action": "upload_video",
+          "payload": {
+            "name": "Demo"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "vimeoDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

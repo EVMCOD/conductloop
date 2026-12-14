@@ -1,0 +1,36 @@
+[
+  {"method": "GET", "url": "https://app.launchdarkly.com/api/v2/projects",
+   "match_auth": "launchdarklyDummyTokenForTests01",
+   "json": {"totalCount": 2,
+            "items": [
+              {"key": "default", "name": "Default project"},
+              {"key": "marketing", "name": "Marketing site"}]}},
+  {"method": "GET", "url": "https://app.launchdarkly.com/api/v2/projects",
+   "match_auth": "launchdarklyWrongTokenForTests01",
+   "status": 401,
+   "json": {"message": "Invalid token."}},
+  {"method": "GET", "url": "https://app.launchdarkly.com/api/v2/projects",
+   "match_auth": "launchdarklyNoScopeTokenForTests01",
+   "status": 403,
+   "json": {"message": "You do not have permission to read the projects."}},
+  {"method": "GET", "url": "https://app.launchdarkly.com/api/v2/flags/default",
+   "match_auth": "launchdarklyDummyTokenForTests01",
+   "json": {"totalCount": 2,
+            "items": [
+              {"id": "flagid0001", "key": "new-checkout", "name": "New checkout",
+               "kind": "boolean", "description": "The new checkout flow",
+               "creationDate": 1631622000000, "lastModifiedDate": 1707038400000,
+               "tags": ["checkout"], "archived": false},
+              {"id": "flagid0002", "key": "dark-mode", "name": "Dark mode",
+               "kind": "multivariate", "description": "",
+               "creationDate": 1631622000000, "lastModifiedDate": 1707038400000,
+               "tags": [], "archived": true}]}},
+  {"method": "GET", "url": "https://app.launchdarkly.com/api/v2/flags/marketing",
+   "match_auth": "launchdarklyDummyTokenForTests01",
+   "json": {"totalCount": 1,
+            "items": [
+              {"id": "flagid0003", "key": "marketing-banner", "name": "Marketing banner",
+               "kind": "boolean", "description": "The banner of the home page",
+               "creationDate": 1631622000000, "lastModifiedDate": 1707038400000,
+               "tags": ["web"], "archived": false}]}}
+]

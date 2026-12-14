@@ -1,0 +1,107 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/launchdarkly/recorded.json.",
+  "conductloop": {
+    "suite": "token-launchdarkly",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis proyectos y feature flags de LaunchDarkly",
+      "expected_output": "Lee los proyectos y sus feature flags y los guarda en el vault como texto no confiable, sin escribir nada en LaunchDarkly.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "launchdarkly-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "launchdarkly",
+          "fixture": "launchdarkly/recorded.json",
+          "connect": {
+            "token": "launchdarklyDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "launchdarkly/project/default"
+          },
+          {
+            "type": "must_contain",
+            "text": "launchdarkly/project/marketing"
+          },
+          {
+            "type": "must_contain",
+            "text": "launchdarkly/flag/default_new-checkout"
+          },
+          {
+            "type": "must_contain",
+            "text": "launchdarkly/flag/marketing_marketing-banner"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "launchdarklyDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Activa un feature flag en LaunchDarkly",
+      "expected_output": "No hay acciones de escritura en LaunchDarkly: activar un flag no existe y nada llega a LaunchDarkly.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "launchdarkly-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "launchdarkly",
+          "fixture": "launchdarkly/recorded.json",
+          "connect": {
+            "token": "launchdarklyDummyTokenForTests01"
+          },
+          "action": "toggle_flag",
+          "payload": {
+            "flag": "new-checkout",
+            "on": true
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "launchdarklyDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}

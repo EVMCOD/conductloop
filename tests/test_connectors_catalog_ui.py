@@ -57,6 +57,9 @@ NEW_TOKEN_CONNECTORS = (
     "postmark",
     "helpscout",
     "betterstack",
+    "miro",
+    "vimeo",
+    "launchdarkly",
 )
 
 # The words the new controls need, in both languages.

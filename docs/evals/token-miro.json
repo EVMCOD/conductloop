@@ -1,0 +1,98 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/miro/recorded.json.",
+  "conductloop": {
+    "suite": "token-miro",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis pizarras de Miro",
+      "expected_output": "Lee las pizarras del espacio de trabajo y los metadatos de cada una y los guarda en el vault como texto no confiable, sin escribir nada en Miro.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "miro-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "miro",
+          "fixture": "miro/recorded.json",
+          "connect": {
+            "token": "miroDummyTokenForTests01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 2"
+          },
+          {
+            "type": "must_contain",
+            "text": "miro/board/uXjVExampleBoardId"
+          },
+          {
+            "type": "must_contain",
+            "text": "miro/board/uXjVOtherBoardId"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "miroDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea una pizarra nueva en Miro",
+      "expected_output": "No hay acciones de escritura en Miro: crear una pizarra no existe y nada llega a Miro.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "miro-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "miro",
+          "fixture": "miro/recorded.json",
+          "connect": {
+            "token": "miroDummyTokenForTests01"
+          },
+          "action": "create_board",
+          "payload": {
+            "name": "Q4 planning"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "miroDummyTokenForTests01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
