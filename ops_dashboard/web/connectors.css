@@ -84,3 +84,15 @@ details.guide li.unverified { color:var(--cl-warn); font-style:italic; }
 .app-status input { min-width:180px; width:100%; max-width:420px; }
 .settings-summary { cursor:pointer; font-weight:600; padding:10px 2px; color:var(--cl-ink-muted); }
 .settings-summary:hover { color:var(--cl-ink); }
+
+/* ── The catalogue of MCP servers ──────────────────────────────────────────
+   The same tiles as the apps, plus the command that starts the server and
+   the way in: copy the JSON of it, or fill the form of the app with it. */
+#mcp-catalog-card { margin-top:18px; padding-bottom:4px; }
+#mcp-catalog-card .app-mark { background:var(--cl-bg-3); color:var(--cl-ink); }
+#mcp-catalog-card .app-desc { margin-top:4px; }
+#mcp-catalog-card .app-action .row { flex-direction:column; align-items:stretch; }
+#mcp-catalog-card .app-action button { width:100%; }
+/* The hidden field of the copy: it has to be in the page (the browser only
+   copies what it can see) but it must not be seen. */
+.copy-buffer { position:fixed; top:0; left:-9999px; opacity:0; }

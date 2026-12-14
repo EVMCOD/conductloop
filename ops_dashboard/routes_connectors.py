@@ -39,6 +39,7 @@ from . import connector_oauth as oauth
 from . import connector_registry as registry
 from . import connector_store as store
 from . import connector_tokens as tokens
+from . import mcp_catalog
 from .routing import router
 
 log = logging.getLogger(__name__)
@@ -224,6 +225,27 @@ def connectors_list(handler: Any) -> None:
                               "connectors": cards,
                               "pending": pending,
                               "legacy_token_connections": legacy})
+
+
+@router.get("/api/connectors/mcp-catalog")
+@_guarded
+def connectors_mcp_catalog(handler: Any) -> None:
+    """The curated catalogue of MCP servers: twenty popular ones, one click away.
+
+    The list is written in the code (``mcp_catalog.py``): what a person
+    finds in one click is a product decision, not something the machine
+    learns at runtime. Nothing here runs a server and no secret is here:
+    the entry says which key a server needs, and the person types it.
+
+    A catalogue that cannot be read is an empty catalogue: the page shows
+    nothing and it is not a 500 of the server.
+    """
+    try:
+        entries = mcp_catalog.entries()
+    except Exception as e:
+        log.warning("the MCP catalogue could not be read: %s", e)
+        entries = []
+    _send_json(handler, 200, {"ok": True, "catalog": entries, "count": len(entries)})
 
 
 @router.post("/api/connectors/<connector_id>/client")

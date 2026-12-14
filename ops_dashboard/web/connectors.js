@@ -78,6 +78,22 @@
       mcp_allow_write: 'Permitir escrituras (con confirmación)', mcp_read_only: 'Volver a solo lectura',
       mcp_tools: 'Herramientas', mcp_changed: 'cambió: revísala', mcp_legacy: 'Variables guardadas por la vista antigua: vuelve a introducirlas aquí para moverlas al llavero.',
       mcp_secret_set: 'en el llavero', mcp_secret_missing: 'falta', mcp_token_set: 'token en el llavero',
+      mcp_catalog_title: 'Catálogo MCP',
+      mcp_catalog_hint: 'Veinte servidores MCP seleccionados: copia el JSON de uno y pégalo en tu cliente. El buscador de arriba también filtra esta lista.',
+      mcp_catalog_servers: '{0} servidores MCP',
+      mcp_catalog_empty: 'Ningún servidor MCP coincide con la búsqueda.',
+      mcp_catalog_copy: 'Copiar JSON MCP',
+      mcp_catalog_copied: 'JSON MCP copiado: {0}',
+      mcp_catalog_copy_failed: 'El portapapeles no aceptó la copia.',
+      mcp_catalog_use: 'Usar este servidor',
+      mcp_catalog_used: 'Formulario rellenado con {0}: pega el secreto y guarda.',
+      mcp_catalog_docs: 'Documentación',
+      mcp_category_database: 'Bases de datos',
+      mcp_category_search: 'Búsqueda',
+      mcp_category_browser: 'Navegador',
+      mcp_category_devtools: 'Desarrollo',
+      mcp_category_productivity: 'Productividad',
+      mcp_category_saas: 'Servicios (API)',
       k_read: 'lectura', k_write: 'escritura', m_auto: 'automático', m_read: 'lectura', m_write: 'escritura', m_disabled: 'desactivada'
     },
     en: {
@@ -145,6 +161,22 @@
       mcp_allow_write: 'Allow writes (with confirmation)', mcp_read_only: 'Back to read-only',
       mcp_tools: 'Tools', mcp_changed: 'changed: review it', mcp_legacy: 'Variables saved by the old view: re-enter them here to move them to the keychain.',
       mcp_secret_set: 'in keychain', mcp_secret_missing: 'missing', mcp_token_set: 'token in keychain',
+      mcp_catalog_title: 'MCP catalog',
+      mcp_catalog_hint: 'Twenty curated MCP servers: copy the JSON of one and paste it into your client. The search box above filters this list too.',
+      mcp_catalog_servers: '{0} MCP servers',
+      mcp_catalog_empty: 'No MCP server matches the search.',
+      mcp_catalog_copy: 'Copy MCP JSON',
+      mcp_catalog_copied: 'MCP JSON copied: {0}',
+      mcp_catalog_copy_failed: 'The clipboard refused the copy.',
+      mcp_catalog_use: 'Use this server',
+      mcp_catalog_used: 'Form filled with {0}: paste the secret and save.',
+      mcp_catalog_docs: 'Docs',
+      mcp_category_database: 'Databases',
+      mcp_category_search: 'Search',
+      mcp_category_browser: 'Browser',
+      mcp_category_devtools: 'Developer tools',
+      mcp_category_productivity: 'Productivity',
+      mcp_category_saas: 'SaaS & APIs',
       k_read: 'read', k_write: 'write', m_auto: 'automatic', m_read: 'read', m_write: 'write', m_disabled: 'disabled'
     }
   };
@@ -795,12 +827,174 @@
     }).catch(function (e) { showError(e.message); });
   }
 
+  // ── the curated catalogue of MCP servers ────────────────────────────────
+  // Twenty servers that people actually install. The list comes from the
+  // server (it is written in the code of the app), and the page only
+  // draws it: the name, what it is for, the command that starts it and
+  // the way in — one click to copy the JSON of the server.
+  var mcpCatalogItems = [];
+
+  function mcpCatalogText(s) {
+    return [(s.name || ''), (s.id || ''), (s.category || ''), (s.command || ''),
+            (s.description_en || ''), (s.description_es || '')]
+      .join(' ').toLowerCase();
+  }
+
+  // The search box of the page is the one of the apps, and it filters this
+  // list too: one box, one word, both catalogues.
+  function mcpCatalogQuery() {
+    return String(($('catalog-search') && $('catalog-search').value) || '').trim().toLowerCase();
+  }
+
+  function mcpCatalogMatches(s, query) {
+    if (!query) return true;
+    return mcpCatalogText(s).indexOf(query) >= 0;
+  }
+
+  // What starts the server: the command of the hosted ones is their
+  // address, because that is how they are reached.
+  function mcpCommandLine(s) {
+    if (s.transport === 'http' && s.url) return String(s.url);
+    return [s.command || ''].concat(s.args || []).join(' ');
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    // A WebView without the async clipboard still copies: a hidden field
+    // and the old command.
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.className = 'copy-buffer';
+    area.setAttribute('readonly', 'readonly');
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    if (area.parentNode) area.parentNode.removeChild(area);
+    if (ok) return Promise.resolve();
+    return Promise.reject(new Error('no clipboard'));
+  }
+
+  // The message the person sees: the copy worked, or it did not.
+  function toast(message, kind) {
+    if (typeof window.notify === 'function') { window.notify(message, kind); return; }
+    var root = document.getElementById('toast-root');
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'toast-root';
+      document.body.appendChild(root);
+    }
+    var node = el('div', 'toast' + (kind ? ' ' + kind : ''), message);
+    root.appendChild(node);
+    setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 4000);
+  }
+
+  function copyMcpJson(s) {
+    var text = String(s.mcp_json || '');
+    if (!text) { toast(t('mcp_catalog_copy_failed'), 'error'); return; }
+    copyText(text).then(function () {
+      toast(t('mcp_catalog_copied', s.name));
+    }).catch(function () {
+      toast(t('mcp_catalog_copy_failed'), 'error');
+    });
+  }
+
+  // The other way in: the form of the app, filled with the server. The
+  // secret is not filled (there is none here): the person types it, and it
+  // goes to the keychain.
+  function useMcpServer(s) {
+    var det = $('mcp-add');
+    if (det) det.open = true;
+    var name = $('mcp-name');
+    if (name) name.value = String(s.id || '');
+    var transport = $('mcp-transport');
+    if (transport) transport.value = s.transport === 'http' ? 'http' : 'stdio';
+    syncTransport();
+    var cmd = $('mcp-command');
+    if (cmd) cmd.value = [s.command || ''].concat(s.args || []).join(' ');
+    var url = $('mcp-url');
+    if (url) url.value = String(s.url || '');
+    var env = $('mcp-env');
+    if (env) {
+      var lines = [];
+      Object.keys(s.env || {}).forEach(function (k) { lines.push(k + '=' + s.env[k]); });
+      env.value = lines.join('\n');
+    }
+    var secretNames = Object.keys(s.secret_env || {});
+    var secret = $('mcp-secret-name');
+    if (secret) secret.value = secretNames.length ? secretNames[0] : '';
+    var card = $('mcp-card');
+    if (card && card.scrollIntoView) card.scrollIntoView({ block: 'center' });
+    toast(t('mcp_catalog_used', s.name));
+  }
+
+  function renderMcpCatalog(list) {
+    var box = $('mcp-catalog-list');
+    if (!box) return;
+    clear(box);
+    mcpCatalogItems = list || [];
+    var query = mcpCatalogQuery();
+    var items = mcpCatalogItems.filter(function (s) { return mcpCatalogMatches(s, query); });
+    var count = $('mcp-catalog-count');
+    if (count) count.textContent = t('mcp_catalog_servers', String(items.length));
+    if (!items.length) {
+      box.appendChild(el('p', 'hint', t('mcp_catalog_empty')));
+      return;
+    }
+    var grid = el('div', 'catalog-grid');
+    items.forEach(function (s) {
+      var tile = el('div', 'app-card');
+      tile.setAttribute('data-mcp-catalog', String(s.id || ''));
+
+      var mark = el('div', 'app-mark', (String(s.name || '?').charAt(0)).toUpperCase());
+      tile.appendChild(mark);
+
+      var info = el('div', 'app-info');
+      var name = el('div', 'app-name');
+      name.appendChild(el('span', null, s.name));
+      name.appendChild(el('span', 'badge', t('mcp_category_' + s.category)));
+      info.appendChild(name);
+      info.appendChild(el('div', 'app-desc',
+        ES ? (s.description_es || s.description_en) : (s.description_en || s.description_es)));
+      info.appendChild(el('div', 'hint mono', mcpCommandLine(s)));
+      var docs = String(s.docs_url || '');
+      if (/^https:\/\//i.test(docs)) {
+        var link = el('a', 'link', t('mcp_catalog_docs'));
+        link.href = docs;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.setAttribute('data-testid', 'mcp-catalog-docs');
+        info.appendChild(link);
+      }
+      tile.appendChild(info);
+
+      var action = el('div', 'app-action');
+      var row = el('div', 'row');
+      var copy = button(t('mcp_catalog_copy'), 'small', function () { copyMcpJson(s); });
+      copy.setAttribute('data-testid', 'mcp-catalog-copy');
+      row.appendChild(copy);
+      var use = button(t('mcp_catalog_use'), 'ghost small', function () { useMcpServer(s); });
+      use.setAttribute('data-testid', 'mcp-catalog-use');
+      row.appendChild(use);
+      action.appendChild(row);
+      tile.appendChild(action);
+      grid.appendChild(tile);
+    });
+    box.appendChild(grid);
+  }
+
   function load() {
     return Promise.all([
       api('/api/connectors'), api('/api/connectors/actions?status=pending'), api('/api/connectors/audit?limit=50'),
-      api('/api/connectors/mcp')
+      api('/api/connectors/mcp'),
+      // The catalogue of MCP servers is a list of twenty: if it cannot be
+      // read, the page shows the rest and keeps working.
+      api('/api/connectors/mcp-catalog').catch(function () { return { catalog: [] }; })
     ]).then(function (res) {
       renderMcp(res[3]);
+      renderMcpCatalog(res[4].catalog || []);
       var data = res[0];
       $('keychain-warning').hidden = !!data.keychain;
       var lh = $('legacy-hint');
@@ -829,7 +1023,11 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     $('audit-refresh').addEventListener('click', load);
-    $('catalog-search').addEventListener('input', function () { renderCatalog(catalogItems); });
+    $('catalog-search').addEventListener('input', function () {
+      // One search box for the two catalogues: the apps and the MCP servers.
+      renderCatalog(catalogItems);
+      renderMcpCatalog(mcpCatalogItems);
+    });
     // The pills: one click, and the catalogue shows only what was asked for.
     var pills = document.querySelectorAll('#catalog-filters .pill');
     for (var p = 0; p < pills.length; p++) {

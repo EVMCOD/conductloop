@@ -11,6 +11,7 @@
   <script src="/confirm.js" defer></script>
   <script src="/i18n.js" data-i18n-pages="connectors" defer></script>
   <script src="/locale-switch.js" defer></script>
+  <script src="/toast.js" defer></script>
   <script src="/connectors.js" defer></script>
   <script src="/connectors-guide.js" defer></script>
   <script src="/connectors-sync.js" defer></script>
@@ -51,6 +52,16 @@
       <div class="catalog-filters" id="catalog-categories" role="group" aria-label="Filtrar por categoría"></div>
     </div>
     <div id="catalog-list"></div>
+  </section>
+
+  <!-- The curated catalogue of MCP servers: twenty popular ones, one click away. -->
+  <section class="catalog-section" id="mcp-catalog-card">
+    <div class="catalog-head">
+      <h2 data-i18n="connectors.mcp_catalog_title">Catálogo MCP</h2>
+      <span class="catalog-count" id="mcp-catalog-count" data-testid="mcp-catalog-count" aria-live="polite"></span>
+    </div>
+    <p class="hint" data-i18n="connectors.mcp_catalog_hint">Veinte servidores MCP seleccionados: copia el JSON de uno y pégalo en tu cliente. El buscador de arriba también filtra esta lista.</p>
+    <div id="mcp-catalog-list"></div>
   </section>
 
   <main class="grid">
