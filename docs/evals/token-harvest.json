@@ -1,0 +1,112 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/harvest/recorded.json.",
+  "conductloop": {
+    "suite": "token-harvest",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis últimas facturas y entradas de tiempo de Harvest",
+      "expected_output": "Lee las facturas y las entradas de tiempo recientes de la cuenta y las guarda en el vault como texto no confiable, sin escribir nada en Harvest.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "harvest-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "harvest",
+          "fixture": "harvest/recorded.json",
+          "connect": {
+            "token": "123456789:harvestTestTokenNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 5"
+          },
+          {
+            "type": "must_contain",
+            "text": "harvest/invoice/40001"
+          },
+          {
+            "type": "must_contain",
+            "text": "harvest/invoice/40002"
+          },
+          {
+            "type": "must_contain",
+            "text": "harvest/time-entry/70001"
+          },
+          {
+            "type": "must_contain",
+            "text": "harvest/time-entry/70002"
+          },
+          {
+            "type": "must_contain",
+            "text": "harvest/time-entry/70003"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "harvestTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Crea una factura nueva en Harvest para Acme Corp",
+      "expected_output": "No hay acciones de escritura en Harvest: crear una factura no existe y nada llega a Harvest.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "harvest-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "harvest",
+          "fixture": "harvest/recorded.json",
+          "connect": {
+            "token": "123456789:harvestTestTokenNotReal01"
+          },
+          "action": "create_invoice",
+          "payload": {
+            "client_name": "Acme Corp",
+            "amount": 100
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "harvestTestTokenNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
+

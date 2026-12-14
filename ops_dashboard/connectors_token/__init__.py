@@ -46,6 +46,7 @@ _MODULES = (
     "gitlab",
     "github",
     "gumroad",
+    "harvest",
     "hubspot",
     "intercom",
     "jira",

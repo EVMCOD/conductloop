@@ -47,6 +47,7 @@ NEW_TOKEN_CONNECTORS = (
     "render", "flyio", "railway", "datadog", "freshdesk", "lemonsqueezy",
     "gumroad", "kit", "beehiiv", "ghost", "raindrop", "circleci", "toggl",
     "clockify",
+    "harvest",
 )
 
 # The words the new controls need, in both languages.
