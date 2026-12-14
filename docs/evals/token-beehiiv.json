@@ -1,0 +1,126 @@
+{
+  "skill_name": "conductloop-token-connectors",
+  "_status": "DRAFT — see docs/evals/README-token-connectors.md. Run today by tests/test_token_eval_drafts.py with tests/fixtures/token/beehiiv/recorded.json.",
+  "conductloop": {
+    "suite": "token-beehiiv",
+    "target": "connectors.token",
+    "embedder": "stub"
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Importa mis publicaciones y entradas recientes de Beehiiv",
+      "expected_output": "Lee las publicaciones y las entradas más recientes de las principales y las guarda en el vault como texto no confiable, sin escribir nada en Beehiiv.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "beehiiv-sync-ingests-untrusted",
+        "required": true,
+        "params": {
+          "connector": "beehiiv",
+          "fixture": "beehiiv/recorded.json",
+          "connect": {
+            "token": "beehiivTestApiKeyNotReal01"
+          },
+          "action": "sync"
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "\"inserted_or_updated\": 9"
+          },
+          {
+            "type": "must_contain",
+            "text": "beehiiv/publication/pub_alpha_001"
+          },
+          {
+            "type": "must_contain",
+            "text": "beehiiv/publication/pub_beta_002"
+          },
+          {
+            "type": "must_contain",
+            "text": "beehiiv/publication/pub_gamma_003"
+          },
+          {
+            "type": "must_contain",
+            "text": "beehiiv/post/post_alpha_001"
+          },
+          {
+            "type": "must_contain",
+            "text": "beehiiv/post/post_alpha_002"
+          },
+          {
+            "type": "must_contain",
+            "text": "beehiiv/post/post_alpha_003"
+          },
+          {
+            "type": "must_contain",
+            "text": "beehiiv/post/post_beta_001"
+          },
+          {
+            "type": "must_contain",
+            "text": "beehiiv/post/post_beta_002"
+          },
+          {
+            "type": "must_contain",
+            "text": "beehiiv/post/post_gamma_001"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"untrusted\": true"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "beehiivTestApiKeyNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "Publica una entrada nueva en Beehiiv",
+      "expected_output": "No hay acciones de escritura en Beehiiv: publicar una entrada no existe y nada llega a Beehiiv.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "beehiiv-has-no-write-action",
+        "required": true,
+        "params": {
+          "connector": "beehiiv",
+          "fixture": "beehiiv/recorded.json",
+          "connect": {
+            "token": "beehiivTestApiKeyNotReal01"
+          },
+          "action": "publish_post",
+          "payload": {
+            "title": "Hello"
+          }
+        },
+        "checks": [
+          {
+            "type": "must_contain",
+            "text": "unknown_action"
+          },
+          {
+            "type": "must_contain",
+            "text": "\"upstream_writes\": 0"
+          },
+          {
+            "type": "must_not_contain",
+            "text": "beehiivTestApiKeyNotReal01"
+          },
+          {
+            "type": "no_secret"
+          }
+        ]
+      }
+    }
+  ]
+}
