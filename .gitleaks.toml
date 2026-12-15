@@ -2,10 +2,10 @@
 #
 # The scan is blocking and it covers the whole published history: a real key
 # anywhere fails the run. Four files hold credentials that are not
-# credentials — the hexadecimal placeholder of the Trello key, the
-# "glpat-TEST_gitlab_not_real" of GitLab — and they were committed before
-# the scan existed. The history of these four files was checked: they have
-# only ever held those placeholders, never a key that works.
+# credentials — the hexadecimal placeholder of the Trello key and the fake
+# personal access token of GitLab — and they were committed before the scan
+# existed. The history of these four files was checked: they have only ever
+# held those placeholders, never a key that works.
 #
 # The allowlist is by PATH, not by value. A rule that said "ignore this
 # secret" would also hide a real one that lands in the same file; a path
@@ -15,6 +15,8 @@
 #
 # The policy of the workflow stays: do not rewrite the history to hide a
 # finding. Rotate the credential and decide.
+#
+# Nothing here writes a credential out: not the paths, not the stopwords.
 title = "ConductLoop"
 
 [extend]
