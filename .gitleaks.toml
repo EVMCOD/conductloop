@@ -28,3 +28,14 @@ paths = [
   '''^tests/fixtures/token/gitlab/recorded\.json$''',
   '''^docs/evals/token-gitlab\.json$''',
 ]
+
+[[allowlists]]
+# The placeholders that are named in prose — in the changelog, in the test
+# that watches them — say in their own name that they are not real. A
+# credential of a service does not carry that name, so the finding is the
+# placeholder and not a key.
+description = "The placeholders of the tests, named in prose"
+stopwords = [
+  "not_real",
+  "gitlab_test",
+]

@@ -8,7 +8,7 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 ### The checks that were never measured
 
 - **The type check of the CI was red, and it killed everything after it.** The ratchet of mypy had fifteen errors in seven files (all of them the same two shapes: a value read twice from a dict, and a loop that reused the name of a variable of another loop). The job died there, so the evals, the vulnerability scan and the whole test suite never ran on any push. They run again now.
-- **The secret scan was red too, over the published history.** The ten findings were the credentials of the tests — the hexadecimal placeholder of the Trello key and the `glpat-TEST_gitlab_not_real` of GitLab — and the history of those four files was checked: they have only ever held placeholders. The allowlist is now by path, and a test of its own checks that every value in those files still has the shape of a placeholder. There is no `.gitleaksignore` and the scan still covers the whole history.
+- **The secret scan was red too, over the published history.** The ten findings were the credentials of the tests — the hexadecimal placeholder of the Trello key and the fake personal access token of GitLab — and the history of those four files was checked: they have only ever held placeholders. The allowlist is now by path, and a test of its own checks that every value in those files still has the shape of a placeholder. There is no `.gitleaksignore` and the scan still covers the whole history.
 
 ### The Windows build
 
