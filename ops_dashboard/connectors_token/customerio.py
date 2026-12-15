@@ -153,7 +153,8 @@ def _broadcast_item(row: dict, campaigns: dict[str, str]) -> base.Item | None:
         return None
     campaign_id = _text(row.get("campaign_id"))
     state = _state(row.get("state"))
-    stats = row.get("stats") if isinstance(row.get("stats"), dict) else {}
+    raw_stats = row.get("stats")
+    stats: dict = raw_stats if isinstance(raw_stats, dict) else {}
     lines = [f"Customer.io broadcast {name or bid}"]
     for label, value in (("id", bid),
                          ("name", name),

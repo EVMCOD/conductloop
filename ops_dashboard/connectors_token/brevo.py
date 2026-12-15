@@ -215,10 +215,10 @@ def _campaign_item(row: dict) -> base.Item | None:
         if value:
             lines.append(f"{label}: {value}")
     for metric in ("delivered", "opened", "clicked", "bounced", "unsubscribed", "spam"):
-        value = stats.get(metric)
-        if value is None:
+        metric_value = stats.get(metric)
+        if metric_value is None:
             continue
-        lines.append(f"{metric}: {value}")
+        lines.append(f"{metric}: {metric_value}")
     title = name or f"Campaign {cid}"
     if status:
         title = f"{title} · {status}"

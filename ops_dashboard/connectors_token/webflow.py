@@ -222,7 +222,7 @@ def _collection_item(site: dict, collection: dict) -> base.Item | None:
     if updated:
         lines.append(f"last updated: {_moment(updated)}")
 
-    tags = ("webflow", "collection")
+    tags: tuple[str, ...] = ("webflow", "collection")
     if site_name:
         tags = tags + (_slug(site_name),)
     return base.Item(kind="collection",

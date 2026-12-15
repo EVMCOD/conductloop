@@ -126,7 +126,8 @@ def needs_followup(lead: Mapping[str, object], days: int | None = None) -> bool:
     if str(lead.get("status") or "") != "sent":
         return False
     wait = int(days if days is not None else FOLLOWUP_DAYS)
-    updated = int(lead.get("updated_at") or 0)
+    raw_updated = lead.get("updated_at")
+    updated = int(raw_updated) if isinstance(raw_updated, (int, float, str)) else 0
     if updated <= 0:
         return False
     return updated <= _now() - wait * 86400

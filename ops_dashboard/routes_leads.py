@@ -163,7 +163,8 @@ def _with_stages(rows: list[dict]) -> list[dict]:
     database stays what it is.
     """
     for row in rows:
-        row["next_status"] = db_leads.next_status(row.get("status"))
+        status = row.get("status")
+        row["next_status"] = db_leads.next_status(status if isinstance(status, str) else "")
         row["needs_followup"] = db_leads.needs_followup(row)
     return rows
 

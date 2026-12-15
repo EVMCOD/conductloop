@@ -160,9 +160,11 @@ def _doc_item(doc: dict) -> base.Item | None:
     if not doc_id and not title:
         return None
     name = title or doc_id
-    owner = doc.get("owner") if isinstance(doc.get("owner"), dict) else {}
+    raw_owner = doc.get("owner")
+    owner: dict = raw_owner if isinstance(raw_owner, dict) else {}
     owner_name = _text(owner.get("name")) or _text(owner.get("email"))
-    folder = doc.get("folder") if isinstance(doc.get("folder"), dict) else {}
+    raw_folder = doc.get("folder")
+    folder: dict = raw_folder if isinstance(raw_folder, dict) else {}
     folder_name = _text(folder.get("name"))
     created = _text(doc.get("createdTime"))
     modified = _text(doc.get("lastModifiedTime"))

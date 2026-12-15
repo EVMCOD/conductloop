@@ -189,7 +189,8 @@ def _list_item(row: dict) -> base.Item | None:
     if not name and not list_id:
         return None
     title = name or list_id
-    stats = row.get("stats") if isinstance(row.get("stats"), dict) else dict()
+    raw_stats = row.get("stats")
+    stats: dict = raw_stats if isinstance(raw_stats, dict) else {}
     created = _text(row.get("date_created"))
     updated = _text(row.get("date_updated"))
 
@@ -223,8 +224,10 @@ def _list_item(row: dict) -> base.Item | None:
 def _campaign_item(row: dict) -> base.Item | None:
     """One campaign, as a vault document."""
     campaign_id = _text(row.get("id"))
-    settings = row.get("settings") if isinstance(row.get("settings"), dict) else dict()
-    report = row.get("report_summary") if isinstance(row.get("report_summary"), dict) else dict()
+    raw_settings = row.get("settings")
+    settings: dict = raw_settings if isinstance(raw_settings, dict) else {}
+    raw_report = row.get("report_summary")
+    report: dict = raw_report if isinstance(raw_report, dict) else {}
     subject = _text(settings.get("subject_line")) or _text(settings.get("title"))
     if not subject and not campaign_id:
         return None
