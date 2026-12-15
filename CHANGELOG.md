@@ -3,6 +3,19 @@
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
 
+## 1.2.50 — 2026-12-15 — The CI runs the whole pipeline again
+
+### The checks that were never measured
+
+- **The type check of the CI was red, and it killed everything after it.** The ratchet of mypy had fifteen errors in seven files (all of them the same two shapes: a value read twice from a dict, and a loop that reused the name of a variable of another loop). The job died there, so the evals, the vulnerability scan and the whole test suite never ran on any push. They run again now.
+- **The secret scan was red too, over the published history.** The ten findings were the credentials of the tests — the hexadecimal placeholder of the Trello key and the `glpat-TEST_gitlab_not_real` of GitLab — and the history of those four files was checked: they have only ever held placeholders. The allowlist is now by path, and a test of its own checks that every value in those files still has the shape of a placeholder. There is no `.gitleaksignore` and the scan still covers the whole history.
+
+### The Windows build
+
+- **The tests that need a session that runs code now say so where there is none.** On Windows there is no OS sandbox, the route refuses with a clean `409 platform_unsupported`, and there is no work to hand over: those five tests are skipped there, with the reason, instead of failing.
+- **The test that stores a key no longer writes into the keychain of the machine.** It uses the fake keychain of the tests, so it checks what it says it checks — that the key is never echoed, logged or written in plain — and writes nothing outside the temporary folder.
+
+
 ## 1.2.49 — 2026-12-15 — One onboarding, and a bar that says how much is left
 
 ### The first run is one page, and it says where you are
