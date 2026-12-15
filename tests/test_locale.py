@@ -282,7 +282,7 @@ def test_the_browser_tells_the_server_which_language_was_chosen():
 
 
 def test_every_page_that_offers_the_language_loads_the_translations():
-    for page in ("index.html", "chat.html", "welcome.html"):
+    for page in ("index.html", "chat.html", "wizard.html"):
         html = (WEB / page).read_text()
         assert "i18n.js" in html, page
 
@@ -525,17 +525,23 @@ def test_the_global_dictionary_owns_only_namespaced_keys():
         assert not bare, (page.name, bare)
 
 
-def test_the_welcome_page_has_words_of_its_own():
-    """The first screen paints before anything has arrived, so it keeps its
-    words close and marks them with its own attribute: the global dictionary
-    must not overwrite them with a word of the same name."""
-    html = (WEB / "welcome.html").read_text()
-    assert "data-i18n" not in html, "the welcome page must not use the global attribute"
-    assert "data-welcome=" in html
-    js = (WEB / "welcome.js").read_text()
-    assert "querySelectorAll('[data-welcome]')" in js
-    # and its words are its own, in both languages
-    assert "es: {" in js and "en: {" in js
+def test_no_page_carries_its_own_words():
+    """The welcome page painted its words before anything had arrived, so it
+    kept them close and marked them with its own attribute: the global
+    dictionary must not overwrite them with a word of the same name.
+
+    That page was retired on 2026-12-15. Every page that is left takes its
+    words from the dictionary of the app — so none of them may mark its own.
+    """
+    assert not (WEB / "welcome.html").exists()
+    assert not (WEB / "welcome.js").exists()
+    for page in sorted(WEB.glob("*.html")):
+        html = page.read_text(encoding="utf-8")
+        assert "data-welcome=" not in html, page.name
+    # the first run (the wizard) takes its words from the dictionary too
+    wizard = (WEB / "wizard.html").read_text(encoding="utf-8")
+    assert 'data-i18n-pages="wizard"' in wizard
+    assert "data-welcome=" not in wizard
 
 
 def test_the_switcher_offers_every_language_the_app_has():

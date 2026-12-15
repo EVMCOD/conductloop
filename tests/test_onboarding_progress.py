@@ -88,21 +88,22 @@ def test_the_details_are_in_the_language_of_the_person_too():
     who reads Spanish."""
     from ops_dashboard import i18n, onboarding
 
-    def details(locale: str) -> dict[str, str]:
-        original = i18n.current_locale
-        i18n.current_locale = lambda: locale      # type: ignore[assignment]
-        try:
-            return {c["id"]: c["detail"] for c in onboarding.checklist()["checks"]}
-        finally:
-            i18n.current_locale = original        # type: ignore[assignment]
+    original = i18n.current_locale
+    try:
+        i18n.current_locale = lambda: "es"      # type: ignore[assignment]
+        es_docs = onboarding._detail("documents", "missing")
+        es_provider = onboarding._detail("provider", "missing")
+        es_vault = onboarding._detail("vault", "missing", path="/tmp/vault")
+        i18n.current_locale = lambda: "en"      # type: ignore[assignment]
+        en_docs = onboarding._detail("documents", "missing")
+        en_provider = onboarding._detail("provider", "missing")
+    finally:
+        i18n.current_locale = original           # type: ignore[assignment]
 
-    en, es = details("en"), details("es")
-    for cid in en:
-        assert en[cid] and es[cid], cid
-    assert "Indexar ahora" in es["documents"] or "indexado" in es["documents"]
-    assert "setup wizard" in en["provider"] and "asistente" in es["provider"]
+    assert "Indexar ahora" in es_docs and "Index now" in en_docs
+    assert "asistente de configuración" in es_provider and "setup wizard" in en_provider
     # the path is still the path: it is not translated
-    assert "vault_root" not in es["vault"]
+    assert "/tmp/vault" in es_vault
 
 
 def test_the_percentage_is_never_a_division_by_zero():

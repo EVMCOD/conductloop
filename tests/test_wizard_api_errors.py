@@ -135,6 +135,7 @@ SWEEP = (
     ("the providers the wizard offers", "GET", "/api/onboarding/providers", None, 200, None),
     ("the local Ollama", "GET", "/api/onboarding/ollama", None, 200, None),
     ("the note folders the wizard found", "GET", "/api/onboarding/vaults", None, 200, None),
+    ("the progress of the setup", "GET", "/api/onboarding/progress", None, 200, None),
     ("the sample workspace", "GET", "/api/onboarding/demo", None, 200, None),
     # ---- the click that connects an AI ----
     ("connect with a broken body", "POST", "/api/onboarding/connect", b"not json", 400, "bad_json"),

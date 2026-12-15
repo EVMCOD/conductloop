@@ -368,7 +368,7 @@
           if (path) input.value = path;
         }, function () {
           say('notes-status', t('wizard.choose_failed'), 'bad');
-        }).then(function () { btn.disabled = input.disabled; });
+        }).then(function () { btn.disabled = false; });
       });
       btn.disabled = input.disabled;
       wrap.appendChild(btn);
@@ -419,14 +419,15 @@
     return api('GET', '/api/library').then(function (r) {
       var field = $('write-folder');
       if (field && !field.value) field.value = r.data.write_vault || '';
+      // The folder comes from the environment: it is not ours to change.
+      var locked = r.data.write_vault_source === 'env';
+      if (field) field.disabled = locked;
+      var tick = $('create-folder');
+      if (tick) tick.disabled = locked;
       var note = $('write-note');
-      if (note && r.data.write_vault_source === 'env') {
-        // The folder comes from the environment: it is not ours to change.
+      if (note && locked) {
         note.textContent = t('wizard.write_env');
         note.hidden = false;
-        if (field) field.disabled = true;
-        var tick = $('create-folder');
-        if (tick) tick.disabled = true;
       }
     }, function () {
       // The current folder is unknown: the field stays empty and the person
