@@ -3,6 +3,23 @@
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
 
+## 1.2.49 — 2026-12-15 — One onboarding, and a bar that says how much is left
+
+### The first run is one page, and it says where you are
+
+- **`/welcome` is now `/wizard`.** The welcome page and the setup wizard were two addresses for the same first run, so there were two interfaces to keep. The wizard is the one that ships: it is the one a fresh install lands on, the one the command palette and the setup page point at. `/welcome` answers `302` and lands there, so an old bookmark, a phone or a note still works. The retired page (`welcome.html`, `welcome.js`, `welcome.css`) is gone for good.
+- **A progress bar from 0 to 100 % in the wizard.** It says how much of the setup is done and, under the bar, what is still missing — by name, with the reason it is not done yet. The number comes from the server (`GET /api/onboarding/progress`): the same checks the setup page shows, counted the same way, so the two bars can never tell the person two different stories. It moves live — when a key is connected, when the notes are read, and while the index runs in the background.
+- **The wizard can now set the folder for the notes of ConductLoop itself.** It was a feature of the retired welcome page and the setup needed it: without that folder the bar could never reach 100 %. The native folder picker of the desktop app came with it.
+- **The bar of `/setup` says the number.** It always had a bar; it now shows the percentage and the sentence that goes with it, in the language of the person.
+
+### Details
+
+- The optional checks (the embeddings, the projects, the Obsidian sync) stay out of the number: they are extras, and counting them would let the bar say "100 %" while something important was still missing.
+- A step of the wizard is marked as done when the app says so, not when the person has walked over it.
+- **The checklist speaks the language of the person.** The name of every check and the detail that goes with it ("press “Index now” in Setup → Library") are now written in Spanish when the app is in Spanish. The paths, the counts and the version numbers stay as they are.
+- The words of the setup now say "the setup wizard" where they used to say "the welcome page".
+
+
 ## 1.2.48 — 2026-12-14 — 80 native connectors, Connector Health & Sync All, Zero-500 API hardening
 
 ### Connectors & Ecosystem
