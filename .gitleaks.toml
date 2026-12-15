@@ -1,0 +1,30 @@
+# The secrets that are not secrets.
+#
+# The scan is blocking and it covers the whole published history: a real key
+# anywhere fails the run. Four files hold credentials that are not
+# credentials — the hexadecimal placeholder of the Trello key, the
+# "glpat-TEST_gitlab_not_real" of GitLab — and they were committed before
+# the scan existed. The history of these four files was checked: they have
+# only ever held those placeholders, never a key that works.
+#
+# The allowlist is by PATH, not by value. A rule that said "ignore this
+# secret" would also hide a real one that lands in the same file; a path
+# says "this file is a fixture", and the shape of what is inside it is
+# checked by tests/test_no_real_secret_in_the_fixtures.py, which fails the
+# moment a value in them stops looking like a placeholder.
+#
+# The policy of the workflow stays: do not rewrite the history to hide a
+# finding. Rotate the credential and decide.
+title = "ConductLoop"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The credentials of the tests: placeholders, not keys"
+paths = [
+  '''^tests/test_connector_trello\.py$''',
+  '''^tests/test_connector_gitlab\.py$''',
+  '''^tests/fixtures/token/gitlab/recorded\.json$''',
+  '''^docs/evals/token-gitlab\.json$''',
+]
