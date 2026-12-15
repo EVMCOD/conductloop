@@ -78,7 +78,8 @@ class Item:
     title: str
     content: str
     url: str = ""
-    updated: int = 0               # unix seconds; 0 ⇒ now
+    updated: int = 0               # unix seconds; 0 ⇒ the source does not say
+                                   # when it changed (the text decides then)
     tags: tuple[str, ...] = ()
 
 
@@ -599,9 +600,8 @@ def _doc_prefix(connector_id: str) -> str:
     return f"{connector_id}/"
 
 
-def ingest(nc: TokenConnector, items: Iterable[Item], *, now: float | None = None) -> dict:
+def ingest(nc: TokenConnector, items: Iterable[Item]) -> dict:
     from .. import db
-    now = time.time() if now is None else now
     fetched = inserted = 0
     seen: set[str] = set()
     complete = True
@@ -621,8 +621,11 @@ def ingest(nc: TokenConnector, items: Iterable[Item], *, now: float | None = Non
                 "untrusted": True, "tags": [nc.id, kind, *[clean_text(t, 40) for t in it.tags[:10]]]}
         path = f"{nc.id}/{kind}/{key}"
         seen.add(path)
+        # The date of the item when the source gives one; None when it does
+        # not (the clock of this machine says nothing about the document).
+        when = int(it.updated) if it.updated else None
         if db.upsert_document(source=nc.id, path=path, title=title, content=content,
-                              metadata=meta, mtime=int(it.updated or now), size=len(content),
+                              metadata=meta, mtime=when, size=len(content),
                               compare_content=True):
             inserted += 1
     out = {"fetched": fetched, "inserted_or_updated": inserted, "unchanged": fetched - inserted}
@@ -653,7 +656,7 @@ def run_sync(connector_id: str, *, now: float | None = None) -> dict:
         raise TokenError("not_connected", nc.id, 409)
     now = time.time() if now is None else now
     try:
-        res = ingest(nc, nc.sync(client_for(nc), config_of(nc)), now=now)
+        res = ingest(nc, nc.sync(client_for(nc), config_of(nc)))
     except TokenError as e:
         store.audit(nc.id, "sync_failed", {"error": e.code})
         if e.code == "unauthorized":

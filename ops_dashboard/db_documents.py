@@ -154,51 +154,66 @@ def upsert_document(
     Unchanged means same (mtime, size). Connectors whose change key can stay
     the same across a real edit (a same-length Slack edit, a Readwise tag, two
     clips in one second) pass ``compare_content=True``: equal (mtime, size) then
-    also needs equal title, content and metadata to be skipped."""
+    also needs equal title, content and metadata to be skipped.
+
+    A ``mtime`` of None means the source does not say when the item changed.
+    The clock of this machine says nothing about it, so the text is what
+    decides: same title, content and metadata means unchanged, and the row is
+    not touched. Otherwise every sync rewrote the same document with the date
+    of the sync, and the count of unchanged depended on whether two syncs
+    landed in the same second — a race that only the slow runners lost.
+    """
     import json as _json
 
     metadata = metadata or {}
     metadata.setdefault("tags_text", " ".join(metadata.get("tags", []) or []))
 
     with _dbmod.db() as conn:
-        cols = "mtime, size, title, content, metadata" if compare_content else "mtime, size"
+        cols = "mtime, size, title, content, metadata" if (compare_content or mtime is None) \
+            else "mtime, size"
         row = conn.execute(
             f"SELECT {cols} FROM documents WHERE source = ? AND path = ?",  # noqa: S608 - fixed column lists
             (source, path),
         ).fetchone()
-        if row and row["mtime"] == mtime and row["size"] == size:
-            if not compare_content:
-                return False  # unchanged
-            try:
-                same_meta = _json.loads(row["metadata"] or "{}") == _json.loads(_json.dumps(metadata))
-            except ValueError:
-                same_meta = False
-            if row["title"] == title and row["content"] == content and same_meta:
-                return False
+        if row:
+            if mtime is None:
+                # No date from the source: the text decides.
+                try:
+                    same_meta = _json.loads(row["metadata"] or "{}") == _json.loads(_json.dumps(metadata))
+                except ValueError:
+                    same_meta = False
+                if row["title"] == title and row["content"] == content and same_meta:
+                    return False
+            elif row["mtime"] == mtime and row["size"] == size:
+                if not compare_content:
+                    return False  # unchanged
+                try:
+                    same_meta = _json.loads(row["metadata"] or "{}") == _json.loads(_json.dumps(metadata))
+                except ValueError:
+                    same_meta = False
+                if row["title"] == title and row["content"] == content and same_meta:
+                    return False
 
-        conn.execute(
-            """
-            INSERT INTO documents (source, path, title, content, metadata, mtime, size, project_key, indexed_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(source, path) DO UPDATE SET
-                title = excluded.title,
-                content = excluded.content,
-                metadata = excluded.metadata,
-                mtime = excluded.mtime,
-                size = excluded.size,
-                project_key = excluded.project_key,
-                indexed_at = excluded.indexed_at
-            """,
-            (
-                source,
-                path,
-                title,
-                content,
-                _json.dumps(metadata, ensure_ascii=False),
-                mtime,
-                size,
-                _project_key_for(path),
-                int(time.time()),
-            ),
-        )
+        when = mtime if mtime is not None else int(time.time())
+        if row:
+            conn.execute(
+                """
+                UPDATE documents SET
+                    title = ?, content = ?, metadata = ?, mtime = ?, size = ?,
+                    project_key = ?, indexed_at = ?
+                WHERE source = ? AND path = ?
+                """,
+                (title, content, _json.dumps(metadata, ensure_ascii=False), when, size,
+                 _project_key_for(path), int(time.time()), source, path),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO documents (source, path, title, content, metadata, mtime, size,
+                                       project_key, indexed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (source, path, title, content, _json.dumps(metadata, ensure_ascii=False),
+                 when, size, _project_key_for(path), int(time.time())),
+            )
         return True
