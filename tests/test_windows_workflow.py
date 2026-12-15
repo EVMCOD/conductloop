@@ -33,7 +33,10 @@ def test_every_job_runs_on_windows_latest_with_a_timeout():
     assert set(DOC["jobs"]) == {"windows-python", "windows-rust"}
     for name, job in DOC["jobs"].items():
         assert job["runs-on"] == "windows-latest", name
-        assert job["timeout-minutes"] <= 60, name
+        # The ceiling of the room the suite needs: on the runner of GitHub it
+        # reached 84 % of the tests at the minute 60 (2026-12-15), so 60 was
+        # not enough and the job was cancelled in the middle of the tests.
+        assert job["timeout-minutes"] <= 90, name
 
 
 def test_it_cannot_publish_sign_or_read_secrets():

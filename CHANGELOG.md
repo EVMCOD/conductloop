@@ -14,6 +14,7 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 - **The tests that need a session that runs code now say so where there is none.** On Windows there is no OS sandbox, the route refuses with a clean `409 platform_unsupported`, and there is no work to hand over: those five tests are skipped there, with the reason, instead of failing.
 - **The test that stores a key no longer writes into the keychain of the machine.** It uses the fake keychain of the tests, so it checks what it says it checks — that the key is never echoed, logged or written in plain — and writes nothing outside the temporary folder.
+- **The job has the room the suite needs.** On the runner of GitHub the suite of Windows reached 84 % of the tests at the minute 60, and the job was cancelled in the middle of them: a cancelled job says nothing about the product. Its ceiling is 90 minutes now (it was 60, and 45 before that).
 
 
 ## 1.2.49 — 2026-12-15 — One onboarding, and a bar that says how much is left
