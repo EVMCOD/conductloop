@@ -11,7 +11,6 @@ from datetime import UTC
 
 from . import db, i18n
 
-
 # The detail of each check, in the language of the person: the path, the
 # count and — when something is missing — what to do about it. The state is
 # the one the check found ("ok", "missing", ...).
