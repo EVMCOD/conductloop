@@ -15,6 +15,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from fake_keychain import FakeKeychain
 
 from ops_dashboard import app_paths, brain, db, library, onboarding, secret_vault
 
@@ -35,6 +36,12 @@ def home(tmp_path, monkeypatch):
     dbp = tmp_path / "ops.db"
     monkeypatch.setattr(db, "DB_PATH", dbp)
     db.init_db()
+    # The keychain of the tests, not the one of the machine: the test of the
+    # key has to check that it is never echoed, and it cannot do that while
+    # writing it into the keychain of the person who runs the suite. On a
+    # machine without a keychain (Windows) the wait for a store that is not
+    # there was the timeout of the test.
+    FakeKeychain().install(monkeypatch)
     return {"tmp": tmp_path, "cfg": cfg, "default": default}
 
 

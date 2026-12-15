@@ -26,10 +26,19 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from platform_refusal import expected_codes, refuses
 
 from ops_dashboard import routes_sessions
 from ops_dashboard.sessions import providers
 from ops_dashboard.sessions import worktrees as W
+
+# Where the platform cannot run the code of the sessions (Windows has no OS
+# sandbox), the route refuses before it reads the body: the refusal is a 4xx
+# of the same family as the one the test expects, and it is checked like one.
+needs_code_sessions = pytest.mark.skipif(
+    refuses("POST", "/api/sessions"),
+    reason="the platform cannot run the code of the agent sessions",
+)
 
 GIT_ENV = {"GIT_AUTHOR_NAME": "alex", "GIT_AUTHOR_EMAIL": "alex@example.com",
            "GIT_COMMITTER_NAME": "alex", "GIT_COMMITTER_EMAIL": "alex@example.com",
@@ -212,6 +221,7 @@ def test_no_malformed_body_is_a_500(server):
                 assert data.get("error") or data.get("code"), (path, raw, body[:200])
 
 
+@needs_code_sessions
 def test_the_body_of_a_session_that_is_there_is_never_a_500(server):
     """The same, with a session that is really there: the routes that read
     the body of a session answer a 400 of their own."""
@@ -239,7 +249,7 @@ def test_the_numbers_that_are_not_numbers_are_a_400(server):
         for path in ("/api/sessions", "/api/sessions/tasks",
                      "/api/sessions/claims/release", "/api/agent-jobs/budget"):
             status, body, _ = _req(base, path, "POST", raw)
-            assert status == 400, (path, raw, status, body[:200])
+            assert status in expected_codes("POST", path, (400,)), (path, raw, status, body[:200])
             assert _json(body).get("error"), (path, raw, body[:200])
 
 
@@ -285,7 +295,7 @@ def test_the_wrong_types_are_a_400(server):
     base = server["base"]
     for path, body in cases:
         status, raw, _ = _req(base, path, "POST", json.dumps(body).encode())
-        assert status == 400, (path, body, status, raw[:200])
+        assert status in expected_codes("POST", path, (400,)), (path, body, status, raw[:200])
         assert _json(raw).get("error"), (path, body, raw[:200])
 
 
@@ -378,6 +388,7 @@ def test_the_number_and_the_text_of_a_job_are_checked():
 
 # ── the SQL of the body is data, not code ──────────────────────────────────
 
+@needs_code_sessions
 def test_the_sql_of_a_body_is_data_and_not_code(server):
     """A body that looks like SQL is stored as text: the queries of the
     store are parameterized, so the row comes back as it was written and

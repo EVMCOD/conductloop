@@ -41,11 +41,20 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from platform_refusal import refuses
 
 from ops_dashboard.sessions import SessionStore, limits, providers
 from ops_dashboard.sessions import worktrees as W
 from ops_dashboard.sessions.agent_cli import AgentCliRunner
 from ops_dashboard.sessions.runner import SessionRunner
+
+# The work of a session that runs code: where the platform cannot run it
+# (Windows has no OS sandbox yet), there is no work to hand over, and the
+# test says so in its own name instead of pretending that it ran.
+needs_code_sessions = pytest.mark.skipif(
+    refuses("POST", "/api/sessions"),
+    reason="the platform cannot run the code of the agent sessions",
+)
 
 GIT_ENV = dict(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
                GIT_COMMITTER_EMAIL="t@t", GIT_CONFIG_NOSYSTEM="1")
@@ -322,6 +331,7 @@ def test_a_task_that_is_started_again_carries_the_context_of_the_run_that_failed
 
 
 # ── 4. the CLI that could not be resumed ────────────────────────────────────
+@needs_code_sessions
 def test_the_cli_that_could_not_be_resumed_starts_the_task_again_with_the_context(env, tmp_path,
                                                                                  monkeypatch):
     store = env["store"]
@@ -557,6 +567,7 @@ def test_the_handover_survives_empty_and_broken_fields(api):
     assert r["handover"]["kind"] == "turn_cap"
 
 
+@needs_code_sessions
 def test_one_click_puts_the_task_back_in_the_queue_with_its_context(api):
     """The 1-click of the card: the task goes back to the queue and the
     session continues the work instead of starting from zero (task #183)."""
@@ -635,6 +646,7 @@ def test_the_page_of_the_sessions_shows_the_card_and_the_one_click():
         assert es.get(key), key
 
 
+@needs_code_sessions
 def test_the_one_click_works_when_the_task_is_already_waiting_in_the_queue(api):
     """The quota of the provider leaves the task in the queue.
 

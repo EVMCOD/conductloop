@@ -9,34 +9,12 @@ import json
 import logging
 
 import pytest
+from fake_keychain import FakeKeychain
 
 from ops_dashboard import brain, byok_keys, secrets_store
 
 FAKE = "sk-fake-test-value-0000"
 FAKE2 = "sk-fake-other-value-1111"
-
-
-class FakeKeychain:
-    def __init__(self, enabled: bool = True, corrupt_reads: bool = False):
-        self.enabled = enabled
-        self.corrupt_reads = corrupt_reads
-        self.items: dict[str, str] = {}
-        self.reads = 0
-
-    def install(self, monkeypatch):
-        monkeypatch.setattr(secrets_store, "_keychain_enabled", lambda: self.enabled)
-        monkeypatch.setattr(secrets_store, "_kc_get", self._get)
-        monkeypatch.setattr(secrets_store, "_kc_set", self._set)
-        return self
-
-    def _get(self, name):
-        self.reads += 1
-        v = self.items.get(name)
-        return (v + "x") if (v is not None and self.corrupt_reads) else v
-
-    def _set(self, name, value):
-        self.items[name] = value
-        return True
 
 
 @pytest.fixture(autouse=True)
