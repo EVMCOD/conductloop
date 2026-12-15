@@ -60,7 +60,7 @@ def save_settings(*, index_folders: list[str] | None = None, memory_workspace: s
     """Store the folders in config.json. Paths that don't exist are rejected.
 
     ``write_vault`` is the folder ConductLoop writes its own notes to. It is
-    created when ``create_write_vault`` is set (the welcome page offers that),
+    created when ``create_write_vault`` is set (the setup wizard offers that),
     and the empty string goes back to the default.
     """
     from . import brain
@@ -172,7 +172,7 @@ def _clear_sample_if_real_notes_arrived() -> dict | None:
 
     The sample is fictional on purpose and is tagged as such, so it can be
     removed again in one click. It is removed here, in the shared indexing
-    path, so the promise the welcome page makes holds no matter who started
+    path, so the promise the setup wizard makes holds no matter who started
     the indexing. While the person has no notes of their own nothing is
     removed: the sample is all they have to look at.
     """
@@ -210,10 +210,10 @@ def refresh(*, embed: bool = True) -> dict:
         out["obsidian"] = {"skipped": str(e)}
     out["memory"] = memory.run()
     out["repos"] = repos.run()
-    # The sample workspace is a promise: the welcome page says the sample
+    # The sample workspace is a promise: the setup wizard says the sample
     # disappears "the moment you index your own notes". That has to hold
     # however the indexing started — the setup page, the scheduler, the
-    # welcome page itself — so the transition lives here, in the shared
+    # setup wizard itself — so the transition lives here, in the shared
     # path, and not in the page that happens to seed the sample. Otherwise
     # the fictional projects and goals stay in the index and the brain
     # answers with them.

@@ -261,12 +261,7 @@ def test_the_copy_inside_a_page_is_written_in_both_languages():
     """The copy inside the file is what a person reads while the words load.
 
     A word the page asks for has to be there in both languages: otherwise the
-    other one falls back to the first (the welcome page) or to the key itself
-    (the rest).
-
-    The welcome page is the exception: its HTML is already in English and it
-    only replaces the words when the person chose Spanish, so its English
-    copy does not have to be complete.
+    other one falls back to the key itself.
     """
     broken = []
     for path in sorted(WEB.glob("*.js")):
@@ -274,25 +269,23 @@ def test_the_copy_inside_a_page_is_written_in_both_languages():
         if not copy:
             continue
         _, raw, _ = used_keys(path)
-        one_way = path.name == "welcome.js"
         for key in sorted(raw):
             for locale in LOCALES:
                 if key in copy[locale]:
-                    continue
-                if one_way and locale == "en":
                     continue
                 broken.append(f"{locale}: {key} (copy inside {path.name})")
     assert not broken, "\n".join(broken)
 
 
-def test_the_welcome_page_writes_its_words_in_spanish():
-    """The welcome page replaces its words when the person chose Spanish."""
-    copy = inline_keys(WEB / "welcome.js")
-    assert copy is not None, "the welcome page carries its copy inside the file"
-    for _, key in WELCOME_ATTRIBUTE.findall(
-        (WEB / "welcome.html").read_text(encoding="utf-8")
-    ):
-        assert key in copy["es"], f"welcome: {key} is not written in Spanish"
+def test_no_page_is_left_with_only_the_english_words():
+    """The welcome page painted its own words and replaced them when the
+    person chose Spanish: it carried its dictionary inside the file. It was
+    retired on 2026-12-15, and every page that is left takes its words from
+    the dictionary of the app — so none of them may mark its own words."""
+    assert not (WEB / "welcome.js").exists()
+    assert not (WEB / "welcome.html").exists()
+    for path in sorted(WEB.glob("*.html")):
+        assert "data-welcome" not in path.read_text(encoding="utf-8"), path.name
 
 
 # ── 3. the shared panel does not write its own words ─────────────────────────

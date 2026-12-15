@@ -20,6 +20,21 @@
     <header class="head">
       <h1 data-i18n="wizard.title">Set up ConductLoop in 60 seconds</h1>
       <p class="lead" data-i18n="wizard.lead">Three short steps and you can start asking. Everything stays on this computer, and you can change any of it later in Settings.</p>
+
+      <!-- How far along the setup is, and what is still missing. The number
+           comes from the server (the same checks the setup page shows), so it
+           never counts a step the app has not really done. -->
+      <div class="prog" id="prog">
+        <div class="prog__head">
+          <span class="prog__label" id="prog-label" data-i18n="wizard.prog_label">Setup progress</span>
+          <span class="prog__pct" id="prog-pct">0 %</span>
+        </div>
+        <div class="prog__track" role="progressbar" id="prog-track" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <i id="prog-fill"></i>
+        </div>
+        <p class="prog__missing" id="prog-missing" hidden></p>
+      </div>
+
       <ol class="tabs" id="tabs">
         <li class="tab current" data-step="1"><span class="num">1</span><span data-i18n="wizard.tab1">Your AI</span></li>
         <li class="tab" data-step="2"><span class="num">2</span><span data-i18n="wizard.tab2">Your notes</span></li>
@@ -98,6 +113,10 @@
       </div>
       <label for="notes-folder" data-i18n="wizard.notes_label">Folder with your notes</label>
       <input id="notes-folder" type="text" spellcheck="false" autocomplete="off" placeholder="~/Documents/Obsidian/MyVault" data-i18n-ph="wizard.notes_ph" />
+      <label for="write-folder" data-i18n="wizard.write_label">Folder for ConductLoop's own notes</label>
+      <input id="write-folder" type="text" spellcheck="false" autocomplete="off" placeholder="~/Documents/vault" data-i18n-ph="wizard.write_ph" />
+      <label class="check"><input id="create-folder" type="checkbox" checked /> <span data-i18n="wizard.create_label">Create it if it does not exist</span></label>
+      <p class="hint" id="write-note" hidden></p>
       <div class="row">
         <button type="button" id="save-notes" data-i18n="wizard.notes_save">Save and read my notes</button>
         <button type="button" id="skip-notes" class="ghost" data-i18n="wizard.skip">Skip for now</button>
@@ -112,6 +131,7 @@
     <section id="step-3" class="step" hidden>
       <h2 data-i18n="wizard.step3_title">All set!</h2>
       <p class="sub" data-i18n="wizard.step3_sub">This is your second brain: ask it about your notes, your code or your numbers.</p>
+      <p class="sub" id="step3-status" hidden></p>
       <ul class="value">
         <li data-i18n="wizard.step3_1">Your notes stay on this computer.</li>
         <li data-i18n="wizard.step3_2">Your key stays too: it goes to the company you chose and nowhere else.</li>

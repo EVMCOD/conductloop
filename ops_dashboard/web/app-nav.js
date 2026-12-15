@@ -143,10 +143,9 @@
   ];
 
   // Pages that are not part of the app window stand on their own: the
-  // first-run guide, the setup wizard, the tour, device pairing, and the
-  // in-app browser (its tabs are native views laid out against the window
-  // edges).
-  var STANDALONE = ['/welcome', '/wizard', '/tour', '/pair', '/browser'];
+  // setup wizard, the tour, device pairing, and the in-app browser (its tabs
+  // are native views laid out against the window edges).
+  var STANDALONE = ['/wizard', '/tour', '/pair', '/browser'];
 
   // Two names for the same door: the server answers "/settings" and
   // "/setup" with the same page, and the nav calls that group "Settings".

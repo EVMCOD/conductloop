@@ -142,10 +142,13 @@
       var d = r.data || {};
       var required = Number(d.required) || 0;
       var passed = Number(d.required_passed) || 0;
-      bar.style.width = (required ? Math.round(passed / required * 100) : 0) + '%';
+      // The number is the one the server computes: the bar and the wizard
+      // read the same checks, so they cannot tell the person two stories.
+      var percent = Number(d.percent) || 0;
+      bar.style.width = percent + '%';
       count.textContent = d.ready
-        ? tr('setup.all_ready', { n: required })
-        : tr('setup.checks_ready', { n: passed, m: required });
+        ? tr('setup.all_ready', { n: required, pct: percent })
+        : tr('setup.checks_ready', { n: passed, m: required, pct: percent });
       // Built as text: the details carry folder names and error messages.
       var nodes = (d.checks || []).map(function (c) {
         var step = el('div', 'step ' + (c.ok ? 'ok' : c.optional ? 'opt' : 'no'));

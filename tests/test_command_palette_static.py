@@ -26,7 +26,7 @@ CSS = (WEB / "theme.css").read_text(encoding="utf-8")
 
 # Pages that are not part of the app window (see STANDALONE in app-nav.js):
 # the palette is not there, the same way the sidebar is not.
-STANDALONE = {"welcome.html", "wizard.html", "tour.html", "pair.html", "browser.html"}
+STANDALONE = {"wizard.html", "tour.html", "pair.html", "browser.html"}
 
 
 def _commands() -> list[dict[str, str]]:

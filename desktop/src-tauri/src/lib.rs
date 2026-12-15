@@ -192,7 +192,7 @@ async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 /// The native folder picker behind the "Choose…" buttons of the folder fields
-/// (welcome page). Returns the chosen folder, or None when the user cancels.
+/// (setup wizard). Returns the chosen folder, or None when the user cancels.
 /// The UI only ever gets a path the user picked by hand in a system dialog.
 #[tauri::command]
 async fn pick_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {

@@ -426,7 +426,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         elif path == "/sw.js":
             sw = (STATIC_DIR / "sw.js").read_text(encoding="utf-8")
             self._send(200, sw.encode(), content_type_for("sw.js"))
-        elif path == "/tour" or path == "/welcome":
+        elif path == "/tour":
+            # The quick tour of the product. The first run is /wizard (and
+            # /welcome, which redirects to it).
             tp = STATIC_DIR / "tour.html"
             if tp.exists():
                 self._send(200, tp.read_bytes(), "text/html; charset=utf-8")

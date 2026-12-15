@@ -35,7 +35,7 @@ CONF_PATH = TAURI / "tauri.conf.json"
 
 # Pages served with the strict PAGE_CSP (default-src 'self', script-src 'self',
 # style-src 'self'): zero inline anything. Every other web/*.html is "legacy".
-STRICT_PAGES = {"sessions.html", "connectors.html", "learning.html", "chat.html", "welcome.html",
+STRICT_PAGES = {"sessions.html", "connectors.html", "learning.html", "chat.html",
                 "jobs.html", "wizard.html", "agents.html", "leads.html", "workflows.html",
                 "pair.html"}
 
@@ -425,6 +425,6 @@ def test_server_sends_the_legacy_policy_on_legacy_pages_and_strict_on_strict(ser
     assert checked >= 4
     h = _headers(server + "/")
     assert h.get_all("Content-Security-Policy") == [legacy]
-    for path in ("/sessions", "/connectors", "/learning", "/welcome", "/agents", "/leads",
+    for path in ("/sessions", "/connectors", "/learning", "/wizard", "/agents", "/leads",
                  "/workflows", "/pair"):
         assert set(_headers(server + path).get_all("Content-Security-Policy")) <= stricts, path

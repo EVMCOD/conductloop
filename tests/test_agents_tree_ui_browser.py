@@ -58,8 +58,8 @@ def org(tmp_path, monkeypatch):
     lead = db_teams.add_member(team_id=team_id, name="Bo Tidepool", type="ai_agent", level="vp", manager_id=ceo)
     worker = db_teams.add_member(team_id=team_id, name="Cy Acme", type="ai_agent", level="agent", manager_id=lead)
     peer = db_teams.add_member(team_id=team_id, name="Dee Mosaic", type="human", level="agent", manager_id=ceo)
-    # The dashboard sends a fresh install to /welcome. One indexed document is
-    # enough to say "this is not a first run".
+    # The dashboard sends a fresh install to the setup wizard. One indexed
+    # document is enough to say "this is not a first run".
     with db.get_connection() as conn:
         conn.execute(
             "INSERT INTO documents (source, path, title, content, indexed_at) VALUES (?,?,?,?,?)",

@@ -15,6 +15,22 @@ p.sub { color:var(--cl-ink-muted); margin:0 0 18px; font-size:14px; }
 .lang-slot { display:flex; justify-content:flex-end; margin-bottom:14px; }
 .lang-slot select { width:auto; padding:5px 9px; font-size:12px; border-radius:6px; }
 
+/* The progress bar: how far the setup is, and what is still missing. The
+   number and the list come from the server; nothing here is invented. */
+.prog { margin:0 0 22px; }
+.prog__head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin-bottom:6px; }
+.prog__label { font-size:12px; color:var(--cl-ink-muted); }
+.prog__pct { font-size:13px; font-weight:600; color:var(--cl-ink); font-variant-numeric:tabular-nums; }
+.prog__track { height:8px; border-radius:999px; background:var(--cl-bg-3); overflow:hidden; }
+.prog__track > i { display:block; height:100%; width:0; border-radius:999px; background:var(--cl-accent);
+  transition:width .35s ease; }
+.prog__track.full > i { background:var(--cl-ok); }
+.prog__missing { margin:8px 0 0; font-size:12px; color:var(--cl-ink-muted); line-height:1.5; }
+
+/* A checkbox with its words next to it, not under it. */
+label.check { display:flex; align-items:center; gap:8px; margin:12px 0 4px; font-size:13px; }
+label.check input { width:auto; }
+
 /* The three steps, as a row of tabs. */
 ol.tabs { list-style:none; display:flex; gap:8px; margin:0 0 28px; padding:0; }
 ol.tabs .tab { display:flex; align-items:center; gap:8px; padding:7px 14px; border-radius:999px;
@@ -57,6 +73,9 @@ button.ghost { background:transparent; border:1px solid var(--cl-border); color:
 a, .link { color:var(--cl-accent-ink); font-size:13px; text-decoration:none; }
 
 /* The folders this Mac already has: the person picks one, not a path. */
+.picker { display:flex; gap:8px; align-items:center; }
+.picker input { flex:1; min-width:0; }
+.picker button { flex:none; }
 .vaults { margin:0 0 16px; }
 .vaults .hint { margin:0 0 8px; }
 button.vault { display:flex; flex-direction:column; align-items:flex-start; gap:2px; width:100%;

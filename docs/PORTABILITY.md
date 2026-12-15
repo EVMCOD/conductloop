@@ -857,7 +857,7 @@ Proposed additions (each its own PR, none touches `desktop-macos`):
 | Entitlements / signing | `desktop/src-tauri/entitlements.plist`, `tauri.conf.json` `bundle.macOS` | n/a | n/a | - | none |
 | Claude Desktop config path | `cli.py` points at `~/Library/Application Support/Claude/claude_desktop_config.json` | `~/.config/Claude/...` (**untested**) | `%APPDATA%\Claude\...` (**untested**) | Low | PR 1 |
 | `/Applications` or `/opt/homebrew` hardcoded paths | `server.py`, `media.py`, `sessions/sandbox.py` (`SENSITIVE_HOME_PATHS`: `Library/Keychains`, `Library/Application Support/ConductLoop`) | add Linux equivalents (2.2) | not applicable while sandbox is off | Low | PR 2 |
-| User-facing copy: "this Mac", "este Mac", "macOS keychain", "llavero de macOS" | `onboarding.py`, `routes_*.py`, `web/connectors.js`, `web/connectors-guide.js`, `web/byok-banner.js`, `web/learning.html`, `web/welcome.js`, `README.md` | platform-aware strings from one `/api` platform descriptor | same | Low but pervasive | PR 1 |
+| User-facing copy: "this Mac", "este Mac", "macOS keychain", "llavero de macOS" | `onboarding.py`, `routes_*.py`, `web/connectors.js`, `web/connectors-guide.js`, `web/byok-banner.js`, `web/learning.html`, `web/i18n/wizard.*.json`, `README.md` | platform-aware strings from one `/api` platform descriptor | same | Low but pervasive | PR 1 |
 | Keyboard hints | `web/index.html` shows the command symbol | show Ctrl | show Ctrl | Low | PR 5 |
 | Notifications | no native notifications are used (webhooks only, see `config.example.json`); no `osascript` | n/a | n/a | - | none |
 | Spotlight, `open`, Finder reveal | none found in the app code | n/a | n/a | - | none |

@@ -19,7 +19,7 @@
   'use strict';
 
   var $ = function (id) { return document.getElementById(id); };
-  var state = { step: 1, connected: false, demo: false };
+  var state = { step: 1, connected: false, demo: false, aiDone: false, notesDone: false };
 
   // The words of the page come from its own dictionary (web/i18n/wizard.*.json),
   // so the wizard speaks the language the person chose.
@@ -108,6 +108,97 @@
     el.hidden = false;
   }
 
+  // ---------- the progress bar ----------
+  //
+  // The bar does not count the steps of this page: it counts the checks of
+  // the install, the same ones the setup page shows. A step that only looks
+  // done would move the bar without the app being any more ready — and the
+  // number is the one the person is asked to trust.
+  function stepDone(n) {
+    if (n === 1) return state.aiDone;
+    if (n === 2) return state.notesDone;
+    return false;
+  }
+
+  function renderProgress(d) {
+    var pct = Math.max(0, Math.min(100, Number(d.percent) || 0));
+    var left = d.missing || [];
+    var names = left.map(function (m) { return m.label; });
+
+    var fill = $('prog-fill');
+    if (fill) fill.style.width = pct + '%';
+    var track = $('prog-track');
+    if (track) {
+      track.setAttribute('aria-valuenow', String(pct));
+      track.className = 'prog__track' + (pct >= 100 ? ' full' : '');
+    }
+    var num = $('prog-pct');
+    if (num) num.textContent = pct + ' %';
+
+    var line = $('prog-missing');
+    if (line) {
+      line.textContent = names.length
+        ? t('wizard.prog_left', { n: names.length, items: names.join(' · ') })
+        : t('wizard.prog_done');
+      line.hidden = false;
+    }
+
+    // Which steps are really done: the AI is connected, the notes are read.
+    var ids = left.map(function (m) { return m.id; });
+    state.aiDone = ids.indexOf('provider') < 0;
+    state.notesDone = ids.indexOf('documents') < 0 && ids.indexOf('vault') < 0;
+
+    // The sentence of the last step, where the person decides what is next.
+    var s3 = $('step3-status');
+    if (s3) {
+      s3.textContent = names.length
+        ? t('wizard.step3_left', { n: names.length, items: names.join(' · ') })
+        : t('wizard.prog_done');
+      s3.hidden = false;
+    }
+    showStep(state.step);
+    return pct;
+  }
+
+  function loadProgress() {
+    return api('GET', '/api/onboarding/progress').then(function (r) {
+      renderProgress(r.data || {});
+      return r.data || {};
+    }, function (e) {
+      // The bar could not be loaded: it says so, instead of showing a 0 %
+      // that is a lie (or a 100 % that is worse).
+      var line = $('prog-missing');
+      if (line) {
+        line.textContent = (e && e.message) || t('wizard.err_network');
+        line.hidden = false;
+      }
+      return null;
+    });
+  }
+
+  // The index runs in the background: the bar follows it until the setup is
+  // ready, and stops on its own — it never waits forever.
+  var PROGRESS_POLL_MS = 2500;
+  var PROGRESS_POLL_MAX = 24;      // one minute
+  var progressPoll = null;
+
+  function stopProgressPoll() {
+    if (progressPoll) { clearTimeout(progressPoll); progressPoll = null; }
+  }
+
+  function pollProgress() {
+    stopProgressPoll();
+    var tries = 0;
+    var tick = function () {
+      tries += 1;
+      loadProgress().then(function (d) {
+        if (!d || d.ready || tries >= PROGRESS_POLL_MAX) { progressPoll = null; return; }
+        progressPoll = setTimeout(tick, PROGRESS_POLL_MS);
+      });
+    };
+    progressPoll = setTimeout(tick, PROGRESS_POLL_MS);
+  }
+
   // ---------- the three steps ----------
 
   function showStep(n) {
@@ -119,7 +210,11 @@
     var tabs = document.querySelectorAll('.tab');
     for (var i = 0; i < tabs.length; i++) {
       var ds = parseInt(tabs[i].getAttribute('data-step'), 10);
-      tabs[i].className = 'tab' + (ds === n ? ' current' : (ds < n ? ' done' : ''));
+      var real = stepDone(ds);
+      tabs[i].className = 'tab' + (ds === n ? ' current' : '') +
+                          (ds < n || real ? ' done' : '');
+      var num = tabs[i].querySelector('.num');
+      if (num) num.textContent = (real && ds !== n) ? '✓' : String(ds);
     }
     window.scrollTo(0, 0);
   }
@@ -184,6 +279,7 @@
       state.connected = true;
       say('key-status', t('wizard.key_ok'), 'ok');
       showStep(2);
+      loadProgress();
     }).catch(function (e) {
       // The key was not accepted (or the server did not answer): the person
       // is told which of the two it was, in their language.
@@ -226,6 +322,7 @@
       state.connected = true;
       say('ollama-status', t('wizard.ollama_ok'), 'ok');
       showStep(2);
+      loadProgress();
     }).catch(function (e) {
       say('ollama-status', (e && e.message) || t('wizard.ollama_failed'), 'bad');
     }).finally(function () { btn.disabled = false; });
@@ -239,14 +336,44 @@
       state.demo = true;
       // The guide has done its job: the sample notes are the workspace now,
       // and the wizard must not grab the user on every launch.
-      api('POST', '/api/onboarding/complete', {}).then(function () { showStep(3); },
-                                                        function () { showStep(3); });
+      api('POST', '/api/onboarding/complete', {}).then(function () { showStep(3); loadProgress(); },
+                                                        function () { showStep(3); loadProgress(); });
     }).catch(function (e) {
       fail((e && e.message) || t('wizard.demo_failed'));
     }).finally(function () { btn.disabled = false; });
   }
 
   // ---------- step 2: the notes ----------
+
+  // The native folder picker of the desktop app, behind the "Choose…" button
+  // of the folder fields. In a browser there is no such dialog: the buttons
+  // are not added and the path is typed instead.
+  function addFolderPickers() {
+    var ipc = window.__TAURI_INTERNALS__;
+    if (!ipc || typeof ipc.invoke !== 'function') return;
+    ['notes-folder', 'write-folder'].forEach(function (id) {
+      var input = $(id);
+      if (!input || !input.parentNode) return;
+      var wrap = document.createElement('div');
+      wrap.className = 'picker';
+      input.parentNode.insertBefore(wrap, input);
+      wrap.appendChild(input);
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ghost';
+      btn.textContent = t('wizard.choose');
+      btn.addEventListener('click', function () {
+        btn.disabled = true;
+        ipc.invoke('pick_folder', {}).then(function (path) {
+          if (path) input.value = path;
+        }, function () {
+          say('notes-status', t('wizard.choose_failed'), 'bad');
+        }).then(function () { btn.disabled = input.disabled; });
+      });
+      btn.disabled = input.disabled;
+      wrap.appendChild(btn);
+    });
+  }
 
   // The folders this Mac already has: an Obsidian vault first, then any
   // other folder with notes in it. The person picks one instead of typing a
@@ -285,24 +412,68 @@
     });
   }
 
+  // The folder where ConductLoop writes its own notes (the daily briefing,
+  // the notes of the agents). It is a folder of its own: the app never
+  // writes into the notes of the person.
+  function loadWriteVault() {
+    return api('GET', '/api/library').then(function (r) {
+      var field = $('write-folder');
+      if (field && !field.value) field.value = r.data.write_vault || '';
+      var note = $('write-note');
+      if (note && r.data.write_vault_source === 'env') {
+        // The folder comes from the environment: it is not ours to change.
+        note.textContent = t('wizard.write_env');
+        note.hidden = false;
+        if (field) field.disabled = true;
+        var tick = $('create-folder');
+        if (tick) tick.disabled = true;
+      }
+    }, function () {
+      // The current folder is unknown: the field stays empty and the person
+      // types one, or leaves it as it is.
+    });
+  }
+
   function saveNotes() {
     var folder = $('notes-folder').value.trim();
-    if (!folder) { say('notes-status', t('wizard.notes_empty'), 'bad'); return; }
+    var write = ($('write-folder') && $('write-folder').value || '').trim();
+    if (!folder && !write) { say('notes-status', t('wizard.notes_empty'), 'bad'); return; }
     var btn = $('save-notes');
     btn.disabled = true;
     say('notes-status', '');
     api('GET', '/api/library').then(function (cur) {
-      var folders = (cur.data.index_folders || []).slice();
-      if (folders.indexOf(folder) < 0) folders.push(folder);
-      return api('POST', '/api/library', { index_folders: folders });
+      var body = {};
+      if (folder) {
+        var folders = (cur.data.index_folders || []).slice();
+        if (folders.indexOf(folder) < 0) folders.push(folder);
+        body.index_folders = folders;
+      }
+      if (write && cur.data.write_vault_source !== 'env') {
+        body.write_vault = write;
+        body.create_write_vault = !!($('create-folder') && $('create-folder').checked);
+      }
+      return api('POST', '/api/library', body);
     }).then(function () {
+      if (!folder) {
+        // Only the folder of the app's own notes was set: there is nothing
+        // to read, so nothing to index.
+        say('notes-status', t('wizard.notes_ok'), 'ok');
+        showStep(3);
+        loadProgress();
+        return null;
+      }
       // The person's own notes replace the sample ones: two sets of notes in
       // one workspace would make every answer half fiction.
       var clear = state.demo ? api('POST', '/api/onboarding/demo/clear', {}) : Promise.resolve();
       return clear.then(function () { return api('POST', '/api/library/index'); });
     }).then(function () {
+      if (!folder) return null;
       say('notes-status', t('wizard.notes_ok'), 'ok');
       showStep(3);
+      loadProgress();
+      // The index runs in the background: the bar follows it until the notes
+      // are really read.
+      pollProgress();
     }).catch(function (e) {
       // The failure is said in the language of the person.
       say('notes-status', (e && e.message) || t('wizard.notes_bad'), 'bad');
@@ -341,12 +512,17 @@
     $('connect-ollama').addEventListener('click', connectOllama);
     $('check-ollama').addEventListener('click', checkOllama);
     $('save-notes').addEventListener('click', saveNotes);
-    $('skip-notes').addEventListener('click', function () { showStep(3); });
+    $('skip-notes').addEventListener('click', function () { showStep(3); loadProgress(); });
     $('next-1').addEventListener('click', function () { showStep(2); });
     $('back-2').addEventListener('click', function () { showStep(1); });
     $('to-chat').addEventListener('click', finish);
     showStep(1);
     loadVaults();
+    loadWriteVault();
+    addFolderPickers();
+    // The bar says where the setup is before anything is done: the person
+    // sees how much is left before they start.
+    loadProgress();
   }
 
   // The chosen language arrives with the dictionary: wait for it, so the

@@ -4,9 +4,9 @@ GET  /wizard                    the 3-step wizard (strict CSP: no inline code,
                                  nothing remote)
 GET  /wizard.css
 GET  /wizard.js
-GET  /welcome                   the page (strict CSP: no inline code, nothing remote)
-GET  /welcome.css
+GET  /welcome                   302 -> /wizard (one onboarding, one address)
 GET  /api/onboarding/state      {fresh, dismissed, completed, vault_source, ...}
+GET  /api/onboarding/progress   {percent, missing:[...], ready, ...}
 GET  /api/onboarding/providers  the providers the wizard offers
 GET  /api/onboarding/ollama     is Ollama running here, and with what models
 GET  /api/onboarding/vaults     the note folders found in ~/Documents
@@ -19,7 +19,11 @@ Local only, like the other settings routes. Nothing here ever carries a key:
 the AI key is put in through the encrypted store of the app (the keychain, or
 the encrypted file) and its value is never read back.
 
-``/welcome`` used to be an alias of ``/tour``; the quick tour stays on ``/tour``.
+``/welcome`` was a second page for the same first run. It was retired on
+2026-12-15 and now redirects to the wizard: two addresses for one setup meant
+two UIs to keep, and the wizard is the one that ships (it also has the
+progress bar and the folder for the app's own notes). The quick tour stays
+on ``/tour``.
 """
 from __future__ import annotations
 
@@ -27,20 +31,39 @@ from . import onboarding, secret_vault
 from .routes_learning import PAGE_CSP, _body, _err, _local_only, _send_json, _serve_web
 from .routing import router
 
-router.add("GET", "/welcome", _serve_web("welcome.html", "text/html; charset=utf-8",
-                                         {"Content-Security-Policy": PAGE_CSP}))
-router.add("GET", "/welcome.css", _serve_web("welcome.css", "text/css; charset=utf-8"))
-
 router.add("GET", "/wizard", _serve_web("wizard.html", "text/html; charset=utf-8",
                                         {"Content-Security-Policy": PAGE_CSP}))
 router.add("GET", "/wizard.css", _serve_web("wizard.css", "text/css; charset=utf-8"))
 router.add("GET", "/wizard.js", _serve_web("wizard.js", "text/javascript; charset=utf-8"))
 
 
+@router.get("/welcome")
+@_local_only
+def welcome_to_wizard(handler) -> None:
+    """One onboarding, one address: /welcome goes to the wizard.
+
+    The old welcome page is gone (retired 2026-12-15). Anything that still
+    points at /welcome — a bookmark, the phone, a note — lands on the setup
+    that ships instead of on a page that no longer exists.
+    """
+    handler._send(302, b"", "text/html", {"Location": "/wizard"})
+
+
 @router.get("/api/onboarding/state")
 @_local_only
 def onboarding_state(handler) -> None:
     _send_json(handler, 200, {"ok": True, **onboarding.state()})
+
+
+@router.get("/api/onboarding/progress")
+@_local_only
+def onboarding_progress(handler) -> None:
+    """How far the setup is: 0-100 %, and what is still missing.
+
+    The bar of the wizard and the bar of the setup page read this, so the two
+    can never tell the person two different stories.
+    """
+    _send_json(handler, 200, {"ok": True, **onboarding.progress()})
 
 
 @router.get("/api/onboarding/providers")

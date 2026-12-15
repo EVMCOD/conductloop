@@ -1,4 +1,4 @@
-"""First run: the vault chosen in the app, the welcome page, the AI key prompt.
+"""First run: the vault chosen in the app, the setup wizard, the AI key prompt.
 
 The key must never come back out: not in a response, not in a log, not in
 config.json, not on disk in plain text.
@@ -12,6 +12,7 @@ import threading
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -208,14 +209,42 @@ def _call(base, method, path, body=None):
         return e.code, e.read(), e.headers
 
 
-def test_the_welcome_page_is_served_with_the_strict_policy(server):
-    status, body, headers = _call(server, "GET", "/welcome")
-    assert status == 200 and b"/welcome.js" in body and b"Welcome to ConductLoop" in body
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The answer to a redirect is the redirect itself, not the page it points at."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _call_no_redirect(base, method, path):
+    opener = urllib.request.build_opener(_NoRedirect)
+    req = urllib.request.Request(base + path, method=method)
+    try:
+        with opener.open(req, timeout=10) as r:
+            return r.status, r.read(), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(), e.headers
+
+
+def test_welcome_goes_to_the_wizard(server):
+    """One onboarding, one address: /welcome is the wizard now.
+
+    The old welcome page was retired on 2026-12-15. A bookmark, a phone or a
+    note that still points at /welcome has to land on the setup that ships.
+    """
+    status, _body, headers = _call_no_redirect(server, "GET", "/welcome")
+    assert status == 302
+    assert headers.get("Location") == "/wizard"
+    # the wizard itself is still served with the strict policy
+    status, body, headers = _call(server, "GET", "/wizard")
+    assert status == 200 and b"/wizard.js" in body and b"Set up ConductLoop" in body
     csp = headers.get_all("Content-Security-Policy")
     assert len(csp) == 1 and "'unsafe-inline'" not in csp[0] and "script-src 'self'" in csp[0]
-    assert _call(server, "GET", "/welcome.css")[0] == 200
-    assert _call(server, "GET", "/welcome.js")[0] == 200
+    assert _call(server, "GET", "/wizard.css")[0] == 200
+    assert _call(server, "GET", "/wizard.js")[0] == 200
     assert _call(server, "GET", "/first-run.js")[0] == 200
+    # the retired page is gone for good: nothing serves it any more
+    assert not (Path(__file__).resolve().parent.parent / "ops_dashboard" / "web" / "welcome.html").exists()
 
 
 def test_the_quick_tour_is_still_at_tour(server):

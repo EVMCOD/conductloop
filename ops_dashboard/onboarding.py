@@ -12,18 +12,149 @@ from datetime import UTC
 from . import db, i18n
 
 
+# The detail of each check, in the language of the person: the path, the
+# count and — when something is missing — what to do about it. The state is
+# the one the check found ("ok", "missing", ...).
+_DETAIL_WORDS: dict[str, dict[str, dict[str, str]]] = {
+    "vault": {
+        "ok": {
+            "en": "vault at {path}",
+            "es": "carpeta de notas en {path}",
+        },
+        "missing": {
+            "en": "not found: {path} — choose your folder in the setup wizard "
+                  "or in Setup → Library",
+            "es": "no existe: {path} — elige tu carpeta en el asistente de "
+                  "configuración o en Ajustes → Biblioteca",
+        },
+    },
+    "database": {
+        "ok": {
+            "en": "schema v{cur} (latest v{target})",
+            "es": "esquema v{cur} (último v{target})",
+        },
+    },
+    "provider": {
+        "ok": {
+            "en": "provider: {name}",
+            "es": "proveedor: {name}",
+        },
+        "missing": {
+            "en": "no AI provider yet — add your key in the setup wizard or in Credentials",
+            "es": "todavía no hay proveedor de IA — añade tu clave en el asistente "
+                  "de configuración o en Credenciales",
+        },
+    },
+    "embeddings": {
+        "ok": {
+            "en": "sentence-transformers installed (semantic search on)",
+            "es": "sentence-transformers instalado (búsqueda semántica activada)",
+        },
+        "desktop": {
+            "en": "not in the desktop app: search matches words, not meaning",
+            "es": "no viene en la app de escritorio: la búsqueda busca palabras, "
+                  "no significado",
+        },
+        "missing": {
+            "en": "pip install sentence-transformers for semantic search",
+            "es": "pip install sentence-transformers para la búsqueda semántica",
+        },
+    },
+    "secrets": {
+        "ok": {
+            "en": "secret store read/write OK — the keys live in {where}",
+            "es": "almacén de secretos: lectura y escritura OK — las claves viven en {where}",
+        },
+        "not_writable": {
+            "en": "secret store not writable",
+            "es": "el almacén de secretos no admite escritura",
+        },
+        "keychain": {
+            "en": "the keychain of this Mac",
+            "es": "el llavero de este Mac",
+        },
+        "encrypted_file": {
+            "en": "an encrypted file (this machine has no keychain)",
+            "es": "un archivo cifrado (este ordenador no tiene llavero)",
+        },
+    },
+    "logging": {
+        "ok": {
+            "en": "logs at {path}",
+            "es": "registros en {path}",
+        },
+        "not_writable": {
+            "en": "log dir not writable: {path}",
+            "es": "la carpeta de registros no admite escritura: {path}",
+        },
+    },
+    "projects": {
+        "ok": {
+            "en": "{n} project(s) configured",
+            "es": "{n} proyecto(s) configurado(s)",
+        },
+        "missing": {
+            "en": "none — projects group notes, repos and URLs by business; "
+                  "they are defined in {path}",
+            "es": "ninguno — los proyectos agrupan notas, repos y URLs por "
+                  "negocio; se definen en {path}",
+        },
+    },
+    "documents": {
+        "ok": {
+            "en": "{n} documents indexed",
+            "es": "{n} documentos indexados",
+        },
+        "missing": {
+            "en": "nothing indexed yet — press “Index now” in Setup → Library",
+            "es": "todavía no hay nada indexado — pulsa «Indexar ahora» en "
+                  "Ajustes → Biblioteca",
+        },
+    },
+    "obsidian_sync": {
+        "ok": {
+            "en": "{n} memory notes in vault",
+            "es": "{n} notas de memoria en el vault",
+        },
+        "missing": {
+            "en": "not exported yet — press Export under “Obsidian memory” below",
+            "es": "todavía no se ha exportado — pulsa «Exportar memoria → vault» "
+                  "en «Sincronización de memoria con Obsidian», más abajo",
+        },
+    },
+}
+
+
+def _detail(cid: str, state: str, **values) -> str:
+    """The detail of a check, in the language of the person.
+
+    A template with a value it does not have returns the template: a sentence
+    half written is better than a sentence that says nothing.
+    """
+    words = _DETAIL_WORDS.get(cid, {}).get(state, {})
+    locale = i18n.current_locale()
+    template = words.get(locale) or words.get("en", "")
+    if not template:
+        return state
+    try:
+        return template.format(**values)
+    except (KeyError, IndexError, ValueError):
+        return template
+
+
 def _safe(fn):
     try:
         return fn()
     except Exception as e:  # never let one check break the page
-        return False, f"check errored: {type(e).__name__}: {e}"
+        broken = f"la comprobación falló: {type(e).__name__}: {e}"
+        return False, (broken if i18n.current_locale() == "es" else f"check errored: {type(e).__name__}: {e}")
 
 
 def _vault():
     from pathlib import Path
     root = db.vault_root()
     ok = Path(root).exists()
-    return ok, (f"vault at {root}" if ok else f"not found: {root} — choose your folder on the welcome page or in Setup → Library")
+    return ok, _detail("vault", "ok" if ok else "missing", path=root)
 
 
 def _database():
@@ -32,7 +163,7 @@ def _database():
         cur = migrations.current_version(conn)
     target = max([m[0] for m in migrations.MIGRATIONS] + [migrations.BASELINE])
     ok = cur >= target
-    return ok, f"schema v{cur} (latest v{target})"
+    return ok, _detail("database", "ok", cur=cur, target=target)
 
 
 def _provider():
@@ -40,20 +171,20 @@ def _provider():
     p = brain.resolve_provider()
     ok = getattr(p, "name", "mock") != "mock"
     if ok:
-        return True, f"provider: {p.name}"
+        return True, _detail("provider", "ok", name=p.name)
     # No environment variables and no files to edit: the key goes in the app.
-    return False, "no AI provider yet — add your key on the welcome page or in Credentials"
+    return False, _detail("provider", "missing")
 
 
 def _embeddings():
     try:
         import sentence_transformers  # noqa: F401
-        return True, "sentence-transformers installed (semantic search on)"
+        return True, _detail("embeddings", "ok")
     except Exception:
         import sys
         if getattr(sys, "frozen", False):  # the desktop app ships without it
-            return False, "not in the desktop app: search matches words, not meaning"
-        return False, "pip install sentence-transformers for semantic search"
+            return False, _detail("embeddings", "desktop")
+        return False, _detail("embeddings", "missing")
 
 
 def _secrets():
@@ -62,16 +193,16 @@ def _secrets():
     secrets_store.set_secret(probe, "ok")
     got = secrets_store.get_secret(probe)
     if got != "ok":
-        return False, "secret store not writable"
+        return False, _detail("secrets", "not_writable")
     try:
         from . import secret_vault
 
         where = secret_vault.backend()
     except Exception:
         where = "keychain"
-    detail = ("the keychain of this Mac" if where == "keychain"
-              else "an encrypted file (this machine has no keychain)")
-    return True, f"secret store read/write OK — the keys live in {detail}"
+    return True, _detail("secrets", "ok",
+                         where=_detail("secrets", "keychain" if where == "keychain"
+                                       else "encrypted_file"))
 
 
 def _logging():
@@ -84,31 +215,29 @@ def _logging():
         ok = os.access(d, os.W_OK)
     except Exception:
         ok = False
-    return ok, (f"logs at {d}" if ok else f"log dir not writable: {d}")
+    return ok, _detail("logging", "ok" if ok else "not_writable", path=d)
 
 
 def _projects():
     from . import projects
     n = len(projects.PROJECTS)
     if n:
-        return True, f"{n} project(s) configured"
+        return True, _detail("projects", "ok", n=n)
     from .app_paths import path as _app_path
-    return False, ("none — projects group notes, repos and URLs by business; "
-                   f"they are defined in {_app_path('projects.local.json')}")
+    return False, _detail("projects", "missing", path=_app_path("projects.local.json"))
 
 
 def _documents():
     with db.get_connection() as conn:
         n = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
-    return n > 0, (f"{n} documents indexed" if n else "nothing indexed yet — press “Index now” in Setup → Library")
+    return n > 0, _detail("documents", "ok" if n else "missing", n=n)
 
 
 def _obsidian():
     from . import obsidian_sync
     s = obsidian_sync.status()
     ok = s["folder_exists"]
-    return ok, (f"{s['note_count']} memory notes in vault" if ok
-                else "not exported yet — press Export under “Obsidian memory” below")
+    return ok, _detail("obsidian_sync", "ok" if ok else "missing", n=s["note_count"])
 
 
 # (id, label, fn) — order = the tutorial's steps 1..9. (The 'edition' step was
@@ -116,6 +245,57 @@ def _obsidian():
 # Extras someone who only brings their notes does without: shown, never
 # counted against "ready".
 OPTIONAL = frozenset({"embeddings", "projects", "obsidian_sync"})
+
+# The name of each check, in the language of the person: the setup page and
+# the progress bar of the wizard show it. The details that go with it (a
+# path, a reason) stay as the code writes them.
+_CHECK_WORDS: dict[str, dict[str, str]] = {
+    "vault": {
+        "en": "Folder for ConductLoop's own notes",
+        "es": "Carpeta de las notas propias de ConductLoop",
+    },
+    "database": {
+        "en": "Database initialized + migrated",
+        "es": "Base de datos inicializada y actualizada",
+    },
+    "provider": {
+        "en": "AI provider (BYOK) configured",
+        "es": "Proveedor de IA (BYOK) configurado",
+    },
+    "embeddings": {
+        "en": "Semantic-search embeddings available",
+        "es": "Embeddings para la búsqueda semántica disponibles",
+    },
+    "secrets": {
+        "en": "Secret store (keychain) working",
+        "es": "Almacén de secretos (llavero) funcionando",
+    },
+    "logging": {
+        "en": "Logging directory writable",
+        "es": "Carpeta de registros con permiso de escritura",
+    },
+    "projects": {
+        "en": "At least one project defined",
+        "es": "Al menos un proyecto definido",
+    },
+    "documents": {
+        "en": "Content indexed",
+        "es": "Contenido indexado",
+    },
+    "obsidian_sync": {
+        "en": "Obsidian memory sync set up",
+        "es": "Sincronización de memoria con Obsidian configurada",
+    },
+}
+
+
+def _label(cid: str, fallback: str, locale: str) -> str:
+    """The name of a check, in the language of the person."""
+    words = _CHECK_WORDS.get(cid)
+    if not words:
+        return fallback
+    return words.get(locale, fallback)
+
 _CHECKS = [
     ("vault", "Folder for ConductLoop's own notes", _vault),
     ("database", "Database initialized + migrated", _database),
@@ -129,19 +309,59 @@ _CHECKS = [
 ]
 
 
+def _percent(passed: int, total: int) -> int:
+    """0-100, rounded. No steps means 0, never a division by zero."""
+    if total <= 0:
+        return 0
+    return int(round(passed * 100 / total))
+
+
 def checklist() -> dict:
-    """Run all onboarding checks. Returns {ready, passed, total, required,
-    required_passed, checks:[...]}; ``ready`` looks at the required ones only."""
+    """Run all onboarding checks. Returns {ready, percent, passed, total,
+    required, required_passed, checks:[...]}; ``ready`` and ``percent`` look
+    at the required ones only."""
     items = []
+    locale = i18n.current_locale()
     for step, (cid, label, fn) in enumerate(_CHECKS, start=1):
         ok, detail = _safe(fn)
-        items.append({"step": step, "id": cid, "label": label, "ok": bool(ok), "detail": detail,
+        items.append({"step": step, "id": cid, "label": _label(cid, label, locale),
+                      "ok": bool(ok), "detail": detail,
                       "optional": cid in OPTIONAL})
     passed = sum(1 for i in items if i["ok"])
     required = [i for i in items if not i["optional"]]
     required_passed = sum(1 for i in required if i["ok"])
-    return {"ready": required_passed == len(required), "passed": passed, "total": len(items),
+    return {"ready": required_passed == len(required),
+            "percent": _percent(required_passed, len(required)),
+            "passed": passed, "total": len(items),
             "required": len(required), "required_passed": required_passed, "checks": items}
+
+
+def progress() -> dict:
+    """How far the setup is: one percentage, and what is still missing.
+
+    The percentage counts the required checks only. The optional ones (the
+    embeddings, the projects, the Obsidian sync) are extras: counting them
+    would let the bar say "100 %" while something important is still missing.
+
+    ``missing`` names what is left, in the order of the tutorial, with the
+    reason it is not done yet — the page shows it, so the person knows what
+    to do and not only how much is left.
+    """
+    c = checklist()
+    missing = [{"id": i["id"], "label": i["label"], "detail": i["detail"]}
+               for i in c["checks"] if not i["optional"] and not i["ok"]]
+    optional_missing = [{"id": i["id"], "label": i["label"], "detail": i["detail"]}
+                        for i in c["checks"] if i["optional"] and not i["ok"]]
+    return {
+        "percent": c["percent"],
+        "ready": c["ready"],
+        "passed": c["passed"],
+        "total": c["total"],
+        "required": c["required"],
+        "required_passed": c["required_passed"],
+        "missing": missing,
+        "optional_missing": optional_missing,
+    }
 
 
 # --- the setup wizard -------------------------------------------------------
@@ -279,7 +499,7 @@ def connect_provider(provider: str, api_key: str | None = None) -> dict:
 
 
 # --- first run -------------------------------------------------------------
-# The welcome page is for someone who has just installed the app. "Just
+# The setup wizard is for someone who has just installed the app. "Just
 # installed" is decided from what is on the machine, never from a version
 # number, so nobody who upgrades sees it: any notes indexed, any key, any folder
 # chosen, or a vault set from the environment means they are already set up.

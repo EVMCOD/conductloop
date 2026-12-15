@@ -158,7 +158,7 @@ def set_secret(name: str, value: str) -> dict[str, Any]:
     way of being stored (one in the configuration, the other in the
     database), and both end up in the vault.
 
-    The UI (welcome page, Credentials) never writes a key in plain text:
+    The UI (setup wizard, Credentials) never writes a key in plain text:
     when there is no keychain and the encrypted vault is not open, this
     raises ``VaultLocked`` so the page can ask for a passphrase first.
     """
@@ -172,7 +172,7 @@ def set_secret(name: str, value: str) -> dict[str, Any]:
         if not provider:
             raise ValueError(f"'{name}' is not a credential of the app")
         # Refuse the silent plaintext fallback here: a stranger pasting a key
-        # on the welcome page must not find it in config.json afterwards.
+        # on the setup wizard must not find it in config.json afterwards.
         if not secret_vault.keychain_available() and not secret_vault.is_open():
             raise secret_vault.VaultLocked(
                 "there is no keychain on this machine: set a passphrase to keep "
