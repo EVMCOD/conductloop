@@ -3,6 +3,14 @@
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
 
+## 1.2.51 — 2026-12-15 — A connector that syncs twice does not rewrite what did not change
+
+### The same document, over and over
+
+- **A document that the source does not date is now decided by its text.** Many sources do not say when their items changed (a project of CircleCI, a service of Railway). Those items were dated with the clock of the machine, so every sync rewrote the same document with the date of the sync, and the count of "unchanged" depended on whether two syncs landed in the same second. On a fast machine they do; on the slow runner of Windows they did not, and three connectors failed there with "unchanged: 3" where the answer is 5.
+- The date of the machine says nothing about a document of a source that does not date its items: the text decides now (title, content and metadata), a document that did not move is not touched at all, and one that did move keeps the date it had instead of being given the date of the sync.
+
+
 ## 1.2.50 — 2026-12-15 — The CI runs the whole pipeline again
 
 ### The checks that were never measured
