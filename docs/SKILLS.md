@@ -219,3 +219,48 @@ POST /api/learning/skills/from-run/dismiss
 ```
 
 These routes are local-only.
+
+## The Skill Workshop
+
+The **Skill Workshop** (`/workflows` → *Skill Workshop*) is the place where
+the reusable skills of your agents are written, edited, switched on and
+off, and retired — the idea of the OpenClaw 2.0 Skill Workshop.
+
+Two kinds of skill live there, and they are not the same thing:
+
+- **Built-in** — the skills that ship with the app (the agent packs). Their
+  text lives in the package: the workshop can switch them on and off, and
+  nothing else. They cannot be edited nor deleted (409 `built_in`).
+- **Custom** — the skills you wrote. They live in the database of the
+  machine (`skill_workshop_skills`) and the workshop owns them.
+
+The list comes with the index API of the skills (`GET /api/skills` answers
+with the rows of the index *and* with the skills of the workshop):
+
+```
+GET /api/skills
+→ {"ok": true, "rows": [...], "summary": {...},
+   "skills": [{"id": 3, "slug": "deploy-checklist", "name": "Deploy checklist",
+               "description": "...", "instructions": "...",
+               "enabled": true, "built_in": false}]}
+
+POST /api/skills
+{"name": "Deploy checklist", "description": "...", "instructions": "..."}
+→ 201 {"ok": true, "skill": {...}}
+
+PATCH /api/skills/<skill_id>
+{"name": "...", "description": "...", "instructions": "...", "enabled": false}
+→ 200 {"ok": true, "skill": {...}}
+
+DELETE /api/skills/<skill_id>
+→ 200 {"ok": true, "deleted": 3, "skill": {...}}
+```
+
+`<skill_id>` is the number of the skill (`3`) or its slug
+(`deploy-checklist`); a built-in skill is `builtin-<pack>-<skill>`.
+
+Every refusal is a status of its own and never a 500 of the server: a body
+that is not JSON, a body that is not an object, a field that is missing,
+empty or of the wrong type is a **400** (`bad_request`, `bad_json`), a
+skill that is not there is a **404** (`not_found`) and a built-in skill
+that is being edited or deleted is a **409** (`built_in`).

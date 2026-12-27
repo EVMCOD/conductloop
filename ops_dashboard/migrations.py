@@ -2139,3 +2139,41 @@ def _mig_59_session_messages_steer(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((59, "session_messages: a steering note of the owner (task #269)",
                    _mig_59_session_messages_steer))
+
+
+def _mig_60_skill_workshop(conn: sqlite3.Connection) -> None:
+    """The Skill Workshop: the reusable skills of the owner (task #271).
+
+    Two tables, and they are two different things:
+
+    * ``skill_workshop_skills`` — the skills the owner wrote in the
+      workshop (name, description, instructions and whether they are on).
+      They are the owner's own: they can be edited and deleted.
+    * ``skill_workshop_builtin_state`` — what the owner decided about the
+      skills that ship with the app. Those skills are read-only (their
+      text lives in the package), so the only thing the owner owns about
+      them is whether they are on or off. The table keeps that decision.
+
+    Idempotent: both tables are created only when they are not there.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS skill_workshop_skills ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  slug TEXT NOT NULL UNIQUE,"         # 'deploy-checklist', 'my-skill-2'
+        "  name TEXT NOT NULL,"
+        "  description TEXT NOT NULL DEFAULT '',"
+        "  instructions TEXT NOT NULL DEFAULT '',"
+        "  enabled INTEGER NOT NULL DEFAULT 1,"
+        "  created_at INTEGER NOT NULL,"
+        "  updated_at INTEGER NOT NULL)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_skill_workshop_enabled "
+                 "ON skill_workshop_skills(enabled)")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS skill_workshop_builtin_state ("
+        "  skill_id TEXT PRIMARY KEY,"          # 'builtin-cto-code-review'
+        "  enabled INTEGER NOT NULL DEFAULT 1,"
+        "  updated_at INTEGER NOT NULL)")
+
+
+MIGRATIONS.append((60, "skill_workshop: the reusable skills of the owner (task #271)",
+                   _mig_60_skill_workshop))

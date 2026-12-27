@@ -177,6 +177,31 @@ button.wf-close{margin-top:0;padding:5px 14px;font-size:12px}
    person who types sees the control they are on. */
 .wf-panel :focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}
 
+/* ── The Skill Workshop (task #271) ─────────────────────────────────────
+   The list of the reusable skills of the agents: a line per skill, with
+   its kind (built-in or written by the person), whether it is on, and the
+   three things that can be done with it. A skill that is off is dimmed:
+   the eye says it before the words do. */
+.wf-workshop-sub{margin-top:2px}
+button#wf-skill-new{margin-top:0;padding:6px 16px;font-size:13px;white-space:nowrap}
+.wf-skill-list{display:grid;gap:8px;margin-top:12px}
+.wf-skill{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;
+  border:1px solid var(--cl-border);border-radius:12px;padding:11px 13px;background:var(--cl-bg)}
+.wf-skill-off{opacity:.6}
+.wf-skill-main{min-width:0;flex:1 1 auto}
+.wf-skill-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wf-skill-name{font-size:14px;margin:0;font-weight:600;overflow-wrap:anywhere}
+.pill.wf-skill-kind{background:var(--cl-bg-3);color:var(--cl-ink-soft);border-color:var(--cl-border)}
+.wf-skill-desc{font-size:12px;color:var(--cl-ink-muted);margin:5px 0 0;line-height:1.45;overflow-wrap:anywhere}
+.wf-skill-state{margin:4px 0 0;font-size:11px}
+.wf-skill-actions{display:flex;gap:6px;flex-wrap:wrap;flex:0 0 auto}
+.wf-skill-actions button{margin-top:0;padding:4px 12px;font-size:12px;white-space:nowrap}
+button.wf-skill-toggle{background:transparent;border:1px solid var(--cl-border);color:var(--cl-ink-soft)}
+button.wf-skill-toggle[aria-pressed="true"]{background:var(--cl-accent-soft);border-color:var(--cl-accent);color:var(--cl-accent-ink)}
+.wf-skill-actions button:focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}
+/* The fields of a skill: the same ones the drawer of a workflow uses. */
+.wf-form .wf-field{margin-bottom:4px}
+
 /* ── the narrow screens (a phone, the narrow pane of a split window) ──────
    Below 768px the catalog has one card per line, the counters wrap two by
    two, the pills of the quick filter wrap and the search takes a line of
@@ -238,4 +263,10 @@ button.wf-close{margin-top:0;padding:5px 14px;font-size:12px}
      its own lines instead of running off the screen. */
   .wf-live-from,.wf-live-snippet,.wf-live-page-title,.wf-prompt{overflow-wrap:anywhere}
   .wf-prompt{max-height:38vh}
+
+  /* The Skill Workshop: a skill per line, and its buttons take a line of
+     their own when the screen is narrow. */
+  .wf-skill{flex-direction:column;gap:8px}
+  .wf-skill-actions{width:100%}
+  .wf-skill-actions button{flex:1 1 auto;text-align:center}
 }

@@ -209,15 +209,27 @@ def skills_index_list(handler) -> None:
     Query: ``category``, ``subcategory`` and ``q`` (a search over the name,
     the description and the key). The old chain took the first value of each
     one and ignored the rest, and so does this.
+
+    The answer carries the skills of the Skill Workshop too (``skills``:
+    the custom ones and the built-in ones, with their state), because that
+    is where a person goes to write a skill (task #271).
     """
     from .indexers import skills as skills_idx
+    from .skills import workshop
     qs = _qs(handler)
     rows = skills_idx.list_skills(
         category=qs.get("category", [None])[0],
         subcategory=qs.get("subcategory", [None])[0],
         query=qs.get("q", [None])[0],
     )
-    handler._send(200, _json({"rows": rows, "summary": skills_idx.skills_summary()}).encode(),
+    try:
+        workshop_skills = workshop.list_skills()
+    except Exception:
+        # The storage of the workshop is not answering: the index still is,
+        # and the page shows no skill rather than a 500 of the whole page.
+        workshop_skills = []
+    handler._send(200, _json({"ok": True, "rows": rows, "summary": skills_idx.skills_summary(),
+                              "skills": workshop_skills}).encode(),
                   "application/json")
 
 

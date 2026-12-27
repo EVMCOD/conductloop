@@ -962,6 +962,246 @@ async function load() {
   renderList();
 }
 
+// ---- The Skill Workshop ----
+// The reusable skills of the agents (task #271): the person writes one,
+// edits it, switches it on or off, or retires it. The list comes from the
+// local server in one request (no model, no cost, no waiting), and every
+// change is one more request to the same server.
+//
+// The words of the panel are the ones of the dictionary, and the panel is
+// painted again when the person changes the language.
+let workshopSkills = [];
+let workshopFailed = false;
+// What the person typed in the search of the workshop.
+const WORKSHOP = { query: '' };
+// What the panel is doing: 'create', 'edit' or 'delete'.
+let workshopMode = 'create';
+// The skill the panel is working on (the one being edited or retired).
+let workshopCurrent = null;
+
+// One skill of the workshop, by its id (a number for a custom skill, a
+// text for a built-in one).
+function workshopSkill(id) {
+  const wanted = String(id == null ? '' : id);
+  for (let i = 0; i < workshopSkills.length; i++) {
+    if (String(workshopSkills[i].id) === wanted) return workshopSkills[i];
+  }
+  return null;
+}
+
+// What the search looks at: the name, the description and the slug of the
+// skill. The text is compared in lower case, so "Deploy" finds "deploy".
+function workshopMatches(skill, q) {
+  const hay = [skill.id, skill.slug, skill.name, skill.description].join(' ').toLowerCase();
+  return hay.indexOf(q) >= 0;
+}
+
+// The skills the panel shows: the ones that match what was typed. The
+// search never asks the server: it narrows what is already on the page.
+function visibleWorkshopSkills() {
+  const q = (WORKSHOP.query || '').trim().toLowerCase();
+  if (!q) return workshopSkills;
+  return workshopSkills.filter(s => workshopMatches(s, q));
+}
+
+// Ask the local server for the skills of the workshop.
+async function loadWorkshop() {
+  try {
+    const data = await api('/api/skills');
+    workshopSkills = (data && data.skills) || [];
+    workshopFailed = false;
+  } catch (e) {
+    workshopSkills = [];
+    workshopFailed = true;
+    // The page says what happened: an empty list would look like "there
+    // are no skills", which is a different thing.
+    notifyError(t('workflows.skills_failed_load', {msg: e.message}));
+  }
+  renderWorkshop();
+}
+
+// One skill of the workshop, as a card: what it is, whether it is on, and
+// the three things a person can do with it.
+function skillCardHtml(skill) {
+  const custom = !skill.built_in;
+  const kind = custom ? t('workflows.skills_custom') : t('workflows.skills_builtin');
+  const state = skill.enabled ? t('workflows.skills_on') : t('workflows.skills_off');
+  const toggle = skill.enabled ? t('workflows.skills_disable') : t('workflows.skills_enable');
+  let html = '<article class="wf-skill' + (skill.enabled ? '' : ' wf-skill-off') + '">';
+  html += '<div class="wf-skill-main">';
+  html += '<div class="wf-skill-top"><span class="pill wf-skill-kind">' + esc(kind) + '</span>' +
+          '<h3 class="wf-skill-name">' + esc(skill.name) + '</h3></div>';
+  if (skill.description) html += '<p class="wf-skill-desc">' + esc(skill.description) + '</p>';
+  html += '<p class="hint wf-skill-state">' + esc(state) + '</p>';
+  html += '</div>';
+  html += '<div class="wf-skill-actions">';
+  html += '<button type="button" class="wf-skill-toggle" data-skill-toggle="' + esc(skill.id) + '"' +
+          ' aria-pressed="' + (skill.enabled ? 'true' : 'false') + '">' + esc(toggle) + '</button>';
+  // A built-in skill ships with the app: it can be switched on and off,
+  // but it cannot be edited nor retired.
+  if (custom) {
+    html += '<button type="button" class="ghost wf-skill-edit" data-skill-edit="' + esc(skill.id) + '">' +
+            esc(t('workflows.skills_edit')) + '</button>';
+    html += '<button type="button" class="ghost wf-skill-delete" data-skill-delete="' + esc(skill.id) + '">' +
+            esc(t('workflows.skills_delete')) + '</button>';
+  }
+  html += '</div></article>';
+  return html;
+}
+
+// The list of the workshop, painted again.
+function renderWorkshop() {
+  const el = document.getElementById('wf-skill-list');
+  if (!el) return;
+  const list = visibleWorkshopSkills();
+  if (workshopFailed) {
+    el.innerHTML = '<span class="hint">' + esc(t('workflows.skills_failed_load_short')) + '</span>';
+  } else if (list.length) {
+    el.innerHTML = list.map(skillCardHtml).join('');
+  } else if (workshopSkills.length) {
+    el.innerHTML = '<span class="hint">' + esc(t('workflows.skills_no_match')) + '</span>';
+  } else {
+    el.innerHTML = '<span class="hint">' + esc(t('workflows.skills_empty')) + '</span>';
+  }
+  // How many skills the search leaves visible, and how many there are in
+  // all: the number says what the search did.
+  const count = document.getElementById('wf-skill-count');
+  if (count) {
+    count.textContent = t('workflows.skills_count', {
+      n: String(list.length),
+      total: String(workshopSkills.length)
+    });
+  }
+}
+
+// The panel of a skill: it writes a new one, edits an existing one and
+// asks before retiring one.
+function openSkillModal(mode, skill) {
+  workshopMode = mode;
+  workshopCurrent = skill || null;
+  const modal = document.getElementById('wf-skill-modal');
+  const title = document.getElementById('wf-skill-modal-title');
+  const desc = document.getElementById('wf-skill-modal-desc');
+  const form = document.getElementById('wf-skill-form');
+  const name = document.getElementById('wf-skill-name');
+  const description = document.getElementById('wf-skill-description');
+  const instructions = document.getElementById('wf-skill-instructions');
+  const error = document.getElementById('wf-skill-error');
+  const save = document.getElementById('wf-skill-save');
+  const del = document.getElementById('wf-skill-delete');
+  if (error) { error.hidden = true; error.textContent = ''; }
+  if (mode === 'delete') {
+    // The question comes first: the panel says what it is going to do.
+    title.textContent = t('workflows.skills_delete_title');
+    desc.textContent = t('workflows.skills_delete_confirm', {name: (skill && skill.name) || ''});
+    form.hidden = true;
+    save.hidden = true;
+    del.hidden = false;
+    del.textContent = t('workflows.skills_delete_yes');
+  } else {
+    title.textContent = mode === 'edit' ? t('workflows.skills_edit_title') : t('workflows.skills_new');
+    desc.textContent = t('workflows.skills_form_hint');
+    form.hidden = false;
+    save.hidden = false;
+    save.textContent = t('workflows.skills_save');
+    del.hidden = mode !== 'edit';
+    del.textContent = t('workflows.skills_delete');
+    name.value = skill ? (skill.name || '') : '';
+    description.value = skill ? (skill.description || '') : '';
+    instructions.value = skill ? (skill.instructions || '') : '';
+  }
+  modal.hidden = false;
+  const focus = mode === 'delete' ? del : name;
+  if (focus && focus.focus) focus.focus();
+}
+
+// Close the panel of a skill.
+function closeSkillModal() {
+  const modal = document.getElementById('wf-skill-modal');
+  if (modal) modal.hidden = true;
+  workshopMode = 'create';
+  workshopCurrent = null;
+}
+
+// Write the skill of the panel: a new one, or the one being edited.
+async function saveSkill(button) {
+  const error = document.getElementById('wf-skill-error');
+  const name = document.getElementById('wf-skill-name').value.trim();
+  const description = document.getElementById('wf-skill-description').value;
+  const instructions = document.getElementById('wf-skill-instructions').value;
+  if (!name) {
+    // The name is the one field the server asks for: the panel says so
+    // instead of sending a request that would be refused.
+    if (error) { error.hidden = false; error.textContent = t('workflows.skills_name_required'); }
+    return;
+  }
+  const editing = workshopMode === 'edit' && workshopCurrent;
+  const body = JSON.stringify({name: name, description: description, instructions: instructions});
+  if (button) button.disabled = true;
+  try {
+    if (editing) {
+      await api('/api/skills/' + encodeURIComponent(workshopCurrent.id), {
+        method: 'PATCH',
+        headers: {'Content-Type': 'application/json'},
+        body: body
+      });
+      notify(t('workflows.skills_updated'));
+    } else {
+      await api('/api/skills', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: body
+      });
+      notify(t('workflows.skills_created'));
+    }
+    closeSkillModal();
+    await loadWorkshop();
+  } catch (e) {
+    const message = t('workflows.skills_failed_save', {msg: e.message});
+    if (error) { error.hidden = false; error.textContent = message; }
+    notifyError(message);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+// Retire the skill of the panel (the person already said yes to it).
+async function deleteSkill(button) {
+  if (!workshopCurrent) return;
+  if (button) button.disabled = true;
+  try {
+    await api('/api/skills/' + encodeURIComponent(workshopCurrent.id), {method: 'DELETE'});
+    notify(t('workflows.skills_deleted'));
+    closeSkillModal();
+    await loadWorkshop();
+  } catch (e) {
+    notifyError(t('workflows.skills_failed_delete', {msg: e.message}));
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+// Switch a skill on or off. The state of the skill is kept by the server,
+// and the list is painted again with it.
+async function toggleWorkshopSkill(id, button) {
+  const skill = workshopSkill(id);
+  if (!skill) return;
+  if (button) button.disabled = true;
+  try {
+    const data = await api('/api/skills/' + encodeURIComponent(skill.id), {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({enabled: !skill.enabled})
+    });
+    const on = !!(data && data.skill && data.skill.enabled);
+    notify(t(on ? 'workflows.skills_enabled' : 'workflows.skills_disabled'));
+    await loadWorkshop();
+  } catch (e) {
+    notifyError(t('workflows.skills_failed_toggle', {msg: e.message}));
+    if (button) button.disabled = false;
+  }
+}
+
 // ---- The briefing of the day ----
 // Three numbers and one request to the local server: the leads that wait
 // for a follow-up, the approvals that wait for a person (the lessons that
@@ -1122,6 +1362,52 @@ document.getElementById('wf-live-result').addEventListener('click', (ev) => {
   if (!btn) return;
   saveLeadFromInbox(btn, Number(btn.getAttribute('data-lead-index')));
 });
+// The Skill Workshop: the panel that writes a skill, the search that
+// narrows the list, and the three actions of every skill of it.
+document.getElementById('wf-skill-new').addEventListener('click', () => {
+  openSkillModal('create', null);
+});
+document.getElementById('wf-skill-search').addEventListener('input', (ev) => {
+  WORKSHOP.query = ev.target.value;
+  renderWorkshop();
+});
+document.getElementById('wf-skill-list').addEventListener('click', (ev) => {
+  const target = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+  if (!target) return;
+  if (target.hasAttribute('data-skill-toggle')) {
+    toggleWorkshopSkill(target.getAttribute('data-skill-toggle'), target);
+    return;
+  }
+  if (target.hasAttribute('data-skill-edit')) {
+    const skill = workshopSkill(target.getAttribute('data-skill-edit'));
+    if (skill) openSkillModal('edit', skill);
+    return;
+  }
+  if (target.hasAttribute('data-skill-delete')) {
+    const skill = workshopSkill(target.getAttribute('data-skill-delete'));
+    if (skill) openSkillModal('delete', skill);
+  }
+});
+document.getElementById('wf-skill-save').addEventListener('click', (ev) => {
+  saveSkill(ev.currentTarget);
+});
+document.getElementById('wf-skill-delete').addEventListener('click', (ev) => {
+  deleteSkill(ev.currentTarget);
+});
+document.getElementById('wf-skill-cancel').addEventListener('click', () => {
+  closeSkillModal();
+});
+document.getElementById('wf-skill-close').addEventListener('click', () => {
+  closeSkillModal();
+});
+document.getElementById('wf-skill-backdrop').addEventListener('click', () => {
+  closeSkillModal();
+});
+// The form of a skill: Enter saves it, like every other form.
+document.getElementById('wf-skill-form').addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  saveSkill(document.getElementById('wf-skill-save'));
+});
 document.getElementById('wf-close').addEventListener('click', () => {
   closeDrawer();
 });
@@ -1131,6 +1417,12 @@ document.getElementById('wf-backdrop').addEventListener('click', () => {
 // Escape closes the drawer, like every other panel of the app.
 document.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Escape') return;
+  const modal = document.getElementById('wf-skill-modal');
+  if (modal && !modal.hidden) {
+    ev.preventDefault();
+    closeSkillModal();
+    return;
+  }
   const drawer = document.getElementById('wf-drawer');
   if (!drawer || drawer.hidden) return;
   ev.preventDefault();
@@ -1166,8 +1458,11 @@ whenWords(() => {
   if (window._i18n && window._i18n.onLocaleChange) window._i18n.onLocaleChange(() => {
     renderList();
     relabelDrawer();
+    renderWorkshop();
   });
   load();
   // The briefing of the day: the numbers of the local server, at once.
   loadBriefing();
+  // The Skill Workshop: the skills of the local server, at once.
+  loadWorkshop();
 });

@@ -116,6 +116,29 @@
         <button type="button" class="ghost" id="wf-reset" data-i18n="workflows.reset_filters">Reset filters</button>
       </div>
     </div>
+
+    <!-- The Skill Workshop: the reusable skills of the agents (task #271).
+         The person writes a skill here, switches it on or off, edits it or
+         retires it. The list comes from the local server in one request
+         (no model, no cost, no waiting), and the page ships no inline
+         code: the list is written by workflows.js and its look is in
+         workflows.css. -->
+    <div class="card" id="wf-workshop">
+      <div class="wf-head">
+        <div class="wf-head-main">
+          <strong class="card-title" data-i18n="workflows.skills_title">Skill Workshop</strong>
+          <p class="hint wf-workshop-sub" data-i18n="workflows.skills_sub">The reusable skills of your agents: write one, edit it, switch it on or off, or retire it.</p>
+        </div>
+        <button type="button" id="wf-skill-new" data-i18n="workflows.skills_new">New skill</button>
+      </div>
+      <div class="filters" role="group" aria-label="Search skills" data-i18n-label="workflows.skills_search_label">
+        <input type="search" id="wf-skill-search" class="wf-search" autocomplete="off"
+               aria-label="Search skills" data-i18n-label="workflows.skills_search_label"
+               data-i18n-ph="workflows.skills_search_ph" placeholder="Search by name or description" />
+        <span class="wf-visible-note" id="wf-skill-count" role="status" aria-live="polite"></span>
+      </div>
+      <div id="wf-skill-list" class="wf-skill-list"></div>
+    </div>
   </div>
 
   <!-- The drawer of a workflow: the form of its fields, the prompt it
@@ -168,6 +191,45 @@
       </section>
       <h3 class="wf-prompt-title" id="wf-prompt-title" data-i18n="workflows.prompt_title" hidden>The prompt</h3>
       <pre class="wf-prompt" id="wf-prompt" tabindex="0" hidden></pre>
+    </section>
+  </div>
+
+  <!-- The panel of a skill: the same one writes a new skill, edits an
+       existing one and asks before retiring one. It is a dialog for the
+       screen reader (role, aria-modal and the name of its title), and
+       the keyboard closes it with Escape. It is built by workflows.js:
+       the words it shows depend on what it is doing. -->
+  <div id="wf-skill-modal" class="wf-drawer" hidden>
+    <div class="wf-backdrop" id="wf-skill-backdrop"></div>
+    <section class="wf-panel" role="dialog" aria-modal="true" aria-labelledby="wf-skill-modal-title"
+             tabindex="-1">
+      <header class="wf-head">
+        <div class="wf-head-main">
+          <h2 id="wf-skill-modal-title" data-i18n="workflows.skills_new">New skill</h2>
+          <p class="hint" id="wf-skill-modal-desc" data-i18n="workflows.skills_form_hint">What the agent has to do when it uses this skill.</p>
+        </div>
+        <button type="button" class="ghost wf-close" id="wf-skill-close" data-i18n="workflows.close">Close</button>
+      </header>
+      <form id="wf-skill-form" class="wf-form">
+        <div class="wf-field">
+          <label for="wf-skill-name" data-i18n="workflows.skills_name">Name</label>
+          <input type="text" id="wf-skill-name" class="wf-control" autocomplete="off" />
+        </div>
+        <div class="wf-field">
+          <label for="wf-skill-description" data-i18n="workflows.skills_description">Description</label>
+          <input type="text" id="wf-skill-description" class="wf-control" autocomplete="off" />
+        </div>
+        <div class="wf-field">
+          <label for="wf-skill-instructions" data-i18n="workflows.skills_instructions">Instructions</label>
+          <textarea id="wf-skill-instructions" class="wf-control" rows="8"></textarea>
+        </div>
+      </form>
+      <p class="wf-error" id="wf-skill-error" hidden></p>
+      <div class="wf-actions">
+        <button type="button" id="wf-skill-save" data-i18n="workflows.skills_save">Save</button>
+        <button type="button" class="ghost" id="wf-skill-delete" data-i18n="workflows.skills_delete" hidden>Delete</button>
+        <button type="button" class="ghost" id="wf-skill-cancel" data-i18n="workflows.close">Close</button>
+      </div>
     </section>
   </div>
 </body>

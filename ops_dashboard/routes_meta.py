@@ -40,6 +40,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_servers,  # what the product can talk to, and to whom (2026-10-24)
     routes_settings,  # the settings of the app: the connections and their credentials (task #43)
     routes_skills,  # the skills: the index API and the Aprendizaje page (task #40)
+    routes_skills_workshop,  # the Skill Workshop: create, edit and retire a skill (task #271)
     routes_system,  # "Actualizar ahora": new code on disk, and the restart
     routes_urls,  # the health of the URLs the app watches (task #20)
     routes_vault,  # the vault: the search over the notes (task #29)
