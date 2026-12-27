@@ -140,6 +140,9 @@
     "err_timeout": "El servidor no respondió a tiempo.",
     "err_http": "El servidor respondió con un error (HTTP {status}).",
     "err_bad_response": "Respuesta inesperada del servidor (HTTP {status}).",
-    "err_request": "No se pudo completar la petición: {msg}"
+    "err_request": "No se pudo completar la petición: {msg}",
+    "branch_thread": "Ramificar",
+    "branch_here": "Ramificar desde aquí",
+    "branch_done": "Rama creada: {title}"
   }
 }

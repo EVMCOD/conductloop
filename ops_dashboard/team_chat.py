@@ -11,7 +11,7 @@ level ceo/vp/director). A library without them gets a small built-in team, so
 the feature works on a fresh install without writing anything to the database.
 
 Events (one dict each, sent as SSE by routes_chat):
-  start        {thread_id, agent, mode, provider, model}
+  start        {thread_id, agent, mode, provider, model, message_id}
   context      {citations}
   plan         {note, assignments: [{agent, name, title, avatar, task}]}
   agent_start  {agent}            agent_delta {agent, content}
@@ -21,7 +21,11 @@ Events (one dict each, sent as SSE by routes_chat):
                (a request to change code went to a code session; see code_delegate)
   delta        {content}          (the answer the user reads)
   error        {message, code}
-  done         {thread_id}
+  done         {thread_id, message_id}
+
+The ``message_id`` of ``start`` is the message of the person, and the one of
+``done`` is the last message of the turn: the page branches the conversation
+from a message, and it needs to know which one it is.
 """
 from __future__ import annotations
 
@@ -371,11 +375,12 @@ def _code_words() -> dict[str, str]:
 
 
 def _save(thread_id: int, role: str, content: str, provider: str | None = None,
-          citations: list[dict] | None = None) -> None:
+          citations: list[dict] | None = None) -> int:
     # The citations are saved with the message that owns them, so that a click
     # on a source can later be matched against the answer it belongs to.
-    db.add_message(thread_id, role, content, citations=citations, provider=provider)
+    message_id = db.add_message(thread_id, role, content, citations=citations, provider=provider)
     _reclassify(thread_id)
+    return int(message_id)
 
 
 def _reclassify(thread_id: int) -> None:
@@ -536,7 +541,9 @@ def get_thread(thread_id: int) -> dict | None:
         if thread is None:
             return None
         conv = conn.execute("SELECT id, title, updated_at FROM conversations WHERE id = ?", (thread_id,)).fetchone()
-        rows = conn.execute("SELECT role, content, provider, created_at FROM messages "
+        # The id of every message comes with it: the page branches a
+        # conversation from one of its messages, and it needs to know which.
+        rows = conn.execute("SELECT id, role, content, provider, created_at FROM messages "
                             "WHERE conversation_id = ? ORDER BY id", (thread_id,)).fetchall()
     return {"id": thread_id, "title": conv["title"] if conv else "", "agent": str(thread["agent_key"]),
             "pinned": bool(thread["pinned"]), "messages": [dict(r) for r in rows]}
@@ -559,6 +566,82 @@ def set_pinned(thread_id: int, pinned: bool | None = None) -> bool | None:
         conn.execute("UPDATE chat_threads SET pinned = ? WHERE conversation_id = ?",
                      (1 if state else 0, thread_id))
         return state
+
+
+# The word that says a conversation is a branch of another one, in the
+# language of the person. It goes in the title of the branch.
+_FORK_WORD = {"en": "branch", "es": "rama"}
+
+# A title of the sidebar is a line of text, not a paragraph.
+MAX_FORK_TITLE = 120
+
+
+def _fork_title(title: str | None, old: str) -> str:
+    """The title of a branch: the one the person wrote, or the title of the
+    conversation it comes from with the word that says it is a branch."""
+    wanted = str(title or "").strip()
+    if wanted:
+        return wanted[:MAX_FORK_TITLE]
+    from . import i18n
+
+    word = _FORK_WORD.get(i18n.current_locale(), "branch")
+    base = (old or "").strip() or "chat"
+    return f"{base} ({word})"[:MAX_FORK_TITLE]
+
+
+def fork_thread(thread_id: int, message_id: int | None = None,
+                title: str | None = None) -> dict | None:
+    """Copy a conversation into a new one: the branch of a chat.
+
+    Without a ``message_id`` the whole conversation is copied. With one,
+    the messages up to and including it are copied, in the order they were
+    said, and the ones after it stay where they are. The conversation the
+    branch comes from is never touched: it keeps its messages, its title
+    and its place in the sidebar.
+
+    Returns the new thread, or None when there is no such conversation or
+    the message is not one of it (the caller answers 404 for both).
+    """
+    with db.db() as conn:
+        _ensure_schema(conn)
+        thread = conn.execute(
+            "SELECT agent_key, mode, project_key FROM chat_threads WHERE conversation_id = ?",
+            (thread_id,)).fetchone()
+        if thread is None:
+            return None
+        if message_id is None:
+            rows = conn.execute(
+                "SELECT role, content, citations, provider, model, created_at FROM messages "
+                "WHERE conversation_id = ? ORDER BY id", (thread_id,)).fetchall()
+        else:
+            # The message has to be one of this conversation: the id of a
+            # message of another chat is not a place to branch from.
+            owned = conn.execute("SELECT id FROM messages WHERE id = ? AND conversation_id = ?",
+                                 (message_id, thread_id)).fetchone()
+            if owned is None:
+                return None
+            rows = conn.execute(
+                "SELECT role, content, citations, provider, model, created_at FROM messages "
+                "WHERE conversation_id = ? AND id <= ? ORDER BY id", (thread_id, message_id)).fetchall()
+        conv = conn.execute("SELECT title FROM conversations WHERE id = ?", (thread_id,)).fetchone()
+        old_title = str(conv["title"] or "") if conv else ""
+        name = _fork_title(title, old_title)
+        now = int(time.time())
+        cur = conn.execute("INSERT INTO conversations (title, created_at, updated_at) VALUES (?, ?, ?)",
+                           (name, now, now))
+        new_id = int(cur.lastrowid or 0)
+        conn.execute("INSERT INTO chat_threads (conversation_id, agent_key, mode, created_at, project_key) "
+                     "VALUES (?, ?, ?, ?, ?)",
+                     (new_id, str(thread["agent_key"]), str(thread["mode"]), now,
+                      thread["project_key"]))
+        for row in rows:
+            conn.execute(
+                "INSERT INTO messages (conversation_id, role, content, citations, provider, model, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (new_id, row["role"], row["content"], row["citations"], row["provider"],
+                 row["model"], row["created_at"]))
+        return {"thread_id": new_id, "title": name, "agent": str(thread["agent_key"]),
+                "messages": len(rows)}
 
 
 def delete_thread(thread_id: int) -> bool:
@@ -794,6 +877,16 @@ class ChatTurn:
         self.provider_name = provider or None
         self.mode = "team" if team and self.agent.get("lead") else "direct"
         self.provider = brain.resolve_provider(self.provider_name)   # may raise ProviderUnavailableError
+        # The id of the last message of the turn: the page branches the
+        # conversation from one of its messages, and it needs to know which.
+        self.last_id: int | None = None
+
+    def _keep(self, role: str, content: str, provider: str | None = None,
+              citations: list[dict] | None = None) -> int:
+        """Save a message of this turn and remember its id."""
+        assert self.thread_id is not None, "the turn has no conversation yet"
+        self.last_id = _save(self.thread_id, role, content, provider=provider, citations=citations)
+        return self.last_id
 
     def _code_task(self) -> Iterator[dict]:
         """Open a code session for the message and say so; the page follows it."""
@@ -805,7 +898,7 @@ class ChatTurn:
             card = {k: result.get(k) for k in ("session_id", "task_id", "repo_name", "branch",
                                                "base_ref", "provider", "model", "flat_rate",
                                                "metric")}
-            _save(self.thread_id, "code_session", json.dumps(card, ensure_ascii=False))
+            self._keep("code_session", json.dumps(card, ensure_ascii=False))
             yield {"type": "code_session", **card}
             text = words["started"].format(repo=card["repo_name"], branch=card["branch"],
                                            model=card["model"] or card["provider"])
@@ -820,7 +913,7 @@ class ChatTurn:
             reason = words.get(f"refused_{result.get('error')}")
             text = reason or words["refused"].format(reason=result.get("message") or result.get("error"))
         yield {"type": "delta", "content": text}
-        _save(self.thread_id, "assistant", text, self.provider.name)
+        self._keep("assistant", text, self.provider.name)
 
     def _metric_answer(self, task: dict) -> Iterator[dict]:
         """The person answered the question of the session (task #158).
@@ -840,7 +933,7 @@ class ChatTurn:
             text = (words["metric_set"].format(metric=found) if result.get("ok")
                     else words["metric_again"])
         yield {"type": "delta", "content": text}
-        _save(self.thread_id, "assistant", text, self.provider.name)
+        self._keep("assistant", text, self.provider.name)
 
     def _new_provider(self):
         return brain.resolve_provider(self.provider_name) if self.provider_name else brain.resolve_provider()
@@ -849,16 +942,17 @@ class ChatTurn:
         if self.thread_id is None:
             self.thread_id = _new_thread(self.agent["key"], self.mode, self.message)
         history = _history(self.thread_id)
-        _save(self.thread_id, "user", self.message)
+        self._keep("user", self.message)
         yield {"type": "start", "thread_id": self.thread_id, "agent": self.agent["key"], "mode": self.mode,
-               "provider": self.provider.name, "model": getattr(self.provider, "model", None)}
+               "provider": self.provider.name, "model": getattr(self.provider, "model", None),
+               "message_id": self.last_id}
         # A task of this conversation that waits for the number it moves
         # takes this message as the answer (task #158). It comes before the
         # classifier on purpose: the answer is not a new task.
         pending = _pending_metric_task(self.thread_id)
         if pending is not None:
             yield from self._metric_answer(pending)
-            yield {"type": "done", "thread_id": self.thread_id}
+            yield {"type": "done", "thread_id": self.thread_id, "message_id": self.last_id}
             return
         # A request to change code in a repository goes to a code session: the
         # team cannot see the repository, and answering it in words is how a
@@ -866,7 +960,7 @@ class ChatTurn:
         from . import code_delegate
         if code_delegate.is_code_task(self.provider, self.message):
             yield from self._code_task()
-            yield {"type": "done", "thread_id": self.thread_id}
+            yield {"type": "done", "thread_id": self.thread_id, "message_id": self.last_id}
             return
         context, citations, web_rules = _context(self.message)
         yield {"type": "context", "citations": citations}
@@ -874,7 +968,7 @@ class ChatTurn:
             yield from self._team(history, context, web_rules, citations)
         else:
             yield from self._direct(history, context, web_rules, citations)
-        yield {"type": "done", "thread_id": self.thread_id}
+        yield {"type": "done", "thread_id": self.thread_id, "message_id": self.last_id}
 
     def _stream_answer(self, system: str, messages: list[dict],
                        citations: list[dict] | None = None) -> Iterator[dict]:
@@ -906,7 +1000,7 @@ class ChatTurn:
             answer = (answer or "").strip()
             if answer:
                 yield {"type": "delta", "content": answer}
-                _save(self.thread_id, "assistant", answer, self.provider.name, citations=citations)
+                self._keep("assistant", answer, self.provider.name, citations=citations)
             return
 
         parts: list[str] = []
@@ -919,7 +1013,7 @@ class ChatTurn:
             err = brain._translate_provider_error(e, self.provider.name)
             yield {"type": "error", "code": err.code, "message": err.message}
         if parts:
-            _save(self.thread_id, "assistant", "".join(parts), self.provider.name, citations=citations)
+            self._keep("assistant", "".join(parts), self.provider.name, citations=citations)
 
     def _direct(self, history: list[dict], context: str, web_rules: str,
                 citations: list[dict] | None = None) -> Iterator[dict]:
@@ -974,8 +1068,8 @@ class ChatTurn:
             # click arrives on the agent's reply, and the anchor walks back to
             # here. Exactly one message per turn carries the citations, so the
             # training set does not see the same sources twice.
-            _save(self.thread_id, "plan", json.dumps({"note": note, "assignments": cards}, ensure_ascii=False),
-                  citations=citations)
+            self._keep("plan", json.dumps({"note": note, "assignments": cards}, ensure_ascii=False),
+                       citations=citations)
         outputs = yield from self._run_agents(lead, team, cards, context, web_rules)
 
         if outputs:
@@ -1042,5 +1136,5 @@ class ChatTurn:
             text = "".join(texts[card["agent"]]).strip()
             if text:
                 outputs.append({**card, "text": text})
-                _save(self.thread_id, f"agent:{card['agent']}", text, self.provider.name)
+                self._keep(f"agent:{card['agent']}", text, self.provider.name)
         return outputs

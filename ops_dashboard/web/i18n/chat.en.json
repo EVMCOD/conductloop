@@ -140,6 +140,9 @@
     "err_timeout": "The server did not answer in time.",
     "err_http": "The server answered with an error (HTTP {status}).",
     "err_bad_response": "Unexpected answer from the server (HTTP {status}).",
-    "err_request": "The request could not be completed: {msg}"
+    "err_request": "The request could not be completed: {msg}",
+    "branch_thread": "Branch",
+    "branch_here": "Branch from here",
+    "branch_done": "Branch created: {title}"
   }
 }

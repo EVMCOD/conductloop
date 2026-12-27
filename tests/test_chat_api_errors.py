@@ -46,6 +46,7 @@ CHAT_ROUTES = (
     "/api/chat/threads/<thread_id>",
     "/api/chat/threads/<thread_id>/delete",
     "/api/chat/threads/<thread_id>/pin",
+    "/api/chat/threads/<thread_id>/fork",
     "/api/chat/send",
 )
 
@@ -132,6 +133,21 @@ SWEEP = (
      b"[1, 2]", 400, "body must be a JSON object"),
     ("pin with a pinned that is not a bool", "POST", f"/api/chat/threads/{MISSING}/pin",
      _b(pinned=NORTHWIND), 400, "bad_request"),
+    # ---- the branch of a conversation ----
+    ("branch a conversation that is not there", "POST", f"/api/chat/threads/{MISSING}/fork",
+     None, 404, "not_found"),
+    ("branch a conversation whose id is a name", "POST", f"/api/chat/threads/{GONE}/fork",
+     None, 404, "not_found"),
+    ("branch a conversation whose id is too big", "POST", f"/api/chat/threads/{HUGE}/fork",
+     None, 404, "not_found"),
+    ("branch with a broken body", "POST", f"/api/chat/threads/{MISSING}/fork",
+     b"not json", 400, "bad_json"),
+    ("branch with a body that is not an object", "POST", f"/api/chat/threads/{MISSING}/fork",
+     b"[1, 2]", 400, "body must be a JSON object"),
+    ("branch with a message that is not a number", "POST", f"/api/chat/threads/{MISSING}/fork",
+     _b(message_id=NORTHWIND), 400, "bad_request"),
+    ("branch with a title that is not a string", "POST", f"/api/chat/threads/{MISSING}/fork",
+     _b(title=42), 400, "bad_request"),
     # ---- the send of a message ----
     ("send with a broken body", "POST", "/api/chat/send", b"not json", 400, "bad_json"),
     ("send with a body that is not an object", "POST", "/api/chat/send", b"[1, 2]", 400,

@@ -600,10 +600,16 @@
   }
 
   // ---------- conversation blocks ----------
-  function userBubble(text) {
+  function userBubble(text, messageId) {
     var hero = document.querySelector('.hero');
     if (hero) hero.remove();
-    $('messages').appendChild(el('<div class="msg-user">' + esc(text) + '</div>'));
+    // The text of the person lives in a span of its own: the button that
+    // branches the conversation from this message sits next to it, and the
+    // export of the chat writes down the words, not the button.
+    var node = el('<div class="msg-user"><span class="msg-text">' + esc(text) + '</span></div>');
+    node.appendChild(branchButton(messageId, t('chat.branch_here'), '⑂'));
+    $('messages').appendChild(node);
+    return node;
   }
   function agentBlock(agent) {
     var node = el('<div class="msg-agent">' + avatar(agent) + '<div class="msg-body"><div class="msg-head"><span class="msg-name">' +
@@ -613,6 +619,10 @@
       '<div class="msg-actions"><button class="copy-btn answer-copy" type="button" data-copy="answer" hidden>' +
       esc(t('chat.copy')) + '</button></div>' +
       '<div class="sources" hidden></div></div></div>');
+    // The branch of the conversation: it appears when the server has said
+    // which message of the conversation this answer is.
+    var branch = branchButton(null, t('chat.branch_here'), t('chat.branch_here'));
+    node.querySelector('.msg-actions').appendChild(branch);
     $('messages').appendChild(node);
     return {
       node: node,
@@ -620,6 +630,7 @@
       answer: renderer(node.querySelector('.answer')),
       answerEl: node.querySelector('.answer'),
       copyBtn: node.querySelector('.answer-copy'),
+      branch: branch,
       cards: {},
       started: Date.now()
     };
@@ -1095,6 +1106,9 @@
     switch (evt.type) {
       case 'start':
         if (state.threadId !== evt.thread_id) { state.threadId = evt.thread_id; syncUrl(); loadThreads(); }
+        // The id of the message of the person: the branch of the
+        // conversation can start from it.
+        if (block.user) showBranch(block.user.querySelector('.branch-btn'), evt.message_id);
         block.meta.textContent = evt.provider + (evt.model ? ' · ' + evt.model : '');
         break;
       case 'context': block.citations = evt.citations; break;
@@ -1127,10 +1141,62 @@
         block.answerEl.classList.remove('pending');
         showCopy(block);
         showSources(block, block.citations);
+        // The answer is a message of the conversation now: the branch can
+        // start from it.
+        showBranch(block.branch, evt.message_id);
         break;
     }
     scrollDown();
   }
+
+  // ---------- branching (a conversation branched from a message) ----------
+  // A branch is a copy of the conversation up to one of its messages: the
+  // page asks the server for the copy, opens it and says that it is there.
+  // The button only shows up when the server has said which message it is.
+  function branchButton(messageId, label, text) {
+    var btn = el('<button class="branch-btn" type="button" title="' + esc(label) + '" aria-label="' +
+      esc(label) + '" hidden>' + esc(text) + '</button>');
+    btn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      forkFrom(btn.getAttribute('data-message-id'));
+    });
+    if (messageId) showBranch(btn, messageId);
+    return btn;
+  }
+  function showBranch(btn, messageId) {
+    if (!btn || !messageId) return;
+    btn.setAttribute('data-message-id', String(messageId));
+    btn.hidden = false;
+  }
+  // A word the person can see: the toast of the app, or the column of the
+  // conversation when there is no toast.
+  function say(text) {
+    if (typeof window.notify === 'function') { window.notify(text); return; }
+    notice(text);
+  }
+  async function forkFrom(messageId) {
+    if (!state.threadId || state.busy) return;
+    var body = {};
+    if (messageId) body.message_id = parseInt(messageId, 10);
+    var opts = { method: 'POST', credentials: 'same-origin',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify(body) };
+    var c = csrfToken(); if (c) opts.headers['X-CSRF-Token'] = c;
+    var data;
+    try {
+      data = await api('/api/chat/threads/' + state.threadId + '/fork', opts);
+    } catch (e) {
+      // The branch was not made: the column says why, in the language of the
+      // person.
+      notice(e.message);
+      return;
+    }
+    await openThread(data.thread_id);
+    say(t('chat.branch_done', { title: data.title || '' }));
+  }
+  var branchBtn = $('branch-thread');
+  if (branchBtn) branchBtn.addEventListener('click', function () { forkFrom(null); });
 
   // ---------- sending ----------
   // The answer comes as a stream: the page reads it while the model writes.
@@ -1143,8 +1209,9 @@
     if (!text || state.busy || !state.current) return;
     state.busy = true; $('send').disabled = true;
     $('input').value = ''; autosize();
-    userBubble(text);
+    var bubble = userBubble(text);
     var block = agentBlock(state.current);
+    block.user = bubble;
     scrollDown(true);
     var body = { agent: state.current.key, message: text, team: teamMode() };
     if (state.threadId) body.thread_id = state.threadId;
@@ -1202,6 +1269,9 @@
     syncUrl();
     renderEmpty();
     markActive();
+    // There is no conversation to branch yet: the button of the header waits
+    // for one.
+    if ($('branch-thread')) $('branch-thread').hidden = true;
     $('input').focus();
   }
   async function openThread(id) {
@@ -1224,11 +1294,14 @@
     }
     state.threadId = thread.id;
     syncUrl();
+    // The conversation is open: it can be branched (the whole of it, from
+    // the header) and each of its messages can be branched on its own.
+    if ($('branch-thread')) $('branch-thread').hidden = false;
     var box = $('messages');
     box.textContent = '';
     var block = null;
     thread.messages.forEach(function (m) {
-      if (m.role === 'user') { userBubble(m.content); block = null; return; }
+      if (m.role === 'user') { userBubble(m.content, m.id); block = null; return; }
       if (!block) block = agentBlock(state.current);
       if (m.role === 'plan') {
         try { showPlan(block, JSON.parse(m.content)); } catch (e) { /* old row */ }
@@ -1245,6 +1318,9 @@
         block.answer.set(m.content);
         block.answerEl.classList.remove('pending');
         showCopy(block);
+        // The answer is a message of the conversation: the branch of the
+        // conversation can start from it.
+        showBranch(block.branch, m.id);
         block.meta.textContent = m.provider || '';
         if (block.teamLabel) {
           var n = Object.keys(block.cards).length;
@@ -1302,7 +1378,9 @@
     for (var i = 0; i < nodes.length; i++) {
       var node = nodes[i];
       if (node.classList.contains('msg-user')) {
-        out.push({ role: 'user', content: node.textContent || '' });
+        // The words of the person, without the button that sits next to them.
+        var said = node.querySelector('.msg-text');
+        out.push({ role: 'user', content: (said ? said.textContent : node.textContent) || '' });
       } else if (node.classList.contains('msg-agent')) {
         var answer = node.querySelector('.answer');
         if (answer && answer.rawAnswer) out.push({ role: 'assistant', content: answer.rawAnswer });

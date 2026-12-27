@@ -134,6 +134,50 @@ def pin_thread(handler, thread_id) -> None:
 
 
 @_local_only
+def fork_thread(handler, thread_id) -> None:
+    """Branch a conversation: copy it (or the part of it up to a message)
+    into a new one.
+
+    The body is optional: without it the whole conversation is copied, with
+    ``{"message_id": 12}`` the messages up to that one are, and with
+    ``{"title": "..."}`` the branch gets the name the person wrote.
+
+    The conversations are private data of the owner, so the write is only
+    for the machine itself and it has to bring the CSRF token back.
+    """
+    if not _csrf_ok(handler):
+        _err(handler, 403, "csrf_token_missing", "csrf token missing or invalid")
+        return
+    tid = _thread_id(thread_id)
+    if tid is None:
+        _err(handler, 404, "not_found", "no such conversation")
+        return
+    data = _body(handler)
+    if data is None:
+        return
+    message_id = data.get("message_id")
+    if message_id is not None:
+        if isinstance(message_id, bool) or not isinstance(message_id, int):
+            _err(handler, 400, "bad_request", "message_id must be an integer")
+            return
+        if message_id < -_MAX_ID or message_id > _MAX_ID:
+            # An id no row of the database can ever have is a message that is
+            # not there, not a crash of the server.
+            _err(handler, 404, "not_found", "no such message")
+            return
+    title = data.get("title")
+    if title is not None and not isinstance(title, str):
+        _err(handler, 400, "bad_request", "title must be a string")
+        return
+    branch = team_chat.fork_thread(tid, message_id=message_id, title=title)
+    if branch is None:
+        # There is no such conversation, or the message is not one of it.
+        _err(handler, 404, "not_found", "no such conversation")
+        return
+    _send_json(handler, 200, {"ok": True, **branch})
+
+
+@_local_only
 def send(handler) -> None:
     data = _body(handler)
     if data is None:
@@ -192,4 +236,5 @@ router.add("GET", "/api/chat/threads", threads)
 router.add("GET", "/api/chat/threads/<thread_id>", thread)
 router.add("POST", "/api/chat/threads/<thread_id>/delete", delete_thread)
 router.add("POST", "/api/chat/threads/<thread_id>/pin", pin_thread)
+router.add("POST", "/api/chat/threads/<thread_id>/fork", fork_thread)
 router.add("POST", "/api/chat/send", send)
