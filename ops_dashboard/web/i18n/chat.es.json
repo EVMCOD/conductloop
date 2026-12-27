@@ -156,6 +156,16 @@
     "canvas_saved_toast": "Guardado en el Vault",
     "canvas_save_failed": "No se pudo guardar",
     "canvas_empty": "No hay nada que guardar",
-    "canvas_downloaded": "Descargado"
+    "canvas_downloaded": "Descargado",
+    "project": "Proyecto",
+    "project_instructions": "Instrucciones del proyecto",
+    "project_instructions_title": "Instrucciones del proyecto",
+    "project_instructions_close": "Cerrar",
+    "project_instructions_hint": "Se añaden a cada turno de los chats de este proyecto.",
+    "project_instructions_save": "Guardar",
+    "project_instructions_saved": "Instrucciones del proyecto guardadas.",
+    "project_instructions_failed": "No se pudieron guardar las instrucciones del proyecto.",
+    "custom_instructions": "Instrucciones propias",
+    "memory_notes": "Memoria del proyecto"
   }
 }

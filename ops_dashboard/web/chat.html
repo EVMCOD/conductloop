@@ -59,6 +59,15 @@
         <button class="icon-btn only-narrow" id="rail-toggle" type="button" aria-label="Agents" data-i18n-label="chat.agents">☰</button>
         <div class="who" id="who"></div>
         <div class="controls">
+          <!-- The project of the conversation (task #272): the picker and the
+               button that opens the workspace of the project. -->
+          <div class="project-picker" id="project-picker-wrap">
+            <label class="project-picker-label" for="project-picker" data-i18n="chat.project">Project</label>
+            <select id="project-picker" aria-label="Project" data-i18n-label="chat.project"></select>
+            <button class="project-instructions-btn" id="project-instructions" type="button" hidden
+                    data-i18n="chat.project_instructions" data-i18n-title="chat.project_instructions"
+                    data-i18n-label="chat.project_instructions">📋</button>
+          </div>
           <label class="team-toggle" id="team-toggle-wrap" hidden>
             <input type="checkbox" id="team-toggle" checked />
             <span class="switch" aria-hidden="true"></span>
@@ -117,6 +126,37 @@
               aria-label="Canvas" data-i18n-label="chat.canvas_editor"></textarea>
     <p class="canvas-hint" data-i18n="chat.canvas_hint">Edit the text here: what you save in the Vault is what you wrote.</p>
   </aside>
+
+  <!-- The workspace of the project (task #272): the custom instructions and
+       the memory notes the owner wrote for it. They go in the prompt of
+       every turn of the chats of that project. -->
+  <div class="project-modal" id="project-modal" role="dialog" aria-modal="true"
+       aria-labelledby="project-modal-title" hidden>
+    <div class="project-modal-box">
+      <div class="project-modal-head">
+        <h2 class="project-modal-title" id="project-modal-title" data-i18n="chat.project_instructions_title">Project instructions</h2>
+        <button class="project-modal-close" id="project-modal-close" type="button"
+                data-i18n-title="chat.project_instructions_close" data-i18n-label="chat.project_instructions_close">×</button>
+      </div>
+      <p class="project-modal-project" id="project-modal-project"></p>
+      <label class="project-field">
+        <span class="project-field-label" data-i18n="chat.custom_instructions">Custom instructions</span>
+        <textarea id="project-instructions-text" rows="6" spellcheck="false"
+                  aria-label="Custom instructions" data-i18n-label="chat.custom_instructions"></textarea>
+      </label>
+      <label class="project-field">
+        <span class="project-field-label" data-i18n="chat.memory_notes">Project memory</span>
+        <textarea id="project-memory-text" rows="6" spellcheck="false"
+                  aria-label="Project memory" data-i18n-label="chat.memory_notes"></textarea>
+      </label>
+      <p class="project-modal-hint" data-i18n="chat.project_instructions_hint">They are added to every turn of the chats of this project.</p>
+      <div class="project-modal-foot">
+        <button class="project-save" id="project-save" type="button"
+                data-i18n="chat.project_instructions_save" data-i18n-title="chat.project_instructions_save"
+                data-i18n-label="chat.project_instructions_save">Save</button>
+      </div>
+    </div>
+  </div>
 
   <!-- The sheet of shortcuts: it says what the keys of the chat do. -->
   <div class="shortcuts-modal" id="shortcuts-modal" role="dialog" aria-modal="true"

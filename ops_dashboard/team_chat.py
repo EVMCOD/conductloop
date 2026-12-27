@@ -37,7 +37,7 @@ import threading
 import time
 from collections.abc import Iterator
 
-from . import brain, chat_projects, db
+from . import brain, chat_projects, db, project_workspace
 
 MAX_MESSAGE_CHARS = 8000
 MAX_ASSIGNMENTS = 4
@@ -287,10 +287,13 @@ def _ensure_schema(conn) -> None:
         conn.execute("ALTER TABLE chat_threads ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
 
 
-def _new_thread(agent_key: str, mode: str, message: str) -> int:
+def _new_thread(agent_key: str, mode: str, message: str, project_key: str | None = None) -> int:
     title = re.sub(r"\s+", " ", message).strip()[:80] or "chat"
     now = int(time.time())
-    project = chat_projects.classify(title)
+    # The project the person chose in the picker wins over the one the
+    # words of the message point at: the picker is a decision, the words
+    # are a guess.
+    project = str(project_key or "").strip() or chat_projects.classify(title)
     with db.db() as conn:
         _ensure_schema(conn)
         cur = conn.execute("INSERT INTO conversations (title, created_at, updated_at) VALUES (?, ?, ?)",
@@ -307,6 +310,45 @@ def _thread_agent(thread_id: int) -> str | None:
         _ensure_schema(conn)
         row = conn.execute("SELECT agent_key FROM chat_threads WHERE conversation_id = ?", (thread_id,)).fetchone()
     return row[0] if row else None
+
+
+def _thread_project(thread_id: int) -> str:
+    """The project a conversation belongs to ('' when it belongs to none)."""
+    try:
+        with db.db() as conn:
+            _ensure_schema(conn)
+            row = conn.execute("SELECT project_key FROM chat_threads WHERE conversation_id = ?",
+                               (thread_id,)).fetchone()
+    except Exception:
+        return ""
+    if row is None:
+        return ""
+    key = str(row["project_key"] or "")
+    return "" if key == chat_projects.GENERAL else key
+
+
+def set_project(thread_id: int, project_key: str | None) -> str | None:
+    """Put a conversation in a project (or take it out of it).
+
+    The project of a conversation is what says which instructions and
+    which memory the chat puts in its prompt, so this is the write the
+    picker of the page does. Returns the project the conversation is in
+    now, or None when there is no such conversation.
+    """
+    key = str(project_key or "").strip()
+    if key and key != chat_projects.GENERAL:
+        # A key that is not a key is a mistake of the caller: it is raised,
+        # and the route answers with a 400.
+        project_workspace.valid_key(key)
+    with db.db() as conn:
+        _ensure_schema(conn)
+        row = conn.execute("SELECT conversation_id FROM chat_threads WHERE conversation_id = ?",
+                           (thread_id,)).fetchone()
+        if row is None:
+            return None
+        conn.execute("UPDATE chat_threads SET project_key = ? WHERE conversation_id = ?",
+                     (key or chat_projects.GENERAL, thread_id))
+    return key or chat_projects.GENERAL
 
 
 # What the chat says when a message goes to a code session, in the language of
@@ -536,8 +578,8 @@ def backfill_project_keys() -> int:
 def get_thread(thread_id: int) -> dict | None:
     with db.db() as conn:
         _ensure_schema(conn)
-        thread = conn.execute("SELECT agent_key, pinned FROM chat_threads WHERE conversation_id = ?",
-                              (thread_id,)).fetchone()
+        thread = conn.execute("SELECT agent_key, pinned, project_key FROM chat_threads "
+                              "WHERE conversation_id = ?", (thread_id,)).fetchone()
         if thread is None:
             return None
         conv = conn.execute("SELECT id, title, updated_at FROM conversations WHERE id = ?", (thread_id,)).fetchone()
@@ -545,8 +587,11 @@ def get_thread(thread_id: int) -> dict | None:
         # conversation from one of its messages, and it needs to know which.
         rows = conn.execute("SELECT id, role, content, provider, created_at FROM messages "
                             "WHERE conversation_id = ? ORDER BY id", (thread_id,)).fetchall()
+    project = str(thread["project_key"] or "") or chat_projects.GENERAL
     return {"id": thread_id, "title": conv["title"] if conv else "", "agent": str(thread["agent_key"]),
-            "pinned": bool(thread["pinned"]), "messages": [dict(r) for r in rows]}
+            "pinned": bool(thread["pinned"]), "project_key": project,
+            "project_name": chat_projects.group_name(project),
+            "messages": [dict(r) for r in rows]}
 
 
 def set_pinned(thread_id: int, pinned: bool | None = None) -> bool | None:
@@ -699,6 +744,28 @@ def _pending_metric_task(thread_id: int) -> dict | None:
 
 # ---------- prompts ----------
 
+def _workspace_block(project_key: str) -> str:
+    """The workspace of a project, as a block of the prompt (task #272).
+
+    The custom instructions and the memory notes the owner wrote for the
+    project of the conversation go in the prompt of the turn, so the agents
+    answer with the context of the project and not only with the words of
+    the person.
+
+    Empty when the conversation belongs to no project, or when the project
+    has no workspace: a chat that does not use the feature pays nothing
+    for it. A failure to read the workspace never loses the turn: the
+    answer is given without it.
+    """
+    key = str(project_key or "").strip()
+    if not key:
+        return ""
+    try:
+        return project_workspace.workspace_block(key, chat_projects.group_name(key))
+    except Exception:
+        return ""
+
+
 def _context(message: str) -> tuple[str, list[dict], str]:
     """Retrieval shared by every agent of a turn: (context, citations, extra rules)."""
     try:
@@ -717,7 +784,7 @@ def _context_block(context: str, web_rules: str) -> str:
 
 
 def agent_system(agent: dict, context: str, web_rules: str, *, lead: dict | None = None,
-                 peers: list[dict] | None = None, task: str = "") -> str:
+                 peers: list[dict] | None = None, task: str = "", workspace: str = "") -> str:
     who = (f"You are {agent['name']}, {agent['title']} on {_owner()}'s team."
            + (f" {agent['description']}" if agent.get("description") else "")
            + (f"\nSkills: {agent['skills']}." if agent.get("skills") else ""))
@@ -730,7 +797,10 @@ def agent_system(agent: dict, context: str, web_rules: str, *, lead: dict | None
     # row, so it gets no block. The task decides which skills' full text fits
     # the prompt budget.
     skills_block = _agent_skills_block(agent.get("id"), task)
-    return (who + how + _RULES + skills_block
+    # The workspace of the project (task #272): the instructions and the
+    # memory the owner wrote for it. They are the rules of the project, so
+    # they come before the context of the notes.
+    return (who + how + _RULES + workspace + skills_block
             + _peers_block(peers) + _context_block(context, web_rules))
 
 
@@ -764,13 +834,16 @@ def _team_lines(team: list[dict]) -> str:
                      + (f" Skills: {a['skills']}." if a.get("skills") else "") for a in team)
 
 
-def plan_system(lead: dict, team: list[dict]) -> str:
+def plan_system(lead: dict, team: list[dict], workspace: str = "") -> str:
     return (
         f"You are {lead['name']}, CEO of {_owner()}'s team. The people you lead:\n{_team_lines(team)}\n\n"
         f"Decide who should work on {_owner()}'s latest message. Pick the 1 to 3 people whose expertise "
         f"matters most (up to {MAX_ASSIGNMENTS} only for broad, cross-functional requests). Pick nobody for "
         "small talk or a quick question you can answer alone. Give each person one concrete task, "
         "written to them, in the language of the user's message.\n"
+        # The workspace of the project (task #272): who is picked is decided
+        # under the rules of the project too.
+        + workspace
         # The lead's own installed skills (L7) guide WHO gets picked: a CEO
         # with a prioritization playbook must apply it here, not only when
         # it writes the final answer.
@@ -781,12 +854,16 @@ def plan_system(lead: dict, team: list[dict]) -> str:
     )
 
 
-def synthesis_system(lead: dict, context: str, web_rules: str, *, task: str = "") -> str:
+def synthesis_system(lead: dict, context: str, web_rules: str, *, task: str = "",
+                     workspace: str = "") -> str:
     return (
         f"You are {lead['name']}, CEO of {_owner()}'s team. You asked your team to work on "
         f"{_owner()}'s request and their answers are below. Write the final answer: decide, combine "
         "and settle disagreements, credit people by name when it helps, and do not repeat everything "
         "they said. Under 250 words.\n" + _RULES
+        # The workspace of the project (task #272): the final answer is
+        # written under its rules too.
+        + workspace
         # The lead's own skills also apply to the synthesis it writes.
         + _agent_skills_block(lead.get("id"), task)
         + _context_block(context, web_rules)
@@ -859,7 +936,8 @@ class ChatTurn:
     route can still answer with a normal HTTP error; ``events`` then runs it."""
 
     def __init__(self, agent_key: str, message: str, *, thread_id: int | None = None,
-                 team: bool = True, provider: str | None = None) -> None:
+                 team: bool = True, provider: str | None = None,
+                 project_key: str | None = None) -> None:
         message = (message or "").strip()
         if not message:
             raise ValueError("message is required")
@@ -875,6 +953,10 @@ class ChatTurn:
         self.message = message
         self.thread_id = thread_id
         self.provider_name = provider or None
+        # The project the person chose in the picker of the page: the
+        # conversation goes into it, and the workspace of that project
+        # (its instructions and its memory) is put in the prompt.
+        self.project_key = str(project_key or "").strip()
         self.mode = "team" if team and self.agent.get("lead") else "direct"
         self.provider = brain.resolve_provider(self.provider_name)   # may raise ProviderUnavailableError
         # The id of the last message of the turn: the page branches the
@@ -939,8 +1021,20 @@ class ChatTurn:
         return brain.resolve_provider(self.provider_name) if self.provider_name else brain.resolve_provider()
 
     def events(self) -> Iterator[dict]:
+        # A project key that is not a key is ignored here: the turn goes on
+        # (the workspace of the project is a nicety, not the answer).
+        try:
+            chosen = project_workspace.valid_key(self.project_key) if self.project_key else ""
+        except project_workspace.WorkspaceError:
+            chosen = ""
         if self.thread_id is None:
-            self.thread_id = _new_thread(self.agent["key"], self.mode, self.message)
+            self.thread_id = _new_thread(self.agent["key"], self.mode, self.message,
+                                         chosen or None)
+        elif chosen and not _thread_project(self.thread_id):
+            # The person chose a project for a conversation that had none:
+            # the conversation goes into it (the workspace of the project
+            # comes with it).
+            set_project(self.thread_id, chosen)
         history = _history(self.thread_id)
         self._keep("user", self.message)
         yield {"type": "start", "thread_id": self.thread_id, "agent": self.agent["key"], "mode": self.mode,
@@ -964,10 +1058,13 @@ class ChatTurn:
             return
         context, citations, web_rules = _context(self.message)
         yield {"type": "context", "citations": citations}
+        # The workspace of the project of this conversation (task #272):
+        # its instructions and its memory go in the prompt of the turn.
+        workspace = _workspace_block(_thread_project(self.thread_id))
         if self.mode == "team":
-            yield from self._team(history, context, web_rules, citations)
+            yield from self._team(history, context, web_rules, citations, workspace)
         else:
-            yield from self._direct(history, context, web_rules, citations)
+            yield from self._direct(history, context, web_rules, citations, workspace)
         yield {"type": "done", "thread_id": self.thread_id, "message_id": self.last_id}
 
     def _stream_answer(self, system: str, messages: list[dict],
@@ -1016,23 +1113,25 @@ class ChatTurn:
             self._keep("assistant", "".join(parts), self.provider.name, citations=citations)
 
     def _direct(self, history: list[dict], context: str, web_rules: str,
-                citations: list[dict] | None = None) -> Iterator[dict]:
+                citations: list[dict] | None = None, workspace: str = "") -> Iterator[dict]:
         messages = history + [{"role": "user", "content": self.message}]
         if self.agent["kind"] == "brain":
             system = brain.SYSTEM_PROMPT_BASE.format(today=time.strftime("%Y-%m-%d"), preferences="(none yet)")
+            system += workspace
             system += "\n\nRelevant context (cite with [N]):\n" + (context or "(no matches)") + web_rules
         else:
-            system = agent_system(self.agent, context, web_rules)
+            system = agent_system(self.agent, context, web_rules, workspace=workspace)
         yield from self._stream_answer(system, messages, citations=citations)
 
-    def _plan(self, lead: dict, team: list[dict], history: list[dict]) -> tuple[str, list[dict]]:
+    def _plan(self, lead: dict, team: list[dict], history: list[dict],
+              workspace: str = "") -> tuple[str, list[dict]]:
         """The CEO's plan; the keyword fallback when the model gives no usable one.
         Raises _ProviderFailed when the provider itself can't answer (no credit,
         bad key, retired model): the agents and the synthesis would fail the same way."""
         if self.provider.name != "mock":
             try:
                 raw = brain.ask_with_deadline(
-                    self._new_provider(), plan_system(lead, team),
+                    self._new_provider(), plan_system(lead, team, workspace),
                     [{"role": "user", "content": _transcript(history, self.message)}], PLAN_DEADLINE_SECONDS)
                 parsed = parse_plan(raw, team)
                 if parsed is not None:
@@ -1046,11 +1145,11 @@ class ChatTurn:
         return heuristic_plan(self.message, team)
 
     def _team(self, history: list[dict], context: str, web_rules: str,
-              citations: list[dict] | None = None) -> Iterator[dict]:
+              citations: list[dict] | None = None, workspace: str = "") -> Iterator[dict]:
         lead = self.agent
         team = team_of(lead, self.agents)
         try:
-            note, assignments = self._plan(lead, team, history) if team else ("", [])
+            note, assignments = self._plan(lead, team, history, workspace) if team else ("", [])
         except _ProviderFailed as failed:
             yield {"type": "error", "code": failed.err.code, "message": failed.err.message}
             return
@@ -1070,21 +1169,21 @@ class ChatTurn:
             # training set does not see the same sources twice.
             self._keep("plan", json.dumps({"note": note, "assignments": cards}, ensure_ascii=False),
                        citations=citations)
-        outputs = yield from self._run_agents(lead, team, cards, context, web_rules)
+        outputs = yield from self._run_agents(lead, team, cards, context, web_rules, workspace)
 
         if outputs:
             answers = "\n\n".join(f"### {o['name']} ({o['title']}) — task: {o['task']}\n{o['text']}" for o in outputs)
             prompt = _transcript(history, self.message) + "\n\nYour team's answers:\n\n" + answers
-            system = synthesis_system(lead, context, web_rules, task=self.message)
+            system = synthesis_system(lead, context, web_rules, task=self.message, workspace=workspace)
         else:
             prompt = _transcript(history, self.message)
-            system = agent_system(lead, context, web_rules)
+            system = agent_system(lead, context, web_rules, workspace=workspace)
         yield {"type": "synthesis"}
         yield from self._stream_answer(system, [{"role": "user", "content": prompt}],
                                        citations=None if cards else citations)
 
     def _run_agents(self, lead: dict, team: list[dict], cards: list[dict],
-                    context: str, web_rules: str):
+                    context: str, web_rules: str, workspace: str = ""):
         """Run every assignment in its own thread and relay their chunks as they
         arrive. Returns the finished answers (generator return value)."""
         events: queue.Queue = queue.Queue()
@@ -1099,7 +1198,7 @@ class ChatTurn:
             try:
                 provider = self._new_provider()
                 system = agent_system(agent, context, web_rules, lead=lead, peers=peers,
-                                       task=card["task"])
+                                       task=card["task"], workspace=workspace)
                 for chunk in provider.stream(system, [{"role": "user", "content": card["task"]}]):
                     if chunk:
                         events.put(("delta", card["agent"], chunk))

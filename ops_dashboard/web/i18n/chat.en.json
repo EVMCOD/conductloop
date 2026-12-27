@@ -156,6 +156,16 @@
     "canvas_saved_toast": "Saved in the Vault",
     "canvas_save_failed": "Could not save",
     "canvas_empty": "There is nothing to save",
-    "canvas_downloaded": "Downloaded"
+    "canvas_downloaded": "Downloaded",
+    "project": "Project",
+    "project_instructions": "Project instructions",
+    "project_instructions_title": "Project instructions",
+    "project_instructions_close": "Close",
+    "project_instructions_hint": "They are added to every turn of the chats of this project.",
+    "project_instructions_save": "Save",
+    "project_instructions_saved": "Project instructions saved.",
+    "project_instructions_failed": "The project instructions could not be saved.",
+    "custom_instructions": "Custom instructions",
+    "memory_notes": "Project memory"
   }
 }

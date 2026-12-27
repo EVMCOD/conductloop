@@ -2177,3 +2177,30 @@ def _mig_60_skill_workshop(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((60, "skill_workshop: the reusable skills of the owner (task #271)",
                    _mig_60_skill_workshop))
+
+
+def _mig_61_project_workspaces(conn: sqlite3.Connection) -> None:
+    """The workspace of a project: its instructions and its memory (task #272).
+
+    One row per project key. Two texts, and they are two different things:
+
+    * ``custom_instructions`` — how the owner wants the agents of this
+      project to work (the rules of the project);
+    * ``memory_notes`` — what is already known about the project (the
+      notes that are said again on every turn).
+
+    The chat reads both of them and puts them in the prompt of the turn
+    (see ``ops_dashboard/project_workspace.py``).
+
+    Idempotent: the table is created only when it is not there.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS project_workspaces ("
+        "  project_key TEXT PRIMARY KEY,"
+        "  custom_instructions TEXT NOT NULL DEFAULT '',"
+        "  memory_notes TEXT NOT NULL DEFAULT '',"
+        "  updated_at INTEGER NOT NULL)")
+
+
+MIGRATIONS.append((61, "project_workspaces: the instructions and the memory of a project (task #272)",
+                   _mig_61_project_workspaces))

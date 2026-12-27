@@ -6,7 +6,7 @@
   'use strict';
 
   var $ = function (id) { return document.getElementById(id); };
-  var state = { agents: [], lead: null, builtin: false, providers: [], current: null, threadId: null, busy: false, starter: false, query: '' };
+  var state = { agents: [], lead: null, builtin: false, providers: [], current: null, threadId: null, busy: false, starter: false, query: '', projects: [], projectKey: '' };
 
   // The language is the person's choice (the selector in the top bar). Every
   // string the page writes goes through t(); the key is the fallback, so a
@@ -1361,6 +1361,7 @@
     scrollDown(true);
     var body = { agent: state.current.key, message: text, team: teamMode() };
     if (state.threadId) body.thread_id = state.threadId;
+    if (state.projectKey) body.project_key = state.projectKey;
     if ($('provider').value) body.provider = $('provider').value;
     var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
     var stall = null;
@@ -1442,6 +1443,11 @@
       renderHeader();
     }
     state.threadId = thread.id;
+    // The project of the conversation: the picker shows it, and the
+    // workspace of that project is what the turns of this conversation
+    // are written under.
+    state.projectKey = (thread.project_key && thread.project_key !== 'general') ? thread.project_key : '';
+    renderProjectPicker();
     syncUrl();
     // The conversation is open: it can be branched (the whole of it, from
     // the header) and each of its messages can be branched on its own.
@@ -1495,6 +1501,129 @@
     renderHeader();
     newChat();
     loadThreads();
+  }
+
+  // ---------- the project of the conversation (task #272) ----------
+  // The picker says which project the conversation belongs to. The workspace
+  // of that project (its custom instructions and its memory notes) goes in
+  // the prompt of every turn of the conversation.
+  function projectName(key) {
+    var list = state.projects || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].key === key) return list[i].name || key;
+    }
+    return key || '';
+  }
+  function renderProjectPicker() {
+    var sel = $('project-picker');
+    if (!sel) return;
+    var keep = state.projectKey || '';
+    var keys = [];
+    sel.textContent = '';
+    sel.appendChild(el('<option value="">' + esc(t('chat.project_general')) + '</option>'));
+    (state.projects || []).forEach(function (p) {
+      if (!p || !p.key) return;
+      keys.push(p.key);
+      sel.appendChild(el('<option value="' + esc(p.key) + '">' + esc(p.name || p.key) + '</option>'));
+    });
+    // The project of the conversation may not be one of the ones the app
+    // knows (a repository that was unmarked): it is still in the picker,
+    // or the person would not see where the conversation is.
+    if (keep && keys.indexOf(keep) < 0) {
+      sel.appendChild(el('<option value="' + esc(keep) + '">' + esc(projectName(keep)) + '</option>'));
+    }
+    sel.value = keep;
+    if (sel.value !== keep) sel.value = '';
+    // The button of the workspace is only there when there is a project:
+    // the general group is not a project and has no workspace.
+    var btn = $('project-instructions');
+    if (btn) btn.hidden = !state.projectKey;
+  }
+  async function setProject(key) {
+    key = key || '';
+    state.projectKey = key;
+    renderProjectPicker();
+    // A conversation that does not exist yet takes the project with its
+    // first message; one that exists is moved into it now.
+    if (!state.threadId) return;
+    var path = '/api/chat/threads/' + state.threadId + '/project';
+    var opt = { method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ project_key: key }) };
+    var c = csrfToken(); if (c) opt.headers['X-CSRF-Token'] = c;
+    try {
+      var data = await api(path, opt);
+      state.projectKey = data.project_key || '';
+    } catch (e) {
+      notice(e.message);
+    }
+    renderProjectPicker();
+    loadThreads();
+  }
+  // The workspace of the project: the two texts the owner wrote for it.
+  function projectModalOpen() {
+    var modal = $('project-modal');
+    return !!(modal && !modal.hidden);
+  }
+  function openProjectWorkspace() {
+    if (!state.projectKey) return;
+    var modal = $('project-modal');
+    if (!modal) return;
+    var where = $('project-modal-project');
+    if (where) where.textContent = projectName(state.projectKey);
+    modal.hidden = false;
+    var box = $('project-instructions-text');
+    if (box) box.value = '';
+    var mem = $('project-memory-text');
+    if (mem) mem.value = '';
+    var path = '/api/projects/' + encodeURIComponent(state.projectKey) + '/workspace';
+    api(path).then(function (data) {
+      var b = $('project-instructions-text');
+      if (b) b.value = n(data.custom_instructions);
+      var m = $('project-memory-text');
+      if (m) m.value = n(data.memory_notes);
+    }).catch(function (e) {
+      if (window.notifyError) window.notifyError(e.message);
+      closeProjectWorkspace();
+    });
+  }
+  function closeProjectWorkspace() {
+    var modal = $('project-modal');
+    if (modal) modal.hidden = true;
+  }
+  async function saveProjectWorkspace() {
+    if (!state.projectKey) return;
+    var box = $('project-instructions-text');
+    var mem = $('project-memory-text');
+    var path = '/api/projects/' + encodeURIComponent(state.projectKey) + '/workspace';
+    var opt = { method: 'PATCH', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ custom_instructions: box ? box.value : '',
+                                        memory_notes: mem ? mem.value : '' }) };
+    var c = csrfToken(); if (c) opt.headers['X-CSRF-Token'] = c;
+    try {
+      await api(path, opt);
+      closeProjectWorkspace();
+      if (window.notify) window.notify(t('chat.project_instructions_saved'));
+    } catch (e) {
+      if (window.notifyError) window.notifyError(t('chat.project_instructions_failed') + ' ' + e.message);
+    }
+  }
+  var projectPicker = $('project-picker');
+  if (projectPicker) {
+    projectPicker.addEventListener('change', function () { setProject(projectPicker.value); });
+  }
+  var projectBtn = $('project-instructions');
+  if (projectBtn) projectBtn.addEventListener('click', openProjectWorkspace);
+  var projectClose = $('project-modal-close');
+  if (projectClose) projectClose.addEventListener('click', closeProjectWorkspace);
+  var projectSave = $('project-save');
+  if (projectSave) projectSave.addEventListener('click', saveProjectWorkspace);
+  var projectModal = $('project-modal');
+  if (projectModal) {
+    projectModal.addEventListener('click', function (ev) {
+      if (ev.target === projectModal) closeProjectWorkspace();
+    });
   }
 
   // ---------- export ----------
@@ -1870,6 +1999,8 @@
       // The Canvas closes too: the panel is what is open in front of the
       // person, and Escape is the way out of it.
       if (canvasIsOpen()) { closeCanvas(); closed = true; }
+      // The workspace of the project closes too (task #272).
+      if (projectModalOpen()) { closeProjectWorkspace(); closed = true; }
       if (closed) e.preventDefault();
       focusComposer();
       return;
@@ -1913,6 +2044,8 @@
     state.lead = data.lead;
     state.builtin = !!data.builtin_team;
     state.providers = data.providers || [];
+    state.projects = data.projects || [];
+    renderProjectPicker();
     var sel = $('provider'), saved = '';
     try { saved = localStorage.getItem('chat-provider') || ''; } catch (e) { /* storage off */ }
     sel.appendChild(el('<option value="">' + esc(t('chat.auto_model')) + '</option>'));
@@ -1972,6 +2105,7 @@
     }
     renderRail();
     if (state.current) { renderHeader(); updateHint(); }
+    renderProjectPicker();
     if (!$('messages').children.length) renderEmpty();
     // The sheet of shortcuts is drawn by the page: it says the same things
     // in the new language.

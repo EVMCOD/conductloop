@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 
-from . import brain, team_chat
+from . import brain, chat_projects, project_workspace, team_chat
 from . import provider_errors as _pe
 from .routes_learning import PAGE_CSP, _body, _err, _qs, _send_json, _serve_web
 from .routing import router
@@ -36,7 +36,14 @@ def agents(handler) -> None:
         providers = brain.list_providers_status()
     except Exception:
         providers = []
-    _send_json(handler, 200, {"ok": True, **info, "providers": providers})
+    # The projects the picker of the page offers: the ones of the registry
+    # and the repositories marked for code sessions (task #272).
+    try:
+        projects = chat_projects.known_groups()
+    except Exception:
+        projects = []
+    _send_json(handler, 200, {"ok": True, **info, "providers": providers,
+                              "projects": projects})
 
 
 @_local_only
@@ -178,6 +185,44 @@ def fork_thread(handler, thread_id) -> None:
 
 
 @_local_only
+def set_thread_project(handler, thread_id) -> None:
+    """Put a conversation in a project (or take it out of it).
+
+    The project of a conversation is what says which instructions and
+    which memory of the project go in the prompt of its turns (task #272).
+    The body carries the key: ``{"project_key": "mosaic"}``. An empty key
+    takes the conversation out of its project.
+    """
+    if not _csrf_ok(handler):
+        _err(handler, 403, "csrf_token_missing", "csrf token missing or invalid")
+        return
+    tid = _thread_id(thread_id)
+    if tid is None:
+        _err(handler, 404, "not_found", "no such conversation")
+        return
+    data = _body(handler)
+    if data is None:
+        return
+    key = data.get("project_key")
+    if key is None:
+        key = ""
+    if not isinstance(key, str):
+        _err(handler, 400, "bad_request", "project_key must be text")
+        return
+    project = None
+    try:
+        project = team_chat.set_project(tid, key)
+    except project_workspace.WorkspaceError as e:
+        _err(handler, e.status, e.code, e.message)
+        return
+    if project is None:
+        _err(handler, 404, "not_found", "no such conversation")
+        return
+    _send_json(handler, 200, {"ok": True, "project_key": project,
+                              "project_name": chat_projects.group_name(project)})
+
+
+@_local_only
 def send(handler) -> None:
     data = _body(handler)
     if data is None:
@@ -196,6 +241,7 @@ def send(handler) -> None:
             str(data.get("agent") or ""), str(data.get("message") or ""),
             thread_id=thread_id, team=data.get("team", True) is not False,
             provider=(str(data["provider"]) if data.get("provider") else None),
+            project_key=(str(data.get("project_key") or "") or None),
         )
     except _pe.ProviderUnavailableError as e:
         _pe.send(handler, e)
@@ -237,4 +283,5 @@ router.add("GET", "/api/chat/threads/<thread_id>", thread)
 router.add("POST", "/api/chat/threads/<thread_id>/delete", delete_thread)
 router.add("POST", "/api/chat/threads/<thread_id>/pin", pin_thread)
 router.add("POST", "/api/chat/threads/<thread_id>/fork", fork_thread)
+router.add("POST", "/api/chat/threads/<thread_id>/project", set_thread_project)
 router.add("POST", "/api/chat/send", send)

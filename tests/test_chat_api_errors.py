@@ -47,6 +47,7 @@ CHAT_ROUTES = (
     "/api/chat/threads/<thread_id>/delete",
     "/api/chat/threads/<thread_id>/pin",
     "/api/chat/threads/<thread_id>/fork",
+    "/api/chat/threads/<thread_id>/project",
     "/api/chat/send",
 )
 
@@ -148,6 +149,19 @@ SWEEP = (
      _b(message_id=NORTHWIND), 400, "bad_request"),
     ("branch with a title that is not a string", "POST", f"/api/chat/threads/{MISSING}/fork",
      _b(title=42), 400, "bad_request"),
+    # ---- the project of a conversation (task #272) ----
+    ("the project of a conversation that is not there", "POST", f"/api/chat/threads/{MISSING}/project",
+     _b(project_key="mosaic"), 404, "not_found"),
+    ("the project of a conversation whose id is a name", "POST", f"/api/chat/threads/{GONE}/project",
+     _b(project_key="mosaic"), 404, "not_found"),
+    ("the project of a conversation whose id is too big", "POST", f"/api/chat/threads/{HUGE}/project",
+     _b(project_key="mosaic"), 404, "not_found"),
+    ("the project with a broken body", "POST", f"/api/chat/threads/{MISSING}/project",
+     b"not json", 400, "bad_json"),
+    ("the project with a body that is not an object", "POST", f"/api/chat/threads/{MISSING}/project",
+     b"[1, 2]", 400, "body must be a JSON object"),
+    ("the project with a key that is not text", "POST", f"/api/chat/threads/{MISSING}/project",
+     _b(project_key=42), 400, "bad_request"),
     # ---- the send of a message ----
     ("send with a broken body", "POST", "/api/chat/send", b"not json", 400, "bad_json"),
     ("send with a body that is not an object", "POST", "/api/chat/send", b"[1, 2]", 400,
