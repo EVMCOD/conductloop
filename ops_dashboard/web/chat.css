@@ -415,3 +415,48 @@ select { background: var(--panel); border: 1px solid var(--border-strong); borde
 .thread-snippet { flex: none; max-width: 45%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
                   font-size: 11px; color: var(--muted); }
 mark.hl { background: var(--accent-soft); color: var(--accent); border-radius: 3px; padding: 0 2px; }
+
+/* ---------- the Canvas (task #270) ---------- */
+/* The panel of the side editor. It opens on the right of the chat and the
+   conversation stays on the left: the person edits the answer of an agent
+   without leaving the conversation. */
+.canvas {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 94vw);
+  background: var(--panel); border-left: 1px solid var(--border);
+  box-shadow: var(--shadow); z-index: 40;
+  display: flex; flex-direction: column; gap: 10px; padding: 14px 16px;
+}
+/* While the Canvas is open the chat keeps its room: it is not covered. */
+body.canvas-open .app { padding-right: min(560px, 94vw); }
+.canvas-head { display: flex; align-items: center; gap: 10px; }
+.canvas-title { flex: 1; margin: 0; font-size: 15px; font-weight: 600; }
+.canvas-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.canvas-btn { background: transparent; border: 1px solid var(--border); border-radius: 999px;
+  padding: 3px 10px; font-size: 12px; color: var(--ink-soft); cursor: pointer; }
+.canvas-btn:hover { border-color: var(--accent); color: var(--accent); }
+.canvas-btn.copied { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.canvas-btn.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.canvas-btn.failed { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
+.canvas-save { border-color: var(--accent); color: var(--accent); }
+.canvas-close { background: transparent; border: 0; padding: 0 4px; font-size: 20px; line-height: 1;
+  color: var(--muted); cursor: pointer; }
+.canvas-close:hover { color: var(--ink); }
+.canvas-editor { flex: 1; width: 100%; min-height: 160px; resize: none; padding: 12px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--ink);
+  font: 13px/1.6 var(--cl-font-mono); }
+.canvas-editor:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.canvas-hint { margin: 0; font-size: 12px; color: var(--muted); }
+
+/* The two buttons of the answer: they sit next to the button of the branch. */
+.canvas-action { background: transparent; border: 1px solid var(--border); border-radius: 999px;
+  padding: 2px 10px; font-size: 12px; color: var(--ink-soft); cursor: pointer; }
+.canvas-action:hover { border-color: var(--accent); color: var(--accent); }
+.canvas-action.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
+.canvas-action.failed { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, transparent); }
+
+/* On a narrow screen the Canvas takes the whole width: there is no room for
+   the two of them side by side. */
+@media (max-width: 760px) {
+  body.canvas-open .app { padding-right: 0; }
+  .canvas { width: 100%; }
+}

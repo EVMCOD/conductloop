@@ -365,6 +365,138 @@
     copyToClipboard(text).then(function () { copyDone(btn); }, function () { copyFailed(btn); });
   });
 
+  // ---------- the Canvas (task #270) ----------
+  // The answer of an agent opens in a panel beside the chat: the person can
+  // edit it there, save it in the vault or take it as a .md file, without
+  // leaving the conversation.
+  var canvasSource = '';    // the name of the agent whose answer is in the panel
+
+  // The two buttons of the answer. The label is written by the page, so the
+  // button says it in the language of the person.
+  function canvasAction(action, label) {
+    return el('<button class="canvas-action" type="button" data-canvas-action="' +
+      esc(action) + '" hidden>' + esc(label) + '</button>');
+  }
+  // The word on the buttons of the answers, in the language of the person.
+  function labelCanvasButtons(root) {
+    var nodes = (root || document).querySelectorAll('[data-canvas-action]');
+    for (var i = 0; i < nodes.length; i++) {
+      var b = nodes[i];
+      if (b._flash) continue;      // it is saying "Saved" just now
+      b.textContent = b.getAttribute('data-canvas-action') === 'save'
+        ? t('chat.canvas_save') : t('chat.canvas_open');
+    }
+  }
+  // The text of the answer a button belongs to: the Markdown the agent
+  // wrote, not the markup around it.
+  function answerTextOf(btn) {
+    var body = btn && btn.closest ? btn.closest('.msg-body') : null;
+    var answer = body ? body.querySelector('.answer') : null;
+    if (!answer) return '';
+    return String(answer.rawAnswer || answer.textContent || '');
+  }
+  // The name of the agent that wrote it: it names the file of the download.
+  function answerNameOf(btn) {
+    var body = btn && btn.closest ? btn.closest('.msg-body') : null;
+    var name = body ? body.querySelector('.msg-name') : null;
+    return name ? String(name.textContent || '') : '';
+  }
+  function canvasText() {
+    var ed = $('canvas-editor');
+    return ed ? ed.value : '';
+  }
+  function canvasIsOpen() {
+    var panel = $('canvas');
+    return !!(panel && !panel.hidden);
+  }
+  function openCanvas(text, name) {
+    var panel = $('canvas'), ed = $('canvas-editor');
+    if (!panel || !ed) return;
+    ed.value = String(text == null ? '' : text);
+    canvasSource = name || '';
+    panel.hidden = false;
+    document.body.classList.add('canvas-open');
+    ed.focus();
+    try { ed.setSelectionRange(ed.value.length, ed.value.length); } catch (e) { /* no selection */ }
+  }
+  function closeCanvas() {
+    var panel = $('canvas');
+    if (!panel) return;
+    panel.hidden = true;
+    document.body.classList.remove('canvas-open');
+  }
+  // One listener for the buttons of the answers: the answers are drawn again
+  // and again while the page lives.
+  $('messages').addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('[data-canvas-action]') : null;
+    if (!btn) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (btn.getAttribute('data-canvas-action') === 'open') {
+      openCanvas(answerTextOf(btn), answerNameOf(btn));
+      return;
+    }
+    saveToVault(answerTextOf(btn), btn);
+  });
+  // The vault: the note goes to the capture inbox of the app, which is where
+  // the quick captures land.
+  async function saveToVault(text, btn) {
+    var body = String(text || '').trim();
+    if (!body) {
+      if (btn) flash(btn, t('chat.canvas_empty'), 'failed', vaultBack);
+      return;
+    }
+    var opts = { method: 'POST', credentials: 'same-origin',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify({ kind: 'note', text: body }) };
+    var c = csrfToken(); if (c) opts.headers['X-CSRF-Token'] = c;
+    var data;
+    try {
+      data = await api('/api/capture', opts);
+    } catch (e) {
+      // The note did not reach the vault: the column says why, in the
+      // language of the person.
+      if (btn) flash(btn, t('chat.canvas_save_failed'), 'failed', vaultBack);
+      notice(e.message);
+      return;
+    }
+    if (btn) flash(btn, t('chat.canvas_saved'), 'done', vaultBack);
+    say(t('chat.canvas_saved_toast'));
+  }
+  function vaultBack() { return t('chat.canvas_save'); }
+  // The buttons of the head of the Canvas.
+  function canvasCopyBack() { return t('chat.canvas_copy'); }
+  function canvasDownloadBack() { return t('chat.canvas_download'); }
+  // The buttons of the head of the Canvas. Every one of them is a listener:
+  // the page is served with a strict policy, so an inline handler would not
+  // run at all.
+  function onCanvasButton(id, fn) {
+    var btn = $(id);
+    if (!btn) return;
+    btn.addEventListener('click', fn);
+  }
+  onCanvasButton('canvas-copy', function () {
+    var btn = $('canvas-copy');
+    var text = canvasText();
+    if (!text) { flash(btn, t('chat.canvas_empty'), 'failed', canvasCopyBack); return; }
+    copyToClipboard(text).then(function () {
+      flash(btn, t('chat.copied'), 'copied', canvasCopyBack);
+    }, function () {
+      flash(btn, t('chat.copy_failed'), 'failed', canvasCopyBack);
+    });
+  });
+  onCanvasButton('canvas-download', function () {
+    var btn = $('canvas-download');
+    var text = canvasText();
+    if (!text) { flash(btn, t('chat.canvas_empty'), 'failed', canvasDownloadBack); return; }
+    downloadMarkdown(text, exportFilename(canvasSource || t('chat.canvas_title')));
+    flash(btn, t('chat.canvas_downloaded'), 'done', canvasDownloadBack);
+  });
+  onCanvasButton('canvas-save', function () {
+    saveToVault(canvasText(), $('canvas-save'));
+  });
+  onCanvasButton('canvas-close', function () { closeCanvas(); focusComposer(); });
+
   // ---------- theme ----------
   // appearance.js applies the stored choice (or follows the system).
   $('theme').addEventListener('click', function () {
@@ -622,7 +754,14 @@
     // The branch of the conversation: it appears when the server has said
     // which message of the conversation this answer is.
     var branch = branchButton(null, t('chat.branch_here'), t('chat.branch_here'));
-    node.querySelector('.msg-actions').appendChild(branch);
+    // The Canvas (task #270): the answer opens in a panel beside the chat,
+    // and the same text can go straight to the vault.
+    var openBtn = canvasAction('open', t('chat.canvas_open'));
+    var saveBtn = canvasAction('save', t('chat.canvas_save'));
+    var actions = node.querySelector('.msg-actions');
+    actions.appendChild(openBtn);
+    actions.appendChild(saveBtn);
+    actions.appendChild(branch);
     $('messages').appendChild(node);
     return {
       node: node,
@@ -630,6 +769,8 @@
       answer: renderer(node.querySelector('.answer')),
       answerEl: node.querySelector('.answer'),
       copyBtn: node.querySelector('.answer-copy'),
+      canvasOpenBtn: openBtn,
+      canvasSaveBtn: saveBtn,
       branch: branch,
       cards: {},
       started: Date.now()
@@ -638,7 +779,12 @@
   // The copy button appears when there is something to copy.
   function showCopy(block) {
     if (!block || !block.copyBtn) return;
-    block.copyBtn.hidden = !block.answer.text();
+    var has = !!block.answer.text();
+    block.copyBtn.hidden = !has;
+    // The buttons of the Canvas appear with the answer: before it, there is
+    // nothing to open and nothing to save.
+    if (block.canvasOpenBtn) block.canvasOpenBtn.hidden = !has;
+    if (block.canvasSaveBtn) block.canvasSaveBtn.hidden = !has;
   }
   function setStatus(card, cls, label) {
     card.status.className = 'status ' + cls;
@@ -1269,6 +1415,9 @@
     syncUrl();
     renderEmpty();
     markActive();
+    // The Canvas held the answer of the conversation that is gone: it goes
+    // with it.
+    closeCanvas();
     // There is no conversation to branch yet: the button of the header waits
     // for one.
     if ($('branch-thread')) $('branch-thread').hidden = true;
@@ -1718,6 +1867,9 @@
       var closed = false;
       if (shortcutsOpen()) { closeShortcuts(); closed = true; }
       if (templatesOpen()) { closeTemplates(); closed = true; }
+      // The Canvas closes too: the panel is what is open in front of the
+      // person, and Escape is the way out of it.
+      if (canvasIsOpen()) { closeCanvas(); closed = true; }
       if (closed) e.preventDefault();
       focusComposer();
       return;
@@ -1804,6 +1956,8 @@
     // The copy buttons are drawn by the page, not by the dictionary: they
     // are told the new word here.
     labelCopyButtons(document);
+    // The same for the buttons of the Canvas: they are drawn by the page.
+    labelCanvasButtons(document);
     var sel = $('provider');
     if (sel) {
       var keep = sel.value;

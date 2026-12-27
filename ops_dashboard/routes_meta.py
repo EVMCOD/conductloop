@@ -232,8 +232,14 @@ def capture_add(handler) -> None:
         data = handler._read_json()
     except Exception:
         data = {}
+    if not isinstance(data, dict):
+        data = {}
+    # The note of the Canvas of the chat (task #270) travels under "text";
+    # the inbox has always called the same thing "content". Both names are
+    # accepted, so a note never lands empty because of the name it came with.
+    content = data.get("content") or data.get("text") or ""
     try:
-        cid = capture.add(data.get("content", ""), kind=data.get("kind", "note"),
+        cid = capture.add(content, kind=data.get("kind") or "note",
                           source=data.get("source"), url=data.get("url"))
     except ValueError as e:
         handler._send(400, json.dumps({"ok": False, "error": str(e)}).encode(), "application/json")

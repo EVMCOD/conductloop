@@ -94,6 +94,30 @@
     </main>
   </div>
 
+  <!-- The Canvas (task #270): the answer of an agent opens here, beside the
+       chat, to be edited, saved in the vault or taken as a .md file. -->
+  <aside class="canvas" id="canvas" role="dialog" aria-labelledby="canvas-title" hidden>
+    <div class="canvas-head">
+      <h2 class="canvas-title" id="canvas-title" data-i18n="chat.canvas_title">Canvas</h2>
+      <div class="canvas-tools">
+        <button class="canvas-btn" id="canvas-copy" type="button"
+                data-i18n="chat.canvas_copy" data-i18n-title="chat.canvas_copy"
+                data-i18n-label="chat.canvas_copy">Copy</button>
+        <button class="canvas-btn" id="canvas-download" type="button"
+                data-i18n="chat.canvas_download" data-i18n-title="chat.canvas_download"
+                data-i18n-label="chat.canvas_download">Download .md</button>
+        <button class="canvas-btn canvas-save" id="canvas-save" type="button"
+                data-i18n="chat.canvas_save" data-i18n-title="chat.canvas_save"
+                data-i18n-label="chat.canvas_save">Save to Vault</button>
+        <button class="canvas-close" id="canvas-close" type="button"
+                data-i18n-title="chat.canvas_close" data-i18n-label="chat.canvas_close">×</button>
+      </div>
+    </div>
+    <textarea class="canvas-editor" id="canvas-editor" spellcheck="false"
+              aria-label="Canvas" data-i18n-label="chat.canvas_editor"></textarea>
+    <p class="canvas-hint" data-i18n="chat.canvas_hint">Edit the text here: what you save in the Vault is what you wrote.</p>
+  </aside>
+
   <!-- The sheet of shortcuts: it says what the keys of the chat do. -->
   <div class="shortcuts-modal" id="shortcuts-modal" role="dialog" aria-modal="true"
        aria-labelledby="shortcuts-title" hidden>

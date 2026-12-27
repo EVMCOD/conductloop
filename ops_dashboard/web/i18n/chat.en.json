@@ -143,6 +143,19 @@
     "err_request": "The request could not be completed: {msg}",
     "branch_thread": "Branch",
     "branch_here": "Branch from here",
-    "branch_done": "Branch created: {title}"
+    "branch_done": "Branch created: {title}",
+    "canvas_title": "Canvas",
+    "canvas_open": "Open in Canvas",
+    "canvas_save": "Save to Vault",
+    "canvas_copy": "Copy",
+    "canvas_download": "Download .md",
+    "canvas_close": "Close",
+    "canvas_editor": "Canvas text",
+    "canvas_hint": "Edit the text here: what you save in the Vault is what you wrote.",
+    "canvas_saved": "Saved",
+    "canvas_saved_toast": "Saved in the Vault",
+    "canvas_save_failed": "Could not save",
+    "canvas_empty": "There is nothing to save",
+    "canvas_downloaded": "Downloaded"
   }
 }

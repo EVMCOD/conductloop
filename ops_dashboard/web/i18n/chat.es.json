@@ -143,6 +143,19 @@
     "err_request": "No se pudo completar la petición: {msg}",
     "branch_thread": "Ramificar",
     "branch_here": "Ramificar desde aquí",
-    "branch_done": "Rama creada: {title}"
+    "branch_done": "Rama creada: {title}",
+    "canvas_title": "Canvas",
+    "canvas_open": "Abrir en Canvas",
+    "canvas_save": "Guardar en Vault",
+    "canvas_copy": "Copiar",
+    "canvas_download": "Descargar .md",
+    "canvas_close": "Cerrar",
+    "canvas_editor": "Texto del Canvas",
+    "canvas_hint": "Edita el texto aquí: lo que guardes en el Vault es lo que escribiste.",
+    "canvas_saved": "Guardado",
+    "canvas_saved_toast": "Guardado en el Vault",
+    "canvas_save_failed": "No se pudo guardar",
+    "canvas_empty": "No hay nada que guardar",
+    "canvas_downloaded": "Descargado"
   }
 }
