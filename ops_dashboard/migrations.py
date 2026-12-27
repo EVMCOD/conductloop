@@ -248,7 +248,7 @@ def _mig_8_agent_sessions(conn: sqlite3.Connection) -> None:
         "  from_session INTEGER REFERENCES agent_sessions(id),"   # NULL = human / system
         "  to_session INTEGER REFERENCES agent_sessions(id),"     # NULL = human / broadcast
         "  task_id INTEGER REFERENCES session_tasks(id),"
-        "  kind TEXT NOT NULL CHECK (kind IN ('info','request','handoff','conflict','system')),"
+        "  kind TEXT NOT NULL CHECK (kind IN ('info','request','handoff','conflict','system','steer')),"
         "  body TEXT NOT NULL,"
         "  created_at INTEGER NOT NULL,"
         "  read_at INTEGER)"
@@ -2094,3 +2094,48 @@ def _mig_58_lessons_can_be_disabled(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((58, "lessons: a rule the person turns off is not archived (task #185)",
                    _mig_58_lessons_can_be_disabled))
+
+
+def _mig_59_session_messages_steer(conn: sqlite3.Connection) -> None:
+    """A steering note is a message of its own kind (task #269).
+
+    The owner can correct the course of a session that is working (the
+    OpenClaw advisor, in the sessions page): the note is queued in the
+    inbox of the session and the runner reads it at the beginning of the
+    next iteration, before anything else the session had planned.
+
+    SQLite cannot alter a CHECK, so the table is rebuilt with the same
+    shape plus ``steer`` and the rows are copied over. Idempotent: if the
+    kind is already accepted, nothing is done.
+    """
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='session_messages'"
+    ).fetchone()
+    if not row or not row[0]:
+        return
+    if "'steer'" in row[0]:
+        return
+    conn.execute("ALTER TABLE session_messages RENAME TO session_messages_old")
+    conn.execute(
+        "CREATE TABLE session_messages ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  from_session INTEGER REFERENCES agent_sessions(id),"   # NULL = human / system
+        "  to_session INTEGER REFERENCES agent_sessions(id),"     # NULL = human / broadcast
+        "  task_id INTEGER REFERENCES session_tasks(id),"
+        "  kind TEXT NOT NULL CHECK (kind IN "
+        "('info','request','handoff','conflict','system','steer')),"
+        "  body TEXT NOT NULL,"
+        "  created_at INTEGER NOT NULL,"
+        "  read_at INTEGER)")
+    conn.execute(
+        "INSERT INTO session_messages (id, from_session, to_session, task_id, kind, body,"
+        " created_at, read_at)"
+        " SELECT id, from_session, to_session, task_id, kind, body, created_at, read_at"
+        " FROM session_messages_old")
+    conn.execute("DROP TABLE session_messages_old")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_smessages_to "
+                 "ON session_messages(to_session, read_at, id)")
+
+
+MIGRATIONS.append((59, "session_messages: a steering note of the owner (task #269)",
+                   _mig_59_session_messages_steer))

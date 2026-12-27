@@ -115,7 +115,7 @@ from pathlib import Path
 from typing import Any
 
 from . import cycles, gate, handover, limits, plans, preflight, providers, worktrees
-from .runner import RunOutcome, SessionRunner
+from .runner import STEER_PROMPT, RunOutcome, SessionRunner
 from .store import SessionStore
 
 # How long one task may run, and how often a resumed run may be asked to go on.
@@ -467,6 +467,17 @@ class AgentCliRunner(SessionRunner):
         # restart of a CLI that does not offer the Write tool rebuilds the
         # prompt with it (task #166).
         cycle_base = task_text + (f"\n\n{lessons}" if lessons else "")
+        # A steering note of the owner (task #269): the CLI of the session
+        # takes no message in the middle of a run, so the correction goes
+        # into the first prompt of the cycle and lands when the cycle
+        # starts.
+        steer = [m for m in self.store.list_messages(self.session_id, unread_only=True)
+                 if m.get("kind") == "steer"]
+        if steer:
+            self.store.mark_read(m["id"] for m in steer)
+            cycle_base = (STEER_PROMPT + "\n"
+                          + "\n".join(f"- {m['body'][:2000]}" for m in steer)
+                          + "\n\n" + cycle_base)
         prompt = PREFACE + _tools_line(TOOLS) + "\n\n" + cycle_base
 
         private = tempfile.mkdtemp(prefix="cl-agent-")

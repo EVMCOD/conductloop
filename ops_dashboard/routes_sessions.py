@@ -1044,6 +1044,58 @@ def post_message(handler, sid):
     return 201, {"ok": True, "id": mid}
 
 
+# ── steering: the course correction of the owner, in the middle of the run ──
+
+# How long a steering note may be: it is a course correction, not a novel.
+MAX_STEER_CHARS = 2000
+
+
+@route("POST", "/api/sessions/<sid>/steer")
+def steer_session(handler, sid):
+    """Correct the course of a session that is working (task #269).
+
+    The note is queued as a high-priority message of the session: the runner
+    reads the inbox of the session at the beginning of every iteration, so a
+    running session takes it on its next turn, and a session that is waiting
+    for the person takes it when it goes on again. The session is never
+    stopped and never restarted: the point is to change its course, not to
+    begin it again.
+
+    Every answer is a clean JSON one: a body that is not JSON, a note that is
+    not a string, a session that does not exist and a session that is over
+    are 400 / 404 / 409, never a 500 of the server.
+    """
+    s = _session_or_404(sid)
+    if s["status"] not in limits.ACTIVE_SESSION_STATUSES:
+        raise ApiError(409, "invalid_state", f"session is {s['status']}")
+    data = _body(handler)
+    message = _str(data, "message", max_len=MAX_STEER_CHARS) or ""
+    if not message:
+        raise ApiError(400, "validation_error", "message: required", field="message")
+    st = _store()
+    mid = st.post_message(kind="steer", body=message, from_session=None, to_session=s["id"])
+    # The timeline of the session says it too: the correction is part of the
+    # story of the run, and it can be read without opening the messages.
+    st.record_event(s["id"], "steer", {"message_id": mid, "message": message})
+    running = s["id"] in supervisor().running()
+    return 200, {"ok": True, "id": mid, "session_id": s["id"], "kind": "steer",
+                 "status": "queued", "delivered": False, "running": running}
+
+
+@route("GET", "/api/sessions/<sid>/steerings")
+def session_steerings(handler, sid):
+    """The corrections the owner sent to a session, and whether they were
+    taken: a note is delivered when the runner reads the inbox of the session
+    (its ``read_at`` is set), which happens at the beginning of its next
+    turn."""
+    s = _session_or_404(sid)
+    rows = _store().list_session_messages(s["id"], after_id=0, limit=500)
+    items = [{"id": m["id"], "message": m["body"], "created_at": m["created_at"],
+              "delivered": bool(m.get("read_at")), "read_at": m.get("read_at")}
+             for m in rows if m.get("kind") == "steer"]
+    return 200, {"ok": True, "items": items, "pending": sum(1 for i in items if not i["delivered"])}
+
+
 @route("GET", "/api/sessions/<sid>/diff")
 def session_diff(handler, sid):
     s = _session_or_404(sid)

@@ -60,6 +60,11 @@
       truncated: 'Diff truncated (256 KB).', uncommitted: 'Uncommitted in the worktree: {0}',
       claims: 'Path claims', no_claims: 'No active claims.', release: 'Release', release_all: 'Release all',
       messages: 'Messages', no_messages: 'No messages.', message_ph: 'Message to the session', send: 'Send',
+      steer_title: 'Steer / course-correct', steer: 'Steer',
+      steer_ph: 'Course-correct this session (e.g. "focus on the API, not the UI")',
+      steer_label: 'Course-correct this session',
+      steer_sent: 'Correction queued.', steer_sent_toast: 'Session #{0} is being steered.',
+      steer_empty: 'Write the correction first.',
       events: 'Events', no_events: 'No events.', you: 'you', session_n: 'session #{0}', task_n: 'task #{0}',
       confirm: 'Confirm', ok: 'OK',
       confirm_close: 'Close session #{0}? The worktree is kept; an unfinished task goes back to the queue.',
@@ -147,6 +152,11 @@
       truncated: 'Diff truncado (256 KB).', uncommitted: 'Sin commitear en el worktree: {0}',
       claims: 'Reservas de rutas', no_claims: 'Sin reservas activas.', release: 'Liberar', release_all: 'Liberar todas',
       messages: 'Mensajes', no_messages: 'Sin mensajes.', message_ph: 'Mensaje para la sesión', send: 'Enviar',
+      steer_title: 'Dirigir / corregir el rumbo', steer: 'Dirigir',
+      steer_ph: 'Corrige el rumbo de esta sesión (p. ej. «centrarse en la API, no en la interfaz»)',
+      steer_label: 'Corregir el rumbo de esta sesión',
+      steer_sent: 'Corrección en cola.', steer_sent_toast: 'Se está dirigiendo la sesión #{0}.',
+      steer_empty: 'Escribe primero la corrección.',
       events: 'Eventos', no_events: 'Sin eventos.', you: 'tú', session_n: 'sesión #{0}', task_n: 'tarea #{0}',
       confirm: 'Confirmar', ok: 'Aceptar',
       confirm_close: '¿Cerrar la sesión #{0}? El worktree se conserva; una tarea sin terminar vuelve a la cola.',
@@ -235,6 +245,10 @@
   var TASK_STATUSES = ['queued', 'claimed', 'running', 'needs_review', 'done', 'blocked', 'failed', 'cancelled'];
   var PROVIDERS = ['anthropic', 'openai', 'minimax', 'gateway', 'ollama', 'mock'];
   var RESUMABLE = ['paused', 'waiting_human', 'stalled'];
+  // The sessions whose course the person can correct right now (task #269):
+  // the ones that are working and the ones that are waiting for the person.
+  // A session that is over has nothing to steer.
+  var STEERABLE = ['running', 'idle', 'waiting_human'];
   // The sessions that are over: they hold no slot and the person does not
   // have to look at them again (the same two the page calls terminal).
   var CLOSED_STATUSES = ['closed', 'failed'];
@@ -492,6 +506,88 @@
     }
     return out;
   }
+  // ── steering: the course correction of the owner (task #269) ────────────
+  // The draft of every row, the note of every row and the moment of the
+  // last correction: the page refreshes itself every few seconds and the
+  // cards are built again, so what the person is writing (and what the
+  // card said about it) has to survive the repaint.
+  var steerDrafts = {};
+  var steerNotes = {};
+  var steerFlashes = {};
+  var STEER_FLASH_MS = 2500;
+
+  function steeredNow(sid) {
+    var at = steerFlashes[sid];
+    return !!at && (Date.now() - at) < STEER_FLASH_MS;
+  }
+  // The note and the button live in the card of the session: the person
+  // corrects the course of a session that is working without opening it,
+  // without stopping it and without waiting for it to be over.
+  function steerRow(s) {
+    if (STEERABLE.indexOf(s.status) < 0) return null;
+    var input = h('input', { class: 'steer-input', type: 'text', maxlength: '2000',
+      autocomplete: 'off', placeholder: t('steer_ph'), 'aria-label': t('steer_label') });
+    var note = h('span', { class: 'steer-note hint' });
+    var btn = h('button', { type: 'button', class: 'small', text: t('steer'), dataset: { act: 'steer' } });
+    input.value = steerDrafts[s.id] || '';
+    note.textContent = steerNotes[s.id] || '';
+    input.addEventListener('input', function () { steerDrafts[s.id] = input.value; });
+    btn.addEventListener('click', function () { sendSteer(s, input, note, btn); });
+    // Enter sends it too: the note is short and the person is in a hurry.
+    input.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Enter') return;
+      ev.preventDefault();
+      sendSteer(s, input, note, btn);
+    });
+    return h('div', { class: 'steer' },
+      h('span', { class: 'steer-label', text: t('steer_title') }),
+      input, btn, note);
+  }
+  // The 1-click: the correction is queued for the session, the session keeps
+  // working, and the person sees at once that it went (the toast) and that
+  // the card remembers it (the note under the field).
+  async function sendSteer(s, input, note, btn) {
+    var text = (input.value || '').trim();
+    if (!text) {
+      steerNotes[s.id] = t('steer_empty');
+      note.textContent = steerNotes[s.id];
+      toast(t('steer_empty'), 'error');
+      if (input.focus) input.focus();
+      return;
+    }
+    btn.disabled = true;
+    try {
+      await api('POST', '/api/sessions/' + s.id + '/steer', { message: text });
+      steerDrafts[s.id] = '';
+      steerNotes[s.id] = t('steer_sent');
+      input.value = '';
+      note.textContent = steerNotes[s.id];
+      toast(t('steer_sent_toast', s.id));
+      steerFlashes[s.id] = Date.now();
+      setTimeout(function () { delete steerFlashes[s.id]; }, STEER_FLASH_MS);
+    } catch (e) {
+      var f = asFailure(e);
+      steerNotes[s.id] = errorText(f);
+      note.textContent = steerNotes[s.id];
+      toast(errorText(f), 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  // The message the person sees at once (toast.js, the primitive of the
+  // app). The page does not carry one of its own.
+  function toast(message, kind) {
+    if (typeof window.notify === 'function') { window.notify(message, kind); return; }
+    var root = document.getElementById('toast-root');
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'toast-root';
+      document.body.appendChild(root);
+    }
+    var node = h('div', { class: 'toast' + (kind ? ' ' + kind : ''), text: message });
+    root.appendChild(node);
+    setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, 4000);
+  }
   function budgetBar(s) {
     var spent = Number(s.cost_cents_est) || 0, total = Number(s.budget_cost_cents) || 0;
     // A budget of 0 is no limit at all (token plan): there is no bar to fill.
@@ -562,7 +658,15 @@
     return hay.indexOf(q) >= 0;
   }
   function renderSessions() {
-    var box = $('sessions'); clear(box);
+    var box = $('sessions');
+    // The person is writing a correction: the cards are not built again, or
+    // the field would lose its text and its focus every few seconds.
+    var active = document.activeElement;
+    if (active && active.classList && active.classList.contains('steer-input')
+        && box.contains(active)) {
+      return;
+    }
+    clear(box);
     var running = S.sessions.filter(function (s) { return s.running; }).length;
     $('running-count').textContent = t('running_count', running, S.maxRunning);
     renderSummary();
@@ -574,7 +678,8 @@
       return;
     }
     list.forEach(function (s) {
-      box.appendChild(h('article', { class: 'session' + (S.selected === s.id ? ' selected' : ''),
+      box.appendChild(h('article', { class: 'session' + (S.selected === s.id ? ' selected' : '')
+        + (steeredNow(s.id) ? ' steered' : ''),
         dataset: { sid: s.id, status: s.status } },
         h('div', { class: 'row between' },
           h('div', null, h('strong', { class: 's-name', text: s.name }), ' ',
@@ -588,7 +693,8 @@
         budgetBar(s),
         s.last_error && s.status !== 'closed' ? h('div', { class: 'last-error', text: s.last_error }) : null,
         handoverCard(s.handover, s, { target: $('action-error') }),
-        h('div', { class: 'row actions' }, sessionActions(s))));
+        h('div', { class: 'row actions' }, sessionActions(s)),
+        steerRow(s)));
     });
   }
 
@@ -900,7 +1006,7 @@
   }
   function who(id) { return id == null ? t('you') : t('session_n', id); }
   function messageItem(m) {
-    return h('li', { class: 'msg kind-' + (['info', 'request', 'handoff', 'conflict', 'system'].indexOf(m.kind) >= 0 ? m.kind : 'other'),
+    return h('li', { class: 'msg kind-' + (['info', 'request', 'handoff', 'conflict', 'system', 'steer'].indexOf(m.kind) >= 0 ? m.kind : 'other'),
       dataset: { mid: m.id } },
       h('div', { class: 'meta' }, h('span', { text: who(m.from_session) + ' → ' + who(m.to_session) }),
         h('span', { class: 'pill', text: m.kind }), m.task_id ? h('span', { text: t('task_n', m.task_id) }) : null,

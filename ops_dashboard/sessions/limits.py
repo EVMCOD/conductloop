@@ -62,7 +62,9 @@ IN_FLIGHT_TASK_STATUSES = ("claimed", "running", "needs_review")
 # ``needs_review`` is finished work waiting for a human: it does not make the
 # session hold a concurrency slot.
 WORKING_TASK_STATUSES = ("claimed", "running")
-MESSAGE_KINDS = ("info", "request", "handoff", "conflict", "system")
+# ``steer`` is the course correction of the owner (task #269): a note that
+# goes to a session that is working, ahead of everything else it had planned.
+MESSAGE_KINDS = ("info", "request", "handoff", "conflict", "system", "steer")
 
 # D5: sessions store a secrets_store item NAME, never a key value. Same shape as
 # byok_keys.default_ref() ("byok.<provider>.<label>").

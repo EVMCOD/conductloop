@@ -32,10 +32,12 @@ from .runner import (
     BUDGET_WARN_RATIO,
     KEEP_LAST_MESSAGES,
     MAX_TOOL_RESULT_CHARS,
+    STEER_PROMPT,
     RunOutcome,
     SessionRunner,
     estimate_tokens,
     parse_reply,
+    split_inbox,
     usage_tokens,
 )
 from .store import SessionStore
@@ -229,9 +231,15 @@ class BrowserRunner(SessionRunner):
                 other = [m for m in inbox if m.get("from_session") is not None]
                 for m in human:
                     tools.seed_sites(m["body"])
-                if human:
+                # A steering note (task #269) is a course correction of the
+                # owner: it comes first, in its own block.
+                steer, plain = split_inbox(human)
+                if steer:
+                    messages.append({"role": "user", "content": STEER_PROMPT + "\n" + "\n".join(
+                        f"- {m['body'][:2000]}" for m in steer)})
+                if plain:
                     messages.append({"role": "user", "content": "MESSAGES FROM THE USER:\n" + "\n".join(
-                        f"- {m['body'][:2000]}" for m in human)})
+                        f"- {m['body'][:2000]}" for m in plain)})
                 if other:
                     messages.append({"role": "user", "content": web_ask.wrap_untrusted(
                         "\n".join(f"- {m['body'][:2000]}" for m in other),

@@ -95,6 +95,16 @@ PROVIDER_RETRIES = 3
 # heartbeat must say so.
 HEARTBEAT_S = 30.0
 
+# A steering note of the owner (task #269) is not one message among the
+# others: it is a course correction, and it goes into the conversation in
+# its own block, before everything else, saying that it comes first.
+STEER_PROMPT = """\
+COURSE CORRECTION FROM THE OWNER (the highest priority of this session):
+the person is steering you right now, while you work. Obey this
+instruction before anything else you had planned. If it contradicts your
+plan, drop the plan and follow the correction.
+"""
+
 AGENT_RULES = """\
 You are a coding agent working in a git worktree of the repository (your
 own branch). Work only on the task you are given.
@@ -150,6 +160,19 @@ PLAN_INSTRUCTION = (
     "any tool yet.")
 PLAN_GO = ("Plan noted. Now do it: make the changes, run the tests and the linter, "
            "and end with a short report. Do not wait for my answer.")
+
+
+def split_inbox(inbox: list[dict]) -> tuple[list[dict], list[dict]]:
+    """The steering notes of an inbox, and the rest of it.
+
+    A steering note (task #269) is a course correction of the owner: it goes
+    into the conversation in a block of its own, before everything else, so
+    the session follows it on its next turn. The rest of the inbox is what it
+    always was.
+    """
+    steer = [m for m in inbox if m.get("kind") == "steer"]
+    rest = [m for m in inbox if m.get("kind") != "steer"]
+    return steer, rest
 
 
 def _whole_tool_turns(messages: list[dict]) -> list[dict]:
@@ -1202,8 +1225,17 @@ class SessionRunner:
             inbox = self.store.list_messages(self.session_id, unread_only=True)
             if inbox:
                 self.store.mark_read(m["id"] for m in inbox)
-                messages.append({"role": "user", "content": "MESSAGES FROM THE USER:\n" + "\n".join(
-                    f"- {m['body'][:2000]}" for m in inbox)})
+                # A steering note (task #269) is a course correction of the
+                # owner: it goes in its own block, first, and it says that
+                # it comes before everything else. The rest of the inbox is
+                # what it always was.
+                steer, rest = split_inbox(inbox)
+                if steer:
+                    messages.append({"role": "user", "content": STEER_PROMPT + "\n" + "\n".join(
+                        f"- {m['body'][:2000]}" for m in steer)})
+                if rest:
+                    messages.append({"role": "user", "content": "MESSAGES FROM THE USER:\n" + "\n".join(
+                        f"- {m['body'][:2000]}" for m in rest)})
             window = self._window(messages)
             system = system_json
             prompt_text = system + "".join(str(m.get("content") or "") for m in window)

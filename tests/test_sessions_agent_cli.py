@@ -674,3 +674,18 @@ def test_the_time_of_a_run_is_the_time_of_one_cycle(api, claude, monkeypatch):  
     assert len(deadlines) == 2
     assert deadlines[0] is not None and deadlines[1] is not None
     assert deadlines[1] > deadlines[0]        # the second cycle has its own time
+
+
+def test_a_steering_note_of_the_owner_goes_into_the_first_prompt(api, claude):  # noqa: F811
+    """The CLI takes no message in the middle of a run, so the correction of
+    the owner lands in the first prompt of the next run (task #269)."""
+    call = api["call"]
+    sid, tid = _session(api)
+    st, r = call("POST", f"/api/sessions/{sid}/steer",
+                 {"message": "focus on the API, not the UI"})
+    assert st == 200, r
+    call("POST", f"/api/sessions/{sid}/start")
+    _until(lambda: _task(api, tid)["status"] == "needs_review")
+    prompt = claude.runs()[0]["prompt"]
+    assert "COURSE CORRECTION FROM THE OWNER" in prompt
+    assert "focus on the API, not the UI" in prompt
