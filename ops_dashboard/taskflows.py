@@ -695,3 +695,139 @@ def list_runs(limit: int = 20) -> list[dict]:
             created_at=int(row["created_at"] or 0),
         ))
     return out
+
+
+# ── recurring schedules (task #285) ─────────────────────────────────────────
+
+CADENCES: tuple[str, ...] = ("hourly", "daily", "weekdays", "weekly")
+
+
+def valid_cadence(value: Any) -> str:
+    """Validate a recurring schedule cadence."""
+    if not isinstance(value, str):
+        raise TaskFlowError("bad_request", "cadence must be a string")
+    cadence = value.strip().lower()
+    if cadence not in CADENCES:
+        raise TaskFlowError("bad_request", "cadence must be one of " + ", ".join(CADENCES))
+    return cadence
+
+
+def valid_hour_utc(value: Any) -> int:
+    """Validate an integer UTC hour in 0..23."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TaskFlowError("bad_request", "hour_utc must be an integer 0..23")
+    if value < 0 or value > 23:
+        raise TaskFlowError("bad_request", "hour_utc must be between 0 and 23")
+    return value
+
+
+def ensure_schedules_schema(conn: sqlite3.Connection) -> None:
+    """Create the taskflow_schedules table if not yet present."""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS taskflow_schedules ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  template_id TEXT NOT NULL,"
+        "  cadence TEXT NOT NULL,"
+        "  hour_utc INTEGER NOT NULL DEFAULT 8,"
+        "  enabled INTEGER NOT NULL DEFAULT 1,"
+        "  project_key TEXT,"
+        "  custom_note TEXT NOT NULL DEFAULT '',"
+        "  last_run_at INTEGER,"
+        "  created_at INTEGER NOT NULL)")
+
+
+def _schedule_row(row: sqlite3.Row) -> dict:
+    return dict(
+        id=int(row["id"]),
+        template_id=str(row["template_id"] or ""),
+        cadence=str(row["cadence"] or "daily"),
+        hour_utc=int(row["hour_utc"] or 0),
+        enabled=bool(row["enabled"]),
+        project_key=str(row["project_key"]) if row["project_key"] else None,
+        custom_note=str(row["custom_note"] or ""),
+        last_run_at=int(row["last_run_at"]) if row["last_run_at"] is not None else None,
+        created_at=int(row["created_at"] or 0),
+    )
+
+
+def list_schedules() -> list[dict]:
+    """Return all recurring TaskFlow schedules, newest first."""
+    try:
+        with db.db() as conn:
+            ensure_schedules_schema(conn)
+            rows = conn.execute(
+                "SELECT id, template_id, cadence, hour_utc, enabled, project_key, "
+                "custom_note, last_run_at, created_at FROM taskflow_schedules "
+                "ORDER BY id DESC").fetchall()
+    except sqlite3.Error:
+        return []
+    return [_schedule_row(r) for r in rows]
+
+
+def create_schedule(template_id: str, cadence: str, *, hour_utc: int = 8,
+                    project_key: str | None = None, custom_note: str = "") -> dict:
+    """Create and persist a recurring TaskFlow schedule."""
+    tid = valid_template_id(template_id)
+    if get_taskflow(tid) is None:
+        raise TaskFlowError("not_found", "there is no taskflow with that id", status=404)
+    cad = valid_cadence(cadence)
+    hr = valid_hour_utc(hour_utc)
+    proj = valid_project_key(project_key)
+    note = valid_note(custom_note)
+    now = int(time.time())
+    with db.db() as conn:
+        ensure_schedules_schema(conn)
+        cur = conn.execute(
+            "INSERT INTO taskflow_schedules "
+            "(template_id, cadence, hour_utc, enabled, project_key, custom_note, created_at) "
+            "VALUES (?, ?, ?, 1, ?, ?, ?)",
+            (tid, cad, hr, proj, note, now))
+        sid = int(cur.lastrowid or 0)
+        row = conn.execute(
+            "SELECT id, template_id, cadence, hour_utc, enabled, project_key, "
+            "custom_note, last_run_at, created_at FROM taskflow_schedules WHERE id = ?",
+            (sid,)).fetchone()
+    return _schedule_row(row)
+
+
+def update_schedule(schedule_id: int, *, enabled: Any = None, cadence: Any = None,
+                    hour_utc: Any = None) -> dict | None:
+    """Update enabled, cadence, and/or hour_utc on an existing schedule."""
+    updates: list[str] = []
+    params: list[Any] = []
+    if enabled is not None:
+        if not isinstance(enabled, bool):
+            raise TaskFlowError("bad_request", "enabled must be a boolean")
+        updates.append("enabled = ?")
+        params.append(1 if enabled else 0)
+    if cadence is not None:
+        updates.append("cadence = ?")
+        params.append(valid_cadence(cadence))
+    if hour_utc is not None:
+        updates.append("hour_utc = ?")
+        params.append(valid_hour_utc(hour_utc))
+    if not updates:
+        raise TaskFlowError("bad_request", "nothing to update")
+    with db.db() as conn:
+        ensure_schedules_schema(conn)
+        exists = conn.execute(
+            "SELECT id FROM taskflow_schedules WHERE id = ?", (schedule_id,)).fetchone()
+        if not exists:
+            return None
+        params.append(schedule_id)
+        conn.execute(
+            "UPDATE taskflow_schedules SET " + ", ".join(updates) + " WHERE id = ?",
+            params)
+        row = conn.execute(
+            "SELECT id, template_id, cadence, hour_utc, enabled, project_key, "
+            "custom_note, last_run_at, created_at FROM taskflow_schedules WHERE id = ?",
+            (schedule_id,)).fetchone()
+    return _schedule_row(row)
+
+
+def delete_schedule(schedule_id: int) -> bool:
+    """Delete a recurring TaskFlow schedule. Returns True if deleted."""
+    with db.db() as conn:
+        ensure_schedules_schema(conn)
+        cur = conn.execute("DELETE FROM taskflow_schedules WHERE id = ?", (schedule_id,))
+        return (cur.rowcount or 0) > 0

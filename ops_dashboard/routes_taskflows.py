@@ -138,6 +138,104 @@ def taskflows_runs(handler) -> None:
     _send_json(handler, 200, dict(ok=True, runs=runs))
 
 
+def _parse_schedule_id(raw: str) -> int | None:
+    text = str(raw or "").strip()
+    if not text.isdigit():
+        return None
+    val = int(text)
+    return val if 0 < val <= 2**62 else None
+
+
+@router.get("/api/taskflows/schedules")
+@_local_only
+def taskflows_schedules_list(handler) -> None:
+    """GET /api/taskflows/schedules — list recurring TaskFlow schedules."""
+    _send_json(handler, 200, dict(
+        ok=True,
+        schedules=taskflows.list_schedules(),
+        cadences=list(taskflows.CADENCES),
+    ))
+
+
+@router.post("/api/taskflows/schedules")
+@_local_only
+def taskflows_schedules_create(handler) -> None:
+    """POST /api/taskflows/schedules — create a recurring TaskFlow schedule."""
+    data = _body(handler)
+    if data is None:
+        return
+    hour_raw = data.get("hour_utc", 8)
+    try:
+        sched = taskflows.create_schedule(
+            data.get("template_id"),
+            data.get("cadence", "daily"),
+            hour_utc=hour_raw,
+            project_key=data.get("project_key"),
+            custom_note=data.get("custom_note") or "",
+        )
+    except taskflows.TaskFlowError as exc:
+        _err(handler, exc.status, exc.code, exc.message)
+        return
+    except sqlite3.Error as exc:
+        _err(handler, 503, "unavailable", str(exc))
+        return
+    _send_json(handler, 201, dict(ok=True, schedule=sched))
+
+
+@router.patch("/api/taskflows/schedules/<schedule_id>")
+@_local_only
+def taskflows_schedules_update(handler, schedule_id: str) -> None:
+    """PATCH /api/taskflows/schedules/<schedule_id> — toggle or edit a schedule."""
+    sid = _parse_schedule_id(schedule_id)
+    if sid is None:
+        _err(handler, 404, "not_found", "there is no schedule with that id")
+        return
+    data = _body(handler)
+    if data is None:
+        return
+    allowed = {"enabled", "cadence", "hour_utc"}
+    unknown = set(data.keys()) - allowed
+    if unknown:
+        _err(handler, 400, "bad_request", "unknown fields: " + ", ".join(sorted(unknown)))
+        return
+    try:
+        sched = taskflows.update_schedule(
+            sid,
+            enabled=data["enabled"] if "enabled" in data else None,
+            cadence=data["cadence"] if "cadence" in data else None,
+            hour_utc=data["hour_utc"] if "hour_utc" in data else None,
+        )
+    except taskflows.TaskFlowError as exc:
+        _err(handler, exc.status, exc.code, exc.message)
+        return
+    except sqlite3.Error as exc:
+        _err(handler, 503, "unavailable", str(exc))
+        return
+    if sched is None:
+        _err(handler, 404, "not_found", "there is no schedule with that id")
+        return
+    _send_json(handler, 200, dict(ok=True, schedule=sched))
+
+
+@router.delete("/api/taskflows/schedules/<schedule_id>")
+@_local_only
+def taskflows_schedules_delete(handler, schedule_id: str) -> None:
+    """DELETE /api/taskflows/schedules/<schedule_id> — delete a schedule."""
+    sid = _parse_schedule_id(schedule_id)
+    if sid is None:
+        _err(handler, 404, "not_found", "there is no schedule with that id")
+        return
+    try:
+        deleted = taskflows.delete_schedule(sid)
+    except sqlite3.Error as exc:
+        _err(handler, 503, "unavailable", str(exc))
+        return
+    if not deleted:
+        _err(handler, 404, "not_found", "there is no schedule with that id")
+        return
+    _send_json(handler, 200, dict(ok=True, deleted=True, id=sid))
+
+
 # The paths of the group answer JSON on every method (see
 # ``_answer_every_method``): the method a path does not have is a 404 of
 # the route, not the plain text of the legacy chain.
@@ -145,5 +243,7 @@ for _path in (
     "/api/taskflows/templates",
     "/api/taskflows/run",
     "/api/taskflows/runs",
+    "/api/taskflows/schedules",
+    "/api/taskflows/schedules/<schedule_id>",
 ):
     _answer_every_method(_path, _local_only)

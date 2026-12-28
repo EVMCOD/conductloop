@@ -1473,6 +1473,7 @@ async function loadTaskflows() {
   // The webhooks run a playbook: the list of them is filled now that the
   // library is here.
   fillWebhookTaskflows();
+  fillScheduleTaskflows();
 }
 
 // Ask the local server for the runs of the last while.
@@ -2019,6 +2020,8 @@ whenWords(() => {
     renderDoctor();
     renderTaskflows();
     renderTaskflowRuns();
+    renderTaskflowSchedules();
+    fillScheduleTaskflows();
     renderWebhooks();
     fillWebhookTaskflows();
   });
@@ -2031,6 +2034,115 @@ whenWords(() => {
   // while, at once.
   loadTaskflows().then(() => focusTaskflow(deepLinkTarget().taskflow));
   loadTaskflowRuns();
+  loadTaskflowSchedules();
   // The inbound webhooks: the doors of this machine, at once.
   loadWebhooks();
 });
+
+// ---- Scheduled TaskFlows (task #285) ----
+let taskflowSchedules = [];
+
+function fillScheduleTaskflows() {
+  const sel = document.getElementById('tf-sched-template');
+  if (!sel) return;
+  const current = sel.value;
+  sel.innerHTML = taskflows.map(tf =>
+    '<option value="' + esc(tf.id) + '">' + esc(localized(tf, 'name')) + '</option>'
+  ).join('');
+  if (current) sel.value = current;
+}
+
+function renderTaskflowSchedules() {
+  const el = document.getElementById('tf-sched-list');
+  if (!el) return;
+  if (!taskflowSchedules.length) {
+    el.innerHTML = '<span class="hint">' + esc(t('workflows.tf_sched_empty')) + '</span>';
+    return;
+  }
+  el.innerHTML = taskflowSchedules.map(s => {
+    const stateLabel = s.enabled ? t('workflows.tf_sched_enabled') : t('workflows.tf_sched_paused');
+    const toggleLabel = s.enabled ? t('workflows.tf_sched_toggle_pause') : t('workflows.tf_sched_toggle_resume');
+    const cadLabel = t('workflows.tf_cad_' + String(s.cadence || 'daily'));
+    const hh = String(s.hour_utc != null ? s.hour_utc : 8).padStart(2, '0') + ':00 UTC';
+    return '<div class="tf-sched-row" data-sched-id="' + esc(s.id) + '">'
+      + '<div class="tf-sched-meta">'
+      + '<span class="pill">' + esc(stateLabel) + '</span>'
+      + '<strong>' + esc(taskflowName(s.template_id)) + '</strong>'
+      + '<span class="hint">' + esc(cadLabel + ' · ' + hh) + '</span>'
+      + '</div>'
+      + '<div class="tf-sched-btns">'
+      + '<button type="button" class="ghost" data-sched-toggle="' + esc(s.id) + '" data-sched-next="' + (s.enabled ? '0' : '1') + '">' + esc(toggleLabel) + '</button>'
+      + '<button type="button" class="ghost" data-sched-delete="' + esc(s.id) + '">' + esc(t('workflows.tf_sched_delete')) + '</button>'
+      + '</div></div>';
+  }).join('');
+}
+
+async function loadTaskflowSchedules() {
+  try {
+    const data = await api('/api/taskflows/schedules');
+    taskflowSchedules = (data && data.schedules) || [];
+  } catch (e) {
+    taskflowSchedules = [];
+  }
+  renderTaskflowSchedules();
+}
+
+const schedForm = document.getElementById('tf-sched-form');
+if (schedForm) {
+  schedForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const tpl = document.getElementById('tf-sched-template');
+    const cad = document.getElementById('tf-sched-cadence');
+    const hr = document.getElementById('tf-sched-hour');
+    if (!tpl || !tpl.value) return;
+    try {
+      await api('/api/taskflows/schedules', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          template_id: tpl.value,
+          cadence: cad ? cad.value : 'daily',
+          hour_utc: hr ? parseInt(hr.value, 10) : 8
+        })
+      });
+      notify(t('workflows.tf_sched_created'));
+      await loadTaskflowSchedules();
+    } catch (e) {
+      notifyError(t('workflows.error', {msg: e.message}));
+    }
+  });
+}
+
+const schedList = document.getElementById('tf-sched-list');
+if (schedList) {
+  schedList.addEventListener('click', async (ev) => {
+    const toggleBtn = ev.target && ev.target.closest ? ev.target.closest('[data-sched-toggle]') : null;
+    if (toggleBtn) {
+      const id = toggleBtn.getAttribute('data-sched-toggle');
+      const next = toggleBtn.getAttribute('data-sched-next') === '1';
+      try {
+        await api('/api/taskflows/schedules/' + encodeURIComponent(id), {
+          method: 'PATCH',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({enabled: next})
+        });
+        notify(t('workflows.tf_sched_updated'));
+        await loadTaskflowSchedules();
+      } catch (e) {
+        notifyError(t('workflows.error', {msg: e.message}));
+      }
+      return;
+    }
+    const delBtn = ev.target && ev.target.closest ? ev.target.closest('[data-sched-delete]') : null;
+    if (delBtn) {
+      const id = delBtn.getAttribute('data-sched-delete');
+      try {
+        await api('/api/taskflows/schedules/' + encodeURIComponent(id), {method: 'DELETE'});
+        notify(t('workflows.tf_sched_deleted'));
+        await loadTaskflowSchedules();
+      } catch (e) {
+        notifyError(t('workflows.error', {msg: e.message}));
+      }
+    }
+  });
+}

@@ -189,6 +189,25 @@
     "wh_taskflow_required": "El webhook necesita un TaskFlow.",
     "wh_copy_failed": "El portapapeles no estaba disponible: el texto está seleccionado, cópialo con el teclado.",
     "wh_secret_copied": "El secreto se copió.",
-    "wh_url_copied": "La dirección se copió."
+    "wh_url_copied": "La dirección se copió.",
+    "tf_sched_title": "TaskFlows programados",
+    "tf_sched_sub": "Ejecuta cualquier playbook automáticamente de forma recurrente.",
+    "tf_sched_template": "TaskFlow",
+    "tf_sched_cadence": "Frecuencia",
+    "tf_sched_hour": "Hora (UTC)",
+    "tf_sched_add": "Programar",
+    "tf_cad_hourly": "Cada hora",
+    "tf_cad_daily": "Diario",
+    "tf_cad_weekdays": "Lunes a viernes",
+    "tf_cad_weekly": "Semanal",
+    "tf_sched_empty": "Todavía no hay TaskFlows programados.",
+    "tf_sched_enabled": "Activo",
+    "tf_sched_paused": "Pausado",
+    "tf_sched_toggle_pause": "Pausar",
+    "tf_sched_toggle_resume": "Reanudar",
+    "tf_sched_delete": "Eliminar",
+    "tf_sched_created": "Programación creada.",
+    "tf_sched_updated": "Programación actualizada.",
+    "tf_sched_deleted": "Programación eliminada."
   }
 }

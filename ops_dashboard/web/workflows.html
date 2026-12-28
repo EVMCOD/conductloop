@@ -151,6 +151,33 @@
         <h3 class="tf-runs-title" data-i18n="workflows.tf_runs_title">Recent runs</h3>
         <div id="tf-runs" class="tf-runs-list"></div>
       </div>
+      <div class="tf-schedules" id="tf-schedules-section">
+        <h3 class="tf-runs-title" data-i18n="workflows.tf_sched_title">Scheduled TaskFlows</h3>
+        <p class="hint" data-i18n="workflows.tf_sched_sub">Run any playbook automatically on a recurring schedule.</p>
+        <form id="tf-sched-form" class="tf-sched-form">
+          <div class="wf-field">
+            <label for="tf-sched-template" data-i18n="workflows.tf_sched_template">TaskFlow</label>
+            <select id="tf-sched-template" class="wf-control"></select>
+          </div>
+          <div class="wf-field">
+            <label for="tf-sched-cadence" data-i18n="workflows.tf_sched_cadence">Cadence</label>
+            <select id="tf-sched-cadence" class="wf-control">
+              <option value="hourly" data-i18n="workflows.tf_cad_hourly">Hourly</option>
+              <option value="daily" selected data-i18n="workflows.tf_cad_daily">Daily</option>
+              <option value="weekdays" data-i18n="workflows.tf_cad_weekdays">Weekdays</option>
+              <option value="weekly" data-i18n="workflows.tf_cad_weekly">Weekly</option>
+            </select>
+          </div>
+          <div class="wf-field">
+            <label for="tf-sched-hour" data-i18n="workflows.tf_sched_hour">Hour (UTC)</label>
+            <input type="number" id="tf-sched-hour" class="wf-control" min="0" max="23" value="8" />
+          </div>
+          <div class="tf-sched-actions">
+            <button type="submit" id="tf-sched-add" data-i18n="workflows.tf_sched_add">Schedule</button>
+          </div>
+        </form>
+        <div id="tf-sched-list" class="tf-sched-list"></div>
+      </div>
     </div>
 
     <!-- The inbound webhooks: the doors an external service knocks on

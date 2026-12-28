@@ -2380,3 +2380,25 @@ def _mig_67_usage_cache_tokens(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((67, "usage_log: the tokens of the prompt cache (task #284)",
                    _mig_67_usage_cache_tokens))
+
+
+def _mig_68_taskflow_schedules(conn: sqlite3.Connection) -> None:
+    """Recurring TaskFlow schedules (task #285).
+
+    Idempotent: the table is created only when it is not there.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS taskflow_schedules ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  template_id TEXT NOT NULL,"
+        "  cadence TEXT NOT NULL,"
+        "  hour_utc INTEGER NOT NULL DEFAULT 8,"
+        "  enabled INTEGER NOT NULL DEFAULT 1,"
+        "  project_key TEXT,"
+        "  custom_note TEXT NOT NULL DEFAULT '',"
+        "  last_run_at INTEGER,"
+        "  created_at INTEGER NOT NULL)")
+
+
+MIGRATIONS.append((68, "taskflow_schedules: recurring TaskFlow schedules (task #285)",
+                   _mig_68_taskflow_schedules))

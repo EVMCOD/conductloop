@@ -189,6 +189,25 @@
     "wh_taskflow_required": "The webhook needs a TaskFlow.",
     "wh_copy_failed": "The clipboard was not available: the text is selected, copy it with the keyboard.",
     "wh_secret_copied": "The secret was copied.",
-    "wh_url_copied": "The address was copied."
+    "wh_url_copied": "The address was copied.",
+    "tf_sched_title": "Scheduled TaskFlows",
+    "tf_sched_sub": "Run any playbook automatically on a recurring schedule.",
+    "tf_sched_template": "TaskFlow",
+    "tf_sched_cadence": "Cadence",
+    "tf_sched_hour": "Hour (UTC)",
+    "tf_sched_add": "Schedule",
+    "tf_cad_hourly": "Hourly",
+    "tf_cad_daily": "Daily",
+    "tf_cad_weekdays": "Weekdays",
+    "tf_cad_weekly": "Weekly",
+    "tf_sched_empty": "No scheduled TaskFlows yet.",
+    "tf_sched_enabled": "Active",
+    "tf_sched_paused": "Paused",
+    "tf_sched_toggle_pause": "Pause",
+    "tf_sched_toggle_resume": "Resume",
+    "tf_sched_delete": "Delete",
+    "tf_sched_created": "Schedule created.",
+    "tf_sched_updated": "Schedule updated.",
+    "tf_sched_deleted": "Schedule deleted."
   }
 }
