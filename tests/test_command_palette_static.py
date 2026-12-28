@@ -3,7 +3,9 @@
 The palette is one door to everything: the shortcut opens it, it filters as
 you type, the arrow keys walk the results, Enter opens one and Escape closes
 it. It knows the main views of the app, the actions that are worth one
-keystroke and — from two letters on — the chats that say what was typed.
+keystroke and — from two letters on — everything that says what was typed:
+the chats, the skills, the TaskFlows and the connectors (the one search of
+the app, task #278).
 
 It lives in web/app-nav.js, the file every page of the app window loads, so
 the shortcut is the same everywhere; its words live in the shared dictionary
@@ -98,11 +100,17 @@ def test_the_palette_has_the_quick_actions():
     assert "command_palette.action_new_chat" in NAV
 
 
-def test_the_palette_looks_for_the_chats_after_two_letters():
-    assert "'/api/chat/threads?q='" in NAV
+def test_the_palette_looks_for_everything_after_two_letters():
+    """The palette asks the search of the app (task #278), not the chats alone.
+
+    It used to ask the sidebar of the chats for the conversations that say
+    the word; now it asks the one search of the app, which answers with the
+    chats, the skills, the TaskFlows and the connectors.
+    """
+    assert "'/api/search?q='" in NAV
     assert "q.length < 2" in NAV
-    # A result opens the chat it names.
-    assert "'/chat?thread='" in NAV
+    # A result opens the thing it names: the URL comes with the answer.
+    assert "row.url" in NAV
 
 
 def test_a_thread_result_opens_the_chat_it_names():

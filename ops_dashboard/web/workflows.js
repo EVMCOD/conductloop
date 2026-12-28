@@ -1248,7 +1248,7 @@ function visibleTaskflows() {
 function taskflowCardHtml(tf) {
   const steps = taskflowSteps(tf);
   const connectors = Array.isArray(tf.recommended_connectors) ? tf.recommended_connectors : [];
-  let html = '<article class="tf-card">';
+  let html = '<article class="tf-card" id="tf-' + esc(tf.id) + '">';
   html += '<div class="tf-card-top"><span class="pill tf-cat">' +
           esc(taskflowCategoryWord(tf.category)) + '</span>';
   html += '<h3 class="tf-title">' + esc(localized(tf, 'name')) + '</h3></div>';
@@ -1373,6 +1373,49 @@ async function loadTaskflowRuns() {
     taskflowRuns = [];
   }
   renderTaskflowRuns();
+}
+
+// The deep link of the ⌘K palette (task #278): the page is opened with
+// ?taskflow=<id> or ?skill=<id>, and the page brings the person to the
+// thing they chose instead of leaving them at the top of a long list.
+//
+// The parameters are read once, when the page is painted: the palette
+// sends the person here and the person expects the thing to be there.
+function deepLinkTarget() {
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    return {
+      taskflow: String(params.get('taskflow') || '').trim(),
+      skill: String(params.get('skill') || '').trim()
+    };
+  } catch (e) {
+    return {taskflow: '', skill: ''};
+  }
+}
+
+// The playbook the person chose: every family is shown (the one they
+// chose may not be the one that was on the screen) and the card of the
+// playbook is brought to the eye.
+function focusTaskflow(id) {
+  if (!id) return;
+  TASKFLOW_FILTER.category = 'all';
+  renderTaskflows();
+  const card = document.getElementById('tf-' + id);
+  if (card && card.scrollIntoView) card.scrollIntoView({block: 'center'});
+}
+
+// The skill the person chose: the search of the workshop is filled with
+// its name, so the list of the workshop shows that one and only that one.
+function focusSkill(id) {
+  if (!id) return;
+  const skill = workshopSkill(id);
+  const name = skill ? String(skill.name || '') : '';
+  WORKSHOP.query = name || id;
+  const box = document.getElementById('wf-skill-search');
+  if (box) box.value = WORKSHOP.query;
+  renderWorkshop();
+  const panel = document.getElementById('wf-workshop');
+  if (panel && panel.scrollIntoView) panel.scrollIntoView({block: 'start'});
 }
 
 // The click: the run of a playbook. The server writes it, the page says
@@ -1681,9 +1724,9 @@ whenWords(() => {
   // The briefing of the day: the numbers of the local server, at once.
   loadBriefing();
   // The Skill Workshop: the skills of the local server, at once.
-  loadWorkshop();
+  loadWorkshop().then(() => focusSkill(deepLinkTarget().skill));
   // The TaskFlows: the library of the playbooks and the runs of the last
   // while, at once.
-  loadTaskflows();
+  loadTaskflows().then(() => focusTaskflow(deepLinkTarget().taskflow));
   loadTaskflowRuns();
 });

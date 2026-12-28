@@ -314,7 +314,12 @@
   // one and Escape closes it.
   //
   // It knows the main views of the app, the actions that are worth one
-  // keystroke and — from two letters on — the chats that say what was typed.
+  // keystroke and — from two letters on — everything that says what was
+  // typed: the chats, the skills, the TaskFlows and the connectors. Those
+  // come from one place, the search of the app (GET /api/search, task
+  // #278), so the palette and the API can never tell two different
+  // stories about what the app holds.
+  //
   // It lives in this file, the one every page of the app window loads, so
   // the shortcut is the same everywhere; the words come from the shared
   // dictionary (command_palette.*), so it speaks the language of the person.
@@ -323,7 +328,7 @@
     query: '',
     items: [],
     selected: 0,
-    threads: [],
+    results: [],        // what the last search of the app answered
     timer: null,
     seq: 0,
     pending: null,     // the action that waits for a second Enter
@@ -400,6 +405,9 @@
   function groupLabel(group) {
     if (group === 'views') return phrase('command_palette.views', 'Views');
     if (group === 'actions') return phrase('command_palette.actions', 'Actions');
+    if (group === 'skills') return phrase('command_palette.skills', 'Skills');
+    if (group === 'taskflows') return phrase('command_palette.taskflows', 'TaskFlows');
+    if (group === 'connectors') return phrase('command_palette.connectors', 'Connectors');
     return phrase('command_palette.chats', 'Chats');
   }
 
@@ -427,9 +435,9 @@
     return out;
   }
 
-  // The commands that answer what was typed, plus the chats (when there
-  // are any). Two letters are enough to look for a chat: one letter would
-  // ask the server for everything.
+  // The commands that answer what was typed. They are known by the page
+  // itself (they are in the code), so they are here without asking
+  // anybody; the rest of the app comes from the server (see searchGlobal).
   function filteredItems() {
     var q = fold(CMDK.query.trim());
     var base = commandItems();
@@ -439,44 +447,78 @@
     });
   }
 
-  function searchChats() {
+  // The groups of the answer of the search, in the order they are drawn,
+  // and the icon of each one.
+  var CMDK_GROUPS = [
+    { key: 'chats', icon: 'chat' },
+    { key: 'skills', icon: 'bolt' },
+    { key: 'taskflows', icon: 'sparkle' },
+    { key: 'connectors', icon: 'plug' }
+  ];
+
+  // The answer of the search, as the rows of the palette: one group of the
+  // answer becomes one group of rows, and every row knows the page it
+  // opens (the URL the API answered with).
+  function searchItems(groups) {
+    var out = [];
+    CMDK_GROUPS.forEach(function (group) {
+      var rows = groups[group.key] || [];
+      rows.forEach(function (row) {
+        if (!row) return;
+        var title = String(row.title || '');
+        var subtitle = String(row.subtitle || '');
+        if (!title && !subtitle) return;
+        out.push({
+          group: group.key,
+          icon: group.icon,
+          label: title || subtitle,
+          desc: subtitle,
+          words: fold(title + ' ' + subtitle + ' ' + String(row.id || '')),
+          href: String(row.url || '')
+        });
+      });
+    });
+    return out;
+  }
+
+  // The one search of the app (task #278): the chats, the skills, the
+  // TaskFlows and the connectors that say what was typed. Two letters are
+  // enough to ask: one letter would ask the server for everything.
+  function searchGlobal() {
     var q = CMDK.query.trim();
-    if (q.length < 2) { CMDK.threads = []; cmdkRender(); return; }
+    // The number of the search goes up even when the word is too short:
+    // an answer that is already on its way belongs to an older word, and
+    // it must not land on the screen of the new one.
     var seq = ++CMDK.seq;
-    fetch('/api/chat/threads?q=' + encodeURIComponent(q), { credentials: 'same-origin' })
+    if (q.length < 2) { CMDK.results = []; cmdkRender(); return; }
+    cmdkStatus(phrase('command_palette.searching', 'Searching…'), false);
+    fetch('/api/search?q=' + encodeURIComponent(q) + '&limit=8',
+      { credentials: 'same-origin' })
       .then(function (r) { return r.ok ? readJson(r) : null; })
       .then(function (data) {
         if (seq !== CMDK.seq) return;   // a newer search has the answer
-        if (!data) {
+        if (!data || !data.groups) {
           // The server did not answer: the palette says so instead of
-          // showing "nothing found" as if the chats did not exist.
+          // showing "nothing found" as if nothing existed.
           cmdkStatus(phrase('command_palette.search_failed',
-            'The chats could not be searched'), true);
+            'The search could not be completed'), true);
           return;
         }
-        CMDK.threads = (data.threads || []).slice(0, 8).map(function (th) {
-          var title = th.title || th.snippet || '';
-          return {
-            group: 'chats',
-            icon: 'chat',
-            label: title || ('Chat ' + th.id),
-            words: fold(title + ' ' + (th.snippet || '') + ' ' + (th.project_name || '')),
-            hint: th.project_name || '',
-            href: '/chat?thread=' + encodeURIComponent(th.id)
-          };
-        });
+        CMDK.results = searchItems(data.groups);
+        cmdkStatus('', false);
         cmdkRender();
       })
       .catch(function () {
+        if (seq !== CMDK.seq) return;
         cmdkStatus(phrase('command_palette.search_failed',
-          'The chats could not be searched'), true);
+          'The search could not be completed'), true);
       });
   }
 
   function cmdkRender() {
     var list = document.getElementById('cmdk-list');
     if (!list) return;
-    var items = filteredItems().concat(CMDK.threads);
+    var items = filteredItems().concat(CMDK.results);
     CMDK.items = items;
     if (CMDK.selected >= items.length) CMDK.selected = Math.max(0, items.length - 1);
     if (!items.length) {
@@ -640,7 +682,7 @@
       '<div class="cmdk-head">' +
       icon('search') +
       '<input class="cmdk-input" id="cmdk-input" type="text" autocomplete="off" spellcheck="false"' +
-      ' placeholder="Search commands, views and chats..." aria-label="Command palette"' +
+      ' placeholder="Search chats, skills, workflows and connectors..." aria-label="Command palette"' +
       ' data-i18n-ph="command_palette.placeholder" data-i18n-label="command_palette.placeholder" />' +
       '<kbd class="cmdk-kbd">' + esc(shortcut()) + '</kbd>' +
       '</div>' +
@@ -661,10 +703,12 @@
       CMDK.pending = null;
       cmdkStatus('', false);
       // Fewer than two letters ask the server for nothing.
-      if (input.value.trim().length < 2) CMDK.threads = [];
+      if (input.value.trim().length < 2) CMDK.results = [];
       cmdkRender();
       if (CMDK.timer) clearTimeout(CMDK.timer);
-      CMDK.timer = setTimeout(searchChats, 160);
+      // The wait of the debounce: the server is asked once the person
+      // stops typing, not on every letter.
+      CMDK.timer = setTimeout(searchGlobal, 200);
     });
     input.addEventListener('keydown', cmdkOnKey);
 
@@ -708,7 +752,7 @@
     CMDK.lastFocus = document.activeElement;
     CMDK.open = true;
     CMDK.query = '';
-    CMDK.threads = [];
+    CMDK.results = [];
     CMDK.selected = 0;
     CMDK.pending = null;
     var input = document.getElementById('cmdk-input');

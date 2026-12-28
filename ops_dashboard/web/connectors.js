@@ -1388,7 +1388,30 @@
       (res[5].connectors || []).forEach(function (id) { health.syncable[id] = true; });
       renderHealth();
       renderHealthAlerts();
+      focusConnector(deepLinkConnector());
     }).catch(function (e) { showError(e.message); });
+  }
+
+  // The deep link of the ⌘K palette (task #278): the page is opened with
+  // ?connector=<id>, and the tile of that app is brought to the eye
+  // instead of leaving the person at the top of a long catalogue.
+  function deepLinkConnector() {
+    try {
+      var params = new URLSearchParams(window.location.search || '');
+      var id = String(params.get('connector') || '').trim();
+      return /^[a-z0-9_-]+$/i.test(id) ? id : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function focusConnector(id) {
+    if (!id) return;
+    var box = $('catalog-search');
+    if (box) box.value = id;
+    renderCatalog(catalogItems);
+    var tile = document.querySelector('[data-app="' + id + '"]');
+    if (tile && tile.scrollIntoView) tile.scrollIntoView({ block: 'center' });
   }
 
   // The words arrive over the network: the page paints when they are here,
