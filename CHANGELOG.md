@@ -3,6 +3,28 @@
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
 
+## 1.2.52 — 2026-12-28 — Branching, Canvas, Project Workspaces, Skill Workshop & Doctor, TaskFlows, Live Steering & Diff, Safety Guardrails & Signed Webhooks
+
+### Chat & Knowledge Workflows
+
+- **Conversation Branching (Fork from any message)** in `/chat`: branch any thread from any message (`POST /api/chat/threads/<id>/fork`) without touching the original conversation.
+- **Interactive Chat Canvas & 1-click Save to Vault / Export `.md`**: edit agent answers side-by-side in `/chat`, copy, download `.md`, or save directly to `/api/capture`.
+- **Project Workspaces**: per-project Custom Instructions and Project Memory (`GET/PATCH /api/projects/<key>/workspace`) automatically injected into every chat turn of that project.
+- **Instant Full-Text Chat Search & Unified Global Search (`⌘K`)**: live SQLite search across chats (`GET /api/chat/search`) and unified `⌘K` search (`GET /api/search`) across Chats, Skills, TaskFlows, and Connectors with deep links.
+
+### Autonomous Agents, Skills & TaskFlows
+
+- **Live Session Steering & Live Diff Viewer in `/sessions`**: inject high-priority course corrections mid-run (`POST /api/sessions/<id>/steer`) without killing the session, and inspect color-coded live git diffs (`GET /api/sessions/<id>/diff`) directly in the UI.
+- **Skill Workshop & Skill Doctor in `/workflows`**: create, edit, toggle, and delete reusable agent skills (`/api/skills`) and run `GET /api/skills/doctor` to measure context-window token budgets and flag heavy, empty, or duplicate skills.
+- **1-Click Multi-Step TaskFlows, Recurring Schedules & Signed Inbound Webhooks**: 10 curated playbooks across 5 categories (`/api/taskflows/*`), recurring schedules (`hourly`, `daily`, `weekdays`, `weekly`), and HMAC-SHA256 signed inbound webhooks (`X-Webhook-Signature-V2`, constant-time `hmac.compare_digest`) to trigger TaskFlows from GitHub, Stripe, Linear, or Zapier.
+
+### Security, Observability & Reliability
+
+- **Agent Safety Policy & Custom Block Rules in `/settings`**: 7 capability flags, 3 one-click presets (`strict_readonly`, `balanced_builder`, `autonomous_dev`), plus custom protected file globs and blocked command patterns (`/api/safety/policy`, `/api/safety/rules`).
+- **Connector Sync History & Token Expiry Alerts** (`/api/connectors/health`) and **Prompt Cache & Cost Savings Analytics** (`/api/brain/cache-stats` in `/brain`).
+- **Zero-500 API hardening** across `/api/brain/*`, `/api/memory/*`, `/api/capture/*`, and `/api/obsidian/*` (backed by +640 new tests, strict CSP, and 100% EN/ES parity).
+
+
 ## 1.2.51 — 2026-12-15 — A connector that syncs twice does not rewrite what did not change
 
 ### The same document, over and over
