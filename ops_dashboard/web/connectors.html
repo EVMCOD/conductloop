@@ -30,6 +30,10 @@
   </header>
   <div id="global-error" class="error" role="alert" hidden></div>
   <div id="keychain-warning" class="banner warn" hidden data-i18n="connectors.keychain_off">No hay llavero del sistema disponible: no se puede conectar nada (los tokens nunca se guardan en un fichero).</div>
+  <!-- The connectors whose token no longer works (401/403): the banner says
+       it before anything else on the page, because it is the one thing the
+       person has to act on. -->
+  <div id="health-alerts" class="banner alert" role="alert" hidden data-testid="health-alerts"></div>
 
   <!-- The health of the connections, in one line: what is connected, how many
        MCP servers are installed, how much there is to try — and one click to

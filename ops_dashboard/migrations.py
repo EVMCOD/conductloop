@@ -2231,3 +2231,39 @@ def _mig_62_taskflow_runs(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((62, "taskflow_runs: the runs of the 1-click playbooks (task #273)",
                    _mig_62_taskflow_runs))
+
+
+def _mig_63_connector_sync_history(conn: sqlite3.Connection) -> None:
+    """The history of the syncs of the connectors (task #276).
+
+    One row per sync that ran: which connector it was (``slug``), how it
+    ended (``status``: ``ok``, ``auth_error`` for a 401/403 or ``error``),
+    how many documents it ingested (``docs_count``), how long it took
+    (``duration_ms``) and, when it failed, why (``error_code`` and
+    ``error_message``).
+
+    No secret is ever written here: the row says how the sync ended, not
+    what the connector was asked with. The token stays in the keychain.
+
+    The index is on ``(slug, synced_at DESC)``: the page asks for the last
+    sync of each connector, and then for the history of one of them.
+
+    Idempotent: the table is created only when it is not there.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS connector_sync_history ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  slug TEXT NOT NULL,"
+        "  status TEXT NOT NULL,"
+        "  docs_count INTEGER NOT NULL DEFAULT 0,"
+        "  duration_ms INTEGER NOT NULL DEFAULT 0,"
+        "  error_code TEXT,"
+        "  error_message TEXT,"
+        "  synced_at INTEGER NOT NULL)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_connector_sync_history_slug_time "
+        "ON connector_sync_history(slug, synced_at DESC)")
+
+
+MIGRATIONS.append((63, "connector_sync_history: the history of the syncs of the connectors (task #276)",
+                   _mig_63_connector_sync_history))

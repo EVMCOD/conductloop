@@ -54,6 +54,15 @@
       sync_all_running: 'Sincronizando {0} de {1}…',
       sync_all_done: 'Sincronizados {0} de {1} conectores.',
       sync_all_partial: 'Sincronizados {0} de {1}: fallaron {2}.',
+      health_alerts_title: 'Hay conectores que necesitan atención',
+      health_alert_token_expired: 'El token de {0} ha caducado o ya no vale: vuelve a conectarlo.',
+      health_alert_last_sync: 'Última sincronización: {0}',
+      last_sync_line: 'Última sincronización: {0}',
+      last_sync_docs: '{0} documentos',
+      last_sync_never: 'Sin sincronizar nunca',
+      sync_status_ok: 'correcta',
+      sync_status_auth_error: 'token caducado o no válido',
+      sync_status_error: 'falló',
       no_connectors: 'Aún no hay conectores instalados. El marco está listo; los conectores (Google, Microsoft, Slack, Notion…) llegarán en próximas versiones.',
       audit: 'Registro de auditoría (local)', refresh: 'Actualizar',
       when: 'Cuándo', connector: 'Conector', event: 'Evento', detail: 'Detalle',
@@ -162,6 +171,15 @@
       sync_all_running: 'Syncing {0} of {1}…',
       sync_all_done: 'Synced {0} of {1} connectors.',
       sync_all_partial: 'Synced {0} of {1}: {2} failed.',
+      health_alerts_title: 'Some connectors need attention',
+      health_alert_token_expired: 'The token of {0} expired or is no longer valid: connect it again.',
+      health_alert_last_sync: 'Last sync: {0}',
+      last_sync_line: 'Last sync: {0}',
+      last_sync_docs: '{0} documents',
+      last_sync_never: 'Never synced',
+      sync_status_ok: 'ok',
+      sync_status_auth_error: 'token expired or invalid',
+      sync_status_error: 'failed',
       no_connectors: 'No connectors installed yet. The framework is ready; connectors (Google, Microsoft, Slack, Notion…) ship in upcoming releases.',
       audit: 'Audit log (local)', refresh: 'Refresh',
       when: 'When', connector: 'Connector', event: 'Event', detail: 'Detail',
@@ -648,7 +666,7 @@
   }
 
   function renderConnector(c) {
-    if (c.auth === 'token' && window.CLToken) return window.CLToken.render(c, { el: el, button: button, api: api, t: t, load: load, showError: showError, clear: clear, scopeList: scopeList, ES: ES });
+    if (c.auth === 'token' && window.CLToken) return window.CLToken.render(c, { el: el, button: button, api: api, t: t, load: load, showError: showError, clear: clear, scopeList: scopeList, ES: ES, syncHealth: syncHealth, lastSyncText: lastSyncText });
     var card = el('div', 'conn');
     card.setAttribute('data-connector', c.id);
     var head = el('div', 'row between');
@@ -666,6 +684,14 @@
     card.appendChild(head);
     if (c.account_label) card.appendChild(el('div', 'hint', t('account', c.account_label)));
     if (c.last_error) card.appendChild(el('div', 'hint', t('error', c.last_error)));
+    // The last sync of this connector, when it has one (task #276): how it
+    // ended and how many documents it brought.
+    var syncRow = Object.prototype.hasOwnProperty.call(syncHealth, c.id) ? syncHealth[c.id] : null;
+    if (syncRow) {
+      var syncLine = el('div', 'hint sync-line', lastSyncText(syncRow));
+      syncLine.setAttribute('data-testid', 'last-sync');
+      card.appendChild(syncLine);
+    }
     var credLine = credentialLine(c);
     if (credLine) card.appendChild(credLine);
     card.appendChild(scopeList(t('read_scopes'), c.read_scopes));
@@ -1175,7 +1201,7 @@
   // What the page opens with: how many connectors are connected, how many
   // MCP servers are installed, how many integrations there are in all — and
   // one button that syncs every connected connector, one after the other.
-  var health = { connectors: [], servers: [], catalog: [], syncable: {} };
+  var health = { connectors: [], servers: [], catalog: [], syncable: {}, alerts: [] };
 
   // The numbers of the strip. The connectors are the ones the API returns;
   // the MCP servers are the ones in the local configuration; the catalogue is
@@ -1221,6 +1247,51 @@
     if (md) md.textContent = t('health_mcp_detail', String(n.mcpCatalog));
     var td = $('health-total-detail');
     if (td) td.textContent = t('health_total_detail', String(n.native), String(n.token), String(n.mcpAvailable));
+  }
+
+  // ── The health of the syncs (task #276) ─────────────────────────────────
+  // The last sync of every connector that has one, and the connectors whose
+  // token no longer works. The banner says the second thing (it is the one
+  // the person has to act on); the card of a connector says the first one.
+  var syncHealth = {};
+
+  function syncStatusWord(status) {
+    if (status === 'auth_error') return t('sync_status_auth_error');
+    if (status === 'error') return t('sync_status_error');
+    return t('sync_status_ok');
+  }
+
+  // The line of a card: how the last sync ended, how many documents it
+  // brought and when it was.
+  function lastSyncText(row) {
+    if (!row) return t('last_sync_never');
+    var parts = [syncStatusWord(row.status)];
+    if (row.status === 'ok') parts.push(t('last_sync_docs', String(row.docs_count || 0)));
+    if (row.synced_at) parts.push(fmtTime(row.synced_at));
+    return t('last_sync_line', parts.join(' · '));
+  }
+
+  // The banner: the connectors whose token expired or was revoked. It is
+  // hidden when there is none, so the page does not shout at a person
+  // whose connectors are all fine.
+  function renderHealthAlerts() {
+    var box = $('health-alerts');
+    if (!box) return;
+    clear(box);
+    var alerts = health.alerts || [];
+    if (!alerts.length) { box.hidden = true; return; }
+    box.hidden = false;
+    box.appendChild(el('div', 'alert-title', t('health_alerts_title')));
+    alerts.forEach(function (a) {
+      var slug = String(a.slug || '');
+      var line = el('div', 'alert-line');
+      line.appendChild(el('strong', null, slug));
+      line.appendChild(document.createTextNode(' — ' + t('health_alert_token_expired', slug)));
+      if (a.synced_at) {
+        line.appendChild(el('span', 'alert-when', ' (' + t('health_alert_last_sync', fmtTime(a.synced_at)) + ')'));
+      }
+      box.appendChild(line);
+    });
   }
 
   // One click and every connected connector is synced, one after the other:
@@ -1284,7 +1355,11 @@
       api('/api/connectors/mcp-catalog').catch(function () { return { catalog: [] }; }),
       // The connectors that can ingest into the vault: the "sync all" button
       // only syncs those, and a list that cannot be read is an empty one.
-      api('/api/connectors-sync').catch(function () { return { connectors: [] }; })
+      api('/api/connectors-sync').catch(function () { return { connectors: [] }; }),
+      // The health of the syncs (task #276): the last sync of every
+      // connector and the tokens that no longer work. A health that cannot
+      // be read is an empty one: the page shows no banner and keeps working.
+      api('/api/connectors/health').catch(function () { return { summary: {}, connectors: [], alerts: [] }; })
     ]).then(function (res) {
       renderMcp(res[3]);
       renderMcpCatalog(res[4].catalog || []);
@@ -1293,6 +1368,11 @@
       var lh = $('legacy-hint');
       lh.hidden = !data.legacy_token_connections;
       lh.textContent = t('legacy', data.legacy_token_connections || 0);
+      // The health of the syncs comes before the cards: the card of a
+      // connector says how its last sync ended.
+      health.alerts = res[6].alerts || [];
+      syncHealth = {};
+      (res[6].connectors || []).forEach(function (row) { syncHealth[row.slug] = row; });
       var list = $('connectors-list'); clear(list);
       $('connectors-empty').hidden = data.connectors.length > 0;
       data.connectors.forEach(function (c) { list.appendChild(renderConnector(c)); });
@@ -1307,6 +1387,7 @@
       health.syncable = {};
       (res[5].connectors || []).forEach(function (id) { health.syncable[id] = true; });
       renderHealth();
+      renderHealthAlerts();
     }).catch(function (e) { showError(e.message); });
   }
 
@@ -1321,6 +1402,8 @@
     applyStatic();
     // The strip says its numbers in the language of the app.
     renderHealth();
+    // The banner of the expired tokens says it in the language of the app.
+    renderHealthAlerts();
     if (changed) load();
   }
 

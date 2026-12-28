@@ -106,6 +106,19 @@
       : (d.linked_connection ? tr(H, 'n_src_conn', d.linked_connection) : '');
     if (src) { var s = H.el('div', 'hint', src); s.setAttribute('data-testid', 'token-source'); box.appendChild(s); }
 
+    // The state of the last sync of this connector (task #276): how it
+    // ended and how many documents it brought. The page asks the server for
+    // it, and it is here in every state — a connector whose token expired
+    // is not "connected" any more, and that is exactly when the card has
+    // to say what happened.
+    var hrow = (H.syncHealth && Object.prototype.hasOwnProperty.call(H.syncHealth, c.id))
+      ? H.syncHealth[c.id] : null;
+    if (hrow) {
+      var hl = H.el('div', 'hint sync-line', H.lastSyncText ? H.lastSyncText(hrow) : '');
+      hl.setAttribute('data-testid', 'sync-last-status');
+      box.appendChild(hl);
+    }
+
     if (c.status !== 'connected') {
       if (d.token_mode === 'connections' && d.connections && d.connections.length) {
         var row1 = H.el('div', 'row');

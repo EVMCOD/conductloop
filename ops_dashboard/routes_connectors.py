@@ -35,11 +35,11 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from . import connector_actions as actions
+from . import connector_health, mcp_catalog, mcp_install
 from . import connector_oauth as oauth
 from . import connector_registry as registry
 from . import connector_store as store
 from . import connector_tokens as tokens
-from . import mcp_catalog, mcp_install
 from .routing import router
 
 log = logging.getLogger(__name__)
@@ -564,6 +564,47 @@ def connectors_expiring(handler: Any) -> None:
     cheap: it reads the stored records, it does not call any provider.
     """
     _send_json(handler, 200, {"ok": True, "expiring": oauth.expiring_credentials()})
+
+
+@router.get("/api/connectors/health")
+@_guarded
+def connectors_health(handler: Any) -> None:
+    """The health of the connectors: the last sync of each one and the
+    tokens that no longer work (task #276).
+
+    The page asks for this to draw the banner of the expired tokens and
+    the state of the last sync on the card of every connector that has
+    one. It reads the local history of the syncs: it does not call any
+    provider, so it is cheap and it never fails because a provider is
+    down.
+
+    ``?limit=`` says how many connectors are wanted (50 by default, 200 at
+    most). A limit that is not a number, or that is zero or negative, is
+    a 400 of its own: the caller wrote it wrong, and the server says so
+    in a clean JSON answer. Never a 500.
+    """
+    qs = parse_qs(urlparse(handler.path).query)
+    raw = str((qs.get("limit") or [""])[0] or "").strip()
+    limit = connector_health.DEFAULT_LIMIT
+    if raw:
+        try:
+            limit = int(raw)
+        except ValueError:
+            raise actions.ActionError("bad_limit", "limit must be a number") from None
+        if limit < 1:
+            raise actions.ActionError("bad_limit", "limit must be at least 1")
+        limit = min(limit, connector_health.MAX_LIMIT)
+    try:
+        answer = connector_health.health(limit)
+    except Exception as e:
+        # A history that cannot be read is an empty history: the page shows
+        # no banner and it is not a 500 of the server.
+        log.warning("the health of the connectors could not be read: %s: %s",
+                    type(e).__name__, e)
+        answer = {"summary": {"total_tracked": 0, "healthy": 0,
+                              "auth_errors": 0, "errors": 0},
+                  "connectors": [], "alerts": []}
+    _send_json(handler, 200, {"ok": True, **answer})
 
 
 @router.get("/api/connectors/audit")

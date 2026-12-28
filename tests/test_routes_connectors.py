@@ -39,6 +39,7 @@ CONNECTOR_ROUTES = (
     ("POST", "/api/connectors/actions/<action_id>/confirm"),
     ("POST", "/api/connectors/actions/<action_id>/reject"),
     ("GET", "/api/connectors/expiring"), ("GET", "/api/connectors/audit"),
+    ("GET", "/api/connectors/health"),
 )
 
 # What a broken answer looks like in the body of the server.

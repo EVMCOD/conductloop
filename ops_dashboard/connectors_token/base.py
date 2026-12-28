@@ -649,26 +649,62 @@ def _prune_snapshot(nc: TokenConnector, seen: set[str]) -> int:
     return removed
 
 
+def _leave_in_history(connector_id: str, status: str, *, docs_count: int = 0,
+                      started: float = 0.0, error: Any = None,
+                      now: int | None = None) -> None:
+    """Leave the row of this sync in the history of the connectors (#276).
+
+    The row says how the sync ended, how many documents it ingested and
+    how long it took. It never says anything about the token: the history
+    is a table of the database, and a token must not end up in one.
+    """
+    from .. import connector_health
+    duration_ms = int((time.monotonic() - started) * 1000) if started else 0
+    code = getattr(error, "code", None) if error is not None else None
+    if error is not None and not code:
+        # A failure that is not one of ours has no code: its own name is
+        # the code ("RuntimeError", "TimeoutError"…).
+        code = type(error).__name__
+    message = str(error) if error is not None else None
+    connector_health.record(connector_id, status, docs_count=docs_count,
+                             duration_ms=duration_ms, error_code=code,
+                             error_message=message, synced_at=now)
+
+
 def run_sync(connector_id: str, *, now: float | None = None) -> dict:
-    """Read-only: pull from the provider and upsert into the vault."""
+    """Read-only: pull from the provider and upsert into the vault.
+
+    Every run leaves a row in the history of the connectors (#276): how it
+    ended (``ok``, ``auth_error`` when the provider answered 401/403, or
+    ``error``), how many documents it ingested and how long it took.
+    """
     nc = get(connector_id)
     if store.get_account(nc.id)["status"] != "connected":
         raise TokenError("not_connected", nc.id, 409)
     now = time.time() if now is None else now
+    started = time.monotonic()
+    from .. import connector_health
     try:
         res = ingest(nc, nc.sync(client_for(nc), config_of(nc)))
     except TokenError as e:
+        _leave_in_history(nc.id, connector_health.STATUS_AUTH_ERROR
+                          if connector_health.is_auth_error(e.code, e.status)
+                          else connector_health.STATUS_ERROR,
+                          started=started, error=e, now=int(now))
         store.audit(nc.id, "sync_failed", {"error": e.code})
         if e.code == "unauthorized":
             store.upsert_account(nc.id, status="error", last_error="unauthorized")
         raise
     except Exception as e:
+        _leave_in_history(nc.id, "error", started=started, error=e, now=int(now))
         store.audit(nc.id, "sync_failed", {"error": type(e).__name__})
         raise TokenError("sync_failed", type(e).__name__, 502) from e
     state = load_state(nc.id)
     state["last_sync"] = {"at": int(now), **res}
     save_state(nc.id, state)
     store.audit(nc.id, "synced", res)
+    _leave_in_history(nc.id, "ok", docs_count=int(res.get("fetched") or 0),
+                      started=started, now=int(now))
     return res
 
 

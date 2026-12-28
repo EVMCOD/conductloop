@@ -67,6 +67,17 @@ details.guide li.unverified { color:var(--cl-warn); font-style:italic; }
 .health-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 #sync-all-status { margin:0; max-width:420px; }
 
+/* ── The banner of the tokens that no longer work (task #276) ─────────────
+   The one thing on the page the person has to act on: the banner says
+   which connectors answered 401/403 the last time they were synced. */
+.banner.alert { background:var(--cl-danger-soft); color:var(--cl-danger); border:1px solid var(--cl-danger); }
+.banner.alert .alert-title { font-weight:700; margin-bottom:4px; }
+.banner.alert .alert-line { margin-top:3px; overflow-wrap:anywhere; }
+.banner.alert .alert-line strong { font-weight:600; }
+.banner.alert .alert-when { opacity:.85; }
+/* The line of a card that says how its last sync ended. */
+.sync-line { font-size:12px; }
+
 /* ── The catalogue ─────────────────────────────────────────────────────────
    The page opens with what the apps are for. The tiles are a grid, two
    across on a wide window, one on a narrow one. The mark carries the app's
