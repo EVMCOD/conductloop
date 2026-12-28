@@ -46,6 +46,12 @@ _SLUG_RE = re.compile(r"[^a-z0-9]+")
 BUILTIN_PREFIX = "builtin-"
 # How long the built-in skills are kept before they are read again.
 BUILTIN_TTL = 30.0
+# The budget of a skill, in estimated tokens: above this the doctor says
+# the skill is heavy (it eats the context window of the agent).
+DEFAULT_WARN_TOKENS = 1500
+# The characters per token of the estimate: four is the usual rule of the
+# thumb, and it is an estimate and not a count of a tokenizer.
+CHARS_PER_TOKEN = 4
 # The cache of the built-in skills: the folder they were read from and the
 # moment they were read.
 _BUILTIN_CACHE: dict[str, Any] = {"key": None, "at": 0.0, "skills": []}
@@ -361,6 +367,116 @@ def update_skill(skill_id: str, changes: dict[str, Any]) -> dict[str, Any]:
                                 "the state of the skill could not be saved: " + str(e), 500) from e
         builtin["enabled"] = bool(enabled)
     return builtin
+
+
+def estimate_tokens(text: str) -> int:
+    """The tokens a text costs, roughly: four characters per token.
+
+    It is an estimate and not a count of a tokenizer: the app has no
+    tokenizer of the model in here, and the doctor only has to say "this
+    one is heavy" and "this one is not". A text that is empty still costs
+    something (the name of the skill is always there), so the answer is
+    never zero.
+    """
+    return max(1, (len(text or "") + 3) // CHARS_PER_TOKEN)
+
+
+def skill_text(skill: dict[str, Any]) -> str:
+    """The text of a skill that reaches the context window of the agent.
+
+    It is the name (the agent reads it to know what the skill is), the
+    description (it is what the model picks the skill by) and the
+    instructions (what the skill tells the agent to do). The three are
+    added one after the other: the estimate is of the characters, and a
+    separator would be a character nobody wrote.
+    """
+    return (str(skill.get("name") or "")
+            + str(skill.get("description") or "")
+            + str(skill.get("instructions") or ""))
+
+
+def diagnose_skills(warn_tokens: int = DEFAULT_WARN_TOKENS) -> dict[str, Any]:
+    """The Skill Doctor: the token budget and the health of the workshop.
+
+    Every skill of the workshop is looked at — the built-in ones and the
+    custom ones, the ones that are on and the ones that are off — and
+    three things are said about each of them:
+
+    * ``heavy``: the skill costs more than ``warn_tokens`` tokens, so it
+      eats the context window of the agent;
+    * ``empty_instructions``: the skill has no text to follow (a skill
+      that says nothing teaches nothing);
+    * ``duplicate_name``: two skills share the same name (without regard
+      to the case), so the agent cannot tell which one it is using.
+
+    The answer always has the same shape::
+
+        total_skills, enabled_skills, enabled_tokens, total_tokens,
+        warn_tokens, warning_count, warnings, skills
+
+    ``warning_count`` is the number of skills with at least one issue
+    (``warnings`` holds one entry per such skill) and ``skills`` holds
+    every skill with its estimate and its issues, the heaviest first.
+
+    Nothing here touches the network and nothing can crash the caller:
+    a skill that is not text is read as an empty text.
+    """
+    try:
+        limit = int(warn_tokens)
+    except (TypeError, ValueError):
+        limit = DEFAULT_WARN_TOKENS
+    if limit <= 0:
+        limit = DEFAULT_WARN_TOKENS
+    try:
+        rows = list_skills()
+    except Exception:
+        # The storage is not answering: the doctor says so with an empty
+        # report instead of taking the server down.
+        rows = []
+
+    # The names that are said twice (without regard to the case): every
+    # skill of a repeated name is a duplicate.
+    seen: dict[str, int] = {}
+    for skill in rows:
+        key = str(skill.get("name") or "").strip().lower()
+        if key:
+            seen[key] = seen.get(key, 0) + 1
+
+    out: list[dict[str, Any]] = []
+    for skill in rows:
+        name = str(skill.get("name") or "")
+        instructions = str(skill.get("instructions") or "")
+        tokens = estimate_tokens(skill_text(skill))
+        issues: list[str] = []
+        if tokens > limit:
+            issues.append("heavy")
+        if not instructions.strip():
+            issues.append("empty_instructions")
+        if seen.get(name.strip().lower(), 0) > 1:
+            issues.append("duplicate_name")
+        out.append({
+            "id": skill.get("id"),
+            "slug": skill.get("slug"),
+            "name": name,
+            "enabled": bool(skill.get("enabled")),
+            "built_in": bool(skill.get("built_in")),
+            "est_tokens": tokens,
+            "issues": issues,
+        })
+
+    out.sort(key=lambda row: (-int(row["est_tokens"]), str(row["name"]).lower()))
+    warnings = [row for row in out if row["issues"]]
+    enabled = [row for row in out if row["enabled"]]
+    return {
+        "total_skills": len(out),
+        "enabled_skills": len(enabled),
+        "enabled_tokens": sum(int(row["est_tokens"]) for row in enabled),
+        "total_tokens": sum(int(row["est_tokens"]) for row in out),
+        "warn_tokens": limit,
+        "warning_count": len(warnings),
+        "warnings": warnings,
+        "skills": out,
+    }
 
 
 def delete_skill(skill_id: str) -> dict[str, Any]:

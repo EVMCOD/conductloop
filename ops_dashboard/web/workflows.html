@@ -165,7 +165,39 @@
           <strong class="card-title" data-i18n="workflows.skills_title">Skill Workshop</strong>
           <p class="hint wf-workshop-sub" data-i18n="workflows.skills_sub">The reusable skills of your agents: write one, edit it, switch it on or off, or retire it.</p>
         </div>
-        <button type="button" id="wf-skill-new" data-i18n="workflows.skills_new">New skill</button>
+        <!-- The two buttons of the workshop: the Skill Doctor (what the
+             skills cost and what is wrong with them) and the new skill. -->
+        <div class="wf-workshop-actions">
+          <button type="button" class="ghost" id="wf-skill-doctor"
+                  aria-expanded="false" aria-controls="wf-skill-doctor-panel"
+                  data-i18n="workflows.skills_doctor">Skill Doctor</button>
+          <button type="button" id="wf-skill-new" data-i18n="workflows.skills_new">New skill</button>
+        </div>
+      </div>
+      <!-- The Skill Doctor: the token budget of the skills and the
+           problems they have (too heavy, without instructions, a name
+           that is said twice). The panel is hidden until the button is
+           pressed, and the numbers come from the local server (no model,
+           no cost, no waiting). The page ships no inline code: the
+           panel is written by workflows.js and its look is in
+           workflows.css. -->
+      <div class="wf-doctor" id="wf-skill-doctor-panel" hidden>
+        <div class="summary-bar wf-doctor-stats">
+          <div class="stat">
+            <span class="stat-value" id="wf-doctor-tokens">0</span>
+            <span class="stat-label" data-i18n="workflows.skills_doctor_tokens">Enabled tokens</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="wf-doctor-warnings">0</span>
+            <span class="stat-label" data-i18n="workflows.skills_doctor_warnings">Warnings</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="wf-doctor-skills">0</span>
+            <span class="stat-label" data-i18n="workflows.skills_doctor_skills">Skills</span>
+          </div>
+        </div>
+        <p class="hint wf-doctor-note" id="wf-doctor-note" role="status" aria-live="polite" hidden></p>
+        <ul class="wf-doctor-list" id="wf-skill-doctor-list"></ul>
       </div>
       <div class="filters" role="group" aria-label="Search skills" data-i18n-label="workflows.skills_search_label">
         <input type="search" id="wf-skill-search" class="wf-search" autocomplete="off"

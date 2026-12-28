@@ -1202,6 +1202,114 @@ async function toggleWorkshopSkill(id, button) {
   }
 }
 
+// ---- The Skill Doctor (task #280) ----
+// The token budget of the skills of the workshop: what they cost in the
+// context window of the agent, and what is wrong with them (a skill
+// that is too heavy, one without instructions, two with the same name).
+// The answer comes from the local server in one request (no model, no
+// cost, no waiting), and the panel is written here.
+//
+// The words of the panel are the ones of the dictionary, and the panel
+// is painted again when the person changes the language.
+let doctorReport = null;
+let doctorFailed = false;
+let doctorError = '';
+
+// The word of a problem of a skill, in the language of the person.
+function doctorIssueWord(code){
+  if (code === 'heavy') return t('workflows.skills_doctor_heavy');
+  if (code === 'empty_instructions') return t('workflows.skills_doctor_empty_instructions');
+  if (code === 'duplicate_name') return t('workflows.skills_doctor_duplicate_name');
+  return String(code == null ? '' : code);
+}
+
+// The number of tokens, the way a person reads a number of tokens.
+function doctorTokens(value){
+  const n = Number(value);
+  if (!isFinite(n)) return '0';
+  return String(Math.round(n));
+}
+
+// The panel of the doctor, painted again.
+function renderDoctor(){
+  const panel = document.getElementById('wf-skill-doctor-panel');
+  if (!panel) return;
+  const report = doctorReport || {};
+  const skills = Array.isArray(report.skills) ? report.skills : [];
+  const warnings = Array.isArray(report.warnings) ? report.warnings : [];
+  const tokens = document.getElementById('wf-doctor-tokens');
+  const count = document.getElementById('wf-doctor-warnings');
+  const total = document.getElementById('wf-doctor-skills');
+  const note = document.getElementById('wf-doctor-note');
+  const list = document.getElementById('wf-skill-doctor-list');
+  if (tokens) tokens.textContent = doctorTokens(report.enabled_tokens);
+  if (count) count.textContent = doctorTokens(report.warning_count);
+  if (total) total.textContent = doctorTokens(report.total_skills);
+  if (note) {
+    if (doctorFailed) {
+      note.hidden = false;
+      note.className = 'hint wf-doctor-note wf-doctor-note-bad';
+      note.textContent = t('workflows.skills_doctor_failed', {msg: doctorError});
+    } else if (!warnings.length) {
+      note.hidden = false;
+      note.className = 'hint wf-doctor-note';
+      note.textContent = t('workflows.skills_doctor_ok');
+    } else {
+      note.hidden = false;
+      note.className = 'hint wf-doctor-note';
+      note.textContent = t('workflows.skills_doctor_found', {n: String(warnings.length)});
+    }
+  }
+  if (!list) return;
+  // The skills that have something wrong with them, the heaviest first:
+  // those are the ones the person has to look at.
+  const flagged = skills.filter(s => s && Array.isArray(s.issues) && s.issues.length);
+  if (!flagged.length) {
+    list.innerHTML = '';
+    return;
+  }
+  let html = '';
+  for (let i = 0; i < flagged.length && i < 8; i++) {
+    const skill = flagged[i];
+    html += '<li class="wf-doctor-item">';
+    html += '<span class="wf-doctor-name">' + esc(skill.name) + '</span>';
+    html += '<span class="pill wf-doctor-token">' +
+            esc(t('workflows.skills_doctor_of', {n: doctorTokens(skill.est_tokens)})) + '</span>';
+    for (let j = 0; j < (skill.issues || []).length; j++) {
+      html += '<span class="pill wf-doctor-issue">' + esc(doctorIssueWord(skill.issues[j])) + '</span>';
+    }
+    html += '</li>';
+  }
+  list.innerHTML = html;
+}
+
+// Ask the local server for the diagnosis of the skills.
+async function loadDoctor(){
+  try {
+    const data = await api('/api/skills/doctor');
+    doctorReport = data || null;
+    doctorFailed = false;
+  } catch (e) {
+    doctorReport = null;
+    doctorFailed = true;
+    doctorError = e.message || '';
+    notifyError(t('workflows.skills_doctor_failed', {msg: doctorError}));
+  }
+  renderDoctor();
+}
+
+// The button of the doctor: it opens the panel and asks for the
+// diagnosis (or it closes it, if it was open).
+async function toggleDoctorPanel(){
+  const panel = document.getElementById('wf-skill-doctor-panel');
+  const button = document.getElementById('wf-skill-doctor');
+  if (!panel) return;
+  const open = panel.hidden;
+  panel.hidden = !open;
+  if (button) button.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) await loadDoctor();
+}
+
 // ---- The TaskFlows (task #273) ----
 // The 1-click playbooks of /workflows: a curated library of multi-step
 // sequences that already know their steps. The library comes from the
@@ -1625,6 +1733,11 @@ document.getElementById('tf-list').addEventListener('click', (ev) => {
 document.getElementById('wf-skill-new').addEventListener('click', () => {
   openSkillModal('create', null);
 });
+// The Skill Doctor: the button opens the panel and asks the local server
+// for the diagnosis of the skills.
+document.getElementById('wf-skill-doctor').addEventListener('click', () => {
+  toggleDoctorPanel();
+});
 document.getElementById('wf-skill-search').addEventListener('input', (ev) => {
   WORKSHOP.query = ev.target.value;
   renderWorkshop();
@@ -1717,6 +1830,7 @@ whenWords(() => {
     renderList();
     relabelDrawer();
     renderWorkshop();
+    renderDoctor();
     renderTaskflows();
     renderTaskflowRuns();
   });

@@ -264,3 +264,40 @@ that is not JSON, a body that is not an object, a field that is missing,
 empty or of the wrong type is a **400** (`bad_request`, `bad_json`), a
 skill that is not there is a **404** (`not_found`) and a built-in skill
 that is being edited or deleted is a **409** (`built_in`).
+
+## The Skill Doctor
+
+The **Skill Doctor** (`/workflows` → *Skill Workshop* → *Skill Doctor*) is
+the idea of Claude Code's `/skill-doctor`: it says what the skills of the
+owner cost in the context window of the agent, and what is wrong with
+them. It reads the workshop (the built-in skills and the custom ones, the
+ones that are on and the ones that are off) and it never asks a model.
+
+```
+GET /api/skills/doctor[?warn_tokens=1500]
+→ 200 {"ok": true,
+       "total_skills": 12, "enabled_skills": 10,
+       "enabled_tokens": 4210, "total_tokens": 5302,
+       "warn_tokens": 1500, "warning_count": 2,
+       "warnings": [{"id": "...", "name": "Deploy checklist",
+                     "est_tokens": 3100, "issues": ["heavy"]}],
+       "skills": [{"id": "...", "slug": "...", "name": "...",
+                   "enabled": true, "built_in": false,
+                   "est_tokens": 3100, "issues": ["heavy"]}]}
+```
+
+The estimate is four characters per token over the name, the description
+and the instructions of the skill. Three problems are looked for:
+
+- **`heavy`** — the skill costs more than `warn_tokens` tokens, so it eats
+  the context window of the agent;
+- **`empty_instructions`** — the skill has no text to follow (a skill that
+  says nothing teaches nothing);
+- **`duplicate_name`** — two skills share the same name (without regard to
+  the case), so the agent cannot tell which one it is using.
+
+The skills come the heaviest first, and `warnings` holds the ones with at
+least one problem. The endpoint is **local only** (a remote request is a
+**403** `local_only`) and it never answers with a 500: a `warn_tokens`
+that is not a positive number is a clean **400** (`bad_warn_tokens`), and
+the methods the doctor does not have answer **404** with a JSON body.

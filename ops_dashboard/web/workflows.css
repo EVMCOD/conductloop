@@ -202,6 +202,26 @@ button.wf-skill-toggle[aria-pressed="true"]{background:var(--cl-accent-soft);bor
 /* The fields of a skill: the same ones the drawer of a workflow uses. */
 .wf-form .wf-field{margin-bottom:4px}
 
+/* ── The Skill Doctor (task #280) ───────────────────────────────────────
+   The token budget of the skills: three numbers (what the skills that
+   are on cost, how many of them have a problem, how many there are) and
+   the list of the ones that have a problem, the heaviest first. The
+   button that opens it lives in the header of the workshop. */
+.wf-workshop-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.wf-workshop-actions button{margin-top:0;white-space:nowrap}
+button#wf-skill-doctor{padding:6px 14px;font-size:13px}
+.wf-doctor{margin-top:12px;padding:12px 14px;border:1px solid var(--cl-border);
+  border-radius:12px;background:var(--cl-bg)}
+.wf-doctor-stats{margin:0}
+.wf-doctor-stats .stat{flex:1 1 110px}
+.wf-doctor-note{margin:8px 0 0;font-size:12px}
+.wf-doctor-note-bad{color:var(--cl-danger)}
+.wf-doctor-list{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.wf-doctor-item{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
+.wf-doctor-name{font-weight:600;color:var(--cl-ink);overflow-wrap:anywhere}
+.pill.wf-doctor-token{background:var(--cl-bg-3);color:var(--cl-ink-soft);border-color:var(--cl-border)}
+.pill.wf-doctor-issue{background:var(--cl-accent-soft);color:var(--cl-accent-ink);border-color:var(--cl-accent)}
+
 /* ── The TaskFlows (task #273) ─────────────────────────────────────────
    The 1-click playbooks: a card per playbook, with the steps it is going
    to run (a numbered list, so the order of the sequence is visible before
@@ -296,6 +316,11 @@ button.tf-run{margin-top:0;padding:5px 14px;font-size:12px;font-weight:600}
   .wf-skill{flex-direction:column;gap:8px}
   .wf-skill-actions{width:100%}
   .wf-skill-actions button{flex:1 1 auto;text-align:center}
+  /* The Skill Doctor: the two buttons of the workshop take a line of
+     their own, and its counters wrap two by two. */
+  .wf-workshop-actions{width:100%}
+  .wf-workshop-actions button{flex:1 1 auto;text-align:center}
+  .wf-doctor-stats .stat{flex:1 1 calc(50% - 3px)}
 
   /* The TaskFlows: one playbook per line, and the button of the card
      takes a finger and not a mouse. */
