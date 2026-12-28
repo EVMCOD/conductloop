@@ -69,7 +69,7 @@
     "diff": "Diff vs base",
     "load_diff": "Load diff",
     "no_changes": "No changes vs base.",
-    "truncated": "Diff truncated (256 KB).",
+    "truncated": "Diff truncated: it is longer than the limit.",
     "uncommitted": "Uncommitted in the worktree: {0}",
     "claims": "Path claims",
     "no_claims": "No active claims.",
@@ -176,6 +176,15 @@
     "kind_turn_cap": "Turn cap",
     "kind_provider_quota": "Provider quota",
     "kind_cli_restart": "CLI restart",
-    "kind_other": "Stopped"
+    "kind_other": "Stopped",
+    "view_diff": "View diff",
+    "diff_title": "Diff of the session",
+    "diff_refresh": "Refresh",
+    "diff_close": "Close",
+    "diff_files": "Changed files",
+    "diff_no_files": "No file changed.",
+    "diff_no_worktree": "This session has no worktree: there is nothing to show.",
+    "diff_loading": "Reading the diff…",
+    "diff_meta": "Branch {0} against {1}"
   }
 }

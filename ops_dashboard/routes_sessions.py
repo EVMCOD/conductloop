@@ -20,6 +20,11 @@ session that is waiting for a human, so it is for the owner at the machine
 alone (loopback; 403 ``local_only`` otherwise) and a browser with a session
 has to echo the CSRF token (403 ``csrf_token_missing`` otherwise).
 
+``GET /api/sessions/<id>/diff`` is strict in the other direction: the diff of
+a session is the work of the owner, read from the worktree on the disk of
+this machine, so it is only read here (loopback; 403 ``local_only``
+otherwise).
+
 Responses never contain key values (sessions only store ``key_ref``) and every
 JSON body is passed through ``limits.redact`` as a last line of defence.
 Errors are stable JSON: ``{"ok": false, "error": <code>, "message": …}``;
@@ -41,7 +46,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import loop_budget, platform_caps
 from .routing import router
-from .sessions import commits, limits, objective, providers, trace, worktrees
+from .sessions import commits, limits, livediff, objective, providers, trace, worktrees
 from .sessions.limits import SessionLimitError, SessionValidationError
 from .sessions.paths import PathConflictError
 from .sessions.store import SessionStore, empty_handover
@@ -52,7 +57,6 @@ log = logging.getLogger("conductloop.routes_sessions")
 KNOWN_PROVIDERS = ("anthropic", "openai", "minimax", "gateway", "ollama", "mock")
 KEYED_PROVIDERS = ("anthropic", "openai", "minimax", "gateway")   # take a key (key_ref optional)
 MAX_BODY = 1024 * 1024
-MAX_DIFF_BYTES = 256 * 1024
 
 # SQLite keeps 64-bit integers: an id that does not fit is not a row that is
 # missing, it is a number the database cannot even be asked about (the query
@@ -133,6 +137,23 @@ def _is_local(handler) -> bool:
         return False
 
 
+def _local_call(handler) -> bool:
+    """True when the caller of a route is on this machine.
+
+    The server answers ``handler._is_local()``. A caller that is not the
+    server — the offline evals call the routes in this very process, on this
+    very machine — has no such method, and it is local by definition: it
+    reads the disk of this machine, like the owner does.
+    """
+    probe = getattr(handler, "_is_local", None)
+    if probe is None:
+        return True
+    try:
+        return bool(probe())
+    except Exception:
+        return False
+
+
 def _csrf_ok(handler) -> bool:
     """The double-submit echo, when the browser has a session.
 
@@ -190,7 +211,14 @@ def _body(handler) -> dict:
 
 
 def _qs(handler) -> dict[str, str]:
-    return {k: v[0] for k, v in parse_qs(urlparse(handler.path).query).items()}
+    """The query of the request.
+
+    A caller that is not the server (the offline evals call the routes in
+    this very process) has no path at all: the query of such a caller is
+    empty, and the route uses its defaults.
+    """
+    path = getattr(handler, "path", "") or ""
+    return {k: v[0] for k, v in parse_qs(urlparse(path).query).items()}
 
 
 def _int(value: Any, field: str, *, minimum: int | None = None, maximum: int | None = None,
@@ -1098,27 +1126,35 @@ def session_steerings(handler, sid):
 
 @route("GET", "/api/sessions/<sid>/diff")
 def session_diff(handler, sid):
+    """The live diff of a session (task #281): the files it changed and the
+    lines it added and removed, read from its own worktree.
+
+    The answer is always a clean JSON one:
+
+    * a session that is not there (or an id that is not a number) is a 404
+      ``not_found``;
+    * a ``max_bytes`` that is not a positive whole number is a 400
+      ``validation_error`` (a size outside the limits is brought back
+      inside them);
+    * a session without a worktree, or with a worktree that was deleted
+      behind the back of the app, is a 200 with ``has_worktree: false``, no
+      files and an empty diff — not a failure;
+    * a git that fails, a repository that is gone, a timeout: the answer is
+      an empty diff, never a 500 of the server.
+
+    The diff is read on this machine only: it is the work of the owner, on
+    the disk of this machine. From another machine the answer is a 403
+    ``local_only``.
+    """
+    if not _local_call(handler):
+        raise ApiError(403, "local_only",
+                       "the diff of a session is only read on this machine")
+    try:
+        max_bytes = livediff.parse_max_bytes(_qs(handler).get("max_bytes"))
+    except livediff.MaxBytesError as e:
+        raise ApiError(400, "validation_error", str(e), field="max_bytes") from None
     s = _session_or_404(sid)
-    if not s["branch"] or not s["worktree_path"]:
-        raise ApiError(409, "invalid_state", "session has no branch")
-    base, branch = s["base_ref"], s["branch"]
-    if base.startswith("-") or not branch.startswith(worktrees.BRANCH_PREFIX):
-        raise ApiError(409, "invalid_state", "invalid refs")
-    repo = s["repo_path"]
-    rng = f"{base}...{branch}"
-    stat = worktrees._git(repo, "diff", "--no-ext-diff", "--no-textconv", "--no-color",
-                          "--stat", rng, "--").stdout
-    raw = worktrees._git(repo, "diff", "--no-ext-diff", "--no-textconv", "--no-color",
-                         rng, "--").stdout.encode()
-    uncommitted: list[str] = []
-    if os.path.isdir(s["worktree_path"]) and s["status"] not in ("closed", "failed"):
-        try:
-            uncommitted = worktrees.inspect(repo, s["worktree_path"], base).changed
-        except (worktrees.WorktreeError, OSError):
-            uncommitted = []
-    return 200, {"ok": True, "base_ref": base, "branch": branch, "stat": stat,
-                 "diff": raw[:MAX_DIFF_BYTES].decode("utf-8", "replace"),
-                 "truncated": len(raw) > MAX_DIFF_BYTES, "uncommitted": uncommitted}
+    return 200, livediff.live_diff(s, max_bytes=max_bytes)
 
 
 # ── publish: the one step the person takes (chat → code session) ────────────

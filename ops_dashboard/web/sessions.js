@@ -57,7 +57,7 @@
       accept_no_merge: 'Accepting does NOT merge anything: it only closes the task and frees the session. The branch stays for you to integrate.',
       review_note: 'Note (optional)', accept: 'Accept (no merge)', reject: 'Reject',
       diff: 'Diff vs base', load_diff: 'Load diff', no_changes: 'No changes vs base.',
-      truncated: 'Diff truncated (256 KB).', uncommitted: 'Uncommitted in the worktree: {0}',
+      truncated: 'Diff truncated: it is longer than the limit.', uncommitted: 'Uncommitted in the worktree: {0}',
       claims: 'Path claims', no_claims: 'No active claims.', release: 'Release', release_all: 'Release all',
       messages: 'Messages', no_messages: 'No messages.', message_ph: 'Message to the session', send: 'Send',
       steer_title: 'Steer / course-correct', steer: 'Steer',
@@ -104,7 +104,11 @@
       handover_task: 'Task #{0}', handover_resume: 'Resume with context',
       handover_resumed: 'Task #{0} is back in the queue with its context.',
       kind_turn_cap: 'Turn cap', kind_provider_quota: 'Provider quota',
-      kind_cli_restart: 'CLI restart', kind_other: 'Stopped'
+      kind_cli_restart: 'CLI restart', kind_other: 'Stopped',
+      view_diff: 'View diff', diff_title: 'Diff of the session', diff_refresh: 'Refresh',
+      diff_close: 'Close', diff_files: 'Changed files', diff_no_files: 'No file changed.',
+      diff_no_worktree: 'This session has no worktree: there is nothing to show.',
+      diff_loading: 'Reading the diff…', diff_meta: 'Branch {0} against {1}'
     },
     es: {
       title: 'Sesiones de agentes',
@@ -149,7 +153,7 @@
       accept_no_merge: 'Aceptar NO fusiona nada: solo cierra la tarea y libera la sesión. La rama queda para que la integres tú.',
       review_note: 'Nota (opcional)', accept: 'Aceptar (sin fusionar)', reject: 'Rechazar',
       diff: 'Diff contra la base', load_diff: 'Cargar diff', no_changes: 'Sin cambios respecto a la base.',
-      truncated: 'Diff truncado (256 KB).', uncommitted: 'Sin commitear en el worktree: {0}',
+      truncated: 'Diff truncado: es más largo que el límite.', uncommitted: 'Sin commitear en el worktree: {0}',
       claims: 'Reservas de rutas', no_claims: 'Sin reservas activas.', release: 'Liberar', release_all: 'Liberar todas',
       messages: 'Mensajes', no_messages: 'Sin mensajes.', message_ph: 'Mensaje para la sesión', send: 'Enviar',
       steer_title: 'Dirigir / corregir el rumbo', steer: 'Dirigir',
@@ -196,7 +200,11 @@
       handover_task: 'Tarea #{0}', handover_resume: 'Reanudar con contexto',
       handover_resumed: 'La tarea #{0} vuelve a la cola con su contexto.',
       kind_turn_cap: 'Límite de turnos', kind_provider_quota: 'Cuota del proveedor',
-      kind_cli_restart: 'Reinicio del CLI', kind_other: 'Parada'
+      kind_cli_restart: 'Reinicio del CLI', kind_other: 'Parada',
+      view_diff: 'Ver diff', diff_title: 'Diff de la sesión', diff_refresh: 'Actualizar',
+      diff_close: 'Cerrar', diff_files: 'Ficheros modificados', diff_no_files: 'Ningún fichero modificado.',
+      diff_no_worktree: 'Esta sesión no tiene worktree: no hay nada que mostrar.',
+      diff_loading: 'Leyendo el diff…', diff_meta: 'Rama {0} contra {1}'
     }
   };
   var LANG = 'en';
@@ -503,6 +511,13 @@
           if (!(await confirmBox(t('confirm_close', s.id)))) return;
           await api('POST', '/api/sessions/' + s.id + '/close'); await refresh();
         }) } }));
+    }
+    // The diff of the session (task #281): the button is only on the cards
+    // of the sessions that have a repository and a branch, because there is
+    // nothing to show without them.
+    if (s.repo_path && s.branch) {
+      out.push(h('button', { type: 'button', class: 'ghost small', text: t('view_diff'), dataset: { act: 'diff' },
+        on: { click: function (ev) { openDiffModal(s.id, ev.currentTarget); } } }));
     }
     return out;
   }
@@ -950,8 +965,7 @@
     var lines = (d.diff || '').split('\n');
     if (lines.length > 6000) lines = lines.slice(0, 6000);
     lines.forEach(function (ln) {
-      var cls = /^(\+\+\+|---|diff |index )/.test(ln) ? 'meta' : ln[0] === '+' ? 'add' : ln[0] === '-' ? 'del' : ln.slice(0, 2) === '@@' ? 'hunk' : 'ctx';
-      pre.appendChild(h('span', { class: 'ln ' + cls, text: ln + '\n' }));
+      pre.appendChild(h('span', { class: 'ln ' + diffLineClass(ln), text: ln + '\n' }));
     });
     show(pre, !!d.diff);
     var meta = [];
@@ -959,6 +973,123 @@
     if (d.truncated) meta.push(t('truncated'));
     if ((d.uncommitted || []).length) meta.push(t('uncommitted', d.uncommitted.join(', ')));
     $('diff-meta').textContent = (d.base_ref || '') + '...' + (d.branch || '') + (meta.length ? ' — ' + meta.join(' ') : '');
+  }
+
+  // ── the diff of a session, in a sheet over the page (task #281) ──────────
+  // The card of a session has a button that opens its diff: the files the
+  // session changed and the lines it added and removed, read from the
+  // worktree of the session while it works. The sheet is a dialog for the
+  // screen reader, it starts closed, and the keyboard can close it.
+  var diffSessionId = null;
+  var diffReturnFocus = null;
+
+  function diffModal() { return document.getElementById('diff-modal'); }
+
+  // The controls of the sheet that can take the focus: the keyboard walks
+  // through them and never leaves the sheet while it is open.
+  function diffFocusables() {
+    var modal = diffModal();
+    if (!modal) return [];
+    var nodes = modal.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    var out = [];
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].disabled) continue;
+      if (nodes[i].closest('[hidden]')) continue;
+      out.push(nodes[i]);
+    }
+    return out;
+  }
+
+  // The kind of a line of a diff: the script says which one it is, the
+  // colour lives in the stylesheet (the policy of the page allows no
+  // inline style).
+  function diffLineClass(ln) {
+    if (/^(\+\+\+|---|diff |index )/.test(ln)) return 'meta';
+    if (ln[0] === '+') return 'add';
+    if (ln[0] === '-') return 'del';
+    if (ln.slice(0, 2) === '@@') return 'hunk';
+    return 'ctx';
+  }
+
+  // Open the diff of a session: the button that opened the sheet is
+  // remembered, so the keyboard goes back to it when the sheet closes.
+  async function openDiffModal(sid, trigger) {
+    diffSessionId = String(sid);
+    diffReturnFocus = trigger || null;
+    var modal = diffModal();
+    if (modal) modal.hidden = false;
+    var refresh = document.getElementById('diff-modal-refresh');
+    if (refresh) refresh.focus();
+    await loadDiffModal();
+  }
+
+  // Close the sheet: the diff of nothing.
+  function closeDiffModal() {
+    diffSessionId = null;
+    var modal = diffModal();
+    if (modal) modal.hidden = true;
+    var back = diffReturnFocus;
+    diffReturnFocus = null;
+    if (back && typeof back.focus === 'function' && back.isConnected !== false) back.focus();
+  }
+
+  // Read the diff of the session and paint it. A failure is said in the
+  // sheet itself: the person is looking at the sheet, not at the page.
+  async function loadDiffModal() {
+    var sid = diffSessionId;
+    if (!sid) return;
+    var meta = document.getElementById('diff-modal-meta');
+    var files = document.getElementById('diff-modal-files');
+    var body = document.getElementById('diff-modal-body');
+    clear(files); clear(body);
+    if (meta) { meta.textContent = t('diff_loading'); markMessage(meta, ''); }
+    try {
+      var d = await api('GET', '/api/sessions/' + encodeURIComponent(sid) + '/diff');
+      if (diffSessionId !== sid) return;
+      paintDiffModal(d);
+    } catch (e) {
+      if (diffSessionId !== sid) return;
+      console.error(e);
+      showError(meta, asFailure(e));
+    }
+  }
+
+  // The sheet, painted: the files the session changed and the lines it
+  // added and removed.
+  function paintDiffModal(d) {
+    var meta = document.getElementById('diff-modal-meta');
+    var files = document.getElementById('diff-modal-files');
+    var body = document.getElementById('diff-modal-body');
+    clear(files); clear(body);
+    if (!d.has_worktree) {
+      if (meta) { meta.textContent = t('diff_no_worktree'); markMessage(meta, ''); }
+      show(body, false);
+      return;
+    }
+    var notes = [];
+    if (d.truncated) notes.push(t('truncated'));
+    if (meta) {
+      meta.textContent = t('diff_meta', d.branch || '?', d.base_ref || '?') + (notes.length ? ' — ' + notes.join(' ') : '');
+      markMessage(meta, '');
+    }
+    var list = d.files || [];
+    var stats = d.file_stats || [];
+    if (!list.length) {
+      files.appendChild(h('li', { class: 'hint', text: t('diff_no_files') }));
+    } else {
+      list.forEach(function (path, i) {
+        var st = stats[i];
+        files.appendChild(h('li', {},
+          h('code', { class: 'path', text: path }),
+          st ? h('span', { class: 'pill', text: '+' + st.additions + ' / -' + st.deletions }) : null));
+      });
+    }
+    var lines = (d.diff || '').split('\n');
+    if (lines.length > 6000) lines = lines.slice(0, 6000);
+    lines.forEach(function (ln) {
+      body.appendChild(h('span', { class: 'ln ' + diffLineClass(ln), text: ln + '\n' }));
+    });
+    show(body, !!d.diff);
   }
 
   // claims
@@ -1100,12 +1231,51 @@
       renderSessions();
     });
     // Escape empties the field, for the people who type instead of clicking
-    // the little cross the browser draws on it.
+    // the little cross the browser draws on it. While the sheet of the diff
+    // is open, the key belongs to the sheet.
     $('session-search').addEventListener('keydown', function (ev) {
       if (ev.key !== 'Escape') return;
+      var sheet = diffModal();
+      if (sheet && !sheet.hidden) return;
       $('session-search').value = '';
       S.query = '';
       renderSessions();
+    });
+    // The sheet of the diff (task #281): it opens on the button of the
+    // card, it refreshes on its own button, and it closes with the cross,
+    // with the button, with a click on the dark space around it and with
+    // the Escape key.
+    $('diff-modal-close').addEventListener('click', closeDiffModal);
+    $('diff-modal-cancel').addEventListener('click', closeDiffModal);
+    $('diff-modal-refresh').addEventListener('click', function () { loadDiffModal(); });
+    var diffSheet = diffModal();
+    if (diffSheet) diffSheet.addEventListener('click', function (ev) {
+      if (ev.target === diffSheet) closeDiffModal();
+    });
+    // Escape closes the sheet: the way out for the people who type.
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape') return;
+      var modal = diffModal();
+      if (!modal || modal.hidden) return;
+      ev.preventDefault();
+      closeDiffModal();
+    });
+    // Tab walks inside the sheet and never leaves it while it is open: the
+    // keyboard stays on the diff that is being read.
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Tab') return;
+      var modal = diffModal();
+      if (!modal || modal.hidden) return;
+      var items = diffFocusables();
+      if (!items.length) return;
+      var active = document.activeElement;
+      var first = items[0];
+      var last = items[items.length - 1];
+      if (ev.shiftKey && (active === first || !modal.contains(active))) {
+        ev.preventDefault(); last.focus();
+      } else if (!ev.shiftKey && (active === last || !modal.contains(active))) {
+        ev.preventDefault(); first.focus();
+      }
     });
     // One click instead of one click per session: close every session that is
     // waiting for a human and has nothing running. The server refuses it

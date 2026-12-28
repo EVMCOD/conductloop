@@ -125,6 +125,24 @@ pre.diff .del { color:var(--cl-danger); background:var(--cl-danger-soft); }
 pre.diff .hunk { color:var(--cl-info); }
 pre.diff .meta { color:var(--cl-ink-muted); font-weight:600; }
 
+/* The diff of a session, in a sheet over the page (task #281). The lines
+   of the diff keep the colours of the diff of the panel above (the classes
+   .add, .del, .hunk and .meta are the same ones); the sheet only holds
+   the frame around them. */
+.diff-modal { position:fixed; inset:0; z-index:60; display:grid; place-items:center; padding:16px; background:var(--cl-scrim); }
+.diff-box { width:min(920px,100%); max-height:min(88vh,760px); overflow-y:auto; background:var(--cl-bg-soft); border:1px solid var(--cl-border); border-radius:14px; padding:18px; box-shadow:var(--cl-shadow-3); }
+.diff-head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.diff-title { font-size:15px; margin:0; }
+.diff-subtitle { margin:14px 0 4px; }
+.diff-close { margin-top:0; background:transparent; border:0; color:var(--cl-ink-muted); font-size:18px; line-height:1; padding:4px 8px; border-radius:8px; cursor:pointer; }
+.diff-close:hover { background:var(--cl-bg-3); color:var(--cl-ink); }
+.diff-files { margin:0; }
+.diff-files li { gap:8px; }
+.diff-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:14px; }
+.diff-actions button { margin-top:0; }
+.diff-box :focus-visible { outline:2px solid var(--cl-accent); outline-offset:2px; }
+.diff-box pre.diff { max-height:52vh; }
+
 /* ── the narrow screens (a phone, the narrow pane of a split window) ──────
    Below 768px the page has one column: the counters of the summary bar
    wrap two by two, the pills of the quick filter wrap, the search takes a
@@ -186,4 +204,13 @@ pre.diff .meta { color:var(--cl-ink-muted); font-weight:600; }
   pre.diff, pre.stat { max-height:40vh; }
   .tbl { font-size:11px; }
   .tbl th, .tbl td { padding:3px; }
+
+  /* The sheet of the diff: it takes the whole screen and its buttons are
+     big enough for a finger. */
+  .diff-modal { padding:12px; }
+  .diff-box { width:100%; max-width:calc(100vw - 24px); max-height:calc(100vh - 24px); padding:14px; }
+  .diff-head { flex-wrap:wrap; gap:8px; }
+  .diff-actions { gap:8px; }
+  .diff-actions button { flex:1 1 auto; }
+  .diff-box pre.diff { max-height:44vh; }
 }

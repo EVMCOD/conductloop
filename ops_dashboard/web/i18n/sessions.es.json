@@ -69,7 +69,7 @@
     "diff": "Diff contra la base",
     "load_diff": "Cargar diff",
     "no_changes": "Sin cambios respecto a la base.",
-    "truncated": "Diff truncado (256 KB).",
+    "truncated": "Diff truncado: es más largo que el límite.",
     "uncommitted": "Sin commitear en el worktree: {0}",
     "claims": "Reservas de rutas",
     "no_claims": "Sin reservas activas.",
@@ -176,6 +176,15 @@
     "kind_turn_cap": "Límite de turnos",
     "kind_provider_quota": "Cuota del proveedor",
     "kind_cli_restart": "Reinicio del CLI",
-    "kind_other": "Parada"
+    "kind_other": "Parada",
+    "view_diff": "Ver diff",
+    "diff_title": "Diff de la sesión",
+    "diff_refresh": "Actualizar",
+    "diff_close": "Cerrar",
+    "diff_files": "Ficheros modificados",
+    "diff_no_files": "Ningún fichero modificado.",
+    "diff_no_worktree": "Esta sesión no tiene worktree: no hay nada que mostrar.",
+    "diff_loading": "Leyendo el diff…",
+    "diff_meta": "Rama {0} contra {1}"
   }
 }
