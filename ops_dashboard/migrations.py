@@ -2350,3 +2350,33 @@ def _mig_66_inbound_webhooks(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((66, "inbound_webhooks: the signed webhooks that start a TaskFlow (task #283)",
                    _mig_66_inbound_webhooks))
+
+
+def _mig_67_usage_cache_tokens(conn: sqlite3.Connection) -> None:
+    """What the prompt cache did, in the usage log (task #284).
+
+    Two columns in ``usage_log``: the tokens the provider served from its
+    prompt cache (``cache_read_tokens``) and the ones it kept in it
+    (``cache_write_tokens``). A row of the log that says nothing about the
+    cache is a row of a call whose provider does not have one.
+
+    Idempotent: a column that is already there is not added again, and a
+    database that has no usage log at all is left alone (the schema of the
+    app creates the table with the two columns).
+    """
+    exists = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'usage_log'"
+    ).fetchone()
+    if not exists:
+        return
+    # The rows of PRAGMA table_info are read by position: the connection of
+    # a test (or of a tool) may not be a connection of rows.
+    columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(usage_log)")}
+    for name in ("cache_read_tokens", "cache_write_tokens"):
+        if name not in columns:
+            conn.execute("ALTER TABLE usage_log ADD COLUMN " + name
+                         + " INTEGER NOT NULL DEFAULT 0")
+
+
+MIGRATIONS.append((67, "usage_log: the tokens of the prompt cache (task #284)",
+                   _mig_67_usage_cache_tokens))

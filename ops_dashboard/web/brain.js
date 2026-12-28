@@ -27,6 +27,7 @@
     }
     let analytics = null;
     let captures = null;
+    let cacheStats = null;
     function renderAnalytics(d){
       $('#tiles').innerHTML = [
         [t('brain.tile_llm_calls'), d.llm.calls],
@@ -36,6 +37,33 @@
         [t('brain.tile_decisions'), d.decisions],
         [t('brain.tile_inbox_open'), d.inbox.open ?? 0],
       ].map(([l,n]) => `<div class="tile"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('');
+    }
+    // The card of the prompt cache (task #284): how many calls the provider
+    // served from its cache, how many tokens that saved and what they were
+    // worth. A class, never an inline style: the page is served with a
+    // strict policy.
+    function renderCacheStats(d){
+      const el = $('#cache-tiles');
+      if (!el) return;
+      if (!d.total_requests) {
+        // No call was made yet: there is nothing to say about the cache.
+        el.innerHTML = `<div class="muted cache-empty">${t('brain.cache_empty')}</div>`;
+        return;
+      }
+      const hit = Number(d.hit_rate_pct || 0);
+      const tokens = Number(d.tokens_saved || 0);
+      const usd = Number(d.est_savings_usd || 0);
+      el.innerHTML = [
+        [t('brain.cache_hit_rate'), hit.toFixed(1) + '%'],
+        [t('brain.cache_tokens_saved'), tokens.toLocaleString()],
+        [t('brain.cache_savings'), '$' + usd.toFixed(2)],
+      ].map(([l,n]) => `<div class="tile"><div class="n">${n}</div><div class="l">${l}</div></div>`).join('')
+        + `<div class="muted cache-note">${t('brain.cache_summary', {
+            requests: d.total_requests ?? 0, hits: d.cache_hits ?? 0 })}</div>`;
+    }
+    function renderCacheFailed(){
+      const el = $('#cache-tiles');
+      if (el) el.innerHTML = `<div class="muted cache-empty">${t('brain.cache_failed')}</div>`;
     }
     function renderInbox(d){
       $('#inbox').innerHTML = d.captures.length ? d.captures.map(c => `
@@ -49,6 +77,18 @@
       const d = await (await fetch('/api/brain/analytics')).json();
       analytics = d;
       renderAnalytics(d);
+    }
+
+    async function loadCacheStats() {
+      try {
+        const response = await fetch('/api/brain/cache-stats');
+        const d = await response.json();
+        if (!response.ok || (d && d.ok === false)) { renderCacheFailed(); return; }
+        cacheStats = d;
+        renderCacheStats(d);
+      } catch (e) {
+        renderCacheFailed();
+      }
     }
 
     async function loadInbox() {
@@ -93,7 +133,8 @@
       if (window._i18n && window._i18n.onLocaleChange) window._i18n.onLocaleChange(() => {
         if (analytics) renderAnalytics(analytics);
         if (captures) renderInbox(captures);
+        if (cacheStats) renderCacheStats(cacheStats);
       });
-      loadAnalytics(); loadInbox();
+      loadAnalytics(); loadCacheStats(); loadInbox();
     });
   

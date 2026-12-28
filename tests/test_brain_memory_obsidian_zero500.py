@@ -31,6 +31,7 @@ _ERROR_MARKERS = ("Traceback (most recent call last)", "internal server error")
 GETS = (
     "/api/brain/provider-events",
     "/api/brain/analytics",
+    "/api/brain/cache-stats",
     "/api/brain/conversations",
     "/api/brain/conversation",
     "/api/brain/conversation/export",

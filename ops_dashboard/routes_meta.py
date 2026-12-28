@@ -119,6 +119,19 @@ def app_js(handler) -> None:
     handler._send(200, body, "text/javascript; charset=utf-8")
 
 
+@router.get("/brain.css")
+def brain_css(handler) -> None:
+    """The stylesheet of the Brain Hub, a file of its own (task #284).
+
+    The page used to carry its styles in an inline <style> block. It does
+    not any more: a file of its own is served by the same origin as the
+    page, so the strict policy of the page needs no ``'unsafe-inline'``.
+    """
+    with open(os.path.join(_WEB_DIR, "brain.css"), "rb") as fh:
+        body = fh.read()
+    handler._send(200, body, "text/css; charset=utf-8")
+
+
 @router.get("/confirm.css")
 def confirm_css(handler) -> None:
     """The in-page dialog styles (web/confirm.js): the confirmation and the
@@ -548,6 +561,23 @@ def brain_analytics_route(handler) -> None:
         _bad_request(handler, error)
         return
     _json_ok(handler, brain_analytics.analytics(days=days))
+
+
+@router.get("/api/brain/cache-stats")
+@_guarded
+def brain_cache_stats_route(handler) -> None:
+    """What the prompt cache saved, over the last days.
+
+    ``?days=`` is the window: a number of days, at least one and at most a
+    year. A number that is not a number, or a number of days that is not
+    one, is a 400 of the route — never a 500 of the server.
+    """
+    from . import brain_analytics
+    days, error = _query_int(handler, "days", 30, minimum=1, maximum=365)
+    if error:
+        _bad_request(handler, error)
+        return
+    _json_ok(handler, brain_analytics.cache_stats(days=days))
 
 
 @router.post("/api/voice/autofile")

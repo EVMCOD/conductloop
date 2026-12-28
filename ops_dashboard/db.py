@@ -761,6 +761,8 @@ CREATE TABLE IF NOT EXISTS usage_log (
     prompt_tokens     INTEGER NOT NULL DEFAULT 0,
     completion_tokens INTEGER NOT NULL DEFAULT 0,
     total_tokens      INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens  INTEGER NOT NULL DEFAULT 0,  -- tokens the provider served from its prompt cache
+    cache_write_tokens INTEGER NOT NULL DEFAULT 0,  -- tokens the provider kept in its prompt cache
     created_at        INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_log(created_at DESC);
@@ -1578,6 +1580,7 @@ from .db_approvals import (  # noqa: E402,F401
 # Users / auth / sessions / device tokens / usage moved to
 # db_auth.py (2026-07-20). Re-exported so `db.<name>` keeps working.
 from .db_auth import (  # noqa: E402,F401
+    cache_summary,
     create_device_token,
     create_session,
     create_user,

@@ -18,6 +18,13 @@
     "tile_memories": "Memorias",
     "tile_decisions": "Decisiones",
     "tile_inbox_open": "Bandeja abierta",
+    "cache_title": "Caché de prompts y ahorro",
+    "cache_hit_rate": "Tasa de acierto",
+    "cache_tokens_saved": "Tokens ahorrados",
+    "cache_savings": "Ahorro estimado",
+    "cache_summary": "{requests} llamadas · {hits} aciertos de caché",
+    "cache_empty": "Todavía no hay datos de la caché.",
+    "cache_failed": "No se pudieron leer los datos de la caché.",
     "inbox_empty": "Bandeja vacía 🎉",
     "done": "Hecho",
     "no_memories": "Ninguna memoria coincide."

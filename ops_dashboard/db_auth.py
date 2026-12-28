@@ -183,14 +183,79 @@ def revoke_device_token(token_id: int) -> bool:
 # ----- LLM usage metering (credits foundation) -----
 
 def log_usage(*, provider: str, model: str | None = None,
-              prompt_tokens: int = 0, completion_tokens: int = 0) -> None:
+              prompt_tokens: int = 0, completion_tokens: int = 0,
+              cache_read_tokens: int = 0, cache_write_tokens: int = 0) -> None:
+    """One row of usage: what a call cost, and what the prompt cache did.
+
+    The two cache columns are the tokens the provider served from its
+    prompt cache and the ones it kept in it. A database that does not have
+    them yet (the migration has not run) still takes the row: the cache is
+    then simply not counted.
+    """
     total = int(prompt_tokens or 0) + int(completion_tokens or 0)
+    try:
+        with _dbmod.db() as conn:
+            conn.execute(
+                "INSERT INTO usage_log (provider, model, prompt_tokens, completion_tokens, total_tokens, "
+                "cache_read_tokens, cache_write_tokens, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (provider, model, int(prompt_tokens or 0), int(completion_tokens or 0), total,
+                 int(cache_read_tokens or 0), int(cache_write_tokens or 0), int(time.time())),
+            )
+        return
+    except sqlite3.OperationalError:
+        pass    # the columns are not there yet: the row is written without them
     with _dbmod.db() as conn:
         conn.execute(
             "INSERT INTO usage_log (provider, model, prompt_tokens, completion_tokens, total_tokens, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?)",
             (provider, model, int(prompt_tokens or 0), int(completion_tokens or 0), total, int(time.time())),
         )
+
+
+def cache_summary(days: int = 30) -> dict:
+    """What the prompt cache did, over the last days.
+
+    The numbers come from the usage log: how many calls were made, how many
+    of them were served from the cache of the provider, how many tokens the
+    cache saved, and the same per model.
+
+    A database that does not know the cache yet (the migration has not run)
+    answers with zeros: the cache of a provider that does not have one is
+    worth nothing, and that is what the page says.
+    """
+    days = max(1, min(int(days or 30), 365))
+    since = int(time.time()) - days * 86400
+    empty = {"days": days, "total_requests": 0, "cache_hits": 0, "tokens_saved": 0,
+             "tokens_written": 0, "by_model": []}
+    try:
+        with _dbmod.db() as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) c, "
+                "COALESCE(SUM(CASE WHEN cache_read_tokens > 0 THEN 1 ELSE 0 END), 0) hits, "
+                "COALESCE(SUM(cache_read_tokens), 0) saved, "
+                "COALESCE(SUM(cache_write_tokens), 0) written "
+                "FROM usage_log WHERE created_at >= ?", (since,)).fetchone()
+            by = conn.execute(
+                "SELECT COALESCE(model, '') model, COUNT(*) c, "
+                "COALESCE(SUM(CASE WHEN cache_read_tokens > 0 THEN 1 ELSE 0 END), 0) hits, "
+                "COALESCE(SUM(cache_read_tokens), 0) saved "
+                "FROM usage_log WHERE created_at >= ? "
+                "GROUP BY model ORDER BY saved DESC, c DESC", (since,)).fetchall()
+    except sqlite3.OperationalError:
+        return empty
+    return {
+        "days": days,
+        "total_requests": int(row["c"] or 0),
+        "cache_hits": int(row["hits"] or 0),
+        "tokens_saved": int(row["saved"] or 0),
+        "tokens_written": int(row["written"] or 0),
+        "by_model": [
+            {"model": str(b["model"] or ""), "requests": int(b["c"] or 0),
+             "cache_hits": int(b["hits"] or 0), "tokens_saved": int(b["saved"] or 0)}
+            for b in by
+        ],
+    }
 
 
 def usage_summary(days: int = 30) -> dict:

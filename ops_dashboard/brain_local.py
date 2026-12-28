@@ -195,6 +195,10 @@ def extract_usage(raw) -> dict | None:
     def get(k):
         return _num(raw.get(k) if isinstance(raw, dict) else getattr(raw, k, None))
 
+    def raw_get(k):
+        """The value of a field, whatever it is (a number, an object)."""
+        return raw.get(k) if isinstance(raw, dict) else getattr(raw, k, None)
+
     for a, b, src in (("input_tokens", "output_tokens", "input_output"),
                       ("prompt_tokens", "completion_tokens", "prompt_completion"),
                       ("prompt_eval_count", "eval_count", "ollama_eval_count")):
@@ -205,6 +209,14 @@ def extract_usage(raw) -> dict | None:
             # written into it are not the ones of this turn.
             read = get("cache_read_input_tokens")
             write = get("cache_creation_input_tokens")
+            if not read and not write:
+                # The OpenAI-compatible gateways (OpenRouter and the like)
+                # say it inside the details of the prompt tokens.
+                details = raw_get("prompt_tokens_details")
+                if isinstance(details, dict):
+                    read = _num(details.get("cached_tokens")) or 0
+                elif details is not None:
+                    read = _num(getattr(details, "cached_tokens", None)) or 0
             if read or write:
                 out["cache_read_input_tokens"] = read or 0
                 out["cache_creation_input_tokens"] = write or 0

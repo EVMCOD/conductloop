@@ -18,6 +18,13 @@
     "tile_memories": "Memories",
     "tile_decisions": "Decisions",
     "tile_inbox_open": "Inbox open",
+    "cache_title": "Prompt cache & savings",
+    "cache_hit_rate": "Hit rate",
+    "cache_tokens_saved": "Tokens saved",
+    "cache_savings": "Est. savings",
+    "cache_summary": "{requests} requests · {hits} cache hits",
+    "cache_empty": "No cache data yet.",
+    "cache_failed": "The cache stats could not be read.",
     "inbox_empty": "Inbox empty 🎉",
     "done": "Done",
     "no_memories": "No matching memories."

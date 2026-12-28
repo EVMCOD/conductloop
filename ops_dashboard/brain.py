@@ -568,6 +568,11 @@ class AnthropicProvider(Provider):
         self.last_usage = None
         msg = self._create(client, system, out, max_tokens=kwargs.get("max_tokens", 1500))
         self.last_usage = _resp_usage(msg)
+        # This is the path of the prompt cache: the markers are on the system
+        # prompt and on the first message, so the provider may serve the
+        # prefix from its cache. What it did with it is written down, so the
+        # analytics can say what the cache saved.
+        _brain_cache.record_usage(self.name, self.model, self.last_usage)
         parts = []
         for block in _anthropic_blocks(msg, self.name):
             if getattr(block, "type", None) == "text":
@@ -624,6 +629,8 @@ class AnthropicProvider(Provider):
                            tools=anthropic_tools(tools),
                            max_tokens=kwargs.get("max_tokens", 1500))
         self.last_usage = _resp_usage(msg)
+        # The same as in ask(): the cache is on this path too.
+        _brain_cache.record_usage(self.name, self.model, self.last_usage)
         text: list[str] = []
         calls: list[dict] = []
         for block in _anthropic_blocks(msg, self.name):
@@ -1025,9 +1032,14 @@ class GatewayProvider(MiniMaxProvider):
             u = getattr(resp, "usage", None)
             if u:
                 from . import db
+                # The normalised usage: it also carries the tokens the
+                # gateway served from its prompt cache.
+                usage = _resp_usage(resp) or {}
+                read, write = _brain_cache.cache_tokens(usage)
                 db.log_usage(provider="gateway", model=self.model,
                              prompt_tokens=int(getattr(u, "prompt_tokens", 0) or 0),
-                             completion_tokens=int(getattr(u, "completion_tokens", 0) or 0))
+                             completion_tokens=int(getattr(u, "completion_tokens", 0) or 0),
+                             cache_read_tokens=read, cache_write_tokens=write)
         except Exception:
             pass
 
