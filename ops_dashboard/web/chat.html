@@ -35,7 +35,22 @@
         <ul class="agent-list" id="agents-team"></ul>
       </div>
       <div class="rail-section grow">
-        <div class="rail-label" data-i18n="chat.recent">Recent</div>
+        <!-- The instant search of every chat (task #275): it looks in the
+             titles and in the messages of all the conversations, and the
+             server does the looking (SQLite). -->
+        <div class="rail-label" data-i18n="chat.search_all">Search all chats</div>
+        <div class="chat-search">
+          <input id="chat-search" type="search" autocomplete="off" spellcheck="false"
+                 placeholder="Search every title and message…" aria-label="Search every title and message"
+                 data-i18n-ph="chat.search_placeholder" data-i18n-label="chat.search_placeholder" />
+          <button class="chat-search-clear" id="chat-search-clear" type="button" title="Clear the search"
+                  aria-label="Clear the search" data-i18n-title="chat.search_clear_all"
+                  data-i18n-label="chat.search_clear_all">×</button>
+        </div>
+        <ul class="thread-list chat-search-results" id="chat-search-results" hidden></ul>
+        <p class="rail-empty" id="chat-search-empty" hidden data-i18n="chat.search_none">No chat matches the search.</p>
+
+        <div class="rail-label" id="recent-label" data-i18n="chat.recent">Recent</div>
         <div class="thread-search">
           <input id="thread-search" type="search" autocomplete="off" spellcheck="false"
                  placeholder="Search chats" aria-label="Search chats"

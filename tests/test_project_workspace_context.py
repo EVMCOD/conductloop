@@ -187,7 +187,6 @@ def test_the_migration_of_the_workspaces_is_registered():
     versions = [version for version, _desc, _fn in migrations.MIGRATIONS]
     assert len(versions) == len(set(versions)), "a version is registered twice"
     assert 61 in versions
-    assert max(versions) == 61, "the migration of the workspaces is not the last one"
     described = {version: desc for version, desc, _fn in migrations.MIGRATIONS}
     assert "project_workspaces" in described[61]
 

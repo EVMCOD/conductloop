@@ -43,6 +43,7 @@ GONE = "nonexistent-thread-999"  # a thread id that is not a number at all
 CHAT_ROUTES = (
     "/api/chat/agents",
     "/api/chat/threads",
+    "/api/chat/search",
     "/api/chat/threads/<thread_id>",
     "/api/chat/threads/<thread_id>/delete",
     "/api/chat/threads/<thread_id>/pin",
@@ -114,6 +115,14 @@ SWEEP = (
     ("the conversations of an agent that is not there", "GET", "/api/chat/threads?agent=northwind", None, 200, None),
     ("the search of a conversation", "GET", "/api/chat/threads?q=northwind", None, 200, None),
     ("the search of nothing", "GET", "/api/chat/threads?q=", None, 200, None),
+    # ---- the instant search of every chat (task #275) ----
+    ("the instant search of a word", "GET", "/api/chat/search?q=northwind", None, 200, None),
+    ("the instant search of nothing", "GET", "/api/chat/search?q=", None, 200, None),
+    ("the instant search without a word", "GET", "/api/chat/search", None, 200, None),
+    ("the instant search with a limit that is not a number", "GET",
+     "/api/chat/search?q=northwind&limit=abc", None, 400, "bad_request"),
+    ("the instant search with a negative limit", "GET",
+     "/api/chat/search?q=northwind&limit=-1", None, 400, "bad_request"),
     ("a conversation that is not there", "GET", f"/api/chat/threads/{MISSING}", None, 404, "not_found"),
     ("a conversation whose id is a name", "GET", f"/api/chat/threads/{ALEX}", None, 404, "not_found"),
     ("a conversation whose id is not a number", "GET", f"/api/chat/threads/{GONE}", None, 404, "not_found"),

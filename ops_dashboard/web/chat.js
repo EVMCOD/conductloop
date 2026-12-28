@@ -550,6 +550,9 @@
     renderThreads(threads, data.groups || [], state.query);
     $('threads-empty').hidden = threads.length > 0;
     $('threads-no-match').hidden = !(state.query && !threads.length);
+    // While the instant search is on, the sidebar shows the results and not
+    // the list of recent conversations: the list stays out of the way.
+    if (searchOn) setSearchMode(true);
     markActive();
   }
   // The conversations, grouped by project: a header per project with the
@@ -685,6 +688,109 @@
     loadThreads();
     $('thread-search').focus();
   });
+
+  // ---------- the instant search of every chat (task #275) ----------
+  // The bar at the top of the sidebar looks in the titles and in the
+  // messages of every conversation: the server does the looking (SQLite)
+  // and the page draws what it answers — the title, the part of the message
+  // that matched and how many matches the conversation holds. A click on a
+  // result opens the conversation.
+  var SEARCH_DEBOUNCE = 220;      // the search waits for the typing to rest
+  var SEARCH_LIMIT = 20;           // how many conversations come back
+  var searchTimer275 = null;
+  var searchSeq = 0;               // the last search asked wins
+  var searchOn = false;            // is the instant search showing its results?
+
+  function searchBox() { return $('chat-search'); }
+  function searchList() { return $('chat-search-results'); }
+
+  // While a search is on, the list of recent conversations gives way to the
+  // results: the sidebar shows one thing at a time.
+  function setSearchMode(on) {
+    searchOn = !!on;
+    var recent = $('recent-label');
+    var threads = $('threads');
+    var pinned = $('pinned-block');
+    var empty = $('threads-empty');
+    var noMatch = $('threads-no-match');
+    if (recent) recent.hidden = on;
+    if (threads) threads.hidden = on;
+    if (pinned) pinned.hidden = on;
+    if (empty) empty.hidden = on;
+    if (noMatch) noMatch.hidden = on;
+  }
+
+  function clearSearchResults() {
+    searchSeq++;                    // a search on its way is not wanted any more
+    if (searchTimer275) { clearTimeout(searchTimer275); searchTimer275 = null; }
+    var list = searchList();
+    if (list) { list.textContent = ''; list.hidden = true; }
+    var empty = $('chat-search-empty');
+    if (empty) empty.hidden = true;
+    setSearchMode(false);
+    loadThreads();
+  }
+
+  // The results of the search: one line per conversation, with the part of
+  // the message that matched under its title.
+  function showSearchResults(results, term) {
+    var list = searchList();
+    if (!list) return;
+    list.textContent = '';
+    var rows = results || [];
+    rows.forEach(function (r) {
+      // The snippet is the part of the message that matched. When the match
+      // is in the title and in no message, it says the title again: the
+      // page does not repeat it.
+      var snippet = (r.snippet && r.snippet !== r.title) ? r.snippet : '';
+      var li = el('<li class="thread-item search-item" data-id="' + esc(r.thread_id) + '">' +
+        '<span class="thread-title">' + highlight(r.title, term) + '</span>' +
+        '<span class="search-count">' + esc(t('chat.search_matches', { n: r.match_count || 0 })) + '</span>' +
+        (snippet ? '<span class="thread-snippet">' + highlight(snippet, term) + '</span>' : '') +
+        '</li>');
+      li.addEventListener('click', function () { openThread(r.thread_id); closeRail(); });
+      list.appendChild(li);
+    });
+    list.hidden = false;
+    var empty = $('chat-search-empty');
+    if (empty) empty.hidden = rows.length > 0;
+    markActive();
+  }
+
+  async function runSearch(term, seq) {
+    var data;
+    try {
+      data = await api('/api/chat/search?q=' + encodeURIComponent(term) +
+                       '&limit=' + encodeURIComponent(SEARCH_LIMIT));
+    } catch (e) {
+      if (seq !== searchSeq) return;      // a newer search won
+      // The search did not work: the sidebar says so instead of showing an
+      // empty list that looks like "there is nothing".
+      railNotice(e.message);
+      return;
+    }
+    if (seq !== searchSeq) return;        // a newer search won
+    railNotice('');
+    showSearchResults(data.results || [], term);
+  }
+
+  function onSearchInput() {
+    var box = searchBox();
+    var term = box ? box.value.trim() : '';
+    var seq = ++searchSeq;
+    if (searchTimer275) clearTimeout(searchTimer275);
+    if (!term) { clearSearchResults(); return; }
+    setSearchMode(true);
+    searchTimer275 = setTimeout(function () { runSearch(term, seq); }, SEARCH_DEBOUNCE);
+  }
+  if (searchBox()) searchBox().addEventListener('input', onSearchInput);
+  var searchClear = $('chat-search-clear');
+  if (searchClear) searchClear.addEventListener('click', function () {
+    if (searchBox()) searchBox().value = '';
+    clearSearchResults();
+    if (searchBox()) searchBox().focus();
+  });
+
   function closeRail() { $('rail').classList.remove('open'); }
   $('rail-toggle').addEventListener('click', function () { $('rail').classList.toggle('open'); });
 

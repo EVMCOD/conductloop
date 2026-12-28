@@ -519,6 +519,80 @@ def _snippet(text: str, term: str, limit: int = 160) -> str:
     return ("…" if start else "") + body[start:start + limit] + ("…" if start + limit < len(body) else "")
 
 
+def search_threads(query: str, limit: int = 20) -> list[dict]:
+    """Every conversation that says the word, and where it says it.
+
+    The search runs on SQLite: the title of the conversation and the text of
+    its messages are looked for, without regard to the case. The word is
+    bound as a parameter and the wildcards of LIKE are escaped, so a search
+    for "100%" does not match everything and a search for "a'b" cannot break
+    the query.
+
+    Each conversation comes back with the number of matches it holds
+    (``match_count``: the messages that say the word, plus the title when it
+    says it too) and a plain snippet of the first message that matched, with
+    the word in the middle of it.
+
+    A search that cannot be answered (a database that is not there) answers
+    with no results: it is never a crash of the server.
+    """
+    term = str(query or "").strip()
+    if not term:
+        return []
+    try:
+        count = max(1, min(int(limit), 50))
+    except (TypeError, ValueError):
+        count = 20
+    like = _like(term)
+    # The pattern is bound as a parameter and the wildcards of LIKE are
+    # escaped: the word of the person can never become part of the query.
+    sql = (
+        "SELECT c.id AS thread_id, c.title AS title, c.updated_at AS updated_at, "
+        "IFNULL(t.project_key, '') AS project_key, "
+        "CASE WHEN LOWER(c.title) LIKE LOWER(?) ESCAPE '\\' THEN 1 ELSE 0 END AS title_hit, "
+        "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id "
+        " AND LOWER(m.content) LIKE LOWER(?) ESCAPE '\\') AS message_hits, "
+        "(SELECT m.content FROM messages m WHERE m.conversation_id = c.id "
+        " AND LOWER(m.content) LIKE LOWER(?) ESCAPE '\\' ORDER BY m.id LIMIT 1) AS snippet "
+        "FROM chat_threads t JOIN conversations c ON c.id = t.conversation_id "
+        "WHERE LOWER(c.title) LIKE LOWER(?) ESCAPE '\\' "
+        " OR EXISTS (SELECT 1 FROM messages m2 WHERE m2.conversation_id = c.id "
+        " AND LOWER(m2.content) LIKE LOWER(?) ESCAPE '\\') "
+        # The ones whose title says the word come first, then the ones with
+        # more matches, then the ones touched last.
+        "ORDER BY title_hit DESC, message_hits DESC, c.updated_at DESC LIMIT ?"
+    )
+    params = [like, like, like, like, like, count]
+    try:
+        with db.db() as conn:
+            _ensure_schema(conn)
+            rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+    except Exception:
+        # The search is a convenience of the sidebar: a database that is not
+        # there is not a crash of the server.
+        return []
+    out: list[dict] = []
+    for row in rows:
+        key = str(row.get("project_key") or "") or chat_projects.GENERAL
+        title_hit = 1 if row.get("title_hit") else 0
+        hits = int(row.get("message_hits") or 0)
+        title = str(row.get("title") or "")
+        # The snippet is the part of the message that matched. When the
+        # match is in the title and in no message, the title is the part of
+        # the conversation that says it.
+        snippet = _snippet(row.get("snippet") or "", term) or _snippet(title, term)
+        out.append({
+            "thread_id": int(row["thread_id"]),
+            "title": title,
+            "project_key": key,
+            "project_name": chat_projects.group_name(key),
+            "updated_at": int(row.get("updated_at") or 0),
+            "match_count": hits + title_hit,
+            "snippet": snippet,
+        })
+    return out
+
+
 def thread_groups(threads: list[dict]) -> list[dict]:
     """The groups of the sidebar: one per project, with the chats it holds."""
     counts: dict[str, int] = {}

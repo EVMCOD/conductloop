@@ -60,6 +60,45 @@ def threads(handler) -> None:
                               "query": query})
 
 
+@_local_only
+def search(handler) -> None:
+    """The instant search of the sidebar: every chat that says the word.
+
+    ``?q=`` is the word and ``?limit=`` how many conversations come back
+    (from 1 to 50, 20 by default). An empty or missing word is not an error:
+    it is a search with nothing to look for, and it answers with no results.
+    A limit that is not a number, or a negative one, is a mistake of the
+    caller: it is a clean 400, never a 500 of the server.
+    """
+    qs = _qs(handler)
+    query = str((qs.get("q") or [""])[0] or "").strip()
+    if not query:
+        _send_json(handler, 200, {"ok": True, "query": "", "results": []})
+        return
+    raw_limit = (qs.get("limit") or [""])[0]
+    limit = 20
+    # A limit that is not there is not a mistake: the default one is used.
+    # A limit that is there and is not a number is a mistake of the caller.
+    if str(raw_limit) != "":
+        try:
+            limit = int(str(raw_limit).strip())
+        except (TypeError, ValueError):
+            _err(handler, 400, "bad_request", "limit must be a number")
+            return
+        if limit < 0:
+            _err(handler, 400, "bad_request", "limit must not be negative")
+            return
+        # A limit that is too big is not an error: it is a limit.
+        limit = max(1, min(limit, 50))
+    try:
+        results = team_chat.search_threads(query, limit=limit)
+    except Exception:
+        # The search is a convenience of the sidebar: it never crashes the
+        # server, not even when the database is not there.
+        results = []
+    _send_json(handler, 200, {"ok": True, "query": query, "results": results})
+
+
 def _thread_id(raw: str) -> int | None:
     """The id of a conversation, or None when the path cannot be one.
 
@@ -279,6 +318,7 @@ router.add("GET", "/chat.css", _serve_web("chat.css", "text/css; charset=utf-8")
 router.add("GET", "/chat.js", _serve_web("chat.js", "text/javascript; charset=utf-8"))
 router.add("GET", "/api/chat/agents", agents)
 router.add("GET", "/api/chat/threads", threads)
+router.add("GET", "/api/chat/search", search)
 router.add("GET", "/api/chat/threads/<thread_id>", thread)
 router.add("POST", "/api/chat/threads/<thread_id>/delete", delete_thread)
 router.add("POST", "/api/chat/threads/<thread_id>/pin", pin_thread)

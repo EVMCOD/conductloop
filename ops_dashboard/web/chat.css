@@ -416,6 +416,27 @@ select { background: var(--panel); border: 1px solid var(--border-strong); borde
                   font-size: 11px; color: var(--muted); }
 mark.hl { background: var(--accent-soft); color: var(--accent); border-radius: 3px; padding: 0 2px; }
 
+/* ---------- the instant search of every chat (task #275) ---------- */
+/* The bar at the top of the sidebar: it looks in the titles and in the
+   messages of every conversation, and the results come back with the part
+   of the message that matched. */
+.chat-search { display: flex; align-items: center; gap: 4px; padding: 0 8px 8px; }
+.chat-search input { flex: 1; min-width: 0; font-size: 12px; padding: 6px 8px; border-radius: 9px;
+                     border: 1px solid var(--border); background: var(--bubble); color: var(--ink); }
+.chat-search input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.chat-search-clear { flex: none; border: 0; background: transparent; color: var(--muted); cursor: pointer;
+                      font-size: 15px; line-height: 1; padding: 2px 6px; border-radius: 8px; }
+.chat-search-clear:hover { color: var(--ink); background: var(--hover); }
+.chat-search-results { list-style: none; margin: 0; padding: 0 8px; }
+.chat-search-results .thread-item { display: grid; grid-template-columns: 1fr auto; align-items: baseline;
+                                     gap: 2px 6px; cursor: pointer; padding: 7px 10px; }
+.chat-search-results .thread-item:hover { background: var(--hover); color: var(--ink); }
+.chat-search-results .thread-title { grid-column: 1; }
+.chat-search-results .search-count { grid-column: 2; grid-row: 1; }
+.chat-search-results .thread-snippet { grid-column: 1 / -1; max-width: 100%; }
+.search-count { flex: none; font-size: 10px; color: var(--muted); background: var(--hover);
+                border-radius: 999px; padding: 1px 7px; }
+
 /* ---------- the Canvas (task #270) ---------- */
 /* The panel of the side editor. It opens on the right of the chat and the
    conversation stays on the left: the person edits the answer of an agent
