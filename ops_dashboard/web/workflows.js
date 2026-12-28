@@ -1202,6 +1202,206 @@ async function toggleWorkshopSkill(id, button) {
   }
 }
 
+// ---- The TaskFlows (task #273) ----
+// The 1-click playbooks of /workflows: a curated library of multi-step
+// sequences that already know their steps. The library comes from the
+// local server in one request (no model, no cost, no waiting), the pills
+// narrow what is already on the page, and the button of a card writes a
+// run.
+//
+// The words of the section are the ones of the dictionary, and the
+// section is painted again when the person changes the language.
+let taskflows = [];
+let taskflowsFailed = false;
+// The family of playbooks that is chosen (the pills).
+const TASKFLOW_FILTER = { category: 'all' };
+// The runs of the last while, the newest first.
+let taskflowRuns = [];
+
+// The word of a family of the library, in the language of the person.
+function taskflowCategoryWord(category){
+  const key = 'workflows.tf_cat_' + String(category || 'all');
+  const word = t(key);
+  return word === key ? String(category || 'all') : word;
+}
+
+// The steps of a playbook, in the language of the person: the API sends
+// the two lists and they always have the same length, so a step is never
+// missing its sentence.
+function taskflowSteps(template){
+  const steps = Array.isArray(template.steps) ? template.steps : [];
+  const spanish = Array.isArray(template.steps_es) ? template.steps_es : [];
+  const i18n = window._i18n;
+  const locale = (i18n && i18n.getLocale && i18n.getLocale()) || 'en';
+  if (String(locale).slice(0, 2) === 'es' && spanish.length === steps.length) return spanish;
+  return steps;
+}
+
+// The playbooks the page shows: the ones of the family that is chosen.
+function visibleTaskflows() {
+  if (TASKFLOW_FILTER.category === 'all') return taskflows.slice();
+  return taskflows.filter(tf => String(tf.category || '') === TASKFLOW_FILTER.category);
+}
+
+// One playbook as a card: its family, its name, what it does, the steps
+// it is going to run and the one button that starts it.
+function taskflowCardHtml(tf) {
+  const steps = taskflowSteps(tf);
+  const connectors = Array.isArray(tf.recommended_connectors) ? tf.recommended_connectors : [];
+  let html = '<article class="tf-card">';
+  html += '<div class="tf-card-top"><span class="pill tf-cat">' +
+          esc(taskflowCategoryWord(tf.category)) + '</span>';
+  html += '<h3 class="tf-title">' + esc(localized(tf, 'name')) + '</h3></div>';
+  html += '<p class="tf-desc">' + esc(localized(tf, 'description')) + '</p>';
+  html += '<ol class="tf-steps">';
+  for (let i = 0; i < steps.length; i++) html += '<li>' + esc(steps[i]) + '</li>';
+  html += '</ol>';
+  if (connectors.length) {
+    html += '<p class="hint tf-connectors"><b>' + esc(t('workflows.tf_connectors')) + '</b> ' +
+            esc(connectors.join(', ')) + '</p>';
+  }
+  html += '<div class="tf-card-foot"><span class="hint">' +
+          esc(t('workflows.tf_steps', {n: String(steps.length)})) + '</span>';
+  html += '<button type="button" class="tf-run" data-tf-run="' + esc(tf.id) + '">' +
+          esc(t('workflows.tf_run')) + '</button></div>';
+  html += '</article>';
+  return html;
+}
+
+// The list of the playbooks, painted again.
+function renderTaskflows() {
+  const el = document.getElementById('tf-list');
+  if (!el) return;
+  const list = visibleTaskflows();
+  if (taskflowsFailed) {
+    el.innerHTML = '<span class="hint">' + esc(t('workflows.tf_failed_load')) + '</span>';
+  } else if (list.length) {
+    el.innerHTML = list.map(taskflowCardHtml).join('');
+  } else {
+    el.innerHTML = '';
+  }
+  // Nothing in this family: the line says so, and the pills are the way
+  // back.
+  const none = document.getElementById('tf-no-match');
+  if (none) none.hidden = !(taskflows.length && !list.length);
+  // How many playbooks the pills leave visible, and how many there are.
+  const count = document.getElementById('tf-visible-count');
+  if (count) {
+    count.textContent = t('workflows.tf_showing', {
+      n: String(list.length),
+      total: String(taskflows.length)
+    });
+  }
+  // The chosen pill says so (aria-pressed), so the filter is not only a
+  // colour: it is also what a screen reader reads out.
+  const pills = document.querySelectorAll('#tf-filters .filter');
+  for (let i = 0; i < pills.length; i++) {
+    const chosen = pills[i].getAttribute('data-tf-filter') === TASKFLOW_FILTER.category;
+    pills[i].setAttribute('aria-pressed', chosen ? 'true' : 'false');
+  }
+}
+
+// The name of a playbook, by its id: the list of the runs is painted
+// again when the language changes, and the name comes from the library.
+function taskflowName(id) {
+  const wanted = String(id == null ? '' : id);
+  for (let i = 0; i < taskflows.length; i++) {
+    if (String(taskflows[i].id) === wanted) return localized(taskflows[i], 'name');
+  }
+  return wanted;
+}
+
+// When a run was written, in the language and the calendar of the person.
+function taskflowWhen(seconds) {
+  const at = Number(seconds);
+  if (!isFinite(at) || at <= 0) return '';
+  try {
+    return new Date(at * 1000).toLocaleString();
+  } catch (e) {
+    return String(at);
+  }
+}
+
+// One run of the list: its state, the playbook it came from, the project
+// and the moment it was written.
+function taskflowRunHtml(run) {
+  const r = run || {};
+  let html = '<div class="tf-run-row">';
+  html += '<span class="pill tf-status">' + esc(String(r.status || '')) + '</span>';
+  html += '<span class="tf-run-name">' + esc(taskflowName(r.template_id)) + '</span>';
+  if (r.project_key) {
+    html += '<span class="hint tf-run-project">' + esc(String(r.project_key)) + '</span>';
+  }
+  html += '<span class="hint tf-run-when">' + esc(taskflowWhen(r.created_at)) + '</span>';
+  html += '</div>';
+  return html;
+}
+
+// The runs of the last while, painted again.
+function renderTaskflowRuns() {
+  const el = document.getElementById('tf-runs');
+  if (!el) return;
+  if (!taskflowRuns.length) {
+    el.innerHTML = '<span class="hint">' + esc(t('workflows.tf_runs_empty')) + '</span>';
+    return;
+  }
+  el.innerHTML = taskflowRuns.map(taskflowRunHtml).join('');
+}
+
+// Ask the local server for the library of the playbooks.
+async function loadTaskflows() {
+  try {
+    const data = await api('/api/taskflows/templates');
+    taskflows = (data && data.templates) || [];
+    taskflowsFailed = false;
+  } catch (e) {
+    taskflows = [];
+    taskflowsFailed = true;
+    // The page says what happened: an empty list would look like "there
+    // are no playbooks", which is a different thing.
+    notifyError(t('workflows.error', {msg: e.message}));
+  }
+  renderTaskflows();
+}
+
+// Ask the local server for the runs of the last while.
+async function loadTaskflowRuns() {
+  try {
+    const data = await api('/api/taskflows/runs?limit=10');
+    taskflowRuns = (data && data.runs) || [];
+  } catch (e) {
+    taskflowRuns = [];
+  }
+  renderTaskflowRuns();
+}
+
+// The click: the run of a playbook. The server writes it, the page says
+// so in a toast and the list of the runs is painted again.
+async function runTaskflow(id, button) {
+  const wanted = String(id == null ? '' : id);
+  const template = taskflows.filter(tf => String(tf.id) === wanted)[0];
+  if (!template) return;
+  if (button) button.disabled = true;
+  const label = button ? button.textContent : '';
+  if (button) button.textContent = t('workflows.tf_running');
+  try {
+    await api('/api/taskflows/run', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({template_id: wanted})
+    });
+    notify(t('workflows.tf_ran', {name: localized(template, 'name')}));
+    await loadTaskflowRuns();
+  } catch (e) {
+    notifyError(t('workflows.tf_failed', {msg: e.message}));
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  }
+}
+
 // ---- The briefing of the day ----
 // Three numbers and one request to the local server: the leads that wait
 // for a follow-up, the approvals that wait for a person (the lessons that
@@ -1362,6 +1562,21 @@ document.getElementById('wf-live-result').addEventListener('click', (ev) => {
   if (!btn) return;
   saveLeadFromInbox(btn, Number(btn.getAttribute('data-lead-index')));
 });
+// The TaskFlows: the pills of the families and the button of the cards.
+// The pills narrow the playbooks that are already on the page (no
+// request), and the button writes the run of the playbook.
+document.getElementById('tf-filters').addEventListener('click', (ev) => {
+  const bar = document.getElementById('tf-filters');
+  const btn = ev.target && ev.target.closest ? ev.target.closest('.filter') : null;
+  if (!btn || !bar.contains(btn)) return;
+  TASKFLOW_FILTER.category = btn.getAttribute('data-tf-filter');
+  renderTaskflows();
+});
+document.getElementById('tf-list').addEventListener('click', (ev) => {
+  const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-tf-run]') : null;
+  if (!btn) return;
+  runTaskflow(btn.getAttribute('data-tf-run'), btn);
+});
 // The Skill Workshop: the panel that writes a skill, the search that
 // narrows the list, and the three actions of every skill of it.
 document.getElementById('wf-skill-new').addEventListener('click', () => {
@@ -1459,10 +1674,16 @@ whenWords(() => {
     renderList();
     relabelDrawer();
     renderWorkshop();
+    renderTaskflows();
+    renderTaskflowRuns();
   });
   load();
   // The briefing of the day: the numbers of the local server, at once.
   loadBriefing();
   // The Skill Workshop: the skills of the local server, at once.
   loadWorkshop();
+  // The TaskFlows: the library of the playbooks and the runs of the last
+  // while, at once.
+  loadTaskflows();
+  loadTaskflowRuns();
 });

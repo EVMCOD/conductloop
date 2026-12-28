@@ -2204,3 +2204,30 @@ def _mig_61_project_workspaces(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((61, "project_workspaces: the instructions and the memory of a project (task #272)",
                    _mig_61_project_workspaces))
+
+
+def _mig_62_taskflow_runs(conn: sqlite3.Connection) -> None:
+    """The runs of the TaskFlows: the 1-click playbooks of /workflows (#273).
+
+    One row per click of the "Run TaskFlow" button. The row says which
+    playbook was run (``template_id``), the project it belongs to (if
+    any), the note of the person, the state of the run and the steps that
+    were queued. The prompt of the run is kept too: it is what the agents
+    of the project are going to do.
+
+    Idempotent: the table is created only when it is not there.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS taskflow_runs ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  template_id TEXT NOT NULL,"
+        "  project_key TEXT,"
+        "  custom_note TEXT NOT NULL DEFAULT '',"
+        "  status TEXT NOT NULL DEFAULT 'queued',"
+        "  steps TEXT NOT NULL DEFAULT '[]',"
+        "  prompt TEXT NOT NULL DEFAULT '',"
+        "  created_at INTEGER NOT NULL)")
+
+
+MIGRATIONS.append((62, "taskflow_runs: the runs of the 1-click playbooks (task #273)",
+                   _mig_62_taskflow_runs))

@@ -136,6 +136,26 @@
     "skills_failed_load_short": "No se pudieron cargar las skills.",
     "skills_failed_save": "No se pudo guardar la skill: {msg}",
     "skills_failed_delete": "No se pudo retirar la skill: {msg}",
-    "skills_failed_toggle": "No se pudo cambiar el estado de la skill: {msg}"
+    "skills_failed_toggle": "No se pudo cambiar el estado de la skill: {msg}",
+    "tf_title": "TaskFlows (guiones de un clic)",
+    "tf_sub": "Diez guiones seleccionados que ya saben sus pasos: un clic y empieza toda la secuencia.",
+    "tf_filter_label": "Filtrar los guiones",
+    "tf_cat_all": "Todos",
+    "tf_cat_engineering": "Ingeniería",
+    "tf_cat_ops": "Operaciones",
+    "tf_cat_sales": "Ventas",
+    "tf_cat_support": "Soporte",
+    "tf_cat_executive": "Dirección",
+    "tf_steps": "{n} pasos",
+    "tf_connectors": "Conectores",
+    "tf_run": "Ejecutar TaskFlow",
+    "tf_running": "Ejecutando…",
+    "tf_runs_title": "Ejecuciones recientes",
+    "tf_runs_empty": "Todavía no se ha ejecutado ningún TaskFlow.",
+    "tf_ran": "El TaskFlow se puso en cola: {name}",
+    "tf_failed": "No se pudo ejecutar el TaskFlow: {msg}",
+    "tf_failed_load": "No se pudieron cargar los guiones.",
+    "tf_no_match": "Ningún guion pertenece a esta familia.",
+    "tf_showing": "{n} de {total} guiones"
   }
 }

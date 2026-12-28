@@ -136,6 +136,26 @@
     "skills_failed_load_short": "The skills could not be loaded.",
     "skills_failed_save": "The skill could not be saved: {msg}",
     "skills_failed_delete": "The skill could not be retired: {msg}",
-    "skills_failed_toggle": "The state of the skill could not be changed: {msg}"
+    "skills_failed_toggle": "The state of the skill could not be changed: {msg}",
+    "tf_title": "TaskFlows (1-click playbooks)",
+    "tf_sub": "Ten curated playbooks that already know their steps: one click and the whole sequence starts.",
+    "tf_filter_label": "Filter the playbooks",
+    "tf_cat_all": "All",
+    "tf_cat_engineering": "Engineering",
+    "tf_cat_ops": "Ops",
+    "tf_cat_sales": "Sales",
+    "tf_cat_support": "Support",
+    "tf_cat_executive": "Executive",
+    "tf_steps": "{n} steps",
+    "tf_connectors": "Connectors",
+    "tf_run": "Run TaskFlow",
+    "tf_running": "Running…",
+    "tf_runs_title": "Recent runs",
+    "tf_runs_empty": "No TaskFlow has been run yet.",
+    "tf_ran": "The TaskFlow was queued: {name}",
+    "tf_failed": "The TaskFlow could not be run: {msg}",
+    "tf_failed_load": "The playbooks could not be loaded.",
+    "tf_no_match": "No playbook matches this family.",
+    "tf_showing": "{n} of {total} playbooks"
   }
 }

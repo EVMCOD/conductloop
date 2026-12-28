@@ -117,6 +117,42 @@
       </div>
     </div>
 
+    <!-- The TaskFlows: the 1-click playbooks (task #273). Ten curated
+         multi-step playbooks that already know their steps: one click and
+         the whole sequence starts (research, outreach, follow-up,
+         proposal...). The library comes from the local server in one
+         request (no model, no cost, no waiting), and the page ships no
+         inline code: the cards are written by workflows.js and their look
+         is in workflows.css. -->
+    <div class="card" id="wf-taskflows">
+      <div class="wf-head">
+        <div class="wf-head-main">
+          <strong class="card-title" data-i18n="workflows.tf_title">TaskFlows (1-click playbooks)</strong>
+          <p class="hint wf-tf-sub" data-i18n="workflows.tf_sub">Ten playbooks that already know their steps: one click and the whole sequence starts.</p>
+        </div>
+      </div>
+      <!-- The pills of the five families. They narrow the playbooks that
+           are already on the page: nothing is asked to the server. -->
+      <div class="filters" id="tf-filters" role="group" aria-label="Filter the playbooks"
+           data-i18n-label="workflows.tf_filter_label">
+        <button type="button" class="filter" data-tf-filter="all" aria-pressed="true" data-i18n="workflows.tf_cat_all">All</button>
+        <button type="button" class="filter" data-tf-filter="engineering" aria-pressed="false" data-i18n="workflows.tf_cat_engineering">Engineering</button>
+        <button type="button" class="filter" data-tf-filter="ops" aria-pressed="false" data-i18n="workflows.tf_cat_ops">Ops</button>
+        <button type="button" class="filter" data-tf-filter="sales" aria-pressed="false" data-i18n="workflows.tf_cat_sales">Sales</button>
+        <button type="button" class="filter" data-tf-filter="support" aria-pressed="false" data-i18n="workflows.tf_cat_support">Support</button>
+        <button type="button" class="filter" data-tf-filter="executive" aria-pressed="false" data-i18n="workflows.tf_cat_executive">Executive</button>
+        <span class="wf-visible-note" id="tf-visible-count" role="status" aria-live="polite"></span>
+      </div>
+      <div id="tf-list" class="tf-grid"><span class="hint" data-i18n="workflows.loading">Loading…</span></div>
+      <p class="hint tf-no-match" id="tf-no-match" hidden data-i18n="workflows.tf_no_match">No playbook matches this family.</p>
+      <!-- The runs of the last while, the newest first: the person sees
+           that the click did something. -->
+      <div class="tf-runs">
+        <h3 class="tf-runs-title" data-i18n="workflows.tf_runs_title">Recent runs</h3>
+        <div id="tf-runs" class="tf-runs-list"></div>
+      </div>
+    </div>
+
     <!-- The Skill Workshop: the reusable skills of the agents (task #271).
          The person writes a skill here, switches it on or off, edits it or
          retires it. The list comes from the local server in one request
