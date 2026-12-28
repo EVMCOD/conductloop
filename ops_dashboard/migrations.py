@@ -2318,3 +2318,35 @@ def _mig_65_safety_block_rules(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((65, "safety_block_rules: the protected paths and the blocked commands (task #282)",
                    _mig_65_safety_block_rules))
+
+
+def _mig_66_inbound_webhooks(conn: sqlite3.Connection) -> None:
+    """The signed inbound webhooks: the doors an external service knocks on (task #283).
+
+    One row per webhook: the name it has in the page (``name``), the
+    playbook it runs (``taskflow_id``), the SHA-256 of its secret
+    (``secret_hash``) and the reference of the secret in the store of
+    secrets of the app (``secret_ref``), whether it is on (``enabled``),
+    how many deliveries it had (``hit_count``), when the last one was
+    (``last_hit_at``) and when it was written (``created_at``).
+
+    The secret itself is never in here: the database holds its hash and a
+    pointer to it, so a copy of the database never opens a door.
+
+    Idempotent: the table is created only when it is not there.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS inbound_webhooks ("
+        "  slug TEXT PRIMARY KEY,"
+        "  name TEXT NOT NULL,"
+        "  taskflow_id TEXT NOT NULL,"
+        "  secret_hash TEXT NOT NULL,"
+        "  secret_ref TEXT,"
+        "  enabled INTEGER NOT NULL DEFAULT 1,"
+        "  hit_count INTEGER NOT NULL DEFAULT 0,"
+        "  last_hit_at INTEGER,"
+        "  created_at INTEGER NOT NULL)")
+
+
+MIGRATIONS.append((66, "inbound_webhooks: the signed webhooks that start a TaskFlow (task #283)",
+                   _mig_66_inbound_webhooks))

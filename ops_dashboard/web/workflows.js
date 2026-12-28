@@ -1470,6 +1470,9 @@ async function loadTaskflows() {
     notifyError(t('workflows.error', {msg: e.message}));
   }
   renderTaskflows();
+  // The webhooks run a playbook: the list of them is filled now that the
+  // library is here.
+  fillWebhookTaskflows();
 }
 
 // Ask the local server for the runs of the last while.
@@ -1550,6 +1553,173 @@ async function runTaskflow(id, button) {
       button.disabled = false;
       button.textContent = label;
     }
+  }
+}
+
+// ---- The inbound webhooks (task #283) ----
+// The doors an external service knocks on: a webhook is a TaskFlow with a
+// signature. The service signs the body of the delivery with the secret
+// and sends the signature in the header X-Webhook-Signature-V2; the app
+// runs the playbook when the signature is right.
+//
+// The list comes from the local server (no model, no cost, no waiting)
+// and the secret is shown once, when the webhook is created: it is never
+// read back from the server, so the page cannot leak it.
+let webhooks = [];
+let webhooksFailed = false;
+
+// One webhook as a line: its name, the playbook it runs, the address to
+// call, how many deliveries it had and the button that forgets it. Every
+// value is escaped: they all end up in innerHTML.
+function webhookRowHtml(hook) {
+  const h = hook || {};
+  let html = '<div class="wf-webhook" data-slug="' + esc(h.slug) + '">';
+  html += '<div class="wf-webhook-main">';
+  html += '<span class="wf-webhook-name">' + esc(String(h.name || h.slug || '')) + '</span>';
+  html += '<span class="pill wf-webhook-taskflow">' + esc(taskflowName(h.taskflow_id)) + '</span>';
+  html += '<code class="wf-webhook-url">' + esc(String(h.url || '')) + '</code>';
+  html += '<span class="hint wf-webhook-hits">' +
+          esc(t('workflows.wh_hits', {n: String(h.hit_count || 0)})) + '</span>';
+  html += '</div>';
+  html += '<div class="wf-webhook-actions">';
+  html += '<button type="button" class="ghost wf-webhook-delete" data-wh-delete="' +
+          esc(h.slug) + '">' + esc(t('workflows.wh_delete')) + '</button>';
+  html += '</div></div>';
+  return html;
+}
+
+// The list of the webhooks, painted again.
+function renderWebhooks() {
+  const el = document.getElementById('wf-webhook-list');
+  if (!el) return;
+  if (webhooksFailed) {
+    el.innerHTML = '<span class="hint">' + esc(t('workflows.wh_failed_load')) + '</span>';
+  } else if (webhooks.length) {
+    el.innerHTML = webhooks.map(webhookRowHtml).join('');
+  } else {
+    el.innerHTML = '';
+  }
+  const empty = document.getElementById('wf-webhook-empty');
+  if (empty) empty.hidden = !(webhooks.length === 0 && !webhooksFailed);
+}
+
+// The playbooks a webhook can run: the ones of the library that is already
+// on the page. The choice of the person is kept when the list is painted
+// again (the language changes, or the library is read again).
+function fillWebhookTaskflows() {
+  const select = document.getElementById('wf-webhook-taskflow');
+  if (!select) return;
+  const chosen = select.value;
+  let html = '';
+  for (let i = 0; i < taskflows.length; i++) {
+    const tf = taskflows[i];
+    html += '<option value="' + esc(tf.id) + '">' + esc(localized(tf, 'name')) + '</option>';
+  }
+  select.innerHTML = html;
+  if (chosen) select.value = chosen;
+}
+
+// Ask the local server for the webhooks of this machine.
+async function loadWebhooks() {
+  try {
+    const data = await api('/api/webhooks/inbound');
+    webhooks = (data && data.webhooks) || [];
+    webhooksFailed = false;
+  } catch (e) {
+    webhooks = [];
+    webhooksFailed = true;
+    notifyError(t('workflows.wh_failed_load'));
+  }
+  renderWebhooks();
+}
+
+// The one-time secret: it is shown here, when the webhook is created, and
+// the server never shows it again.
+function showWebhookSecret(data) {
+  const box = document.getElementById('wf-webhook-secret');
+  const secret = document.getElementById('wf-webhook-secret-value');
+  const url = document.getElementById('wf-webhook-url-value');
+  const d = data || {};
+  if (secret) secret.textContent = String(d.secret || '');
+  if (url) url.textContent = String(d.url || '');
+  if (box) box.hidden = false;
+}
+
+// The new webhook: a name and the playbook it runs.
+async function createWebhook(event) {
+  if (event) event.preventDefault();
+  const nameBox = document.getElementById('wf-webhook-name');
+  const flowBox = document.getElementById('wf-webhook-taskflow');
+  const error = document.getElementById('wf-webhook-error');
+  const button = document.getElementById('wf-webhook-create');
+  const name = nameBox ? String(nameBox.value || '').trim() : '';
+  const taskflowId = flowBox ? String(flowBox.value || '') : '';
+  if (error) {
+    error.hidden = true;
+    error.textContent = '';
+  }
+  if (!name) {
+    if (error) {
+      error.textContent = t('workflows.wh_name_required');
+      error.hidden = false;
+    }
+    return;
+  }
+  if (!taskflowId) {
+    if (error) {
+      error.textContent = t('workflows.wh_taskflow_required');
+      error.hidden = false;
+    }
+    return;
+  }
+  if (button) button.disabled = true;
+  try {
+    const data = await api('/api/webhooks/inbound', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name: name, taskflow_id: taskflowId})
+    });
+    showWebhookSecret(data);
+    notify(t('workflows.wh_created', {name: name}));
+    if (nameBox) nameBox.value = '';
+    await loadWebhooks();
+  } catch (e) {
+    if (error) {
+      error.textContent = t('workflows.wh_failed_create', {msg: e.message});
+      error.hidden = false;
+    }
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+// Copy a value of the panel (the secret or the address) to the clipboard.
+async function copyWebhookValue(id, wordKey) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const text = String(el.textContent || '');
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    notify(t(wordKey));
+  } catch (e) {
+    notifyError(t('workflows.wh_copy_failed'));
+  }
+}
+
+// Forget a webhook: the server forgets it and its secret, and the page
+// says so in a toast.
+async function deleteWebhook(slug, button) {
+  const wanted = String(slug == null ? '' : slug);
+  if (!wanted) return;
+  if (button) button.disabled = true;
+  try {
+    await api('/api/webhooks/inbound/' + encodeURIComponent(wanted), {method: 'DELETE'});
+    notify(t('workflows.wh_deleted', {name: wanted}));
+    await loadWebhooks();
+  } catch (e) {
+    notifyError(t('workflows.wh_failed_delete', {msg: e.message}));
+    if (button) button.disabled = false;
   }
 }
 
@@ -1728,6 +1898,22 @@ document.getElementById('tf-list').addEventListener('click', (ev) => {
   if (!btn) return;
   runTaskflow(btn.getAttribute('data-tf-run'), btn);
 });
+// The inbound webhooks: the form that writes one, the list that forgets
+// one, and the two buttons that copy the secret and the address.
+document.getElementById('wf-webhook-form').addEventListener('submit', (ev) => {
+  createWebhook(ev);
+});
+document.getElementById('wf-webhook-list').addEventListener('click', (ev) => {
+  const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-wh-delete]') : null;
+  if (!btn) return;
+  deleteWebhook(btn.getAttribute('data-wh-delete'), btn);
+});
+document.getElementById('wf-webhook-copy-secret').addEventListener('click', () => {
+  copyWebhookValue('wf-webhook-secret-value', 'workflows.wh_secret_copied');
+});
+document.getElementById('wf-webhook-copy-url').addEventListener('click', () => {
+  copyWebhookValue('wf-webhook-url-value', 'workflows.wh_url_copied');
+});
 // The Skill Workshop: the panel that writes a skill, the search that
 // narrows the list, and the three actions of every skill of it.
 document.getElementById('wf-skill-new').addEventListener('click', () => {
@@ -1833,6 +2019,8 @@ whenWords(() => {
     renderDoctor();
     renderTaskflows();
     renderTaskflowRuns();
+    renderWebhooks();
+    fillWebhookTaskflows();
   });
   load();
   // The briefing of the day: the numbers of the local server, at once.
@@ -1843,4 +2031,6 @@ whenWords(() => {
   // while, at once.
   loadTaskflows().then(() => focusTaskflow(deepLinkTarget().taskflow));
   loadTaskflowRuns();
+  // The inbound webhooks: the doors of this machine, at once.
+  loadWebhooks();
 });

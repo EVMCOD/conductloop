@@ -153,6 +153,55 @@
       </div>
     </div>
 
+    <!-- The inbound webhooks: the doors an external service knocks on
+         (task #283). A webhook is a TaskFlow with a signature: GitHub,
+         Stripe, Linear or Zapier sign the body of the delivery with
+         HMAC-SHA256 and the playbook runs. The list comes from the local
+         server in one request (no model, no cost, no waiting), and the
+         page ships no inline code: the list is written by workflows.js and
+         its look is in workflows.css. -->
+    <div class="card" id="wf-webhooks">
+      <div class="wf-head">
+        <div class="wf-head-main">
+          <strong class="card-title" data-i18n="workflows.wh_title">Inbound Webhooks</strong>
+          <p class="hint wf-webhooks-sub" data-i18n="workflows.wh_sub">Let GitHub, Stripe or Zapier start a TaskFlow: they sign the body of the delivery and the playbook runs.</p>
+        </div>
+      </div>
+      <!-- The new webhook: a name and the playbook it runs. The list of
+           the playbooks is filled by workflows.js (the library is already
+           on the page). -->
+      <form id="wf-webhook-form" class="wf-webhook-form">
+        <div class="wf-field">
+          <label for="wf-webhook-name" data-i18n="workflows.wh_name">Name</label>
+          <input type="text" id="wf-webhook-name" class="wf-control" autocomplete="off" />
+        </div>
+        <div class="wf-field">
+          <label for="wf-webhook-taskflow" data-i18n="workflows.wh_taskflow">TaskFlow</label>
+          <select id="wf-webhook-taskflow" class="wf-control"></select>
+        </div>
+        <div class="wf-webhook-form-actions">
+          <button type="submit" id="wf-webhook-create" data-i18n="workflows.wh_create">New webhook</button>
+        </div>
+      </form>
+      <p class="wf-error" id="wf-webhook-error" hidden></p>
+      <!-- The one-time secret: it is shown when the webhook is created and
+           never again, so it is copied here and forgotten. -->
+      <div class="wf-webhook-secret" id="wf-webhook-secret" hidden>
+        <p class="hint" data-i18n="workflows.wh_secret_hint">Copy the secret now: it is shown only once.</p>
+        <div class="wf-webhook-secret-row">
+          <code class="wf-webhook-secret-value" id="wf-webhook-secret-value"></code>
+          <button type="button" class="ghost" id="wf-webhook-copy-secret" data-i18n="workflows.wh_copy_secret">Copy secret</button>
+        </div>
+        <div class="wf-webhook-secret-row">
+          <code class="wf-webhook-secret-value" id="wf-webhook-url-value"></code>
+          <button type="button" class="ghost" id="wf-webhook-copy-url" data-i18n="workflows.wh_copy_url">Copy URL</button>
+        </div>
+        <p class="hint" data-i18n="workflows.wh_signature_hint">The service signs the body with the secret and sends the signature in the header X-Webhook-Signature-V2.</p>
+      </div>
+      <div id="wf-webhook-list" class="wf-webhook-list"></div>
+      <p class="hint wf-webhook-empty" id="wf-webhook-empty" hidden data-i18n="workflows.wh_empty">There is no webhook yet.</p>
+    </div>
+
     <!-- The Skill Workshop: the reusable skills of the agents (task #271).
          The person writes a skill here, switches it on or off, edits it or
          retires it. The list comes from the local server in one request

@@ -1137,6 +1137,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # guard already gives the Telegram webhooks. The token is a
         # secret, and origin_guard still refuses browser cross-site writes.
         _is_webhook = path.startswith("/api/webhook/")
+        # The signed inbound webhooks (task #283) carry their own credential
+        # too: the HMAC-SHA256 signature of the body, in the header
+        # X-Webhook-Signature-V2, is what opens the door. They are called by
+        # external services (server-to-server, no session, no CSRF cookie),
+        # so they skip the session gate like the agent webhooks do. The
+        # routes that read and write the webhooks (without a slug) stay
+        # local-only, so only the delivery itself is reachable from outside.
+        if path.startswith("/api/webhooks/inbound/"):
+            _is_webhook = True
         # Cross-site / foreign-Origin writes are refused for every path, public or
         # not, loopback included (origin_guard, 2026-10-21). seed-starter is no
         # longer public: it gets the normal write gate.

@@ -59,6 +59,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_taskflows,  # the TaskFlows: the 1-click playbooks of /workflows (task #273)
     routes_urls,  # the health of the URLs the app watches (task #20)
     routes_vault,  # the vault: the search over the notes (task #29)
+    routes_webhooks,  # the signed inbound webhooks that start a TaskFlow (task #283)
     routes_workflows,  # the Business Workflows catalog: /workflows (task #78)
 )
 from .routing import router

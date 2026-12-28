@@ -104,3 +104,84 @@ none): the cards are written by `workflows.js` and their look is in
 The runs live in the table `taskflow_runs` (migration 62): one row per
 click, with the template it came from, the project it belongs to, the note
 of the person, the state of the run and the steps that were queued.
+
+## The inbound webhooks (task #283)
+
+A webhook is a TaskFlow that somebody else starts: GitHub, Stripe, Linear
+or Zapier send a POST to an address of the app and the playbook runs.
+
+The door needs a key, because the address is public: the service signs the
+body of the delivery with **HMAC-SHA256** and sends the signature in the
+header `X-Webhook-Signature-V2` (the header of Hermes Agent 1.0):
+
+```
+signature = hex(hmac_sha256(secret, raw_body))
+```
+
+The header may carry the algorithm in front of it (`sha256=<hex>`) and may
+carry several signatures separated by commas: the delivery is accepted when
+one of them is the signature of the body. The comparison is
+`hmac.compare_digest`, so the time it takes never says how much of the
+signature was right.
+
+The secret is shown **once**, when the webhook is created, and never again:
+the list of the webhooks carries no secret, and no error message does
+either. The database holds the SHA-256 of the secret and a reference to it
+(`secret_ref`); the secret itself lives in the store of secrets of the app
+(the keychain of the machine, or the 0600 file of the fallback).
+
+### The endpoints
+
+| Method | Path | What it does |
+|--------|------|--------------|
+| `GET` | `/api/webhooks/inbound` | The webhooks of this machine (local only) |
+| `POST` | `/api/webhooks/inbound` | Write a webhook: `{"name": "...", "taskflow_id": "..."}` (local only) |
+| `DELETE` | `/api/webhooks/inbound/<slug>` | Forget a webhook and its secret (local only) |
+| `POST` | `/api/webhooks/inbound/<slug>` | The delivery: the signature opens the door |
+
+Writing a webhook answers a **201** with the slug, the address to call and
+the secret:
+
+```json
+{
+  "ok": true,
+  "slug": "github-pushes-a1584f",
+  "name": "GitHub pushes",
+  "taskflow_id": "code_review_ship",
+  "url": "http://localhost:7777/api/webhooks/inbound/github-pushes-a1584f",
+  "secret": "whsec_...",
+  "created_at": 1790000000
+}
+```
+
+A delivery that is right answers a **200** with the run it started:
+
+```json
+{"ok": true, "run_id": 12, "taskflow_id": "code_review_ship"}
+```
+
+And a delivery that is wrong is a clean answer, never a 500: a slug that
+is not there is a **404** (`not_found`), a signature that is missing or
+does not match is a **401** (`invalid_signature`) and a body that is not
+JSON is a **400** (`bad_json`). A delivery that is right is counted: the
+webhook carries the number of deliveries it had (`hit_count`) and the
+moment of the last one (`last_hit_at`).
+
+### The page
+
+The card of the **Inbound Webhooks** lives in `/workflows`, under the
+TaskFlows: the form that writes a webhook (a name and the playbook it
+runs), the list of them with their address and their number of deliveries,
+the button that forgets one, and — the first time — the box with the
+one-time secret and the address to copy.
+
+The page ships no inline code (the strict policy of the server allows
+none): the list is written by `workflows.js` and its look is in
+`workflows.css`.
+
+### The table
+
+The webhooks live in the table `inbound_webhooks` (migration 66): one row
+per webhook, with its slug, its name, the playbook it runs, the hash of
+its secret, the reference of the secret, whether it is on, how many
+deliveries it had, when the last one was and when it was written.

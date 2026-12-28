@@ -249,6 +249,38 @@ button.tf-run{margin-top:0;padding:5px 14px;font-size:12px;font-weight:600}
 .tf-run-name{font-weight:600;color:var(--cl-ink)}
 .tf-run-when{margin:0;margin-left:auto}
 
+/* ── The inbound webhooks (task #283) ───────────────────────────────────
+   The doors an external service knocks on: a line per webhook, with its
+   name, the playbook it runs, the address to call and how many
+   deliveries it had. The one-time secret lives in a box of its own,
+   with the two buttons that copy it. */
+.wf-webhooks-sub{margin-top:2px}
+.wf-webhook-form{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end;margin-top:12px}
+.wf-webhook-form .wf-field{margin-bottom:0}
+.wf-webhook-form-actions{grid-column:1 / -1}
+.wf-webhook-form-actions button{margin-top:0;padding:6px 16px;font-size:13px}
+.wf-webhook-list{display:grid;gap:8px;margin-top:12px}
+.wf-webhook{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;
+  border:1px solid var(--cl-border);border-radius:12px;padding:11px 13px;background:var(--cl-bg)}
+.wf-webhook-main{min-width:0;flex:1 1 auto;display:flex;flex-direction:column;gap:4px}
+.wf-webhook-name{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.pill.wf-webhook-taskflow{background:var(--cl-accent-soft);color:var(--cl-accent-ink);border-color:var(--cl-accent);align-self:flex-start}
+.wf-webhook-url{font-size:11px;color:var(--cl-ink-muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.wf-webhook-hits{margin-top:0}
+.wf-webhook-actions{flex:0 0 auto}
+.wf-webhook-actions button{margin-top:0;padding:4px 12px;font-size:12px;white-space:nowrap}
+/* The button that forgets a webhook: quiet, like the others, but the eye
+   says what it does. */
+button.wf-webhook-delete{border-color:var(--cl-danger);color:var(--cl-danger)}
+/* The one-time secret: it is shown once, when the webhook is created, and
+   the server never shows it again. */
+.wf-webhook-secret{margin-top:12px;padding:12px 13px;border:1px solid var(--cl-accent);border-radius:12px;background:var(--cl-bg)}
+.wf-webhook-secret-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.wf-webhook-secret-value{flex:1 1 260px;min-width:0;font-size:12px;overflow-wrap:anywhere;
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--cl-ink)}
+.wf-webhook-secret-row button{margin-top:0;padding:4px 12px;font-size:12px;white-space:nowrap}
+.wf-webhook-empty{margin-top:10px}
+
 /* ── the narrow screens (a phone, the narrow pane of a split window) ──────
    Below 768px the catalog has one card per line, the counters wrap two by
    two, the pills of the quick filter wrap and the search takes a line of
@@ -328,4 +360,11 @@ button.tf-run{margin-top:0;padding:5px 14px;font-size:12px;font-weight:600}
   .tf-card-foot{flex-wrap:wrap;gap:6px}
   .tf-card-foot .hint{flex:1 1 auto;min-width:0}
   button.tf-run{flex:0 1 auto}
+
+  /* The inbound webhooks: one field per line, and the button of a webhook
+     takes a finger and not a mouse. */
+  .wf-webhook-form{grid-template-columns:1fr}
+  .wf-webhook{flex-direction:column;gap:8px}
+  .wf-webhook-actions{width:100%}
+  .wf-webhook-actions button{flex:1 1 auto;text-align:center}
 }
