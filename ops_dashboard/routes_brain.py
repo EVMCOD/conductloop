@@ -113,7 +113,28 @@ def _error_body(message: str) -> bytes:
 
 
 def _bad_request(handler, message: str) -> None:
-    """The 400 of the group: the client sent something the route cannot read."""
+    """The 400 of the group: the client sent something the route cannot read.
+
+    The body carries the flag that says it did not work (``ok: false``)
+    next to the reason, like the answers of the other groups of the app.
+    """
+    handler._send(400, json.dumps({"ok": False, "error": message},
+                                 separators=(",", ":")).encode(), "application/json")
+
+
+def _not_found(handler, message: str = "not found") -> None:
+    """The 404 of the group: what it asks for is not there."""
+    handler._send(404, json.dumps({"ok": False, "error": message},
+                                 separators=(",", ":")).encode(), "application/json")
+
+
+def _refusal(handler, message: str) -> None:
+    """The 400 of a refusal of the brain itself (an unknown provider).
+
+    It keeps the wire format it has always had (``{"error": ...}``): the
+    clients of the page read that body, and a refusal of the brain is not
+    a bad request of the client.
+    """
     handler._send(400, _error_body(message), "application/json")
 
 
@@ -453,7 +474,15 @@ def brain_conversations(handler) -> None:
     qs = _qs(handler)
     limit = _id_of((qs.get("limit") or ["50"])[0])
     if limit is None:
+        # A limit that is not a number at all is the default one: the
+        # clients of the page have always sent what they wanted, and a
+        # limit they cannot read is not an error of theirs.
         limit = 50
+    elif limit < 0:
+        # A negative limit is a number, and a wrong one: it is a 400 of
+        # the route, never a page that answers with every conversation.
+        _bad_request(handler, "limit must be a positive number")
+        return
     member_id = (qs.get("member_id") or [None])[0]
     agent_key = f"m:{member_id}" if member_id else None
     rows = db.list_conversations(limit=limit, agent_key=agent_key)
@@ -470,7 +499,7 @@ def brain_conversation(handler) -> None:
         return
     data = db.get_conversation(conv_id)
     if not data:
-        handler._send(404, _error_body("not found"), "application/json")
+        _not_found(handler)
         return
     handler._send(200, _json(data).encode(), "application/json")
 
@@ -489,7 +518,7 @@ def brain_conversation_export(handler) -> None:
         return
     md = db.export_conversation_markdown(conv_id)
     if not md:
-        handler._send(404, _error_body("not found"), "application/json")
+        _not_found(handler)
         return
     handler._send(200, md.encode("utf-8"), "text/markdown; charset=utf-8", headers={
         "Content-Disposition": f'attachment; filename="conversation-{conv_id}.md"',
@@ -608,7 +637,7 @@ def brain_provider_set_key(handler) -> None:
         )
         handler._send(200, _json({"ok": True, "providers": status}).encode(), "application/json")
     except ValueError as e:
-        _bad_request(handler, str(e))
+        _refusal(handler, str(e))
 
 
 def _optional_text(value) -> str | None:

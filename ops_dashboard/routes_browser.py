@@ -6,6 +6,7 @@ themselves are native child webviews driven by the desktop app's
 """
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -106,6 +107,12 @@ def brain_ask_page(handler: Any) -> None:
         reply(e.status or 502, {"ok": False, "error": e.code, "message": e.message})
     except (ValueError, UnicodeDecodeError):
         reply(400, {"ok": False, "error": "bad_json"})
+    except Exception:
+        # A failure nobody expected is not a 500 of the server: the reason
+        # stays in the log of the server and the client gets a clean answer.
+        logging.getLogger(__name__).warning(
+            "the route %s failed", getattr(handler, "path", "?"), exc_info=True)
+        reply(503, {"ok": False, "error": "unavailable"})
 
 
 # ── Agent browser sessions (browser design PR 8) ─────────────────────────────
