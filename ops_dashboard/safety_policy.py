@@ -14,7 +14,11 @@ This module is that fence. It holds:
 * the **presets** — the three 1-click profiles of the product
   (``strict_readonly``, ``balanced_builder``, ``autonomous_dev``);
 * the **storage** — one row of the table ``safety_policy`` (migration 64),
-  written by the owner and read by the app.
+  written by the owner and read by the app;
+* the **custom block rules** — the fence of the owner: the files that are
+  not the agents' to touch (``protected_paths``) and the commands that are
+  not theirs to run (``blocked_commands``), the two short answers
+  :func:`is_path_blocked` and :func:`is_command_blocked` (task #282).
 
 The policy is written once and read everywhere: :func:`get_policy` is the
 one door, and :func:`allows` is the short answer for the code that has to
@@ -26,6 +30,7 @@ person wrote wrong is a clean answer and never a 500 of the server.
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import sqlite3
 import time
@@ -101,6 +106,25 @@ DEFAULT_PRESET = "balanced_builder"
 # flag by hand). It is a name of its own, not a preset: applying it is
 # refused like any other unknown preset.
 CUSTOM = "custom"
+
+# ── the custom block rules (task #282) ─────────────────────────────────────
+#
+# The allowlist says what the agents *may* do. The block rules say what
+# they may **never** do, whatever the allowlist says (this is the idea of
+# the block rules of Claude Code's autoMode): the files that are not
+# theirs to touch and the commands that are not theirs to run.
+#
+# The two lists are written by the owner in /settings, one rule per line.
+DEFAULT_PROTECTED_PATHS: list[str] = [".env", "*.env", "*.sqlite", "*.db"]
+DEFAULT_BLOCKED_COMMANDS: list[str] = ["rm -rf /", "git push --force", "DROP TABLE"]
+
+# The most rules of one list. A fence of a thousand rules is not a fence,
+# it is a list nobody reads.
+MAX_RULES = 100
+
+# The most characters of one rule. A rule that long is not a rule, it is a
+# paragraph pasted by mistake.
+MAX_RULE_LENGTH = 200
 
 
 class PolicyError(ValueError):
@@ -313,4 +337,199 @@ def describe() -> dict:
         "preset_flags": {name: dict(flags) for name, flags in PRESETS.items()},
         "updated_at": policy["updated_at"],
     }
+
+
+# ── the custom block rules (task #282) ─────────────────────────────────────
+
+def default_block_rules() -> dict:
+    """The block rules of a fresh install: the defaults, and no date."""
+    return {
+        "protected_paths": list(DEFAULT_PROTECTED_PATHS),
+        "blocked_commands": list(DEFAULT_BLOCKED_COMMANDS),
+        "updated_at": 0,
+    }
+
+
+def ensure_block_schema(conn: sqlite3.Connection) -> None:
+    """The table of the block rules, if it is not there yet.
+
+    The migration creates it; this is the belt to its braces, for a
+    database that was made before the migration existed.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS safety_block_rules ("
+        "  id INTEGER PRIMARY KEY CHECK (id = 1),"
+        "  protected_paths TEXT NOT NULL DEFAULT '[]',"
+        "  blocked_commands TEXT NOT NULL DEFAULT '[]',"
+        "  updated_at INTEGER NOT NULL)")
+
+
+def _clean_rules(raw: Any, default: list[str]) -> list[str]:
+    """The rules that are read, with the defaults for the missing ones.
+
+    A rule that is not a string is not a rule: it is dropped. A database
+    that cannot be read answers with the defaults, so the fence of the
+    machine is never left open because of a broken row.
+    """
+    if not isinstance(raw, list):
+        return list(default)
+    out: list[str] = []
+    for item in raw:
+        if isinstance(item, str) and item.strip():
+            out.append(item.strip())
+    return out
+
+
+def get_block_rules() -> dict:
+    """The block rules of the machine: the two lists and the date.
+
+    A machine that never chose anything answers with the defaults (that is
+    the truth: nothing was chosen yet), and a database that cannot be read
+    answers with the defaults too: the page opens instead of breaking.
+    """
+    try:
+        with db.db() as conn:
+            ensure_block_schema(conn)
+            row = conn.execute(
+                "SELECT protected_paths, blocked_commands, updated_at "
+                "FROM safety_block_rules WHERE id = 1"
+            ).fetchone()
+    except sqlite3.Error:
+        return default_block_rules()
+    if row is None:
+        return default_block_rules()
+    try:
+        paths = json.loads(row["protected_paths"] or "[]")
+    except (TypeError, ValueError):
+        paths = []
+    try:
+        commands = json.loads(row["blocked_commands"] or "[]")
+    except (TypeError, ValueError):
+        commands = []
+    return {
+        "protected_paths": _clean_rules(paths, DEFAULT_PROTECTED_PATHS),
+        "blocked_commands": _clean_rules(commands, DEFAULT_BLOCKED_COMMANDS),
+        "updated_at": int(row["updated_at"] or 0),
+    }
+
+
+def _validate_rules(value: Any, name: str) -> list[str]:
+    """The rules of one list, or a refusal.
+
+    The list has to be a list of strings, each one short enough to be a
+    rule, and there cannot be more than MAX_RULES of them. Anything else
+    is a mistake of the caller, and the app says so (a 400 of the route).
+    """
+    if not isinstance(value, list):
+        raise PolicyError(f"{name} must be a list of strings", "bad_rules")
+    if len(value) > MAX_RULES:
+        raise PolicyError(f"{name} accepts at most {MAX_RULES} rules", "too_many_rules")
+    out: list[str] = []
+    for item in value:
+        if not isinstance(item, str):
+            raise PolicyError(f"{name} must hold only strings", "bad_rules")
+        rule = item.strip()
+        if not rule:
+            raise PolicyError(f"{name} holds an empty rule", "bad_rules")
+        if len(rule) > MAX_RULE_LENGTH:
+            raise PolicyError(
+                f"{name} accepts rules of at most {MAX_RULE_LENGTH} characters",
+                "bad_rules")
+        out.append(rule)
+    return out
+
+
+def update_block_rules(protected_paths: Any = None,
+                       blocked_commands: Any = None) -> dict:
+    """Write the block rules of the machine and give the new ones back.
+
+    ``None`` means "leave this list as it is"; a list (even an empty one)
+    replaces it. Every rule is checked before anything is written:
+
+    * a list that is not a list is refused;
+    * a rule that is not a string is refused;
+    * an empty rule is refused;
+    * a rule longer than MAX_RULE_LENGTH is refused;
+    * a list with more than MAX_RULES rules is refused;
+    * a call that changes nothing is refused: there is nothing to write.
+    """
+    if protected_paths is None and blocked_commands is None:
+        raise PolicyError("no changes given", "empty_patch")
+    current = get_block_rules()
+    paths = (current["protected_paths"] if protected_paths is None
+             else _validate_rules(protected_paths, "protected_paths"))
+    commands = (current["blocked_commands"] if blocked_commands is None
+                else _validate_rules(blocked_commands, "blocked_commands"))
+    now = _now()
+    with db.db() as conn:
+        ensure_block_schema(conn)
+        conn.execute(
+            "INSERT OR REPLACE INTO safety_block_rules "
+            "(id, protected_paths, blocked_commands, updated_at) VALUES (1, ?, ?, ?)",
+            (json.dumps(paths), json.dumps(commands), now))
+    return {"protected_paths": paths, "blocked_commands": commands, "updated_at": now}
+
+
+def describe_block_rules() -> dict:
+    """The block rules, as the API answers them."""
+    rules = get_block_rules()
+    return {
+        "protected_paths": list(rules["protected_paths"]),
+        "blocked_commands": list(rules["blocked_commands"]),
+    }
+
+
+def _rules_of(rules: Any, key: str, default: list[str]) -> list[str]:
+    """The rules a helper has to look at.
+
+    ``None`` means the rules of this machine (read from the disk). A list
+    is the rules themselves, and an object is the whole block rules (the
+    one :func:`get_block_rules` gives back).
+    """
+    if rules is None:
+        return list(get_block_rules()[key])
+    if isinstance(rules, dict):
+        return _clean_rules(rules.get(key), default)
+    if isinstance(rules, (list, tuple)):
+        return _clean_rules(list(rules), default)
+    return []
+
+
+def is_path_blocked(path: str, rules: Any = None) -> bool:
+    """Is this path one the agents may not touch?
+
+    The rules are globs (``fnmatch``): they are tried against the whole
+    path and against its last part, so ``*.db`` catches
+    ``/home/me/notes.db`` and ``.env`` catches ``/home/me/app/.env``.
+    """
+    if not isinstance(path, str) or not path.strip():
+        return False
+    patterns = _rules_of(rules, "protected_paths", DEFAULT_PROTECTED_PATHS)
+    if not patterns:
+        return False
+    full = path.strip().replace("\\", "/")
+    base = full.rsplit("/", 1)[-1]
+    for pattern in patterns:
+        pat = pattern.replace("\\", "/")
+        if fnmatch.fnmatch(full, pat) or fnmatch.fnmatch(base, pat):
+            return True
+    return False
+
+
+def is_command_blocked(command: str, rules: Any = None) -> bool:
+    """Is this command one the agents may not run?
+
+    The rules are substrings, compared without case: ``rm -rf /`` blocks
+    ``sudo rm -rf /`` and ``RM -RF /`` too.
+    """
+    if not isinstance(command, str) or not command.strip():
+        return False
+    patterns = _rules_of(rules, "blocked_commands", DEFAULT_BLOCKED_COMMANDS)
+    if not patterns:
+        return False
+    low = command.lower()
+    for pattern in patterns:
+        if pattern.lower() in low:
+            return True
+    return False
 

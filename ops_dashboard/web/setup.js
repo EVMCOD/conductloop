@@ -857,6 +857,80 @@
     saveSafety(patch, tr('setup.safety.flag_saved', { name: tr('setup.safety.flag_' + flag) }));
   }
 
+  // ---------- the custom block rules (protected paths, blocked commands) ----------
+
+  // The rules of the owner are one per line: the page shows them as lines
+  // and reads them as lines. A line that is empty is not a rule.
+  function ruleLines(value) {
+    if (!value || !value.length) return '';
+    return value.join('\n');
+  }
+
+  function parseRules(text) {
+    var out = [];
+    var lines = String(text || '').split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim();
+      if (line) out.push(line);
+    }
+    return out;
+  }
+
+  // A message of the rules: the toast of the app when it is there, the
+  // note of the card when it is not.
+  function rulesToast(message, kind) {
+    if (typeof window.notify === 'function') { window.notify(message, kind); return; }
+    say('safety-rules-note', message, kind === 'error' ? 'bad' : 'ok');
+  }
+
+  // The two textareas follow the rules of the server: the page never
+  // shows a rule the app did not accept.
+  function paintRules(data) {
+    var d = data || {};
+    var paths = $('safety-protected-paths');
+    var commands = $('safety-blocked-commands');
+    if (paths) paths.value = ruleLines(d.protected_paths);
+    if (commands) commands.value = ruleLines(d.blocked_commands);
+  }
+
+  function loadRules() {
+    return api('GET', '/api/safety/rules').then(function (r) {
+      paintRules(r.data || {});
+      return r.data || {};
+    }, function (e) {
+      say('safety-rules-note', tr('setup.safety.could_not_load_rules', { msg: e.message }), 'bad');
+      return null;
+    });
+  }
+
+  // One click saves the two lists at once: the owner writes the fence and
+  // the machine answers whether it took it.
+  function saveRules() {
+    var pathsBox = $('safety-protected-paths');
+    var commandsBox = $('safety-blocked-commands');
+    var patch = {
+      protected_paths: parseRules(pathsBox ? pathsBox.value : ''),
+      blocked_commands: parseRules(commandsBox ? commandsBox.value : '')
+    };
+    var btn = $('safety-rules-save');
+    if (btn) btn.disabled = true;
+    return api('PATCH', '/api/safety/rules', patch).then(function (r) {
+      paintRules(r.data || {});
+      var message = tr('setup.safety.rules_saved');
+      say('safety-rules-note', message, 'ok');
+      rulesToast(message);
+      return r.data || {};
+    }, function (e) {
+      say('safety-rules-note', e.message, 'bad');
+      rulesToast(e.message, 'error');
+      // The server refused it: the textareas go back to what it says.
+      loadRules();
+      return null;
+    }).finally(function () {
+      if (btn) btn.disabled = false;
+    });
+  }
+
   // ---------- the wiring ----------
 
   function wire() {
@@ -875,6 +949,8 @@
       var box = safetyBox(flag);
       if (box) box.addEventListener('change', function () { onSafetyFlag(box); });
     });
+    var saveRulesBtn = $('safety-rules-save');
+    if (saveRulesBtn) saveRulesBtn.addEventListener('click', saveRules);
     mountPickers();
   }
 
@@ -883,12 +959,14 @@
     loadLibrary();
     loadBackups();
     loadSafety();
+    loadRules();
     if (window._i18n && window._i18n.onLocaleChange) {
       window._i18n.onLocaleChange(function () {
         loadChecklist();
         loadLibrary();
         loadBackups();
         loadSafety();
+        loadRules();
       });
     }
   }

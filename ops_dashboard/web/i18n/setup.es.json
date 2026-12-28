@@ -50,7 +50,14 @@
       "flag_external_webhooks": "Llamar a webhooks externos",
       "preset_applied": "Preajuste aplicado: {preset}",
       "flag_saved": "Guardado: {name}",
-      "could_not_load": "No se pudo cargar la política de seguridad: {msg}"
+      "could_not_load": "No se pudo cargar la política de seguridad: {msg}",
+      "block_rules_title": "Ficheros protegidos y comandos bloqueados",
+      "block_rules_intro": "La valla del dueño: los ficheros que los agentes nunca tocan y los comandos que nunca ejecutan, digan lo que digan los interruptores de arriba.",
+      "protected_paths_label": "Ficheros protegidos (un patrón por línea)",
+      "blocked_commands_label": "Comandos bloqueados (un patrón por línea)",
+      "save_rules": "Guardar reglas",
+      "rules_saved": "Reglas de bloqueo guardadas",
+      "could_not_load_rules": "No se pudieron cargar las reglas de bloqueo: {msg}"
     },
     "all_ready": "{pct} % — las {n} comprobaciones obligatorias han pasado: ya estás listo. Las opcionales son extras.",
     "checks_ready": "{pct} % — {n} de {m} comprobaciones obligatorias listas.",

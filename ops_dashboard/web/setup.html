@@ -114,6 +114,18 @@
         </label>
       </div>
       <div class="note" id="safety-note"></div>
+      <div class="safety-rules">
+        <h3 class="safety-rules-title" data-i18n="setup.safety.block_rules_title">Protected paths &amp; blocked commands</h3>
+        <p class="hint" data-i18n="setup.safety.block_rules_intro">The fence of the owner: the files the agents never touch and the commands they never run, whatever the switches above say.</p>
+        <label class="lib-label" for="safety-protected-paths" data-i18n="setup.safety.protected_paths_label">Protected paths (one glob per line)</label>
+        <textarea id="safety-protected-paths" rows="4" spellcheck="false" placeholder=".env"></textarea>
+        <label class="lib-label" for="safety-blocked-commands" data-i18n="setup.safety.blocked_commands_label">Blocked commands (one pattern per line)</label>
+        <textarea id="safety-blocked-commands" rows="4" spellcheck="false" placeholder="rm -rf /"></textarea>
+        <div class="lib-actions">
+          <button type="button" id="safety-rules-save" data-i18n="setup.safety.save_rules">Save rules</button>
+        </div>
+        <div class="note" id="safety-rules-note"></div>
+      </div>
     </div>
 
     <div class="section">

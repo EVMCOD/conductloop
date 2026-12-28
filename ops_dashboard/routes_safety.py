@@ -9,9 +9,17 @@ Two endpoints, and they are the two sides of the same thing:
   the three), one or more flags, or both (the preset is the base and the
   flags are the last word).
 
-Both are **local-only**: the policy says what the agents of this machine
-may do, and it is read on this machine. A request that arrives from
-anywhere else is refused with a 403.
+And two more, for the custom block rules of the owner (task #282):
+
+* ``GET    /api/safety/rules`` — the fence of this machine: the globs of
+  the files the agents may not touch and the substrings of the commands
+  they may not run.
+* ``PATCH  /api/safety/rules`` — write the fence: one list, the other, or
+  both.
+
+All of them are **local-only**: the policy says what the agents of this
+machine may do, and it is read on this machine. A request that arrives
+from anywhere else is refused with a 403.
 
 Every answer is JSON and every refusal is a status of its own: a body that
 is not JSON, a body that is not an object, a preset that does not exist, a
@@ -156,4 +164,72 @@ def safety_policy_patch(handler: Any) -> None:
     answer["preset"] = policy["preset"]
     answer["updated_at"] = policy["updated_at"]
     _send(handler, 200, dict(ok=True, **answer))
+
+
+# ── the custom block rules (task #282) ─────────────────────────────────────
+
+# The only two keys a body of the rules may carry. A key the app does not
+# know is a mistake of the caller, not a field to ignore.
+RULE_KEYS = ("protected_paths", "blocked_commands")
+
+
+@router.get("/api/safety/rules")
+@_guarded
+@_local_only
+def safety_rules_get(handler: Any) -> None:
+    """GET /api/safety/rules — the block rules of this machine.
+
+    The answer carries the globs of the files the agents may not touch
+    (``protected_paths``) and the substrings of the commands they may not
+    run (``blocked_commands``). A machine that never chose anything
+    answers with the defaults, and that is the truth.
+    """
+    rules = safety_policy.get_block_rules()
+    _send(handler, 200, {
+        "ok": True,
+        "protected_paths": list(rules["protected_paths"]),
+        "blocked_commands": list(rules["blocked_commands"]),
+    })
+
+
+@router.patch("/api/safety/rules")
+@_guarded
+@_local_only
+def safety_rules_patch(handler: Any) -> None:
+    """PATCH /api/safety/rules — write the block rules of this machine.
+
+    The body is ``{"protected_paths": [...]}`` and/or
+    ``{"blocked_commands": [...]}``: a list of strings for each one. Every
+    field of it is checked before anything is written: a body that is not
+    an object, a key the app does not know, a list that is not a list, a
+    rule that is not a string, a rule that is too long and a list with too
+    many rules are a 400 with the reason, never a 500.
+    """
+    data, error = _body(handler)
+    if error:
+        _error(handler, 400, error)
+        return
+    for key in data:
+        if key not in RULE_KEYS:
+            _error(handler, 400, f"unknown key: {key}")
+            return
+    # A key that is there with nothing in it is a mistake of the caller:
+    # it is refused here, and not read as "leave this list as it is".
+    for key in RULE_KEYS:
+        if key in data and data[key] is None:
+            _error(handler, 400, f"{key} must be a list of strings")
+            return
+    try:
+        rules = safety_policy.update_block_rules(
+            protected_paths=data["protected_paths"] if "protected_paths" in data else None,
+            blocked_commands=data["blocked_commands"] if "blocked_commands" in data else None,
+        )
+    except safety_policy.PolicyError as e:
+        _error(handler, e.status, e.message)
+        return
+    _send(handler, 200, {
+        "ok": True,
+        "protected_paths": list(rules["protected_paths"]),
+        "blocked_commands": list(rules["blocked_commands"]),
+    })
 

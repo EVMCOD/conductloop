@@ -50,7 +50,14 @@
       "flag_external_webhooks": "Call external webhooks",
       "preset_applied": "Preset applied: {preset}",
       "flag_saved": "Saved: {name}",
-      "could_not_load": "Could not load the safety policy: {msg}"
+      "could_not_load": "Could not load the safety policy: {msg}",
+      "block_rules_title": "Protected paths & blocked commands",
+      "block_rules_intro": "The fence of the owner: the files the agents never touch and the commands they never run, whatever the switches above say.",
+      "protected_paths_label": "Protected paths (one glob per line)",
+      "blocked_commands_label": "Blocked commands (one pattern per line)",
+      "save_rules": "Save rules",
+      "rules_saved": "Saved the block rules",
+      "could_not_load_rules": "Could not load the block rules: {msg}"
     },
     "all_ready": "{pct} % — all {n} required checks passed, you're ready. The optional ones are extras.",
     "checks_ready": "{pct} % — {n} of {m} required checks ready.",

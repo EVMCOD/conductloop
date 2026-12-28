@@ -48,6 +48,11 @@ button:disabled{opacity:.5;cursor:default}
 .safety-flag{display:flex;gap:8px;align-items:center;font-size:13px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--card);cursor:pointer}
 .safety-flag input{width:16px;height:16px;flex:none;margin:0}
 #safety-current{margin:4px 0 0}
+/* The fence of the owner: the protected paths and the blocked commands. */
+.safety-rules{margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
+.safety-rules-title{font-size:13px;font-weight:600;text-transform:none;letter-spacing:0;color:var(--ink);margin:0 0 4px}
+.safety-rules .hint{margin:0 0 4px}
+#safety-protected-paths,#safety-blocked-commands{width:100%;background:var(--card);color:var(--ink);border:1px solid var(--border);border-radius:8px;padding:9px 11px;font:13px ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
 #lib-folders,#lib-workspace,#lib-writevault,#lib-mapfolder{width:100%;background:var(--card);color:var(--ink);border:1px solid var(--border);border-radius:8px;padding:9px 11px;font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
 code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink)}
 a{color:var(--blue)}

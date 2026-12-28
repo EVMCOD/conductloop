@@ -2292,3 +2292,29 @@ def _mig_64_safety_policy(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((64, "safety_policy: the tool allowlist of the agents (task #277)",
                    _mig_64_safety_policy))
+
+
+def _mig_65_safety_block_rules(conn: sqlite3.Connection) -> None:
+    """The custom block rules of the owner: the fence of /settings (task #282).
+
+    One row (``id`` is always 1): the rules are one thing, not a list.
+    The row says the globs of the files the agents may not touch
+    (``protected_paths``), the substrings of the commands they may not run
+    (``blocked_commands``) and the moment it was last written
+    (``updated_at``). Both lists are JSON arrays of strings.
+
+    No secret is written here: the row says what the agents may not do,
+    not what they did.
+
+    Idempotent: the table is created only when it is not there.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS safety_block_rules ("
+        "  id INTEGER PRIMARY KEY CHECK (id = 1),"
+        "  protected_paths TEXT NOT NULL DEFAULT '[]',"
+        "  blocked_commands TEXT NOT NULL DEFAULT '[]',"
+        "  updated_at INTEGER NOT NULL)")
+
+
+MIGRATIONS.append((65, "safety_block_rules: the protected paths and the blocked commands (task #282)",
+                   _mig_65_safety_block_rules))
