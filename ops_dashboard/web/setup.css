@@ -40,6 +40,14 @@ button:disabled{opacity:.5;cursor:default}
 .lib-pick{display:flex;gap:8px;align-items:flex-start}
 .lib-pick > input,.lib-pick > textarea{flex:1;min-width:0}
 .lib-pick > button{flex:none;margin-right:0}
+/* The safety card: the three presets and the seven switches. */
+.safety-presets{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
+.safety-presets button{margin-right:0}
+.safety-presets button.active{background:var(--green);border-color:var(--green);color:#fff}
+.safety-flags{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:6px;margin-top:10px}
+.safety-flag{display:flex;gap:8px;align-items:center;font-size:13px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--card);cursor:pointer}
+.safety-flag input{width:16px;height:16px;flex:none;margin:0}
+#safety-current{margin:4px 0 0}
 #lib-folders,#lib-workspace,#lib-writevault,#lib-mapfolder{width:100%;background:var(--card);color:var(--ink);border:1px solid var(--border);border-radius:8px;padding:9px 11px;font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
 code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink)}
 a{color:var(--blue)}

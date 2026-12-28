@@ -3,6 +3,7 @@
 <head>
   <script src="/confirm.js"></script>
   <script src="/csrf.js" defer></script>
+  <script src="/toast.js" defer></script>
   <script src="/i18n.js" data-i18n-pages="setup" defer></script>
   <script src="/locale-switch.js" defer></script>
   <meta charset="UTF-8" />
@@ -71,6 +72,48 @@
         <button id="btn-import" class="ghost" data-i18n="setup.import_vault">Import vault → memory</button>
       </div>
       <div class="note" id="obs-note"></div>
+    </div>
+
+    <div class="section">
+      <h2 data-i18n="setup.safety.title">🛡️ Agent safety &amp; tool permissions</h2>
+      <p class="sub" data-i18n="setup.safety.intro">What the agents of this machine are allowed to do. Pick a preset or move a switch yourself: every change is saved at once.</p>
+      <div class="safety-presets" id="safety-presets">
+        <button type="button" id="safety-preset-strict_readonly" data-preset="strict_readonly" data-i18n="setup.safety.preset_strict_readonly">Strict read-only</button>
+        <button type="button" id="safety-preset-balanced_builder" class="ghost" data-preset="balanced_builder" data-i18n="setup.safety.preset_balanced_builder">Balanced builder</button>
+        <button type="button" id="safety-preset-autonomous_dev" class="ghost" data-preset="autonomous_dev" data-i18n="setup.safety.preset_autonomous_dev">Autonomous dev</button>
+      </div>
+      <p class="hint" id="safety-current"></p>
+      <div class="safety-flags" id="safety-flags">
+        <label class="safety-flag" for="safety-flag-read_files">
+          <input type="checkbox" id="safety-flag-read_files" data-flag="read_files" />
+          <span data-i18n="setup.safety.flag_read_files">Read files</span>
+        </label>
+        <label class="safety-flag" for="safety-flag-write_workspace">
+          <input type="checkbox" id="safety-flag-write_workspace" data-flag="write_workspace" />
+          <span data-i18n="setup.safety.flag_write_workspace">Write in the workspace</span>
+        </label>
+        <label class="safety-flag" for="safety-flag-run_shell">
+          <input type="checkbox" id="safety-flag-run_shell" data-flag="run_shell" />
+          <span data-i18n="setup.safety.flag_run_shell">Run shell commands</span>
+        </label>
+        <label class="safety-flag" for="safety-flag-browser_read">
+          <input type="checkbox" id="safety-flag-browser_read" data-flag="browser_read" />
+          <span data-i18n="setup.safety.flag_browser_read">Read pages in the browser</span>
+        </label>
+        <label class="safety-flag" for="safety-flag-browser_write">
+          <input type="checkbox" id="safety-flag-browser_write" data-flag="browser_write" />
+          <span data-i18n="setup.safety.flag_browser_write">Click and fill in the browser</span>
+        </label>
+        <label class="safety-flag" for="safety-flag-send_email">
+          <input type="checkbox" id="safety-flag-send_email" data-flag="send_email" />
+          <span data-i18n="setup.safety.flag_send_email">Send email</span>
+        </label>
+        <label class="safety-flag" for="safety-flag-external_webhooks">
+          <input type="checkbox" id="safety-flag-external_webhooks" data-flag="external_webhooks" />
+          <span data-i18n="setup.safety.flag_external_webhooks">Call external webhooks</span>
+        </label>
+      </div>
+      <div class="note" id="safety-note"></div>
     </div>
 
     <div class="section">

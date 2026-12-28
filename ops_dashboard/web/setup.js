@@ -777,6 +777,86 @@
     });
   }
 
+  // ---------- the safety policy of the agents ----------
+
+  // The seven flags of the policy, in the order the page shows them. The
+  // server is the one that knows them: this list only says where each of
+  // them is written in the page.
+  var SAFETY_FLAGS = ['read_files', 'write_workspace', 'run_shell', 'browser_read',
+                      'browser_write', 'send_email', 'external_webhooks'];
+
+  // A message the person sees without leaving the page: the toast of the
+  // app when it is there, the note of the card when it is not.
+  function toast(message, kind) {
+    if (typeof window.notify === 'function') { window.notify(message, kind); return; }
+    say('safety-note', message, kind === 'error' ? 'bad' : 'ok');
+  }
+
+  function safetyBox(flag) {
+    return document.querySelector('#safety-flags input[data-flag="' + flag + '"]');
+  }
+
+  // The switches of the card follow the policy of the server: the page
+  // never shows a permission the app did not accept.
+  function paintSafety(data) {
+    var d = data || {};
+    var policy = d.policy || {};
+    SAFETY_FLAGS.forEach(function (flag) {
+      var box = safetyBox(flag);
+      if (box) box.checked = !!policy[flag];
+    });
+    var preset = d.preset || '';
+    var current = $('safety-current');
+    if (current) current.textContent = tr('setup.safety.current', { preset: preset || '—' });
+    // The preset in place is the button that is on: the owner sees where
+    // he is without reading the switches.
+    var buttons = document.querySelectorAll('#safety-presets button[data-preset]');
+    Array.prototype.forEach.call(buttons, function (btn) {
+      var on = btn.getAttribute('data-preset') === preset;
+      if (on) btn.classList.add('active');
+      else btn.classList.remove('active');
+    });
+  }
+
+  function loadSafety() {
+    return api('GET', '/api/safety/policy').then(function (r) {
+      paintSafety(r.data || {});
+      return r.data || {};
+    }, function (e) {
+      say('safety-note', tr('setup.safety.could_not_load', { msg: e.message }), 'bad');
+      return null;
+    });
+  }
+
+  // Every change of the card is written at once: the owner moves a switch
+  // and the machine answers whether it took it.
+  function saveSafety(patch, message) {
+    return api('PATCH', '/api/safety/policy', patch).then(function (r) {
+      paintSafety(r.data || {});
+      say('safety-note', message, 'ok');
+      toast(message);
+      return r.data || {};
+    }, function (e) {
+      say('safety-note', e.message, 'bad');
+      toast(e.message, 'error');
+      // The server refused it: the switches go back to what it says.
+      loadSafety();
+      return null;
+    });
+  }
+
+  function applySafetyPreset(name) {
+    var label = tr('setup.safety.preset_' + name);
+    saveSafety({ preset: name }, tr('setup.safety.preset_applied', { preset: label }));
+  }
+
+  function onSafetyFlag(box) {
+    var flag = box.getAttribute('data-flag');
+    var patch = {};
+    patch[flag] = !!box.checked;
+    saveSafety(patch, tr('setup.safety.flag_saved', { name: tr('setup.safety.flag_' + flag) }));
+  }
+
   // ---------- the wiring ----------
 
   function wire() {
@@ -787,6 +867,14 @@
     $('btn-map-export').addEventListener('click', writeMap);
     $('btn-export').addEventListener('click', function () { sync('export'); });
     $('btn-import').addEventListener('click', function () { sync('import'); });
+    var presets = document.querySelectorAll('#safety-presets button[data-preset]');
+    Array.prototype.forEach.call(presets, function (btn) {
+      btn.addEventListener('click', function () { applySafetyPreset(btn.getAttribute('data-preset')); });
+    });
+    SAFETY_FLAGS.forEach(function (flag) {
+      var box = safetyBox(flag);
+      if (box) box.addEventListener('change', function () { onSafetyFlag(box); });
+    });
     mountPickers();
   }
 
@@ -794,11 +882,13 @@
     loadChecklist();
     loadLibrary();
     loadBackups();
+    loadSafety();
     if (window._i18n && window._i18n.onLocaleChange) {
       window._i18n.onLocaleChange(function () {
         loadChecklist();
         loadLibrary();
         loadBackups();
+        loadSafety();
       });
     }
   }

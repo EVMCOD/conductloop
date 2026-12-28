@@ -2267,3 +2267,28 @@ def _mig_63_connector_sync_history(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((63, "connector_sync_history: the history of the syncs of the connectors (task #276)",
                    _mig_63_connector_sync_history))
+
+
+def _mig_64_safety_policy(conn: sqlite3.Connection) -> None:
+    """The safety policy of the agents: the tools they may use (task #277).
+
+    One row (``id`` is always 1): the policy is one thing, not a list.
+    The row says which preset is in place (``preset``), the seven
+    capability flags as a JSON object (``flags``) and the moment it was
+    last written (``updated_at``).
+
+    No secret is written here: the row says what the agents may do, not
+    what they did.
+
+    Idempotent: the table is created only when it is not there.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS safety_policy ("
+        "  id INTEGER PRIMARY KEY CHECK (id = 1),"
+        "  preset TEXT NOT NULL DEFAULT 'balanced_builder',"
+        "  flags TEXT NOT NULL DEFAULT '{}',"
+        "  updated_at INTEGER NOT NULL)")
+
+
+MIGRATIONS.append((64, "safety_policy: the tool allowlist of the agents (task #277)",
+                   _mig_64_safety_policy))

@@ -49,6 +49,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_pairing,  # /pair: pairing a phone with this machine
     routes_project_workspace,  # the workspace of a project: instructions and memory (task #272)
     routes_projects,  # the state of a project: list, rollup and report (task #21)
+    routes_safety,  # the safety policy of the agents: the tool allowlist (task #277)
     routes_servers,  # what the product can talk to, and to whom (2026-10-24)
     routes_settings,  # the settings of the app: the connections and their credentials (task #43)
     routes_skills,  # the skills: the index API and the Aprendizaje page (task #40)
