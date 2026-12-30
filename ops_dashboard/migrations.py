@@ -2568,3 +2568,34 @@ def _mig_73_brain_memory_pinned_category(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((73, "brain_memory: the pinned flag and the category of a memory (task #299)",
                    _mig_73_brain_memory_pinned_category))
+
+
+def _mig_74_embeddings_table(conn: sqlite3.Connection) -> None:
+    """The table of the vectors of the documents (task #302).
+
+    The vectors live in their own table, and the table was created only by
+    the indexer of the semantic search — the first time something indexed
+    a document. On a **fresh install** nothing has ever been indexed, so
+    the table was not there, and the page of the servers
+    (``GET /api/servers``) counted the vectors of a table that did not
+    exist: the count of the indexed documents was lost and the server
+    logged a warning on every visit ("no such table: embeddings").
+
+    The schema of the product is complete from day one now: the table is
+    there, empty, and the page of the servers answers "0 of 0" quietly.
+
+    The shape of the table is not written here: it is the one of
+    ``embeddings.EXTRA_SCHEMA``, so the two can never drift apart.
+    Idempotent: the table is created only when it is not there.
+    """
+    from .embeddings import EXTRA_SCHEMA
+
+    for statement in EXTRA_SCHEMA.split(";"):
+        stmt = statement.strip()
+        if stmt:
+            conn.execute(stmt)
+
+
+MIGRATIONS.append((74, "embeddings: the table of the vectors of the documents (task #302)",
+                   _mig_74_embeddings_table))
+
