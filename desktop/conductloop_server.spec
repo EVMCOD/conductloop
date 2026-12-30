@@ -97,6 +97,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.cli",
     "ops_dashboard.code_delegate",
     "ops_dashboard.connector_actions",
+    "ops_dashboard.connector_health",
     "ops_dashboard.connector_oauth",
     "ops_dashboard.connector_registry",
     "ops_dashboard.connector_store",
@@ -152,6 +153,8 @@ PACKAGE_MODULES = [
     "ops_dashboard.google_oauth",
     "ops_dashboard.host_guard",
     "ops_dashboard.i18n",
+    "ops_dashboard.inbound_webhooks",
+    "ops_dashboard.leads_outreach",
     "ops_dashboard.library",
     "ops_dashboard.logging_setup",
     "ops_dashboard.loop_budget",
@@ -182,6 +185,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.platform_caps",
     "ops_dashboard.plugins",
     "ops_dashboard.privacy",
+    "ops_dashboard.project_workspace",
     "ops_dashboard.projects",
     "ops_dashboard.provider_errors",
     "ops_dashboard.redact",
@@ -218,7 +222,10 @@ PACKAGE_MODULES = [
     "ops_dashboard.routes_notes",
     "ops_dashboard.routes_onboarding",
     "ops_dashboard.routes_pairing",
+    "ops_dashboard.routes_project_workspace",
     "ops_dashboard.routes_projects",
+    "ops_dashboard.routes_safety",
+    "ops_dashboard.routes_search",
     "ops_dashboard.routes_servers",
     "ops_dashboard.routes_sessions",
     "ops_dashboard.routes_settings",
@@ -226,11 +233,15 @@ PACKAGE_MODULES = [
     "ops_dashboard.routes_skills",
     "ops_dashboard.routes_skills_from_run",
     "ops_dashboard.routes_skills_url",
+    "ops_dashboard.routes_skills_workshop",
     "ops_dashboard.routes_system",
+    "ops_dashboard.routes_taskflows",
     "ops_dashboard.routes_urls",
     "ops_dashboard.routes_vault",
+    "ops_dashboard.routes_webhooks",
     "ops_dashboard.routes_workflows",
     "ops_dashboard.routing",
+    "ops_dashboard.safety_policy",
     "ops_dashboard.scheduler",
     "ops_dashboard.scheduler_cron",
     "ops_dashboard.scheduler_daemon",
@@ -252,6 +263,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.system_jobs",
     "ops_dashboard.system_update",
     "ops_dashboard.task_templates",
+    "ops_dashboard.taskflows",
     "ops_dashboard.team_chat",
     "ops_dashboard.templates",
     "ops_dashboard.ticker",
@@ -365,6 +377,93 @@ CONNECTOR_TOKEN_MODULES = [
     "ops_dashboard.connectors_token.zendesk",
 ]
 
+# Every module of the other sub-packages of the app, one per line and sorted
+# alphabetically.
+#
+# The list of the package above holds the TOP-LEVEL modules: the modules of
+# a sub-package have a dotted name and cannot live there. They are reached
+# the same way — some of them register themselves with a string import (the
+# sessions, the indexers, the skills workshop) — so they are named here for
+# the same reason, and collect_submodules("ops_dashboard") is the second,
+# independent way to get them into the bundle.
+#
+# The connectors of the token package are not here: they have a list of
+# their own above, with a guard of their own. The evals harness is not here
+# either: it is a development tool, not a feature of the installed app.
+SUBPACKAGE_MODULES = [
+    "ops_dashboard.channels.discord",
+    "ops_dashboard.channels.store",
+    "ops_dashboard.channels.telegram",
+    "ops_dashboard.connectors_native._google",
+    "ops_dashboard.connectors_native._ingest",
+    "ops_dashboard.connectors_native.gmail",
+    "ops_dashboard.connectors_native.google_calendar",
+    "ops_dashboard.connectors_native.google_drive",
+    "ops_dashboard.connectors_native.microsoft365",
+    "ops_dashboard.connectors_native.slack",
+    "ops_dashboard.indexers.ai_summary",
+    "ops_dashboard.indexers.anomalies",
+    "ops_dashboard.indexers.backlinks",
+    "ops_dashboard.indexers.code_todos",
+    "ops_dashboard.indexers.demo",
+    "ops_dashboard.indexers.digest",
+    "ops_dashboard.indexers.ga",
+    "ops_dashboard.indexers.github",
+    "ops_dashboard.indexers.gsc",
+    "ops_dashboard.indexers.live_urls",
+    "ops_dashboard.indexers.memory",
+    "ops_dashboard.indexers.note_ai",
+    "ops_dashboard.indexers.obsidian",
+    "ops_dashboard.indexers.playbook",
+    "ops_dashboard.indexers.repos",
+    "ops_dashboard.indexers.revenue",
+    "ops_dashboard.indexers.risk",
+    "ops_dashboard.indexers.sentry",
+    "ops_dashboard.indexers.skills",
+    "ops_dashboard.indexers.todos",
+    "ops_dashboard.learning.evals_view",
+    "ops_dashboard.learning.impact",
+    "ops_dashboard.learning.lessons",
+    "ops_dashboard.learning.metrics",
+    "ops_dashboard.learning.observations",
+    "ops_dashboard.learning.ranker",
+    "ops_dashboard.learning.store",
+    "ops_dashboard.learning.timeline",
+    "ops_dashboard.sessions.agent_cli",
+    "ops_dashboard.sessions.browser",
+    "ops_dashboard.sessions.browser_effects",
+    "ops_dashboard.sessions.browser_runner",
+    "ops_dashboard.sessions.code_tools",
+    "ops_dashboard.sessions.commits",
+    "ops_dashboard.sessions.cycles",
+    "ops_dashboard.sessions.gate",
+    "ops_dashboard.sessions.handover",
+    "ops_dashboard.sessions.limits",
+    "ops_dashboard.sessions.livediff",
+    "ops_dashboard.sessions.objective",
+    "ops_dashboard.sessions.paths",
+    "ops_dashboard.sessions.plans",
+    "ops_dashboard.sessions.preflight",
+    "ops_dashboard.sessions.providers",
+    "ops_dashboard.sessions.runner",
+    "ops_dashboard.sessions.sandbox",
+    "ops_dashboard.sessions.store",
+    "ops_dashboard.sessions.supervisor",
+    "ops_dashboard.sessions.trace",
+    "ops_dashboard.sessions.worktrees",
+    "ops_dashboard.skills.catalog",
+    "ops_dashboard.skills.from_run",
+    "ops_dashboard.skills.import_folder",
+    "ops_dashboard.skills.lint",
+    "ops_dashboard.skills.packs",
+    "ops_dashboard.skills.parse",
+    "ops_dashboard.skills.propose",
+    "ops_dashboard.skills.store",
+    "ops_dashboard.skills.suggest_from_run",
+    "ops_dashboard.skills.validate",
+    "ops_dashboard.skills.workshop",
+]
+
 # The collection of the sub-package is a second, independent way to get the
 # same modules into the bundle: if a module is added to the folder and
 # forgotten in the list above, the collection still finds it. The guard
@@ -381,19 +480,28 @@ assert not _missing_token, (
     f"package: the build would fail later -> {_missing_token}"
 )
 
+# The same guard for the other sub-packages: a name that does not exist is
+# a typo, and a typo in a hidden import is a module the frozen app loses
+# without saying anything.
+_missing_subpackage = [
+    m for m in SUBPACKAGE_MODULES
+    if not (ROOT / Path(m.replace(".", "/") + ".py")).is_file()
+]
+assert not _missing_subpackage, (
+    "these sub-package modules are named in the spec but not found in the "
+    f"package: the build would fail later -> {_missing_subpackage}"
+)
+
 hidden = (
     pkg_hidden
     + _pkg_submodules
     + _token_submodules
     + [
         "typer", "rich", "httpx", "segno", "sqlite3",
-        # the submodules of the sub-packages: collect_submodules finds
-        # them too, naming them keeps the intent explicit
-        "ops_dashboard.sessions.plans",
-        "ops_dashboard.learning.impact",
     ]
     + PACKAGE_MODULES
     + CONNECTOR_TOKEN_MODULES
+    + SUBPACKAGE_MODULES
 )
 
 # The local embedding engine: ONNX instead of torch, so the app embeds

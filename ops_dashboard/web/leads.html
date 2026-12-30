@@ -193,6 +193,46 @@
     </div>
   </div>
 
+  <!-- The draft of the outreach: one click on a lead and the app writes the
+       message for that lead. The sheet shows the subject and the body of
+       the draft, and the tone is a choice of the owner: another tone is
+       another draft, written again by the server.
+
+       Nothing goes out while the sheet is open: the draft waits to be
+       read, edited and copied, as every other draft of the page. -->
+  <div class="draft-modal" id="outreach-modal" role="dialog" aria-modal="true"
+       aria-labelledby="outreach-modal-title" aria-describedby="outreach-modal-hint"
+       tabindex="-1" hidden>
+    <div class="draft-box">
+      <div class="draft-head">
+        <h2 class="draft-title" id="outreach-modal-title" data-i18n="leads.outreach_title">Outreach draft</h2>
+        <button type="button" class="draft-close" id="outreach-modal-close"
+                data-i18n-title="leads.outreach_close"
+                data-i18n-label="leads.outreach_close">×</button>
+      </div>
+      <p class="hint draft-who" id="outreach-modal-who"></p>
+      <div class="outreach-tone">
+        <label for="outreach-tone" data-i18n="leads.outreach_tone">Tone</label>
+        <select id="outreach-tone">
+          <option value="concise" data-i18n="leads.outreach_tone_concise">Concise</option>
+          <option value="warm" data-i18n="leads.outreach_tone_warm">Warm</option>
+          <option value="direct" data-i18n="leads.outreach_tone_direct">Direct</option>
+        </select>
+      </div>
+      <label for="outreach-subject" data-i18n="leads.outreach_subject">Subject</label>
+      <input id="outreach-subject" autocomplete="off" data-i18n-ph="leads.outreach_subject_ph" />
+      <label for="outreach-body" data-i18n="leads.outreach_body">Body</label>
+      <textarea id="outreach-body" rows="7" data-i18n-ph="leads.outreach_body_ph"></textarea>
+      <p class="hint" id="outreach-modal-hint" data-i18n="leads.outreach_hint">Nothing is sent: the draft waits here until you approve it.</p>
+      <p class="hint outreach-source" id="outreach-source"></p>
+      <div class="draft-actions">
+        <button type="button" id="outreach-modal-copy" data-i18n="leads.outreach_copy">Copy</button>
+        <button type="button" class="ghost" id="outreach-modal-save" data-i18n="leads.outreach_save">Save as draft</button>
+        <button type="button" class="ghost" id="outreach-modal-cancel" data-i18n="leads.outreach_cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <!-- The import of a list: a sheet over the page where the person picks
        a CSV file (or pastes the text of one) and sends it to the server.
        Nothing is written until the button is pressed, and the answer

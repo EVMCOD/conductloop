@@ -122,6 +122,19 @@ button.send{background:var(--cl-accent);color:var(--cl-on-accent)}
 .draft-box :focus-visible{outline:2px solid var(--cl-accent);outline-offset:2px}
 .draft-box .draft-close:focus-visible{outline-offset:1px}
 
+/* The draft of the outreach: the sheet of the editor of a draft, with the
+   tone of the message on top of it. The tone is a row of its own: the
+   word that names it and the list of the three voices. */
+.outreach-tone{display:flex;gap:10px;align-items:center;margin:12px 0 4px}
+.outreach-tone label{margin:0;flex:0 0 auto}
+.outreach-tone select{flex:1 1 auto;width:auto}
+/* The line that says who wrote the draft: the brain of the app when a key
+   is configured, the templates of the app when there is none. */
+.outreach-source{margin-top:8px}
+/* The field that carries the text to the clipboard in the browsers that
+   have no clipboard of their own: it is there, and nobody sees it. */
+.copy-helper{position:absolute;left:-9999px;top:-9999px;opacity:0}
+
 /* The import of a list: a sheet over the page, like the editor of a
    draft. The file and the pasted text are in it, and the buttons of the
    sheet are at the bottom. */
@@ -203,4 +216,9 @@ button.send{background:var(--cl-accent);color:var(--cl-on-accent)}
   .import-head{flex-wrap:wrap;gap:8px}
   .import-actions{gap:8px}
   .import-actions button{flex:1 1 auto}
+
+  /* The sheet of the outreach: the same, and the tone takes a line of its
+     own (the list of the voices is a list, not a word). */
+  .outreach-tone{flex-wrap:wrap;gap:6px}
+  .outreach-tone select{flex:1 1 100%}
 }

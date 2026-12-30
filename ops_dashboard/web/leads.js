@@ -304,6 +304,7 @@ function renderList(){
       : '';
     const next = stageButton(l, nextStage(l));
     const actions = '<div class="lead-actions">'+next+send+
+      '<button type="button" class="ghost" data-action="outreach" data-id="'+esc(String(l.id))+'">'+esc(t('leads.outreach_draft'))+'</button>'+
       '<button type="button" class="ghost" data-action="edit" data-id="'+esc(String(l.id))+'">'+esc(t('leads.edit_draft'))+'</button>'+
       '<button type="button" class="ghost" data-action="dismiss" data-id="'+esc(String(l.id))+'">'+esc(t('leads.dismiss'))+'</button>'+
       '<button type="button" class="danger" data-action="delete" data-id="'+esc(String(l.id))+'">'+esc(t('leads.delete'))+'</button>'+
@@ -355,6 +356,12 @@ async function act(btn){
   // it writes nothing by itself.
   if (action === 'edit') {
     openDraftEditor(id, btn);
+    return;
+  }
+  // The draft of the outreach is a sheet as well: it opens and asks the
+  // server for the message of that lead. It writes nothing by itself.
+  if (action === 'outreach') {
+    openOutreach(id, btn);
     return;
   }
   btn.disabled = true;
@@ -570,6 +577,245 @@ document.addEventListener('keydown', (ev) => {
     ev.preventDefault();
     first.focus();
   }
+});
+
+// ---- The draft of the outreach ----
+// One click on a lead and the app writes the message for that lead: the
+// server answers with the subject and the body, and the sheet shows them
+// to be read, edited and copied. The tone is a choice of the owner: a
+// different tone is another draft, written again by the server.
+//
+// Nothing goes out while the sheet is open: the draft waits for the
+// approval of the owner, as every other draft of the page.
+let outreachLeadId = null;
+// The button that opened the sheet: the keyboard goes back to it when the
+// sheet closes, so the person does not lose their place in the list.
+let outreachReturnFocus = null;
+
+// The sheet of the outreach (it is in the page, hidden until it opens).
+function outreachModal(){
+  return document.getElementById('outreach-modal');
+}
+
+// The controls of the sheet that can take the focus: the keyboard walks
+// through them and never leaves the sheet while it is open.
+function outreachFocusables(){
+  const modal = outreachModal();
+  if(!modal) return [];
+  const nodes = modal.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])');
+  const out = [];
+  for(let i = 0; i < nodes.length; i++){
+    if(nodes[i].disabled) continue;
+    if(nodes[i].closest('[hidden]')) continue;
+    out.push(nodes[i]);
+  }
+  return out;
+}
+
+// The language of the person: the draft is written in it.
+function outreachLanguage(){
+  const locale = (window._i18n && window._i18n.getLocale) ? window._i18n.getLocale() : 'en';
+  return locale === 'es' ? 'es' : 'en';
+}
+
+// The tone of the sheet: the voice of the draft. A tone the sheet does
+// not know is the concise one: the server refuses the others anyway.
+function outreachTone(){
+  const select = document.getElementById('outreach-tone');
+  const value = select && select.value ? String(select.value) : 'concise';
+  return ['concise', 'warm', 'direct'].indexOf(value) >= 0 ? value : 'concise';
+}
+
+// Open the sheet of the outreach of one lead and ask for its draft.
+async function openOutreach(id, trigger){
+  const lead = leads.find(l => String(l.id) === String(id));
+  if(!lead) return;
+  outreachLeadId = String(id);
+  // The button that opened the sheet is remembered: the focus goes back
+  // to it when the sheet closes.
+  outreachReturnFocus = trigger || null;
+  const who = document.getElementById('outreach-modal-who');
+  if(who) who.textContent = String(lead.name || '');
+  const subject = document.getElementById('outreach-subject');
+  const body = document.getElementById('outreach-body');
+  if(subject) subject.value = '';
+  if(body) body.value = '';
+  const modal = outreachModal();
+  if(modal) modal.hidden = false;
+  await writeOutreach();
+  // The focus starts inside the sheet: the subject of the message.
+  const first = document.getElementById('outreach-subject');
+  if(first) first.focus();
+  else if(modal) modal.focus();
+}
+
+// Ask the server for the draft of the lead, in the tone of the sheet and
+// in the language of the person, and put it in the fields.
+async function writeOutreach(){
+  const id = outreachLeadId;
+  if(!id) return;
+  try{
+    const data = await api('/api/leads/'+encodeURIComponent(id)+'/draft-outreach', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({tone: outreachTone(), language: outreachLanguage()})
+    });
+    const subject = document.getElementById('outreach-subject');
+    const body = document.getElementById('outreach-body');
+    if(subject) subject.value = String((data && data.subject) || '');
+    if(body) body.value = String((data && data.body) || '');
+    // The answer says who wrote the draft: the brain of the app when a
+    // key is configured, the templates of the app when there is none.
+    const source = document.getElementById('outreach-source');
+    if(source){
+      source.textContent = (data && data.source) === 'brain'
+        ? t('leads.outreach_source_brain')
+        : t('leads.outreach_source_template');
+    }
+  }catch(e){
+    notifyError(t('leads.outreach_failed', {msg: e.message}));
+  }
+}
+
+// Close the sheet without saving: the draft stays as it was.
+function closeOutreach(restoreFocus){
+  outreachLeadId = null;
+  const modal = outreachModal();
+  if(modal) modal.hidden = true;
+  // The keyboard goes back to the button that opened the sheet.
+  const back = outreachReturnFocus;
+  outreachReturnFocus = null;
+  if(restoreFocus === false) return;
+  if(back && typeof back.focus === 'function' && back.isConnected !== false) back.focus();
+}
+
+// The copy of the draft: the subject and the body, ready to be pasted in
+// the mail of the owner.
+async function copyOutreach(){
+  const subject = document.getElementById('outreach-subject');
+  const body = document.getElementById('outreach-body');
+  const text = (subject ? subject.value : '') + '\n\n' + (body ? body.value : '');
+  try{
+    await copyToClipboard(text);
+    notify(t('leads.outreach_copied'));
+  }catch(e){
+    notifyError(t('leads.outreach_copy_failed'));
+  }
+}
+
+// The door of the clipboard: the modern one, and the old one for the
+// WebView that has no clipboard of its own.
+function copyToClipboard(text){
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    return navigator.clipboard.writeText(text);
+  }
+  return new Promise((resolve, reject) => {
+    const field = document.createElement('textarea');
+    field.className = 'copy-helper';
+    field.value = text;
+    field.setAttribute('readonly', 'readonly');
+    document.body.appendChild(field);
+    field.select();
+    let copied = false;
+    try{ copied = document.execCommand('copy'); }catch(e){ copied = false; }
+    document.body.removeChild(field);
+    if(copied) resolve();
+    else reject(new Error('copy'));
+  });
+}
+
+// Save the draft of the outreach in the lead: the same fields the editor
+// of a draft writes, so the message can be sent from the card afterwards.
+async function saveOutreach(){
+  const btn = document.getElementById('outreach-modal-save');
+  if(btn) btn.disabled = true;
+  try{
+    const id = outreachLeadId;
+    if(!id) return;
+    const subject = document.getElementById('outreach-subject');
+    const body = document.getElementById('outreach-body');
+    await api('/api/leads/'+encodeURIComponent(id), {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        draft_subject: subject ? subject.value : '',
+        draft_body: body ? body.value : ''
+      })
+    });
+    // The sheet closes without giving the focus back: the list is painted
+    // again right after, and the button that opened the sheet is gone.
+    closeOutreach(false);
+    await load();
+    // The keyboard stays on the row that was written.
+    focusLeadAction(id, 'outreach');
+    notify(t('leads.outreach_saved'));
+  }catch(e){
+    notifyError(t('leads.error', {msg: e.message}));
+  }finally{
+    // The button never stays stuck, whatever happened.
+    if(btn) btn.disabled = false;
+  }
+}
+
+// The sheet of the outreach: the ways out of it and its two actions.
+document.getElementById('outreach-modal-close').addEventListener('click', () => {
+  closeOutreach();
+});
+document.getElementById('outreach-modal-cancel').addEventListener('click', () => {
+  closeOutreach();
+});
+document.getElementById('outreach-modal-copy').addEventListener('click', () => {
+  copyOutreach();
+});
+document.getElementById('outreach-modal-save').addEventListener('click', () => {
+  saveOutreach();
+});
+// The tone is a choice: another tone is another draft, written again by
+// the server with the same lead.
+document.getElementById('outreach-tone').addEventListener('change', () => {
+  writeOutreach();
+});
+// The dark space around the sheet: a click there closes it too.
+const outreachSheet = outreachModal();
+if(outreachSheet) outreachSheet.addEventListener('click', (ev) => {
+  if(ev.target === outreachSheet) closeOutreach();
+});
+// Escape closes the sheet: the way out for the people who type.
+document.addEventListener('keydown', (ev) => {
+  if(ev.key !== 'Escape') return;
+  const modal = outreachModal();
+  if(!modal || modal.hidden) return;
+  ev.preventDefault();
+  closeOutreach();
+});
+// Tab walks inside the sheet and never leaves it while it is open.
+document.addEventListener('keydown', (ev) => {
+  if(ev.key !== 'Tab') return;
+  const modal = outreachModal();
+  if(!modal || modal.hidden) return;
+  const items = outreachFocusables();
+  if(!items.length) return;
+  const active = document.activeElement;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if(ev.shiftKey){
+    if(active === first || !modal.contains(active)){
+      ev.preventDefault();
+      last.focus();
+    }
+    return;
+  }
+  if(active === last || !modal.contains(active)){
+    ev.preventDefault();
+    first.focus();
+  }
+});
+// The language of the person changes: the draft of the sheet is written
+// again in the new language, so the words on the screen and the words of
+// the message are the same language.
+if (window._i18n && window._i18n.onLocaleChange) window._i18n.onLocaleChange(() => {
+  const modal = outreachModal();
+  if(modal && !modal.hidden) writeOutreach();
 });
 
 // The pills of the page: they narrow the list that is already loaded. No

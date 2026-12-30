@@ -21,6 +21,9 @@ The API:
 * ``POST /api/leads/<id>/status`` — move a lead to the next stage of the
   workflow (the button of the card): the state to go to in
   ``{"status": "approved"}``;
+* ``POST /api/leads/<id>/draft-outreach`` — the draft of one message for
+  that lead: the subject and the body, in the tone and the language of
+  the body of the request (``{"tone": "concise", "language": "en"}``);
 * ``DELETE /api/leads/<id>`` — remove it.
 
 The ``?status=`` of the list is a state of the workflow, and one question
@@ -39,7 +42,7 @@ import math
 import os
 from collections.abc import Callable
 
-from . import csv_export, db_leads
+from . import csv_export, db_leads, leads_outreach
 from .db_leads import STATUSES as LEAD_STATUSES
 from .routes_learning import _MAX_ID, PAGE_CSP, _answer_every_method, _body, _err, _qs, _send_json
 from .routing import router
@@ -84,6 +87,39 @@ def _lead_id(handler, raw: str) -> int | None:
         _err(handler, 404, "not_found", "no such lead")
         return None
     return lead_id
+
+
+def _draft_lead_id(handler, raw: str) -> int | None:
+    """The id of the lead of a draft, or the answer that says there is none.
+
+    The draft of the outreach belongs to a lead that is there: an id that
+    is not a number is not the id of a lead, and no lead has it, so the
+    answer is a 404 — the same answer as the lead that is not in the
+    pipeline. Nothing here is a 500 of the server.
+    """
+    text = str(raw).strip()
+    if not (text.isascii() and text.isdigit()):
+        _err(handler, 404, "not_found", "no such lead")
+        return None
+    lead_id = int(text)
+    if lead_id > _MAX_ID:
+        _err(handler, 404, "not_found", "no such lead")
+        return None
+    return lead_id
+
+
+def _default_language() -> str:
+    """The language of the app: the language of a draft that does not say
+    which one it wants."""
+    from . import i18n
+
+    try:
+        locale = i18n.current_locale()
+    except Exception:
+        locale = ""
+    if locale in leads_outreach.LANGUAGES:
+        return locale
+    return leads_outreach.DEFAULT_LANGUAGE
 
 
 def _field(key: str, value: object) -> str:
@@ -456,6 +492,63 @@ def leads_status(handler, lead_id: str) -> None:
     _send_json(handler, 200, {"ok": True, "lead": _with_stages([lead])[0]})
 
 
+@router.post("/api/leads/<lead_id>/draft-outreach")
+@_local_only
+def leads_draft_outreach(handler, lead_id: str) -> None:
+    """POST /api/leads/<id>/draft-outreach — the draft of one message.
+
+    The body is optional and says how the draft has to sound:
+    ``{"tone": "concise", "language": "en"}``. The tone is one of the
+    three voices of the app and the language one of the two it speaks:
+    a value that is not one of them is a 400 of the route, and the body
+    that is not a JSON object is a 400 as well.
+
+    A lead that is not there is a 404, and so is an id that is not a
+    number: no lead has that id.
+
+    The answer is the subject and the body of the draft, the tone and
+    the language it was written in, and where it comes from: the brain
+    when a key is configured, the templates of the app when there is
+    none. Nothing here is a 500 of the server.
+    """
+    lid = _draft_lead_id(handler, lead_id)
+    if lid is None:
+        return
+    data = _body(handler)
+    if data is None:
+        return
+    lead = db_leads.get_lead(lid)
+    if not lead:
+        _err(handler, 404, "not_found", "no such lead")
+        return
+    tone = leads_outreach.DEFAULT_TONE
+    if "tone" in data:
+        chosen = leads_outreach.normalize_tone(data.get("tone"))
+        if chosen is None:
+            _err(handler, 400, "bad_tone",
+                 "tone must be one of " + ", ".join(leads_outreach.TONES))
+            return
+        tone = chosen
+    language = _default_language()
+    if "language" in data:
+        chosen = leads_outreach.normalize_language(data.get("language"))
+        if chosen is None:
+            _err(handler, 400, "bad_language",
+                 "language must be one of " + ", ".join(leads_outreach.LANGUAGES))
+            return
+        language = chosen
+    draft = leads_outreach.build_draft(lead, tone=tone, language=language)
+    _send_json(handler, 200, {
+        "ok": True,
+        "lead_id": lid,
+        "subject": draft["subject"],
+        "body": draft["body"],
+        "tone": tone,
+        "language": language,
+        "source": draft["source"],
+    })
+
+
 @router.delete("/api/leads/<lead_id>")
 @_local_only
 def leads_delete(handler, lead_id: str) -> None:
@@ -505,5 +598,6 @@ for _path in (
     "/api/leads/import",
     "/api/leads/<lead_id>",
     "/api/leads/<lead_id>/status",
+    "/api/leads/<lead_id>/draft-outreach",
 ):
     _answer_every_method(_path)
