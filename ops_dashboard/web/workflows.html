@@ -247,13 +247,41 @@
           <strong class="card-title" data-i18n="workflows.skills_title">Skill Workshop</strong>
           <p class="hint wf-workshop-sub" data-i18n="workflows.skills_sub">The reusable skills of your agents: write one, edit it, switch it on or off, or retire it.</p>
         </div>
-        <!-- The two buttons of the workshop: the Skill Doctor (what the
-             skills cost and what is wrong with them) and the new skill. -->
+        <!-- The three buttons of the workshop: the Skill Doctor (what the
+             skills cost and what is wrong with them), the import of a
+             SKILL.md and the new skill. -->
         <div class="wf-workshop-actions">
           <button type="button" class="ghost" id="wf-skill-doctor"
                   aria-expanded="false" aria-controls="wf-skill-doctor-panel"
                   data-i18n="workflows.skills_doctor">Skill Doctor</button>
+          <button type="button" class="ghost" id="wf-skill-import"
+                  aria-expanded="false" aria-controls="wf-skill-import-panel"
+                  data-i18n="workflows.skills_import">Import SKILL.md</button>
           <button type="button" id="wf-skill-new" data-i18n="workflows.skills_new">New skill</button>
+        </div>
+      </div>
+      <!-- The import of a SKILL.md: a file of the machine or a text that
+           was pasted. The panel is hidden until the button is pressed,
+           and the skill it creates is painted again in the list. The
+           page ships no inline code: the panel is written by
+           workflows.js and its look is in workflows.css. -->
+      <div class="wf-import" id="wf-skill-import-panel" hidden>
+        <p class="hint" id="wf-skill-import-hint"
+           data-i18n="workflows.skills_import_hint">Choose a .md file or paste the text of a SKILL.md, and the skill is created in the workshop.</p>
+        <div class="wf-field">
+          <label for="wf-skill-import-file" data-i18n="workflows.skills_import_file">File</label>
+          <input type="file" id="wf-skill-import-file" accept=".md,text/markdown,text/plain" />
+        </div>
+        <div class="wf-field">
+          <label for="wf-skill-import-text" data-i18n="workflows.skills_import_text">Text of the SKILL.md</label>
+          <textarea id="wf-skill-import-text" class="wf-control" rows="8"
+                    data-i18n-ph="workflows.skills_import_text_ph"
+                    placeholder="Paste here the text of a SKILL.md"></textarea>
+        </div>
+        <p class="wf-error" id="wf-skill-import-error" hidden></p>
+        <div class="wf-actions">
+          <button type="button" id="wf-skill-import-go" data-i18n="workflows.skills_import_go">Import</button>
+          <button type="button" class="ghost" id="wf-skill-import-close" data-i18n="workflows.close">Close</button>
         </div>
       </div>
       <!-- The Skill Doctor: the token budget of the skills and the

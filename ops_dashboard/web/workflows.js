@@ -1021,7 +1021,7 @@ async function loadWorkshop() {
 }
 
 // One skill of the workshop, as a card: what it is, whether it is on, and
-// the three things a person can do with it.
+// the things a person can do with it.
 function skillCardHtml(skill) {
   const custom = !skill.built_in;
   const kind = custom ? t('workflows.skills_custom') : t('workflows.skills_builtin');
@@ -1037,6 +1037,11 @@ function skillCardHtml(skill) {
   html += '<div class="wf-skill-actions">';
   html += '<button type="button" class="wf-skill-toggle" data-skill-toggle="' + esc(skill.id) + '"' +
           ' aria-pressed="' + (skill.enabled ? 'true' : 'false') + '">' + esc(toggle) + '</button>';
+  // The portable form of the skill (task #293): a standard SKILL.md, the
+  // shape every agent of the market reads. Every skill leaves the
+  // workshop this way, the ones that ship with the app included.
+  html += '<button type="button" class="ghost wf-skill-export" data-skill-export="' + esc(skill.id) + '">' +
+          esc(t('workflows.skills_export')) + '</button>';
   // A built-in skill ships with the app: it can be switched on and off,
   // but it cannot be edited nor retired.
   if (custom) {
@@ -1198,6 +1203,126 @@ async function toggleWorkshopSkill(id, button) {
     await loadWorkshop();
   } catch (e) {
     notifyError(t('workflows.skills_failed_toggle', {msg: e.message}));
+    if (button) button.disabled = false;
+  }
+}
+
+// ---- The portable skill: SKILL.md (task #293) ----
+// A skill of the workshop can leave the app as a standard SKILL.md (the
+// shape Claude Code, OpenClaw 2.0, Hermes and Antigravity all read), and
+// a SKILL.md that somebody else wrote can come in the other way. The
+// server answers both: it is the local one that knows the skills, and it
+// is the one that writes the file.
+//
+// The words of the panel are the ones of the dictionary, and the panel is
+// painted again when the person changes the language.
+
+// A download, not a new tab: the desktop window cannot open tabs.
+function downloadSkillMarkdown(markdown, filename) {
+  const blob = new Blob([markdown], {type: 'text/markdown;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+}
+
+// Take a skill out of the workshop: the local server writes it as a
+// SKILL.md and the browser saves it.
+async function exportWorkshopSkill(id, button) {
+  const skill = workshopSkill(id);
+  if (!skill) return;
+  if (button) button.disabled = true;
+  try {
+    const data = await api('/api/skills/' + encodeURIComponent(skill.id) + '/export');
+    const markdown = String((data && data.markdown) || '');
+    const filename = String((data && data.filename) || 'SKILL.md');
+    if (!markdown) {
+      notifyError(t('workflows.skills_export_empty'));
+      return;
+    }
+    downloadSkillMarkdown(markdown, filename);
+    notify(t('workflows.skills_exported'));
+  } catch (e) {
+    notifyError(t('workflows.skills_export_failed', {msg: e.message}));
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+// The panel of the import: it opens, it takes a file or a text, and it
+// writes the skill of the workshop.
+function toggleImportPanel() {
+  const panel = document.getElementById('wf-skill-import-panel');
+  if (!panel) return;
+  const open = !!panel.hidden;
+  panel.hidden = !open;
+  const button = document.getElementById('wf-skill-import');
+  if (button) button.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (!open) return;
+  const error = document.getElementById('wf-skill-import-error');
+  if (error) { error.hidden = true; error.textContent = ''; }
+  const text = document.getElementById('wf-skill-import-text');
+  if (text && text.focus) text.focus();
+}
+
+// Close the panel of the import.
+function closeImportPanel() {
+  const panel = document.getElementById('wf-skill-import-panel');
+  if (panel) panel.hidden = true;
+  const button = document.getElementById('wf-skill-import');
+  if (button) button.setAttribute('aria-expanded', 'false');
+}
+
+// The file the person chose: its text goes into the box of the panel, so
+// the person can read it before the import.
+async function readSkillFile(ev) {
+  const input = ev && ev.target;
+  const file = input && input.files ? input.files[0] : null;
+  if (!file) return;
+  const box = document.getElementById('wf-skill-import-text');
+  try {
+    const text = await file.text();
+    if (box) box.value = text;
+  } catch (e) {
+    notifyError(t('workflows.skills_import_failed', {msg: e.message}));
+  }
+}
+
+// Import the SKILL.md of the panel: a new skill of the workshop, and the
+// list is painted again with it.
+async function importSkill(button) {
+  const box = document.getElementById('wf-skill-import-text');
+  const error = document.getElementById('wf-skill-import-error');
+  const markdown = box ? String(box.value || '').trim() : '';
+  if (!markdown) {
+    // Nothing to import: the panel says so instead of asking the server
+    // for a file that is not there.
+    if (error) { error.hidden = false; error.textContent = t('workflows.skills_import_empty'); }
+    return;
+  }
+  if (button) button.disabled = true;
+  try {
+    await api('/api/skills/import', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({markdown: markdown, enabled: true})
+    });
+    notify(t('workflows.skills_imported'));
+    if (box) box.value = '';
+    const file = document.getElementById('wf-skill-import-file');
+    if (file) file.value = '';
+    if (error) { error.hidden = true; error.textContent = ''; }
+    closeImportPanel();
+    await loadWorkshop();
+  } catch (e) {
+    const message = t('workflows.skills_import_failed', {msg: e.message});
+    if (error) { error.hidden = false; error.textContent = message; }
+    notifyError(message);
+  } finally {
     if (button) button.disabled = false;
   }
 }
@@ -2007,6 +2132,10 @@ document.getElementById('wf-skill-list').addEventListener('click', (ev) => {
     toggleWorkshopSkill(target.getAttribute('data-skill-toggle'), target);
     return;
   }
+  if (target.hasAttribute('data-skill-export')) {
+    exportWorkshopSkill(target.getAttribute('data-skill-export'), target);
+    return;
+  }
   if (target.hasAttribute('data-skill-edit')) {
     const skill = workshopSkill(target.getAttribute('data-skill-edit'));
     if (skill) openSkillModal('edit', skill);
@@ -2016,6 +2145,20 @@ document.getElementById('wf-skill-list').addEventListener('click', (ev) => {
     const skill = workshopSkill(target.getAttribute('data-skill-delete'));
     if (skill) openSkillModal('delete', skill);
   }
+});
+// The portable skill (task #293): the import of a SKILL.md — a file of
+// the machine or a text that was pasted — and the export of every skill.
+document.getElementById('wf-skill-import').addEventListener('click', () => {
+  toggleImportPanel();
+});
+document.getElementById('wf-skill-import-close').addEventListener('click', () => {
+  closeImportPanel();
+});
+document.getElementById('wf-skill-import-go').addEventListener('click', (ev) => {
+  importSkill(ev.currentTarget);
+});
+document.getElementById('wf-skill-import-file').addEventListener('change', (ev) => {
+  readSkillFile(ev);
 });
 document.getElementById('wf-skill-save').addEventListener('click', (ev) => {
   saveSkill(ev.currentTarget);
@@ -2050,6 +2193,14 @@ document.addEventListener('keydown', (ev) => {
   if (modal && !modal.hidden) {
     ev.preventDefault();
     closeSkillModal();
+    return;
+  }
+  // The panel of the import is not a sheet (the page keeps working
+  // behind it), but Escape closes it all the same.
+  const importPanel = document.getElementById('wf-skill-import-panel');
+  if (importPanel && !importPanel.hidden) {
+    ev.preventDefault();
+    closeImportPanel();
     return;
   }
   const drawer = document.getElementById('wf-drawer');
@@ -2123,6 +2274,18 @@ function fillScheduleTaskflows() {
   if (current) sel.value = current;
 }
 
+// The word of a cadence: the four cadences a schedule can have, and each
+// one of them has its own word in the dictionary. The words are written
+// one by one (and not built with a +), so the page, the dictionary and the
+// tests all see the same four keys.
+function cadenceWord(cadence) {
+  const key = String(cadence || 'daily');
+  if (key === 'hourly') return t('workflows.tf_cad_hourly');
+  if (key === 'weekdays') return t('workflows.tf_cad_weekdays');
+  if (key === 'weekly') return t('workflows.tf_cad_weekly');
+  return t('workflows.tf_cad_daily');
+}
+
 function renderTaskflowSchedules() {
   const el = document.getElementById('tf-sched-list');
   if (!el) return;
@@ -2133,7 +2296,7 @@ function renderTaskflowSchedules() {
   el.innerHTML = taskflowSchedules.map(s => {
     const stateLabel = s.enabled ? t('workflows.tf_sched_enabled') : t('workflows.tf_sched_paused');
     const toggleLabel = s.enabled ? t('workflows.tf_sched_toggle_pause') : t('workflows.tf_sched_toggle_resume');
-    const cadLabel = t('workflows.tf_cad_' + String(s.cadence || 'daily'));
+    const cadLabel = cadenceWord(s.cadence);
     const hh = String(s.hour_utc != null ? s.hour_utc : 8).padStart(2, '0') + ':00 UTC';
     return '<div class="tf-sched-row" data-sched-id="' + esc(s.id) + '">'
       + '<div class="tf-sched-meta">'

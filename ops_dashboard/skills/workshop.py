@@ -18,6 +18,10 @@ Two kinds of skill live in the workshop, and they are not the same thing:
 Nothing here touches the network (D16) and nothing here executes a skill
 file: a skill is text the owner wrote, and it is read as text.
 
+A skill can also leave the app and come back: it is written as a standard
+``SKILL.md`` (the shape Claude Code, OpenClaw 2.0, Hermes and Antigravity
+all read) and it is read back from a file of that shape (task #293).
+
 Every refusal of this module is a ``WorkshopError``: it carries the code and
 the status the route answers with (400, 404 or 409), so a bad body is a
 clean answer and never a 500 of the server.
@@ -118,7 +122,7 @@ def _row_to_skill(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-def _instructions_of(path: Any) -> str:
+def _instructions_of(path: Any, limit: int = MAX_BUILTIN_INSTRUCTIONS) -> str:
     """The body of a built-in skill (the text under its frontmatter)."""
     if not path:
         return ""
@@ -127,7 +131,7 @@ def _instructions_of(path: Any) -> str:
         parsed = parse_skill_file(Path(str(path)))
     except Exception:
         return ""
-    return (parsed.body or "").strip()[:MAX_BUILTIN_INSTRUCTIONS]
+    return (parsed.body or "").strip()[:limit]
 
 
 def builtin_skills() -> list[dict[str, Any]]:
@@ -498,3 +502,273 @@ def delete_skill(skill_id: str) -> dict[str, Any]:
         raise WorkshopError("storage_error",
                             "the skill could not be retired: " + str(e), 500) from e
     return skill
+
+
+# ── The portable skill: SKILL.md (task #293) ───────────────────────────────
+#
+# A skill of the workshop can leave the app: it is written as a standard
+# ``SKILL.md`` — YAML frontmatter (``name`` and ``description``) and the
+# instructions below it — the shape Claude Code, OpenClaw 2.0, Hermes and
+# Antigravity all read. And it can come back: a ``SKILL.md`` that somebody
+# else wrote is read here and becomes a skill of the workshop.
+#
+# Nothing of this touches the network and nothing of it executes a skill:
+# a skill is text, and it is read as text.
+
+# The fence of the frontmatter: three dashes, the fields, three dashes.
+FRONTMATTER_FENCE = "---"
+# How long the whole file may be: the name, the description and the
+# instructions, plus the fence and the empty lines between them.
+MAX_MARKDOWN = MAX_NAME + MAX_DESCRIPTION + MAX_INSTRUCTIONS + 4096
+# The escapes of a value between double quotes.
+_ESCAPES = {"\\": "\\", '"': '"', "n": "\n", "t": "\t", "r": "\r"}
+
+
+def _yaml_escape(text: str) -> str:
+    """A text between double quotes: the quote and the backslash are
+    escaped, and the line breaks are written as the letters YAML reads."""
+    out: list[str] = []
+    for char in text:
+        if char == "\\":
+            out.append("\\\\")
+        elif char == '"':
+            out.append('\\"')
+        elif char == "\n":
+            out.append("\\n")
+        elif char == "\r":
+            out.append("\\r")
+        elif char == "\t":
+            out.append("\\t")
+        else:
+            out.append(char)
+    return "".join(out)
+
+
+def _yaml_scalar(value: str) -> str:
+    """A value of the frontmatter, as the frontmatter writes it.
+
+    A value that is plain (a name, a sentence) is written as it is. A value
+    that YAML would read as something else (it holds a colon, it starts
+    with a dash, it is empty) is written between double quotes, so the
+    file that is written is the file that is read back.
+    """
+    text = str(value or "")
+    if text == "":
+        return '""'
+    if text != text.strip() or any(ch in text for ch in ":#\n\r\t\"'\\"):
+        return '"' + _yaml_escape(text) + '"'
+    return text
+
+
+def _split_frontmatter(text: str) -> tuple[list[str], str]:
+    """The lines of the frontmatter and the body of a ``SKILL.md``.
+
+    The frontmatter opens on the first line with three dashes and closes
+    with the next three dashes. A file that does not open it (or that
+    opens it and never closes it) is a file without frontmatter: all of
+    it is the body, and the name is looked for in the body.
+    """
+    lines = text.split("\n")
+    if not lines or lines[0].strip() != FRONTMATTER_FENCE:
+        return [], text
+    for index in range(1, len(lines)):
+        if lines[index].strip() == FRONTMATTER_FENCE:
+            return lines[1:index], "\n".join(lines[index + 1:])
+    return [], text
+
+
+def _unescape_quoted(text: str) -> str:
+    """The text between double quotes, with its escapes read."""
+    out: list[str] = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and index + 1 < len(text):
+            out.append(_ESCAPES.get(text[index + 1], text[index + 1]))
+            index += 2
+            continue
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
+def _frontmatter_value(raw: str) -> str:
+    """The value of a field of the frontmatter: quoted or plain, on one line.
+
+    Only single-line values are read, and they are read by hand: the file
+    is text the owner wrote, and it is not run as a program. A value that
+    is not quoted stops at a comment (`` #``), the way YAML does.
+    """
+    value = raw.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        inner = value[1:-1]
+        if value[0] == '"':
+            return _unescape_quoted(inner)
+        return inner.replace("''", "'")
+    if " #" in value:
+        value = value.split(" #", 1)[0].strip()
+    return value
+
+
+def _heading_name(body: str) -> tuple[str, str]:
+    """The name of a skill without frontmatter, and the body without it.
+
+    A file that opens with a heading (``# Deploy checklist``) is a skill
+    whose name is that heading. A file without a heading has no name: the
+    caller says so with a clean 400.
+    """
+    lines = body.split("\n")
+    index = 0
+    while index < len(lines) and not lines[index].strip():
+        index += 1
+    if index >= len(lines):
+        return "", body
+    heading = lines[index].strip()
+    if not heading.startswith("#"):
+        return "", body
+    name = heading.lstrip("#").strip()
+    return name, "\n".join(lines[index + 1:])
+
+
+def _builtin_instructions(skill: dict[str, Any]) -> str:
+    """The whole text of a built-in skill, read from the pack it ships in.
+
+    The list of the workshop cuts the text of the built-in skills (they
+    are shown, never edited), but an export carries the whole skill: a
+    file with half of a procedure is worse than no file at all.
+    """
+    skill_id = str(skill.get("id") or "")
+    try:
+        discovered = packs.discover_packs()
+    except Exception:
+        return ""
+    for pack in discovered:
+        prefix = BUILTIN_PREFIX + str(pack.get("id") or "") + "-"
+        if not skill_id.startswith(prefix):
+            continue
+        name = skill_id[len(prefix):]
+        for entry in pack.get("skills") or []:
+            if str(entry.get("name") or "") == name:
+                return _instructions_of(entry.get("path"), MAX_INSTRUCTIONS)
+    return ""
+
+
+def export_skill_markdown(skill_id: str) -> dict[str, Any]:
+    """One skill of the workshop, as a standard ``SKILL.md``.
+
+    The answer carries the skill itself, the name of the file it is
+    written to (``<slug>-SKILL.md``) and the text of the file::
+
+        ---
+        name: Deploy checklist
+        description: How a deploy goes
+        ---
+
+        1. read the diff
+        2. deploy
+
+    A custom skill (its number or its slug) and a built-in one (its
+    ``builtin-...`` id) are both written: a built-in skill is read whole
+    from the pack it ships in.
+
+    A skill that is not there is a ``WorkshopError`` of 404: there is
+    nothing to export.
+    """
+    skill = get_skill(str(skill_id or "").strip())
+    name = str(skill.get("name") or "").strip()
+    if not name:
+        raise WorkshopError("bad_request", "the skill has no name", 400)
+    description = str(skill.get("description") or "").strip()
+    instructions = str(skill.get("instructions") or "").strip()
+    if skill.get("built_in"):
+        instructions = _builtin_instructions(skill) or instructions
+    front = [FRONTMATTER_FENCE,
+             "name: " + _yaml_scalar(name),
+             "description: " + _yaml_scalar(description),
+             FRONTMATTER_FENCE]
+    markdown = "\n".join(front) + "\n\n" + instructions + "\n"
+    if skill.get("built_in"):
+        base = slugify(name)
+    else:
+        base = str(skill.get("slug") or "").strip() or slugify(name)
+    return {"skill": skill, "filename": base + "-SKILL.md", "markdown": markdown}
+
+
+def parse_skill_markdown(markdown: str) -> dict[str, str]:
+    """The fields of a ``SKILL.md``: its name, its description and its text.
+
+    The frontmatter is read by hand — a ``name:`` and an optional
+    ``description:``, quoted or plain, one line each — and the body is
+    the instructions. A file without frontmatter is read the other way
+    round: a heading at the top is the name, and the rest is the
+    instructions.
+
+    Everything that is not a skill is refused here with a clean 400: a
+    text that is not a text, an empty file, a file without a name, a file
+    without instructions and a file that is too long. Never a 500.
+    """
+    if not isinstance(markdown, str):
+        raise WorkshopError("bad_request", "the SKILL.md must be text", 400)
+    text = markdown.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        raise WorkshopError("bad_request", "the SKILL.md is empty", 400)
+    if len(text) > MAX_MARKDOWN:
+        raise WorkshopError("bad_request",
+                            "the SKILL.md is too long (max " + str(MAX_MARKDOWN) + ")", 400)
+    fields, body = _split_frontmatter(text)
+    name = ""
+    description = ""
+    if fields:
+        for line in fields:
+            key, sep, raw = line.partition(":")
+            if not sep:
+                continue
+            key = key.strip().lower()
+            if key not in ("name", "description"):
+                continue
+            value = _frontmatter_value(raw)
+            if key == "name" and not name:
+                name = value
+            elif key == "description" and not description:
+                description = value
+    else:
+        name, body = _heading_name(body)
+    instructions = body.strip()
+    name = name.strip()
+    description = description.strip()
+    if not name:
+        raise WorkshopError("bad_request", "the SKILL.md has no name", 400)
+    if not instructions:
+        raise WorkshopError("bad_request", "the SKILL.md has no instructions", 400)
+    if len(name) > MAX_NAME:
+        raise WorkshopError("bad_request",
+                            "the name is too long (max " + str(MAX_NAME) + ")", 400)
+    if len(description) > MAX_DESCRIPTION:
+        raise WorkshopError("bad_request",
+                            "the description is too long (max " + str(MAX_DESCRIPTION) + ")", 400)
+    if len(instructions) > MAX_INSTRUCTIONS:
+        raise WorkshopError("bad_request",
+                            "the instructions are too long (max " + str(MAX_INSTRUCTIONS) + ")", 400)
+    return {"name": name, "description": description, "instructions": instructions}
+
+
+def import_skill_markdown(markdown: str, *, enabled: bool = True) -> dict[str, Any]:
+    """A ``SKILL.md`` that came from somewhere else, as a skill of the workshop.
+
+    The file is read (the frontmatter, the name, the description and the
+    instructions) and a new custom skill is written with it. The skill
+    starts switched on, unless the caller says otherwise.
+
+    A file that is not a skill is refused with a clean 400, and never
+    with a 500 of the server.
+
+    The answer is the skill itself — and, under ``skill``, the same
+    skill: the callers that expect the row of a skill and the ones that
+    expect a wrapper around it both find what they came for.
+    """
+    fields = parse_skill_markdown(markdown)
+    skill = create_skill(name=fields["name"], description=fields["description"],
+                         instructions=fields["instructions"], enabled=enabled)
+    out = dict(skill)
+    out["skill"] = skill
+    return out

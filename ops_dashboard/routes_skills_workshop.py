@@ -1,6 +1,7 @@
-"""The Skill Workshop over the wire (task #271) and the Skill Doctor (task #280).
+"""The Skill Workshop over the wire (task #271), the Skill Doctor (task #280)
+and the portable skill (task #293).
 
-Four routes, and they are the ones of the OpenClaw 2.0 Skill Workshop:
+Six routes, and they are the ones of the OpenClaw 2.0 Skill Workshop:
 
 * ``POST   /api/skills``             — a new custom skill
 * ``PATCH  /api/skills/<skill_id>``  — change a skill (its text or its state)
@@ -8,6 +9,11 @@ Four routes, and they are the ones of the OpenClaw 2.0 Skill Workshop:
 * ``GET    /api/skills/doctor``      — the Skill Doctor: the token budget and
   the health of the skills of the workshop (the idea of Claude Code's
   ``/skill-doctor``)
+* ``GET    /api/skills/<skill_id>/export`` — a skill as a standard
+  ``SKILL.md`` (the shape Claude Code, OpenClaw 2.0, Hermes and Antigravity
+  all read), with ``?raw=1`` as the file itself
+* ``POST   /api/skills/import``      — a ``SKILL.md`` (a file or a text that
+  was pasted) as a new skill of the workshop
 
 The list itself (``GET /api/skills``) answers with the rows of the index
 *and* with the skills of the workshop: it lives in ``routes_skills.py``,
@@ -26,10 +32,10 @@ own:
 Never a 500: a body that a person (or a script) wrote wrong is a mistake
 of the caller, and the app says so in a clean JSON answer.
 
-The doctor is **local only**, like the rest of the private data of the
-app: the skills of the owner are his, and they do not have to travel to
-another machine. A remote request gets 403 ``{"ok": false, "error":
-"local_only"}``.
+The doctor, the export and the import are **local only**, like the rest of
+the private data of the app: the skills of the owner are his, and they do
+not have to travel to another machine. A remote request gets 403
+``{"ok": false, "error": "local_only"}``.
 """
 from __future__ import annotations
 
@@ -82,7 +88,8 @@ def _warn_tokens(qs: dict) -> tuple[int | None, str]:
     return min(value, MAX_WARN_TOKENS), ""
 
 
-def _answer_other_methods(path: str, gate: Callable) -> None:
+def _answer_other_methods(path: str, gate: Callable,
+                          methods: tuple[str, ...] = ("POST", "PUT", "PATCH", "DELETE")) -> None:
     """The methods a path does not have, with a JSON answer.
 
     It is the same idea as ``_answer_every_method`` (of
@@ -93,7 +100,7 @@ def _answer_other_methods(path: str, gate: Callable) -> None:
     ``PATCH /api/skills/<skill_id>`` would otherwise catch the doctor as
     if it were the id of a skill.
     """
-    for method in ("POST", "PUT", "PATCH", "DELETE"):
+    for method in methods:
         def handler(h, _method: str = method, _path: str = path, **_kwargs) -> None:
             _err(h, 404, "not_found", f"{_method} {_path} is not an endpoint")
         handler.__name__ = ("no_" + method.lower() + "_"
@@ -115,6 +122,11 @@ def _changes(data: dict[str, Any]) -> dict[str, Any]:
 # with the first route that matches, and ``PATCH /api/skills/<skill_id>``
 # would otherwise catch "doctor" as if it were the id of a skill.
 _answer_other_methods("/api/skills/doctor", _local_only)
+
+# The same for the import: the methods it does not have answer 404 with a
+# JSON body, and they are registered before the routes of the skill (the
+# POST of the import is registered below, and it is left alone here).
+_answer_other_methods("/api/skills/import", _local_only, ("GET", "PUT", "PATCH", "DELETE"))
 
 
 @router.post("/api/skills")
@@ -224,3 +236,72 @@ def skills_doctor(handler: Any) -> None:
             "skills": [],
         }
     _send_json(handler, 200, {"ok": True, **report})
+
+
+@router.get("/api/skills/<skill_id>/export")
+@_local_only
+def skills_export_markdown(handler: Any, skill_id: str) -> None:
+    """GET /api/skills/<skill_id>/export — a skill as a standard SKILL.md.
+
+    The answer is JSON: the skill, the name of the file it is written to
+    (``<slug>-SKILL.md``) and the text of the file itself::
+
+        {"ok": true, "filename": "deploy-checklist-SKILL.md",
+         "markdown": "---\\nname: ...\\n---\\n\\n...", "skill": {...}}
+
+    With ``?raw=1`` the answer is the file itself: ``text/markdown`` with
+    a ``Content-Disposition`` that says its name, so a browser (or a
+    ``curl``) can save it as it is.
+
+    A custom skill (its number or its slug) and a built-in one (its
+    ``builtin-...`` id) are both written. A skill that is not there is a
+    clean 404, and a request from another machine is a 403
+    (``local_only``): the skills of the owner do not travel.
+    """
+    try:
+        out = workshop.export_skill_markdown(skill_id)
+    except workshop.WorkshopError as e:
+        _err(handler, e.status, e.code, e.message)
+        return
+    filename = str(out.get("filename") or "SKILL.md")
+    markdown = str(out.get("markdown") or "")
+    if (_qs(handler).get("raw") or [""])[0].strip() == "1":
+        handler._send(200, markdown.encode("utf-8"), "text/markdown; charset=utf-8",
+                      {"Content-Disposition": 'attachment; filename="' + filename + '"'})
+        return
+    _send_json(handler, 200, {"ok": True, "filename": filename,
+                              "markdown": markdown, "skill": out.get("skill")})
+
+
+@router.post("/api/skills/import")
+@_local_only
+def skills_import_markdown(handler: Any) -> None:
+    """POST /api/skills/import — a SKILL.md as a new skill of the workshop.
+
+    Body: ``{"markdown": "---\\nname: ...\\n---\\n\\n...", "enabled": true}``.
+    The text is the file that was chosen (or the text that was pasted),
+    and the skill it describes is created: it starts switched on, unless
+    the body says ``"enabled": false``.
+
+    The file is read by hand: a ``name:`` and an optional
+    ``description:`` in the frontmatter, and the body as the
+    instructions. A file that is not a skill is a clean 400
+    (``bad_request``), never a 500 of the server.
+    """
+    data = _body(handler)
+    if data is None:
+        return
+    markdown = data.get("markdown")
+    if not isinstance(markdown, str):
+        _err(handler, 400, "bad_request", "the markdown must be text")
+        return
+    enabled = data.get("enabled")
+    if enabled is None:
+        enabled = True
+    try:
+        result = workshop.import_skill_markdown(markdown, enabled=enabled)
+    except workshop.WorkshopError as e:
+        _err(handler, e.status, e.code, e.message)
+        return
+    skill = result.get("skill") if isinstance(result.get("skill"), dict) else result
+    _send_json(handler, 201, {"ok": True, "skill": skill})

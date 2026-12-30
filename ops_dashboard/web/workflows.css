@@ -222,6 +222,18 @@ button#wf-skill-doctor{padding:6px 14px;font-size:13px}
 .pill.wf-doctor-token{background:var(--cl-bg-3);color:var(--cl-ink-soft);border-color:var(--cl-border)}
 .pill.wf-doctor-issue{background:var(--cl-accent-soft);color:var(--cl-accent-ink);border-color:var(--cl-accent)}
 
+/* ── The portable skill (task #293) ──────────────────────────────────────
+   The import of a SKILL.md: a file of the machine or a text that was
+   pasted, and the button that writes the skill of the workshop. The panel
+   looks like the panel of the doctor: a quiet box under the header. */
+button#wf-skill-import{padding:6px 14px;font-size:13px}
+.wf-import{margin-top:12px;padding:12px 14px;border:1px solid var(--cl-border);
+  border-radius:12px;background:var(--cl-bg)}
+.wf-import .wf-field{margin-bottom:10px}
+.wf-import input[type="file"]{font-size:12px;padding:6px 10px}
+.wf-import .wf-actions{margin-top:12px}
+.wf-import .wf-actions button{margin-top:0;padding:6px 16px;font-size:13px}
+
 /* ── The TaskFlows (task #273) ─────────────────────────────────────────
    The 1-click playbooks: a card per playbook, with the steps it is going
    to run (a numbered list, so the order of the sequence is visible before
@@ -360,6 +372,12 @@ button.wf-webhook-delete{border-color:var(--cl-danger);color:var(--cl-danger)}
   .wf-workshop-actions{width:100%}
   .wf-workshop-actions button{flex:1 1 auto;text-align:center}
   .wf-doctor-stats .stat{flex:1 1 calc(50% - 3px)}
+
+  /* The portable skill: the panel of the import takes the width of the
+     screen, and its buttons take a finger and not a mouse. */
+  .wf-import{padding:12px}
+  .wf-import .wf-actions{width:100%}
+  .wf-import .wf-actions button{flex:1 1 auto;text-align:center}
 
   /* The TaskFlows: one playbook per line, and the button of the card
      takes a finger and not a mouse. */
