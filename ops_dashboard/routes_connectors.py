@@ -35,7 +35,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from . import connector_actions as actions
-from . import connector_health, mcp_catalog, mcp_install
+from . import connector_health, connector_schedule, mcp_catalog, mcp_install
 from . import connector_oauth as oauth
 from . import connector_registry as registry
 from . import connector_store as store
@@ -605,6 +605,63 @@ def connectors_health(handler: Any) -> None:
                               "auth_errors": 0, "errors": 0},
                   "connectors": [], "alerts": []}
     _send_json(handler, 200, {"ok": True, **answer})
+
+
+@router.get("/api/connectors/schedule")
+@_guarded
+def connectors_schedule(handler: Any) -> None:
+    """The schedule of the automatic sync of the connectors (task #291).
+
+    The page asks for this to draw the select of the auto-sync: how often
+    the connected connectors sync themselves (``off``, ``every_15m``,
+    ``hourly``, ``daily``), when the last automatic sync happened and how
+    many there have been.
+
+    It reads the local schedule: it does not call any provider, so it is
+    cheap and it never fails because a provider is down. A schedule that
+    cannot be read is a schedule that is off, and it is not a 500 of the
+    server.
+    """
+    try:
+        config = connector_schedule.get_auto_sync_config()
+    except Exception as e:
+        log.warning("the auto-sync schedule could not be read: %s: %s",
+                    type(e).__name__, e)
+        config = {"cadence": connector_schedule.DEFAULT_CADENCE,
+                  "last_auto_sync_at": 0, "last_auto_sync_count": 0}
+    _send_json(handler, 200, {"ok": True, **config,
+                              "cadences": list(connector_schedule.CADENCES)})
+
+
+@router.patch("/api/connectors/schedule")
+@_guarded
+def connectors_schedule_update(handler: Any) -> None:
+    """Set the cadence of the automatic sync (task #291).
+
+    The body carries the cadence and nothing else: a body that is not an
+    object, a cadence that is not one of the four and a field nobody
+    asked for are the 400 of their own, in clean JSON. Never a 500.
+    """
+    data = _body(handler)
+    unknown = sorted(set(data) - {"cadence"})
+    if unknown:
+        raise actions.ActionError("unknown_field",
+                                  "unknown field(s): " + ", ".join(unknown))
+    cadence = _text_field(data, "cadence", code="bad_cadence",
+                          missing_code="missing_cadence",
+                          max_len=connector_schedule.MAX_CADENCE)
+    if not cadence:
+        raise actions.ActionError("missing_cadence",
+                                  "the body must carry the cadence")
+    try:
+        config = connector_schedule.update_auto_sync_config(cadence)
+    except connector_schedule.CadenceError:
+        raise actions.ActionError(
+            "bad_cadence",
+            "cadence must be one of: " + ", ".join(connector_schedule.CADENCES),
+        ) from None
+    _send_json(handler, 200, {"ok": True, **config,
+                              "cadences": list(connector_schedule.CADENCES)})
 
 
 @router.get("/api/connectors/audit")

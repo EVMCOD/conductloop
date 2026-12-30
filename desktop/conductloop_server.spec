@@ -100,6 +100,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.connector_health",
     "ops_dashboard.connector_oauth",
     "ops_dashboard.connector_registry",
+    "ops_dashboard.connector_schedule",
     "ops_dashboard.connector_store",
     "ops_dashboard.connector_tokens",
     "ops_dashboard.connector_tools",

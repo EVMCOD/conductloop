@@ -67,6 +67,13 @@ details.guide li.unverified { color:var(--cl-warn); font-style:italic; }
 .health-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 #sync-all-status { margin:0; max-width:420px; }
 
+/* ── The auto-sync of the connectors (task #291) ─────────────────────────
+   The select that says how often the connected connectors sync themselves,
+   without the person pressing anything. Its colours come from the design
+   system, like the rest of the page. */
+.auto-sync-label { margin:0; white-space:nowrap; }
+#auto-sync-cadence { font-size:12px; padding:5px 8px; min-width:150px; max-width:100%; }
+
 /* ── The banner of the tokens that no longer work (task #276) ─────────────
    The one thing on the page the person has to act on: the banner says
    which connectors answered 401/403 the last time they were synced. */
@@ -96,7 +103,6 @@ details.guide li.unverified { color:var(--cl-warn); font-style:italic; }
 .catalog-group { margin-bottom:18px; }
 .catalog-group-title { margin:0 0 8px; color:var(--cl-ink-muted); font-size:13px; font-weight:600; }
 .catalog-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
-@media (max-width: 760px) { .catalog-grid { grid-template-columns:1fr; } }
 .app-card { display:flex; align-items:center; gap:12px; flex-wrap:wrap; background:var(--cl-bg); border:1px solid var(--cl-border); border-radius:12px; padding:12px; min-width:0; }
 .app-mark { flex:0 0 auto; width:34px; height:34px; border-radius:9px; background:var(--brand, var(--cl-accent)); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:15px; }
 .app-info { flex:1 1 auto; min-width:0; }
@@ -121,3 +127,17 @@ details.guide li.unverified { color:var(--cl-warn); font-style:italic; }
 /* The hidden field of the copy: it has to be in the page (the browser only
    copies what it can see) but it must not be seen. */
 .copy-buffer { position:fixed; top:0; left:-9999px; opacity:0; }
+
+/* ── The narrow screens ────────────────────────────────────────────────────
+   One breakpoint for the whole page (the same 768px the other pages of
+   the app use): the catalogue holds one card per line, and the strip of
+   the health gives the actions a line of their own, so the select of the
+   auto-sync takes the whole width of it and never runs off the screen. */
+@media (max-width: 768px) {
+  .catalog-grid { grid-template-columns:1fr; }
+  .health-strip { padding:8px 16px 0; }
+  .health-actions { width:100%; }
+  .auto-sync-label { white-space:normal; }
+  #auto-sync-cadence { flex:1 1 100%; width:100%; min-width:0; }
+  #sync-all-status { max-width:100%; }
+}

@@ -2436,3 +2436,30 @@ def _mig_69_taskflow_run_lifecycle(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((69, "taskflow_runs: the lifecycle of a run (task #286)",
                    _mig_69_taskflow_run_lifecycle))
+
+
+def _mig_70_connector_auto_sync(conn: sqlite3.Connection) -> None:
+    """The schedule of the automatic sync of the connectors (task #291).
+
+    One row holds everything: how often the connected connectors sync
+    themselves (``off``, ``every_15m``, ``hourly``, ``daily``), when the
+    last automatic sync happened and how many there have been.
+
+    Idempotent: the table is created only when it is not there, and the
+    single row is written only when it is missing.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS connector_auto_sync ("
+        "  id INTEGER PRIMARY KEY,"
+        "  cadence TEXT NOT NULL DEFAULT 'off',"
+        "  last_auto_sync_at INTEGER NOT NULL DEFAULT 0,"
+        "  last_auto_sync_count INTEGER NOT NULL DEFAULT 0,"
+        "  updated_at INTEGER NOT NULL DEFAULT 0)")
+    conn.execute(
+        "INSERT OR IGNORE INTO connector_auto_sync "
+        "(id, cadence, last_auto_sync_at, last_auto_sync_count, updated_at) "
+        "VALUES (1,'off',0,0,0)")
+
+
+MIGRATIONS.append((70, "connector_auto_sync: the schedule of the automatic sync (task #291)",
+                   _mig_70_connector_auto_sync))

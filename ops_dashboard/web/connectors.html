@@ -59,6 +59,18 @@
     <div class="health-actions">
       <button type="button" id="sync-all" class="small" data-testid="sync-all"
               data-i18n="connectors.sync_all">Sincronizar todo</button>
+      <!-- The auto-sync (task #291): how often the connected connectors
+           sync themselves, without the person pressing anything. -->
+      <label class="hint auto-sync-label" for="auto-sync-cadence"
+             data-i18n="connectors.auto_sync_label">Sincronización automática</label>
+      <select id="auto-sync-cadence" data-testid="auto-sync-cadence"
+              data-i18n-label="connectors.auto_sync_label"
+              aria-label="Sincronización automática">
+        <option value="off" data-i18n="connectors.auto_sync_off">Desactivada</option>
+        <option value="every_15m" data-i18n="connectors.auto_sync_every_15m">Cada 15 minutos</option>
+        <option value="hourly" data-i18n="connectors.auto_sync_hourly">Cada hora</option>
+        <option value="daily" data-i18n="connectors.auto_sync_daily">Cada día</option>
+      </select>
       <span class="hint" id="sync-all-status" data-testid="sync-all-status" aria-live="polite"></span>
     </div>
   </section>

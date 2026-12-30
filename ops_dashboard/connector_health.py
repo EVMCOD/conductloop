@@ -44,6 +44,17 @@ from typing import Any
 
 from . import redact
 
+# The auto-sync of the connectors (task #291) lives in a module of its own
+# (``connector_schedule.py``), because it is a clock and not a history. Its
+# names are re-exported here, so a caller that reached for
+# ``connector_health.get_auto_sync_config`` keeps working.
+from .connector_schedule import (  # noqa: F401  (re-exported on purpose)
+    get_auto_sync_config,
+    is_auto_sync_due,
+    run_due_auto_sync,
+    update_auto_sync_config,
+)
+
 log = logging.getLogger(__name__)
 
 # The three states of a sync.

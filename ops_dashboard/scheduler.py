@@ -594,6 +594,20 @@ def tick(now: datetime | None = None, *, ticker: str | None = None) -> list[dict
             results.append({"taskflow_run": run})
     except Exception:
         log.exception("the taskflows of the tick failed")
+    # The auto-sync of the connectors (task #291): the connected read-only
+    # token connectors sync themselves on the cadence the person chose in
+    # /connectors. A failure here never stops the tick: the rest of the
+    # schedule matters more than one sync.
+    try:
+        from . import connector_schedule
+
+        outcome = connector_schedule.run_due_auto_sync(int(now.timestamp()))
+        if outcome.get("ran"):
+            log.info("the automatic sync of the connectors ran: %s",
+                     outcome.get("synced"))
+            results.append({"connector_auto_sync": outcome})
+    except Exception:
+        log.exception("the automatic sync of the connectors failed")
     _record_tick(now, results, ticker=who)
     return results
 

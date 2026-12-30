@@ -54,6 +54,13 @@
       sync_all_running: 'Sincronizando {0} de {1}…',
       sync_all_done: 'Sincronizados {0} de {1} conectores.',
       sync_all_partial: 'Sincronizados {0} de {1}: fallaron {2}.',
+      auto_sync_label: 'Sincronización automática',
+      auto_sync_off: 'Desactivada',
+      auto_sync_every_15m: 'Cada 15 minutos',
+      auto_sync_hourly: 'Cada hora',
+      auto_sync_daily: 'Cada día',
+      auto_sync_saved: 'Sincronización automática guardada: {0}.',
+      auto_sync_failed: 'No se pudo guardar la sincronización automática: {0}',
       health_alerts_title: 'Hay conectores que necesitan atención',
       health_alert_token_expired: 'El token de {0} ha caducado o ya no vale: vuelve a conectarlo.',
       health_alert_last_sync: 'Última sincronización: {0}',
@@ -171,6 +178,13 @@
       sync_all_running: 'Syncing {0} of {1}…',
       sync_all_done: 'Synced {0} of {1} connectors.',
       sync_all_partial: 'Synced {0} of {1}: {2} failed.',
+      auto_sync_label: 'Auto-sync',
+      auto_sync_off: 'Off',
+      auto_sync_every_15m: 'Every 15 minutes',
+      auto_sync_hourly: 'Every hour',
+      auto_sync_daily: 'Every day',
+      auto_sync_saved: 'Auto-sync saved: {0}.',
+      auto_sync_failed: 'The auto-sync could not be saved: {0}',
       health_alerts_title: 'Some connectors need attention',
       health_alert_token_expired: 'The token of {0} expired or is no longer valid: connect it again.',
       health_alert_last_sync: 'Last sync: {0}',
@@ -1346,6 +1360,54 @@
     next();
   }
 
+  // ── The auto-sync of the connectors (task #291) ─────────────────────────
+  // How often the connected connectors sync themselves, without the person
+  // pressing anything. The schedule lives in the local database: the page
+  // reads it, writes it, and says what it did in a toast.
+  var autoSyncCadence = 'off';
+
+  function scheduleApi(path, body) {
+    var opts = { credentials: 'same-origin', headers: { 'Accept': 'application/json' } };
+    if (body !== undefined) {
+      opts.method = 'PATCH';
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    return fetch(path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok || j.ok === false) throw new Error((j && (j.message || j.error)) || ('HTTP ' + r.status));
+        return j;
+      });
+    });
+  }
+
+  function renderAutoSync(config) {
+    var sel = $('auto-sync-cadence');
+    // A schedule that could not be read says nothing: the select keeps
+    // what it had (and a fresh page shows the first cadence, which is
+    // the one of a fresh installation: off).
+    if (!config || !config.cadence) return;
+    var cadence = String(config.cadence);
+    autoSyncCadence = cadence;
+    if (sel) sel.value = cadence;
+  }
+
+  function saveAutoSync(cadence) {
+    var sel = $('auto-sync-cadence');
+    var label = '';
+    if (sel && sel.selectedIndex >= 0 && sel.options[sel.selectedIndex]) {
+      label = sel.options[sel.selectedIndex].textContent || '';
+    }
+    scheduleApi('/api/connectors/schedule', { cadence: cadence }).then(function (r) {
+      renderAutoSync(r);
+      toast(t('auto_sync_saved', label));
+    }).catch(function (e) {
+      // The old value goes back: the page must not say what did not happen.
+      if (sel) sel.value = autoSyncCadence;
+      toast(t('auto_sync_failed', e.message), 'error');
+    });
+  }
+
   function load() {
     return Promise.all([
       api('/api/connectors'), api('/api/connectors/actions?status=pending'), api('/api/connectors/audit?limit=50'),
@@ -1359,7 +1421,11 @@
       // The health of the syncs (task #276): the last sync of every
       // connector and the tokens that no longer work. A health that cannot
       // be read is an empty one: the page shows no banner and keeps working.
-      api('/api/connectors/health').catch(function () { return { summary: {}, connectors: [], alerts: [] }; })
+      api('/api/connectors/health').catch(function () { return { summary: {}, connectors: [], alerts: [] }; }),
+      // The schedule of the automatic sync (task #291): the select of the
+      // strip shows the cadence the person chose. A schedule that cannot be
+      // read is a schedule that is off.
+      api('/api/connectors/schedule').catch(function () { return {}; })
     ]).then(function (res) {
       renderMcp(res[3]);
       renderMcpCatalog(res[4].catalog || []);
@@ -1386,6 +1452,7 @@
       health.catalog = res[4].catalog || [];
       health.syncable = {};
       (res[5].connectors || []).forEach(function (id) { health.syncable[id] = true; });
+      renderAutoSync(res[7]);
       renderHealth();
       renderHealthAlerts();
       focusConnector(deepLinkConnector());
@@ -1435,6 +1502,13 @@
     // The strip's button: one click and every connected connector is synced.
     var syncAllBtn = $('sync-all');
     if (syncAllBtn) syncAllBtn.addEventListener('click', syncAll);
+    // The auto-sync (task #291): the cadence of the automatic sync of the
+    // connected connectors. One change, one answer from the server, one
+    // toast that says what was saved.
+    var autoSyncSel = $('auto-sync-cadence');
+    if (autoSyncSel) autoSyncSel.addEventListener('change', function () {
+      saveAutoSync(this.value);
+    });
     $('catalog-search').addEventListener('input', function () {
       // One search box for the two catalogues: the apps and the MCP servers.
       renderCatalog(catalogItems);

@@ -76,6 +76,7 @@ ops_dashboard/voice_autofile.py
 ops_dashboard/sync_bundle.py
 ops_dashboard/mcp_server.py
 ops_dashboard/connector_registry.py
+ops_dashboard/connector_schedule.py
 ops_dashboard/connector_tokens.py
 ops_dashboard/connectors_token
 ops_dashboard/routes_connectors_token.py
