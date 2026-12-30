@@ -224,6 +224,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.routes_night",
     "ops_dashboard.routes_notes",
     "ops_dashboard.routes_onboarding",
+    "ops_dashboard.routes_ops_ledger",
     "ops_dashboard.routes_pairing",
     "ops_dashboard.routes_project_workspace",
     "ops_dashboard.routes_projects",

@@ -47,6 +47,7 @@ from . import (  # noqa: F401  (importing this module registers the routes)
     routes_night,  # the report of the night: what the loop did while nobody watched (task #177)
     routes_notes,  # the notes: the editor, its links and its AI actions (task #22)
     routes_onboarding,  # /welcome: the first run
+    routes_ops_ledger,  # the ledger: the code TODOs, the decisions, the costs, the templates (task #295)
     routes_pairing,  # /pair: pairing a phone with this machine
     routes_project_workspace,  # the workspace of a project: instructions and memory (task #272)
     routes_projects,  # the state of a project: list, rollup and report (task #21)

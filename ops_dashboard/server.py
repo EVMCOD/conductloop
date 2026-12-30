@@ -553,8 +553,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if len(parts) == 2 and parts[1] == "poll":
                 self._sentry_project_poll(sid); return
             self._send(404, error_body("unknown subpath"), "application/json"); return
-        elif path == "/api/cost/seed-mock":
-            self._cost_seed_mock(); return
         elif path == "/api/risk":
             from .indexers import risk as risk_mod
             qs = query_of(self.path)
@@ -616,109 +614,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             m = _db.get_member(mid)
             if not m: self._send(404, error_body("not found"), "application/json"); return
             self._send(200, _json(m).encode(), "application/json")
-        elif path == "/api/code_todos":
-            from . import db as _db
-            qs = query_of(self.path)
-            project = query_value(qs, "project")
-            priority = query_value(qs, "priority")
-            only_open = query_value(qs, "all") is None
-            try: limit = query_int(qs, "limit", 200)
-            except Exception: limit = 200
-            rows = _db.list_code_todos(project_key=project, priority=priority,
-                                       only_open=only_open, limit=limit)
-            self._send(200, _json({"rows": rows, "summary": _db.code_todo_summary()}).encode(), "application/json")
-        elif path == "/api/code_todos/done" and self.command == "POST":
-            from . import db as _db
-            try:
-                payload = self._read_json()
-                _db.mark_code_todo_done(int(payload["id"]), done=bool(payload.get("done", True)))
-                self._send(200, b'{"ok":true}', "application/json")
-            except Exception as e:
-                self._send(400, error_body(str(e)), "application/json")
-        elif path == "/api/decisions":
-            from . import db as _db
-            qs = query_of(self.path)
-            project = query_value(qs, "project")
-            search = query_value(qs, "q")
-            try: limit = query_int(qs, "limit", 100)
-            except Exception: limit = 100
-            rows = _db.list_decisions(project_key=project, search=search, limit=limit)
-            self._send(200, _json({"rows": rows, "summary": _db.decisions_summary()}).encode(), "application/json")
-        elif path == "/api/decision":
-            from . import db as _db
-            try:
-                payload = self._read_json()
-                did = _db.create_decision(
-                    project_key=payload.get("project_key"),
-                    title=payload["title"],
-                    context=payload.get("context", ""),
-                    decision=payload["decision"],
-                    consequences=payload.get("consequences"),
-                    links=payload.get("links"),
-                    tags=payload.get("tags"),
-                )
-                self._send(200, json_bytes({"id": did, "ok": True}), "application/json")
-            except Exception as e:
-                self._send(400, error_body(str(e)), "application/json")
-        elif path.startswith("/api/decision/"):
-            from . import db as _db
-            try:
-                did = int(path[len("/api/decision/"):])
-            except ValueError:
-                self._send(400, error_body("bad id"), "application/json"); return
-            if self.command == "DELETE":
-                ok = _db.delete_decision(did)
-                self._send(200, json_bytes({"ok": ok}), "application/json")
-            elif self.command == "PUT":
-                try:
-                    payload = self._read_json()
-                    ok = _db.update_decision(did, **payload)
-                    self._send(200, json_bytes({"ok": ok}), "application/json")
-                except Exception as e:
-                    self._send(400, error_body(str(e)), "application/json")
-            else:
-                d = _db.get_decision(did)
-                if not d:
-                    self._send(404, error_body("not found"), "application/json"); return
-                self._send(200, _json(d).encode(), "application/json")
-        elif path == "/api/costs":
-            from . import db as _db
-            qs = query_of(self.path)
-            period = query_value(qs, "period")
-            project = query_value(qs, "project")
-            provider = query_value(qs, "provider")
-            self._send(200, _json({"rows": _db.list_costs(period=period, project_key=project, provider=provider),
-                                   "summary": _db.costs_summary(period=period)}).encode(), "application/json")
-        elif path == "/api/cost":
-            from . import db as _db
-            if self.command == "POST":
-                try:
-                    payload = self._read_json()
-                    cid = _db.add_cost(
-                        provider=payload["provider"],
-                        amount_cents=int(payload.get("amount_cents") or round(float(payload["amount"]) * 100)),
-                        currency=payload.get("currency", "EUR"),
-                        project_key=payload.get("project_key"),
-                        category=payload.get("category", "infra"),
-                        description=payload.get("description"),
-                        period=payload.get("period"),
-                    )
-                    self._send(200, json_bytes({"id": cid, "ok": True}), "application/json")
-                except Exception as e:
-                    self._send(400, error_body(str(e)), "application/json")
-            else:
-                self._send(405, error_body("use POST"), "application/json")
-        elif path.startswith("/api/cost/") and self.command == "DELETE":
-            from . import db as _db
-            try:
-                cid = int(path[len("/api/cost/"):])
-            except ValueError:
-                self._send(400, error_body("bad id"), "application/json"); return
-            ok = _db.delete_cost(cid)
-            self._send(200, json_bytes({"ok": ok}), "application/json")
-        elif path == "/api/templates":
-            from . import db as _db
-            self._send(200, _json({"rows": _db.list_templates()}).encode(), "application/json")
+        # The ledger (the code TODOs, the decisions, the costs and the task
+        # templates) answers on the route registry: it lives in
+        # routes_ops_ledger.py now (task #295).
         elif path.startswith("/api/i18n/") and path.endswith(".json"):
             self._i18n_serve(path); return
         elif path == "/api/auth/signup":
@@ -734,26 +632,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # (the wrong method, a name that does not exist) is a clean JSON
             # 404: the browser reads it as JSON, not as a page of text.
             self._send(404, error_body("not found"), "application/json"); return
-        elif path.startswith("/api/templates/") and path.endswith("/instantiate"):
-            from . import db as _db
-            if self.command != "POST":
-                self._send(405, error_body("use POST"), "application/json"); return
-            try:
-                tail = path[len("/api/templates/"):-len("/instantiate")]
-                # Either int id or "by-key/<key>"
-                if tail.startswith("by-key/"):
-                    tpl = _db.get_template_by_key(tail[len("by-key/"):])
-                    if not tpl:
-                        self._send(404, error_body("not found"), "application/json"); return
-                    payload = self._read_json() if int(self.headers.get("Content-Length", 0)) > 0 else {}
-                    ids = _db.instantiate_template(tpl["id"], project_key=payload.get("project_key"))
-                else:
-                    tid = int(tail)
-                    payload = self._read_json() if int(self.headers.get("Content-Length", 0)) > 0 else {}
-                    ids = _db.instantiate_template(tid, project_key=payload.get("project_key"))
-                self._send(200, json_bytes({"ok": True, "ids": ids}), "application/json")
-            except Exception as e:
-                self._send(400, error_body(str(e)), "application/json")
         elif path == "/api/github":
             from . import db as _db
             qs = query_of(self.path)
@@ -1201,14 +1079,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # ── Discord bridge POST endpoints (2026-07-01) ────────────────────
             # The bridges of the Holding CEO (Discord, Slack) answer on the
             # route registry: they live in routes_channels.py now (task #41).
-            if path == "/api/code_todos/done":
-                from . import db as _db
-                try:
-                    payload = self._read_json()
-                    _db.mark_code_todo_done(int(payload["id"]), done=bool(payload.get("done", True)))
-                    self._send(200, b'{"ok":true}', "application/json")
-                except Exception as e:
-                    self._send(400, error_body(str(e)), "application/json")
             if path == "/api/backlinks/scan":
                 from .indexers import backlinks
                 doc_id = None
@@ -1234,8 +1104,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 if len(parts) == 2 and parts[1] == "poll":
                     self._sentry_project_poll(sid); return
                 self._send(404, error_body("unknown subpath"), "application/json"); return
-            if path == "/api/cost/seed-mock":
-                self._cost_seed_mock(); return
             if path == "/api/auth/signup":
                 self._auth_signup(); return
             if path == "/api/auth/login":
@@ -1252,66 +1120,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # The settings of the app (the connections it holds and their
             # credentials) answer on the route registry: they live in
             # routes_settings.py now (task #43).
-            if path == "/api/decision":
-                from . import db as _db
-                try:
-                    payload = self._read_json()
-                    did = _db.create_decision(
-                        project_key=payload.get("project_key"),
-                        title=payload["title"],
-                        context=payload.get("context", ""),
-                        decision=payload["decision"],
-                        consequences=payload.get("consequences"),
-                        links=payload.get("links"),
-                        tags=payload.get("tags"),
-                    )
-                    self._send(200, json_bytes({"id": did, "ok": True}), "application/json")
-                except Exception as e:
-                    self._send(400, error_body(str(e)), "application/json")
-                return
-            if path == "/api/cost":
-                from . import db as _db
-                try:
-                    payload = self._read_json()
-                    cents = int(payload.get("amount_cents") or round(float(payload["amount"]) * 100))
-                    cid = _db.add_cost(
-                        provider=payload["provider"],
-                        amount_cents=cents,
-                        currency=payload.get("currency", "EUR"),
-                        project_key=payload.get("project_key"),
-                        category=payload.get("category", "infra"),
-                        description=payload.get("description"),
-                        period=payload.get("period"),
-                    )
-                    self._send(200, json_bytes({"id": cid, "ok": True}), "application/json")
-                except Exception as e:
-                    self._send(400, error_body(str(e)), "application/json")
-                return
-            if path.startswith("/api/templates/") and path.endswith("/instantiate"):
-                from . import db as _db
-                try:
-                    tail = path[len("/api/templates/"):-len("/instantiate")]
-                    try:
-                        payload = self._read_json()
-                    except Exception:
-                        payload = {}
-                    if tail.startswith("by-key/"):
-                        key = tail[len("by-key/"):]
-                        ids = _db.instantiate_template(key, project_key=payload.get("project_key"))
-                    else:
-                        # by id - find key first
-                        try: tid = int(tail)
-                        except ValueError:
-                            self._send(400, error_body("bad id"), "application/json"); return
-                        rows = _db.list_templates()
-                        tpl = next((t for t in rows if t["id"] == tid), None)
-                        if not tpl:
-                            self._send(404, error_body("not found"), "application/json"); return
-                        ids = _db.instantiate_template(tpl["key"], project_key=payload.get("project_key"))
-                    self._send(200, json_bytes({"ok": True, "ids": ids}), "application/json")
-                except Exception as e:
-                    self._send(400, error_body(str(e)), "application/json")
-                return
+            # The ledger (the code TODOs, the decisions, the costs and the
+            # task templates) answers on the route registry too: it lives
+            # in routes_ops_ledger.py now (task #295).
             if path == "/api/github/sync":
                 from . import db as _db
                 from .indexers import github as gh
@@ -1518,16 +1329,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if path == "/api/docs/delete":
                 self._docs_delete()
                 return
-            if path.startswith("/api/decision/"):
-                from . import db as _db
-                try:
-                    did = int(path[len("/api/decision/"):])
-                    payload = self._read_json()
-                    ok = _db.update_decision(did, **payload)
-                    self._send(200, json_bytes({"ok": ok}), "application/json")
-                except Exception as e:
-                    self._send(400, error_body(str(e)), "application/json")
-                return
             if not path.startswith("/api/playbook/"):
                 self._send(404, b"not found")
                 return
@@ -1683,6 +1484,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # The analytics (the revenue, the GA4 properties, the Search
             # Console properties and the daily digest) answer on the route
             # registry too: they live in routes_analytics.py now (task #44).
+            # The ledger of the operations (the decisions and the costs) as
+            # well: it lives in routes_ops_ledger.py now (task #295).
+            #
+            # The registry is imported here, before the dispatch below: a
+            # DELETE that is the first request of the server used to find an
+            # empty registry (the routes are registered by the import) and
+            # answered a 404 for a path that does have a route.
+            from . import routes_meta  # noqa: F401  (import registers routes)
             if path.startswith("/api/sentry/projects/"):
                 tail = path[len("/api/sentry/projects/"):].split("/")
                 try: sid = int(tail[0])
@@ -1713,26 +1522,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 except ValueError:
                     self._send(400, error_body("bad id"), "application/json")
                 return
-            if path.startswith("/api/decision/"):
-                from . import db as _db
-                try:
-                    did = int(path[len("/api/decision/"):])
-                    ok = _db.delete_decision(did)
-                    self._send(200, json_bytes({"ok": ok}), "application/json")
-                except Exception as e:
-                    self._send(400, error_body(str(e)), "application/json")
-                return
-            if path.startswith("/api/cost/"):
-                from . import db as _db
-                try:
-                    cid = int(path[len("/api/cost/"):])
-                    ok = _db.delete_cost(cid)
-                    self._send(200, json_bytes({"ok": ok}), "application/json")
-                except Exception as e:
-                    self._send(400, error_body(str(e)), "application/json")
-                return
-            # Registered DELETE routes (media assets, 2026-10-23). The legacy
-            # chain above still answers everything it already handled.
+            # Registered DELETE routes (media assets, 2026-10-23; the ledger of
+            # the operations, task #295). The legacy chain above still
+            # answers everything it already handled.
             if _router.dispatch(self, "DELETE", path):
                 return
             self._send(404, error_body("not found"), "application/json")
@@ -2402,28 +2194,32 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send_security_headers()
                 self.end_headers()
                 meta = {"type": "meta", "conversation_id": conv_id, "agent_id": member_id, "agent_name": name}
-                self.wfile.write(b"data: " + _json.dumps(meta).encode() + b"\n\n")
+                # The frames of the stream are written with the ``json``
+                # module: ``_json`` is the helper of the answers of this
+                # file (a function), and asking it for its ``dumps`` was an
+                # AttributeError that broke every frame of the stream.
+                self.wfile.write(b"data: " + json.dumps(meta, ensure_ascii=False, default=str).encode() + b"\n\n")
                 self.wfile.flush()
                 # Fallback to mock if requested provider is unavailable (no API key)
                 if not prov.available():
                     prov = brain_mod.resolve_provider("mock")
-                    self.wfile.write(b"data: " + _json.dumps({"type": "meta", "fallback": True, "requested": provider_name}).encode() + b"\n\n")
+                    self.wfile.write(b"data: " + json.dumps({"type": "meta", "fallback": True, "requested": provider_name}, ensure_ascii=False, default=str).encode() + b"\n\n")
                     self.wfile.flush()
                 if hasattr(prov, "stream"):
                     full = []
                     try:
                         for chunk in prov.stream(system_prompt, msgs):
                             full.append(chunk)
-                            self.wfile.write(b"data: " + _json.dumps({"type": "delta", "text": chunk}).encode() + b"\n\n")
+                            self.wfile.write(b"data: " + json.dumps({"type": "delta", "text": chunk}, ensure_ascii=False, default=str).encode() + b"\n\n")
                             self.wfile.flush()
                     except Exception as e:
-                        self.wfile.write(b"data: " + _json.dumps({"type": "error", "message": str(e)}).encode() + b"\n\n")
+                        self.wfile.write(b"data: " + json.dumps({"type": "error", "message": str(e)}, ensure_ascii=False, default=str).encode() + b"\n\n")
                     text = "".join(full)
                 else:
                     text = brain_mod.ask_with_deadline(prov, system_prompt, msgs)
-                    self.wfile.write(b"data: " + _json.dumps({"type": "delta", "text": text}).encode() + b"\n\n")
+                    self.wfile.write(b"data: " + json.dumps({"type": "delta", "text": text}, ensure_ascii=False, default=str).encode() + b"\n\n")
                 db.add_message(conv_id, "assistant", text)
-                self.wfile.write(b"data: " + _json.dumps({"type": "done", "text": text, "conversation_id": conv_id}).encode() + b"\n\n")
+                self.wfile.write(b"data: " + json.dumps({"type": "done", "text": text, "conversation_id": conv_id}, ensure_ascii=False, default=str).encode() + b"\n\n")
                 self.wfile.flush()
             else:
                 if not prov.available():
@@ -2783,7 +2579,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 period = d.strftime("%Y-%m")
                 billed_at = int(d.timestamp())
                 # Skip if a cost for this (project, period, provider) already exists
-                existing = db.list_costs(period=period, project_key=project_key, limit=10)
+                # The reader of the costs takes ``project=`` (not
+                # ``project_key=``): the name it takes is the name of the
+                # column it filters on.
+                existing = db.list_costs(period=period, project=project_key, limit=10)
                 for provider, category, amount_cents, desc in items:
                     if any(c["provider"] == provider and c["period"] == period for c in existing):
                         continue
