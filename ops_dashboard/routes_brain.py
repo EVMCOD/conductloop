@@ -65,7 +65,7 @@ import time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from . import db, relpaths
+from . import brain_documents, db, relpaths
 from . import provider_errors as _pe
 from .routing import router
 
@@ -645,6 +645,68 @@ def _optional_text(value) -> str | None:
     when it is there (None when it is not a string at all: a key that is a
     number is not a key, and the route does not guess)."""
     return value if isinstance(value, str) else None
+
+
+# ── the documents of the brain ─────────────────────────────────────────────
+
+def _limit_of(qs: dict) -> tuple[int | None, str]:
+    """The number of documents the caller asks for, checked.
+
+    A limit that is not there is not a mistake: the default one is used.
+    A limit that is there and is not a number, or that is zero or negative,
+    is a mistake of the caller, and the route says so with a clean 400.
+    """
+    raw = (qs.get("limit") or [""])[0]
+    if str(raw).strip() == "":
+        return brain_documents.DEFAULT_LIMIT, ""
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return None, "limit must be a number"
+    if value <= 0:
+        return None, "limit must be greater than zero"
+    return min(value, brain_documents.MAX_LIMIT), ""
+
+
+@router.get("/api/brain/documents")
+@_guarded
+def brain_documents_route(handler) -> None:
+    """GET /api/brain/documents — the documents of the brain, by source.
+
+    The explorer of ``/brain``: every note of the vault and every page the
+    connectors have synced, in one list, with the word of the person as a
+    filter (``?q=``), the source as another one (``?source=``) and the
+    number of documents as a third (``?limit=``, from 1 to 50, twenty by
+    default).
+
+    The answer is always the same shape::
+
+        {"ok": true, "query": "…", "source": "…", "total": 12,
+         "sources": [{"source": "obsidian", "count": 7}, …],
+         "documents": [{"id": 1, "title": "…", "source": "…", "url": "…",
+                        "snippet": "…", "updated_at": 1730000000}, …]}
+
+    * a ``limit`` that is not a number, or that is zero or negative, is a
+      clean 400 — never a 500 of the server;
+    * a store that cannot be read is a clean 503 ("unavailable"), never a
+      500 with a traceback in the screen of the person;
+    * no credential ever leaves: the metadata of a document (which may hold
+      what the connector knows about the item) is never in the answer.
+    """
+    if not handler._is_local():
+        handler._send(403, json.dumps({"ok": False, "error": "local_only"},
+                                      separators=(",", ":")).encode(), "application/json")
+        return
+    qs = _qs(handler)
+    limit, error = _limit_of(qs)
+    if error or limit is None:
+        _bad_request(handler, error or "limit must be a number")
+        return
+    query = str((qs.get("q") or [""])[0] or "").strip()[:brain_documents.MAX_QUERY]
+    source = str((qs.get("source") or [""])[0] or "").strip()[:brain_documents.MAX_SOURCE]
+    answer = brain_documents.search(query=query, source=source, limit=limit)
+    handler._send(200, json.dumps(dict(ok=True, **answer), ensure_ascii=False,
+                                  default=str).encode(), "application/json")
 
 
 # ── the graph of the brain ────────────────────────────────────────────────

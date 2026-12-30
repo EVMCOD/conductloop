@@ -408,6 +408,9 @@
     if (group === 'skills') return phrase('command_palette.skills', 'Skills');
     if (group === 'taskflows') return phrase('command_palette.taskflows', 'TaskFlows');
     if (group === 'connectors') return phrase('command_palette.connectors', 'Connectors');
+    // The documents of the brain (task #289): the notes of the vault and
+    // the pages the connectors have synced.
+    if (group === 'documents') return phrase('command_palette.documents', 'Documents');
     return phrase('command_palette.chats', 'Chats');
   }
 
@@ -453,7 +456,8 @@
     { key: 'chats', icon: 'chat' },
     { key: 'skills', icon: 'bolt' },
     { key: 'taskflows', icon: 'sparkle' },
-    { key: 'connectors', icon: 'plug' }
+    { key: 'connectors', icon: 'plug' },
+    { key: 'documents', icon: 'book' }
   ];
 
   // The answer of the search, as the rows of the palette: one group of the
@@ -682,7 +686,7 @@
       '<div class="cmdk-head">' +
       icon('search') +
       '<input class="cmdk-input" id="cmdk-input" type="text" autocomplete="off" spellcheck="false"' +
-      ' placeholder="Search chats, skills, workflows and connectors..." aria-label="Command palette"' +
+      ' placeholder="Search chats, skills, workflows, connectors and documents..." aria-label="Command palette"' +
       ' data-i18n-ph="command_palette.placeholder" data-i18n-label="command_palette.placeholder" />' +
       '<kbd class="cmdk-kbd">' + esc(shortcut()) + '</kbd>' +
       '</div>' +

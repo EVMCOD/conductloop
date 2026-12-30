@@ -119,6 +119,102 @@
     $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') $('#recall').click(); });
     $('#cap').addEventListener('keydown', e => { if (e.key === 'Enter') $('#add').click(); });
 
+    // ── The documents of the brain (task #289) ──────────────────────────
+    // Every note of the vault and every page the connectors have synced,
+    // in one list, with the word of the person and the source as filters.
+    // The words of a document come from the server, so they are escaped
+    // before they touch the page.
+    let documents = null;
+    let docSource = '';
+
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+        return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+      });
+    }
+    function docDate(seconds) {
+      const when = Number(seconds) || 0;
+      if (!when) return '';
+      try { return new Date(when * 1000).toLocaleDateString(); }
+      catch (e) { return ''; }
+    }
+    function renderDocPills(sources) {
+      const el = $('#doc-pills');
+      if (!el) return;
+      const list = Array.isArray(sources) ? sources : [];
+      const all = list.reduce((sum, s) => sum + (Number(s.count) || 0), 0);
+      const pills = [{source: '', label: t('brain.documents_all'), count: all}]
+        .concat(list.slice(0, 12).map(s => ({
+          source: String(s.source || ''), label: String(s.source || ''), count: Number(s.count) || 0 })));
+      el.innerHTML = pills.map(p => `
+        <button class="pill${p.source === docSource ? ' is-active' : ''}" type="button"
+                data-doc-source="${esc(p.source)}">${esc(p.label)}
+          <span class="pill-count">${p.count}</span></button>`).join('');
+    }
+    function renderDocList(d) {
+      const el = $('#doc-list');
+      if (!el) return;
+      const docs = (d && d.documents) || [];
+      if (!docs.length) {
+        el.innerHTML = `<div class="muted">${t('brain.documents_empty')}</div>`;
+        return;
+      }
+      el.innerHTML = docs.map(doc => {
+        const id = esc(doc.id);
+        const note = '/note/' + id;
+        const external = String(doc.url || '');
+        const link = external || note;
+        const when = docDate(doc.updated_at);
+        return `
+        <div class="doc">
+          <div class="doc-main">
+            <div class="doc-title"><a class="link" href="${esc(link)}"${external ? ' target="_blank" rel="noopener noreferrer"' : ''}>${esc(doc.title)}</a></div>
+            <div class="doc-meta"><span class="badge">${esc(doc.source)}</span>${when ? `<span class="k">${esc(when)}</span>` : ''}</div>
+            <div class="doc-snippet">${esc(doc.snippet)}</div>
+          </div>
+          <div class="doc-actions">
+            ${external ? `<a class="doc-open" href="${esc(external)}" target="_blank" rel="noopener noreferrer">${t('brain.documents_open')}</a>` : ''}
+            <a class="doc-note" href="${note}">${t('brain.documents_note')}</a>
+          </div>
+        </div>`;
+      }).join('');
+    }
+    function renderDocuments(d) {
+      documents = d;
+      renderDocPills((d && d.sources) || []);
+      renderDocList(d);
+    }
+    function renderDocumentsFailed() {
+      const el = $('#doc-list');
+      if (el) el.innerHTML = `<div class="muted">${t('brain.documents_failed')}</div>`;
+    }
+    async function loadDocuments() {
+      const input = $('#doc-q');
+      const q = input ? input.value.trim() : '';
+      const source = docSource || '';
+      const url = '/api/brain/documents?limit=20&q=' + encodeURIComponent(q)
+        + (source ? '&source=' + encodeURIComponent(source) : '');
+      try {
+        const response = await fetch(url);
+        const data = await response.json();
+        if (!response.ok || !data || data.ok === false) { renderDocumentsFailed(); return; }
+        renderDocuments(data);
+      } catch (e) {
+        renderDocumentsFailed();
+      }
+    }
+    $('#doc-search').onclick = () => { loadDocuments(); };
+    $('#doc-q').addEventListener('keydown', e => { if (e.key === 'Enter') loadDocuments(); });
+    // The pills of the sources. A button carries the source it filters by
+    // and the list listens: an inline handler does not run under a strict
+    // policy.
+    $('#doc-pills').addEventListener('click', e => {
+      const btn = e.target.closest('button[data-doc-source]');
+      if (!btn) return;
+      docSource = btn.dataset.docSource || '';
+      loadDocuments();
+    });
+
     // The "done" button of every capture. It used to be an inline handler
     // (onclick="processCap(...)"), which does not run under a strict CSP:
     // the button carries the id of its capture and the list listens.
@@ -134,7 +230,8 @@
         if (analytics) renderAnalytics(analytics);
         if (captures) renderInbox(captures);
         if (cacheStats) renderCacheStats(cacheStats);
+        if (documents) renderDocuments(documents);
       });
-      loadAnalytics(); loadCacheStats(); loadInbox();
+      loadAnalytics(); loadCacheStats(); loadInbox(); loadDocuments();
     });
-  
+

@@ -1,6 +1,6 @@
-"""The unified global search (task #278): one question, one answer, four lists.
+"""The unified global search (task #278): one question, one answer, five lists.
 
-``GET /api/search?q=…&limit=…`` looks for a word in the four things a
+``GET /api/search?q=…&limit=…`` looks for a word in the five things a
 person wants to reach when they do not remember where they put them:
 
 * **chats** — the conversations of the team chat (``team_chat.search_threads``);
@@ -8,12 +8,14 @@ person wants to reach when they do not remember where they put them:
   ones (``skills.workshop.list_skills``);
 * **taskflows** — the 1-click playbooks of ``/workflows`` (``taskflows``);
 * **connectors** — the apps of the catalogue, the ones that are registered
-  (``connector_registry``).
+  (``connector_registry``);
+* **documents** — what the brain has indexed: the notes of the vault and
+  the pages the connectors have synced (``brain_documents``, task #289).
 
 The answer is always the same shape, so the caller never has to guess::
 
     ok=true, query=…, total=12,
-    groups = chats + skills + taskflows + connectors
+    groups = chats + skills + taskflows + connectors + documents
 
 Every item of a group carries the same five things: ``id``, ``title``,
 ``subtitle``, ``url`` and ``kind``. The ⌘K palette draws them as they are
@@ -23,11 +25,11 @@ and follows the ``url`` when the person picks one.
 the server down:
 
 * a word that is empty (or not there) is not a mistake: it is a search
-  with nothing to look for, and it answers 200 with the four empty lists;
+  with nothing to look for, and it answers 200 with the five empty lists;
 * a ``limit`` that is not a number, or that is zero or negative, is a
   mistake of the caller: it is a clean 400, never a crash;
 * a source that breaks (a database that is not there, a pack that cannot
-  be read) degrades to an empty list of its group: the other three groups
+  be read) degrades to an empty list of its group: the other four groups
   still answer, and the person still finds what they were looking for;
 * a failure nobody expected is a clean 503, never a 500 of the server.
 
@@ -47,8 +49,8 @@ from .routing import router
 
 log = logging.getLogger(__name__)
 
-# The four lists of the answer, in the order they are drawn.
-GROUPS = ("chats", "skills", "taskflows", "connectors")
+# The five lists of the answer, in the order they are drawn.
+GROUPS = ("chats", "skills", "taskflows", "connectors", "documents")
 
 # How many results of each group come back when the caller does not say.
 DEFAULT_LIMIT = 8
@@ -239,6 +241,49 @@ def _connectors(query: str, limit: int) -> list[dict]:
     return out[:limit]
 
 
+def _documents(query: str, limit: int) -> list[dict]:
+    """The documents of the brain that say the word (task #289).
+
+    Every note of the vault and every page the connectors have synced live
+    in the same table, so one read finds them all. The answer of the
+    palette opens the note of the app (``/note/<id>``): the person stays
+    inside the dashboard and reads the document where it was indexed.
+    """
+    try:
+        from . import brain_documents
+
+        answer = brain_documents.search(query=query, limit=limit)
+    except Exception:
+        # The search is a convenience: an index that cannot be read is an
+        # empty list of documents, not a crash of the server.
+        log.warning("the documents could not be searched", exc_info=True)
+        return []
+    out: list[dict] = []
+    for document in (answer or {}).get("documents") or []:
+        if not isinstance(document, dict):
+            continue
+        raw_id = document.get("id")
+        if raw_id is None:
+            continue
+        try:
+            doc_id = int(raw_id)
+        except (TypeError, ValueError):
+            continue
+        title = str(document.get("title") or "").strip()
+        source = str(document.get("source") or "").strip()
+        snippet = str(document.get("snippet") or "").strip()
+        subtitle = f"{source} · {snippet}" if source else snippet
+        subtitle = subtitle[:200]
+        out.append({
+            "id": str(doc_id),
+            "title": title or f"Document {doc_id}",
+            "subtitle": subtitle,
+            "url": f"/note/{doc_id}",
+            "kind": "document",
+        })
+    return out[:limit]
+
+
 # ── the route ──────────────────────────────────────────────────────────────
 
 @router.get("/api/search")
@@ -250,11 +295,11 @@ def global_search(handler) -> None:
     come back (from 1 to 50, eight by default).
 
     * An empty or missing word is not an error: it answers 200 with the
-      four empty lists and an empty query.
+      five empty lists and an empty query.
     * A ``limit`` that is not a number, or that is zero or negative, is a
       clean 400 with the code ``bad_limit``.
     * A source that breaks degrades to an empty list: the answer is
-      always 200 with the four groups in it.
+      always 200 with the five groups in it.
     """
     qs = _qs(handler)
     limit, error = _limit_of(qs)
@@ -271,6 +316,7 @@ def global_search(handler) -> None:
     groups["skills"] = _skills(query, limit)
     groups["taskflows"] = _taskflows(query, limit)
     groups["connectors"] = _connectors(query, limit)
+    groups["documents"] = _documents(query, limit)
     total = sum(len(items) for items in groups.values())
     _send_json(handler, 200, dict(ok=True, query=query, total=total, groups=groups))
 

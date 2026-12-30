@@ -1,22 +1,25 @@
 """The unified global search (task #278): the API and the ⌘K palette.
 
-One question, one answer, four lists: the chats, the skills, the TaskFlows
-and the connectors that say what was typed. The API is
+One question, one answer, five lists: the chats, the skills, the TaskFlows,
+the connectors and the documents that say what was typed. The API is
 ``GET /api/search?q=…&limit=…`` (``ops_dashboard/routes_search.py``) and
 the ⌘K palette of every page of the app asks it, so the person jumps to
 the thing they were looking for from anywhere.
 
+The fifth group (``documents``, task #289) holds what the brain has
+indexed: the notes of the vault and the pages the connectors have synced.
+
 What is checked here:
 
-* **the API**: the shape of the answer (the four groups, the total, and
-  the five things every result carries), the empty query (200 with four
+* **the API**: the shape of the answer (the five groups, the total, and
+  the five things every result carries), the empty query (200 with five
   empty lists), the limit that is not a number or that is zero or
-  negative (a clean 400), the four sources (a chat, a skill, a TaskFlow
-  and a connector are found by their own words), and the degradation: a
-  source that breaks is an empty list and never a 500;
+  negative (a clean 400), the five sources (a chat, a skill, a TaskFlow,
+  a connector and a document are found by their own words), and the
+  degradation: a source that breaks is an empty list and never a 500;
 * **the HTTP route**, on a real server: the same, over the wire;
 * **the palette**: it asks the search of the app, it waits for the person
-  to stop typing (200 ms), it draws the four groups, it follows the URL of
+  to stop typing (200 ms), it draws the five groups, it follows the URL of
   the result, and it writes no inline code at all (the strict policy of
   the server allows none: no inline script, no inline style, no handler);
 * **the words**: the two dictionaries have exactly the same keys, and the
@@ -48,8 +51,8 @@ NAV_JS = (WEB / "app-nav.js").read_text(encoding="utf-8")
 WORKFLOWS_JS = (WEB / "workflows.js").read_text(encoding="utf-8")
 CONNECTORS_JS = (WEB / "connectors.js").read_text(encoding="utf-8")
 
-# The four lists of the answer, in the order they are drawn.
-GROUPS = ("chats", "skills", "taskflows", "connectors")
+# The five lists of the answer, in the order they are drawn.
+GROUPS = ("chats", "skills", "taskflows", "connectors", "documents")
 
 # The five things every result of the search carries.
 ITEM_KEYS = ("id", "title", "subtitle", "url", "kind")
@@ -176,7 +179,7 @@ def _add_connector(connector_id: str, name: str, description: str = "") -> None:
 
 # ── 1. the answer of the route ─────────────────────────────────────────────
 
-def test_the_empty_query_answers_with_four_empty_lists():
+def test_the_empty_query_answers_with_five_empty_lists():
     """A search with nothing to look for is not an error."""
     for path in ("/api/search", "/api/search?q=", "/api/search?q=%20%20"):
         status, body = _search(path)
@@ -189,7 +192,7 @@ def test_the_empty_query_answers_with_four_empty_lists():
             assert body["groups"][group] == [], group
 
 
-def test_the_answer_carries_the_four_groups_and_the_total(env):
+def test_the_answer_carries_the_five_groups_and_the_total(env):
     status, body = _search("/api/search?q=deploy")
     assert status == 200
     assert body["ok"] is True
@@ -211,7 +214,7 @@ def test_every_result_carries_the_same_five_things(env):
                 assert key in item, (group, key)
             assert str(item["title"]).strip(), item
             assert str(item["url"]).startswith("/"), item
-            assert item["kind"] in ("chat", "skill", "taskflow", "connector"), item
+            assert item["kind"] in ("chat", "skill", "taskflow", "connector", "document"), item
 
 
 def test_a_limit_that_is_not_a_number_is_a_clean_400():
@@ -246,7 +249,7 @@ def test_a_limit_that_is_huge_is_a_limit_and_not_an_error(env):
     assert body["ok"] is True
 
 
-# ── 2. the four sources ────────────────────────────────────────────────────
+# ── 2. the five sources ────────────────────────────────────────────────────
 
 def test_the_search_finds_a_skill_by_its_name(env):
     workshop.create_skill(name="Deploy checklist",
@@ -333,7 +336,7 @@ def test_a_source_that_breaks_is_an_empty_list_and_not_a_crash(env, monkeypatch)
 
 
 def test_every_source_that_breaks_leaves_the_answer_at_200(env, monkeypatch):
-    from ops_dashboard import team_chat
+    from ops_dashboard import brain_documents, team_chat
     from ops_dashboard.skills import workshop as workshop_module
 
     def broken(*_args, **_kwargs):
@@ -343,6 +346,7 @@ def test_every_source_that_breaks_leaves_the_answer_at_200(env, monkeypatch):
     monkeypatch.setattr(workshop_module, "list_skills", broken)
     monkeypatch.setattr(taskflows, "list_taskflows", broken)
     monkeypatch.setattr(connector_registry, "all_specs", broken)
+    monkeypatch.setattr(brain_documents, "search", broken)
     status, body = _search("/api/search?q=deploy")
     assert status == 200
     assert body["total"] == 0
@@ -456,12 +460,13 @@ def test_the_palette_asks_the_server_only_from_two_letters_on():
     assert "if (q.length < 2)" in NAV_JS
 
 
-def test_the_palette_draws_the_four_groups_of_the_answer():
-    for key in ("chats", "skills", "taskflows", "connectors"):
+def test_the_palette_draws_the_five_groups_of_the_answer():
+    for key in ("chats", "skills", "taskflows", "connectors", "documents"):
         assert "'" + key + "'" in NAV_JS, key
     assert "command_palette.skills" in NAV_JS
     assert "command_palette.taskflows" in NAV_JS
     assert "command_palette.connectors" in NAV_JS
+    assert "command_palette.documents" in NAV_JS
 
 
 def test_the_palette_follows_the_url_of_the_result():
