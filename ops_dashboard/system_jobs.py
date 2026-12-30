@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from typing import Any
 
 log = logging.getLogger(__name__)
 
@@ -305,7 +306,11 @@ def overview(*, now: int | None = None) -> dict:
 
     now = int(now if now is not None else time.time())
     lasts = last_system_job_runs()
-    jobs = []
+    # Every job is a map of many kinds of values (the cron is text, the count
+    # of failures is a number, the state is a word): without the annotation
+    # the list was a list of one kind of value and the reads of it did not
+    # typecheck.
+    jobs: list[dict[str, Any]] = []
     # The app's own jobs, then the scheduled scripts that run outside it
     # (launchd/cron): they write their runs to the same table.
     specs = [(n, s, False) for n, s in scheduler.system_job_specs()]
@@ -340,11 +345,13 @@ def overview(*, now: int | None = None) -> dict:
     except Exception:
         log.warning("the jobs of the agent could not be read", exc_info=True)
     counts = {"ok": 0, "error": 0, "never": 0, "overdue": 0}
-    for job in jobs:
-        state = job["state"]
-        if state == "off":
+    for entry in jobs:
+        # The state of the job is a word; the loop reads it under its own
+        # name, so it does not land on the state of the loop above.
+        job_state = entry["state"]
+        if job_state == "off":
             continue    # a job the person turned off is not a job that is failing
-        counts[state] = counts.get(state, 0) + 1
+        counts[job_state] = counts.get(job_state, 0) + 1
     return {
         "ok": True,
         "generated_at": now,

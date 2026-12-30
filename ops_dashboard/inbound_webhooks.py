@@ -130,12 +130,16 @@ def _forget_secret(ref: str | None) -> None:
 
 # ── the signature ───────────────────────────────────────────────────────────
 
-def sign(secret: str, raw_body: bytes | str) -> str:
+def sign(secret: str | bytes, raw_body: bytes | str) -> str:
     """The signature of a body: the hex of the HMAC-SHA256 of it.
 
     This is what the other side computes too (GitHub, Stripe, Zapier): the
     secret is the key, the raw body is the message, and the hex digest is
     the answer.
+
+    The secret is text or bytes: a caller that reads it from the keychain
+    gets bytes, and one that reads it from the settings gets text. Both
+    are the same key.
     """
     key = secret.encode("utf-8") if isinstance(secret, str) else bytes(secret or b"")
     data = raw_body.encode("utf-8") if isinstance(raw_body, str) else bytes(raw_body or b"")

@@ -36,6 +36,7 @@ import re
 import threading
 import time
 from collections.abc import Iterator
+from typing import Any
 
 from . import brain, chat_projects, db, project_workspace
 
@@ -216,7 +217,13 @@ def _stored_agents() -> list[dict]:
 def _pick_lead(agents: list[dict]) -> dict | None:
     ceos = [a for a in agents if a["role"] == "ceo"]
     holding = [a for a in ceos if not a["project"]]
-    return (holding or ceos or [None])[0]
+    # No CEO at all is a None the caller knows how to read (the builtin team
+    # takes its place); a list with a None in it was a None that looked like
+    # an agent.
+    for group in (holding, ceos):
+        if group:
+            return group[0]
+    return None
 
 
 def roster() -> dict:
@@ -298,7 +305,7 @@ def _new_thread(agent_key: str, mode: str, message: str, project_key: str | None
         _ensure_schema(conn)
         cur = conn.execute("INSERT INTO conversations (title, created_at, updated_at) VALUES (?, ?, ?)",
                            (title, now, now))
-        tid = int(cur.lastrowid)
+        tid = int(cur.lastrowid or 0)
         conn.execute("INSERT INTO chat_threads (conversation_id, agent_key, mode, created_at, project_key) "
                      "VALUES (?, ?, ?, ?, ?)",
                      (tid, agent_key, mode, now, project))
@@ -599,9 +606,9 @@ def thread_groups(threads: list[dict]) -> list[dict]:
     for thread in threads or []:
         key = str(thread.get("project_key") or chat_projects.GENERAL)
         counts[key] = counts.get(key, 0) + 1
-    groups = [dict(key=key, name=chat_projects.group_name(key), count=counts[key])
-              for key in counts]
-    groups.sort(key=lambda g: (g["key"] == chat_projects.GENERAL, g["name"].lower(), g["key"]))
+    groups: list[dict[str, Any]] = [dict(key=key, name=chat_projects.group_name(key), count=counts[key])
+                                   for key in counts]
+    groups.sort(key=lambda g: (g["key"] == chat_projects.GENERAL, str(g["name"]).lower(), g["key"]))
     return groups
 
 
@@ -1019,9 +1026,12 @@ class ChatTurn:
             raise ValueError(f"message is longer than {MAX_MESSAGE_CHARS} characters")
         info = roster()
         self.agents = info["agents"]
-        self.agent = _find(self.agents, agent_key)
-        if self.agent is None:
+        agent = _find(self.agents, agent_key)
+        if agent is None:
             raise LookupError(f"unknown agent {agent_key!r}")
+        # The agent of the turn is here or the turn does not exist: saying so
+        # once keeps the None out of every method that reads it.
+        self.agent: dict = agent
         if thread_id is not None and _thread_agent(thread_id) != agent_key:
             raise LookupError("that conversation belongs to another agent")
         self.message = message

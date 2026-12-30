@@ -71,7 +71,9 @@ def _decrypt_credentials(stored: str | None) -> dict:
     if not stored: return {}
     try:
         if stored.startswith("enc:"):
-            if not Fernet: return {}
+            # The library may not be installed at all: the flag says so, and
+            # asking a class (or a None) if it is true is not a check.
+            if not _HAS_FERNET: return {}
             plaintext = Fernet(_fernet_key()).decrypt(stored[4:].encode("ascii"))
             return json.loads(plaintext)
         if stored.startswith("plain:"):

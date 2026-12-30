@@ -228,10 +228,18 @@ def taskflows_schedules_create(handler) -> None:
     data = _body(handler)
     if data is None:
         return
+    # The id of the template is text or nothing: a body without one, or with
+    # one that is not text, is a 400 of the caller with the reason — never a
+    # 500 of the server and never a schedule of a template that is not there.
+    try:
+        template_id = taskflows.valid_template_id(data.get("template_id"))
+    except taskflows.TaskFlowError as exc:
+        _err(handler, exc.status, exc.code, exc.message)
+        return
     hour_raw = data.get("hour_utc", 8)
     try:
         sched = taskflows.create_schedule(
-            data.get("template_id"),
+            template_id,
             data.get("cadence", "daily"),
             hour_utc=hour_raw,
             project_key=data.get("project_key"),

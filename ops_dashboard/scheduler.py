@@ -426,9 +426,12 @@ def _wake_agent(agent_id: int, prompt: str, trigger_id: int | None = None) -> di
         caps = member.get("capabilities") or ""
         model = member.get("model")
         chain = db.get_member_chain(agent_id)
-        chain_str = " → ".join(m.get("name") for m in chain) or name
+        # A member of the chain without a name must not break the prompt:
+        # "".join of a None was a TypeError that killed the wake-up.
+        chain_names = [str(m.get("name") or "").strip() for m in chain]
+        chain_str = " → ".join(n for n in chain_names if n) or name
         memory_lines = db.top_agent_memory(agent_id, k=15)
-        memory_str = "\n".join(memory_lines) if memory_lines else "(no memories yet)"
+        memory_str = "\n".join(str(line) for line in memory_lines) if memory_lines else "(no memories yet)"
 
         owner = os.environ.get("OPS_OWNER_NAME", "the operator")
         system_prompt = (

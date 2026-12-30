@@ -160,7 +160,11 @@ def publish_outbound(ceo_id: int, text: str, *, kind: str = "ceo_message") -> di
         return {"ok": True, "deliveries": [], "note": "no outbound channels bound"}
 
     deliveries = []
+    # The error of a delivery is text or nothing: a channel that went well
+    # has no error, and the row of the channel says so with a NULL.
+    err: str | None = None
     for ch in outbound:
+        err = None
         try:
             if ch["platform"] == "telegram":
                 ok, err = False, ("not delivered: Telegram sends only run results now "

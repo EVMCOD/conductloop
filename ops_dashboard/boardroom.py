@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from typing import Any
 
 from . import boardroom_context, boardroom_roles, db
 
@@ -778,7 +779,10 @@ def recap_synthesis(payload: dict | None = None, *, force: bool = False, ttl_sec
 def vault_feed(limit: int = 50, kind: str | None = None, member_id: int | None = None, since: int | None = None) -> list[dict]:
     """Filterable vault feed. All filters optional; combined with AND."""
     where = []
-    args = []
+    # The arguments of the query are not all text (the ids and the limit are
+    # numbers): without the annotation the list was a list of strings and the
+    # numbers did not fit in it.
+    args: list[Any] = []
     if kind:
         where.append("bd.kind = ?"); args.append(kind)
     if member_id:

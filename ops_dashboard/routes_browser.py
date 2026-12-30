@@ -144,6 +144,11 @@ def web_clip(handler: Any) -> None:
     if error:
         _reply(handler, 400, {"ok": False, "error": error})
         return
+    if payload is None:
+        # A body that is not an object is a 400 of the caller, never a 500:
+        # the clip was never saved.
+        _reply(handler, 400, {"ok": False, "error": "bad_payload"})
+        return
     try:
         answer = wc.save_clip(payload)
     except wc.ClipError as e:
@@ -177,6 +182,11 @@ def brain_ask_page(handler: Any) -> None:
         return
     if error:
         _reply(handler, 400, {"ok": False, "error": error})
+        return
+    if data is None:
+        # An empty or malformed body is a 400 of the caller: the question is
+        # not there, and the route answers with the reason, not a traceback.
+        _reply(handler, 400, {"ok": False, "error": "bad_payload"})
         return
     question = data.get("question")
     if not isinstance(question, str) or not question.strip():

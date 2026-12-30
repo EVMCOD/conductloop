@@ -53,10 +53,14 @@ def _brain_rows() -> list[dict[str, Any]]:
 
     cfg = brain._load_config()
     state = byok_keys.status(cfg)
+    # The list of the providers that are still in the open may be missing
+    # from the state: "in None" is a TypeError, and the panel is not worth
+    # a crash.
+    plaintext = state.get("plaintext_providers") or []
     out: list[dict[str, Any]] = []
     for provider in byok_keys.PROVIDERS:
         name = secret_vault.brain_key_name(provider)
-        if provider in state.get("plaintext_providers") or []:
+        if provider in plaintext:
             where = "plaintext"
         else:
             where = secret_vault.where(name)

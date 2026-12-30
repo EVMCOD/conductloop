@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from . import db, vault_conventions
 
@@ -22,7 +23,11 @@ def collect_day(day: str) -> dict:
     """Collect all events for a given day (YYYY-MM-DD)."""
     start = int(datetime.strptime(day, "%Y-%m-%d").timestamp())
     end = start + 86399
-    out = {"day": day, "brain_convos": [], "todos_completed": [], "ideas": [], "urls": [], "docs": []}
+    # The buckets are lists of objects, not lists of text: without the
+    # annotation mypy joined them into a Sequence[str] and the appends of
+    # the dicts below were a crash waiting to happen.
+    out: dict[str, Any] = {"day": day, "brain_convos": [], "todos_completed": [],
+                           "ideas": [], "urls": [], "docs": []}
     # Brain conversations
     with db.db() as conn:
         rows = conn.execute(

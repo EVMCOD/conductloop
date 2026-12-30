@@ -63,12 +63,17 @@ def get_agent_memory(memory_id: int) -> dict | None:
     return d
 
 
-def top_agent_memory(agent_id: int, *, k: int = 10) -> list[dict]:
-    """Return the top-K most important memories for an agent, formatted for system prompt."""
+def top_agent_memory(agent_id: int, *, k: int = 10) -> list[str]:
+    """Return the top-K most important memories for an agent, formatted for system prompt.
+
+    The lines are text, not rows: the caller puts them in a prompt as they
+    are. The annotation says so, so a caller that joins them does not have
+    to guess (and a join of rows was a TypeError waiting to happen).
+    """
     rows = list_agent_memory(agent_id, limit=k)
     if not rows:
         return []
-    out = []
+    out: list[str] = []
     for r in rows:
         tags = ", ".join(r.get("tags") or [])
         tag_str = f" [{tags}]" if tags else ""
