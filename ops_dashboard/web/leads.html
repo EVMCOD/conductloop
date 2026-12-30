@@ -95,6 +95,39 @@
       </div>
     </div>
 
+    <!-- The queue of the outreach: the drafts the owner approved wait
+         here for their turn, and the day has a limit — nothing goes out
+         without the cap of the owner and the safety policy of the
+         machine. -->
+    <div class="card">
+      <strong class="card-title" id="queue-title" data-i18n="leads.queue_title">Outreach queue</strong>
+      <div class="queue-bar" id="queue-summary">
+        <div class="stat" data-stat="queued">
+          <span class="stat-value" id="queue-queued">0</span>
+          <span class="stat-label" data-i18n="leads.queue_queued">Queued</span>
+        </div>
+        <div class="stat" data-stat="sent_today">
+          <span class="stat-value" id="queue-sent-today">0</span>
+          <span class="stat-label" data-i18n="leads.queue_sent_today">Sent today</span>
+        </div>
+        <div class="stat" data-stat="daily_limit">
+          <span class="stat-value" id="queue-daily-limit">0</span>
+          <span class="stat-label" data-i18n="leads.queue_daily_limit">Daily cap</span>
+        </div>
+      </div>
+      <div class="queue-actions">
+        <button type="button" id="queue-approved" data-i18n="leads.queue_approved">Queue approved</button>
+        <label class="queue-check" for="queue-followups">
+          <input type="checkbox" id="queue-followups" />
+          <span data-i18n="leads.queue_followups">Queue follow-ups</span>
+        </label>
+        <button type="button" class="ghost" id="queue-send-due" data-i18n="leads.queue_send_due">Send due now</button>
+        <button type="button" class="ghost" id="queue-refresh" data-i18n="leads.queue_refresh">Refresh</button>
+      </div>
+      <p class="hint" data-i18n="leads.queue_hint">Nothing goes out without the daily cap and the safety policy of the owner.</p>
+      <div id="queue-list" class="list-box"></div>
+    </div>
+
     <div class="card">
       <strong class="card-title" data-i18n="leads.add_lead">Add lead</strong>
       <label data-i18n="leads.name">Name</label>

@@ -24,6 +24,15 @@ The API:
 * ``POST /api/leads/<id>/draft-outreach`` — the draft of one message for
   that lead: the subject and the body, in the tone and the language of
   the body of the request (``{"tone": "concise", "language": "en"}``);
+* ``GET /api/leads/outreach-queue`` — the queue of the outreach (the
+  items that wait for their turn) and the numbers of the day;
+* ``POST /api/leads/outreach-queue`` — put one lead in the queue
+  (``{"lead_id": 1, "step": 1, "scheduled_at": 1730000000}``);
+* ``POST /api/leads/outreach-queue/enqueue-approved`` — put every
+  approved lead in the queue (``{"include_followups": false}``);
+* ``POST /api/leads/outreach-queue/process`` — send what is due, within
+  the daily cap and the safety policy (``{"max_items": 10}``);
+* ``DELETE /api/leads/outreach-queue/<id>`` — take an item out;
 * ``DELETE /api/leads/<id>`` — remove it.
 
 The ``?status=`` of the list is a state of the workflow, and one question
@@ -42,9 +51,19 @@ import math
 import os
 from collections.abc import Callable
 
-from . import csv_export, db_leads, leads_outreach
+from . import csv_export, db_leads, leads_outreach, outreach_queue
 from .db_leads import STATUSES as LEAD_STATUSES
-from .routes_learning import _MAX_ID, PAGE_CSP, _answer_every_method, _body, _err, _qs, _send_json
+from .outreach_queue import OutreachQueueError
+from .routes_learning import (
+    _MAX_ID,
+    PAGE_CSP,
+    _answer_every_method,
+    _body,
+    _err,
+    _int_arg,
+    _qs,
+    _send_json,
+)
 from .routing import router
 
 _WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -322,6 +341,221 @@ def leads_import(handler) -> None:
                                "skipped": skipped, "total": imported + skipped})
 
 
+# ── the queue of the outreach (task #294) ───────────────────────────────────
+#
+# These routes are declared *before* ``/api/leads/<lead_id>`` on purpose:
+# the registry answers with the first route that matches, and the path
+# ``outreach-queue`` would fit the pattern of an id.
+
+
+def _queue_id(handler, raw: str) -> int | None:
+    """The id of an item of the queue, or the answer that says it is not one.
+
+    A number is a number: only the digits (a negative id, an id with a
+    sign and an id with a decimal point are not ids). An id the database
+    cannot hold is a 404: no item has that id.
+    """
+    text = str(raw).strip()
+    if not (text.isascii() and text.isdigit()):
+        _err(handler, 400, "bad_id", "id must be an integer")
+        return None
+    qid = int(text)
+    if qid > _MAX_ID:
+        _err(handler, 404, "not_found", "no such item in the queue")
+        return None
+    return qid
+
+
+def _int_field(data: dict, name: str) -> int | None:
+    """A number of a body, or None when the body does not carry one.
+
+    A boolean is not a number here (``true`` is not the id of a lead), and
+    a text that is not a number is not one either.
+    """
+    value = data.get(name)
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return None
+
+
+@router.get("/api/leads/outreach-queue")
+@_local_only
+def leads_outreach_queue(handler) -> None:
+    """GET /api/leads/outreach-queue — the queue of the outreach.
+
+    ``?status=`` narrows the list to one state of the queue (``queued``,
+    ``sent``, ``failed``, ``cancelled``) and ``?limit=`` says how many
+    items come back (50 by default).
+
+    The answer carries the items (with the lead they belong to: the name,
+    the company, the address and the subject of the draft) and the
+    numbers of the day: what waits, what went out, how many messages
+    went out today and how many the day still has room for.
+    """
+    qs = _qs(handler)
+    status = (qs.get("status") or [None])[0]
+    limit = _int_arg(qs, "limit", outreach_queue.DEFAULT_LIMIT)
+    try:
+        result = outreach_queue.list_queue(status=status, limit=limit)
+    except OutreachQueueError as e:
+        _err(handler, e.status, e.code, e.message)
+        return
+    _send_json(handler, 200, {"ok": True, **result})
+
+
+@router.post("/api/leads/outreach-queue")
+@_local_only
+def leads_outreach_queue_add(handler) -> None:
+    """POST /api/leads/outreach-queue — put one lead in the queue.
+
+    The body is ``{"lead_id": 1, "step": 1, "scheduled_at": 1730000000}``:
+    the lead, the step (1 = the first contact, 2 = the follow-up) and the
+    moment the message is due (without it, it is due now).
+
+    * 400 when the body does not carry a number where a number belongs;
+    * 404 when there is no such lead;
+    * 409 when the lead is already waiting in the queue for that step.
+
+    Never a 500 of the server.
+    """
+    data = _body(handler)
+    if data is None:
+        return
+    if "lead_id" not in data:
+        _err(handler, 400, "lead_id_required", "lead_id is required")
+        return
+    lead_id = _int_field(data, "lead_id")
+    if lead_id is None:
+        _err(handler, 400, "bad_lead_id", "lead_id must be a number")
+        return
+    if abs(lead_id) > _MAX_ID:
+        _err(handler, 404, "not_found", "no such lead")
+        return
+    step = outreach_queue.STEP_OUTREACH
+    if "step" in data:
+        wanted_step = _int_field(data, "step")
+        if wanted_step is None:
+            _err(handler, 400, "bad_step", "step must be 1 or 2")
+            return
+        step = wanted_step
+    scheduled_at = None
+    if "scheduled_at" in data:
+        scheduled_at = _int_field(data, "scheduled_at")
+        if scheduled_at is None:
+            _err(handler, 400, "bad_scheduled_at", "scheduled_at must be a number")
+            return
+    try:
+        item = outreach_queue.enqueue_lead(lead_id, step=step, scheduled_at=scheduled_at)
+    except OutreachQueueError as e:
+        _err(handler, e.status, e.code, e.message)
+        return
+    _send_json(handler, 201, {"ok": True, "item": item})
+
+
+@router.post("/api/leads/outreach-queue/enqueue-approved")
+@_local_only
+def leads_outreach_queue_approved(handler) -> None:
+    """POST /api/leads/outreach-queue/enqueue-approved — queue the approved leads.
+
+    The body is optional and says whether the follow-ups come too:
+    ``{"include_followups": true}``. Every lead that is approved, that
+    has an address, a subject and a body, and that is not waiting in the
+    queue already goes in. The leads that were sent and have waited three
+    days or more get a new draft and wait as the second step.
+
+    The answer says how many went in and how many did not.
+    """
+    data = _body(handler)
+    if data is None:
+        return
+    include = False
+    if "include_followups" in data:
+        value = data.get("include_followups")
+        if not isinstance(value, bool):
+            _err(handler, 400, "bad_include_followups",
+                 "include_followups must be true or false")
+            return
+        include = value
+    try:
+        result = outreach_queue.enqueue_approved(include_followups=include)
+    except OutreachQueueError as e:
+        _err(handler, e.status, e.code, e.message)
+        return
+    _send_json(handler, 200, {"ok": True, **result})
+
+
+@router.post("/api/leads/outreach-queue/process")
+@_local_only
+def leads_outreach_queue_process(handler) -> None:
+    """POST /api/leads/outreach-queue/process — send what is due.
+
+    The body is optional and says how many messages at most:
+    ``{"max_items": 10}``.
+
+    The answer says what happened: how many went out, how many failed
+    and why, whether the safety policy of the machine closed the door
+    (``blocked_by_policy``) and whether the day had no room left
+    (``cap_reached``). Nothing here is ever a 500 of the server.
+    """
+    data = _body(handler)
+    if data is None:
+        return
+    max_items = outreach_queue.DEFAULT_MAX_ITEMS
+    if "max_items" in data:
+        wanted_items = _int_field(data, "max_items")
+        if wanted_items is None:
+            _err(handler, 400, "bad_max_items", "max_items must be a number")
+            return
+        max_items = wanted_items
+    try:
+        result = outreach_queue.process_due(max_items=max_items)
+    except Exception:
+        # The queue never raises, but a route never answers a 500 of the
+        # server either: the person is told that nothing went out.
+        _send_json(handler, 200, {
+            "ok": False,
+            "error": "could_not_process",
+            "message": "the queue could not be worked on",
+            "processed": 0,
+            "sent": 0,
+            "failed": 0,
+            "blocked_by_policy": False,
+            "cap_reached": False,
+            "items": [],
+        })
+        return
+    _send_json(handler, 200, {"ok": True, **result})
+
+
+@router.delete("/api/leads/outreach-queue/<queue_id>")
+@_local_only
+def leads_outreach_queue_cancel(handler, queue_id: str) -> None:
+    """DELETE /api/leads/outreach-queue/<id> — take an item out of the queue.
+
+    * 400 when the id is not a number;
+    * 404 when there is no such item;
+    * 409 when the message was already sent: it cannot be un-sent.
+
+    The item that is cancelled stays in the queue as ``cancelled``: the
+    owner can see what happened to it.
+    """
+    qid = _queue_id(handler, queue_id)
+    if qid is None:
+        return
+    try:
+        item = outreach_queue.cancel_item(qid)
+    except OutreachQueueError as e:
+        _err(handler, e.status, e.code, e.message)
+        return
+    _send_json(handler, 200, {"ok": True, "item": item})
+
+
 @router.get("/api/leads/<lead_id>")
 @_local_only
 def leads_get(handler, lead_id: str) -> None:
@@ -596,6 +830,10 @@ for _path in (
     "/api/leads",
     "/api/leads/export.csv",
     "/api/leads/import",
+    "/api/leads/outreach-queue",
+    "/api/leads/outreach-queue/enqueue-approved",
+    "/api/leads/outreach-queue/process",
+    "/api/leads/outreach-queue/<queue_id>",
     "/api/leads/<lead_id>",
     "/api/leads/<lead_id>/status",
     "/api/leads/<lead_id>/draft-outreach",

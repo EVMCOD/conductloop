@@ -2463,3 +2463,34 @@ def _mig_70_connector_auto_sync(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((70, "connector_auto_sync: the schedule of the automatic sync (task #291)",
                    _mig_70_connector_auto_sync))
+
+
+def _mig_71_outreach_queue(conn: sqlite3.Connection) -> None:
+    """The queue of the outreach (task #294).
+
+    One row per message that waits for its turn to go out: the lead it
+    belongs to, the step (1 = the first contact, 2 = the follow-up), the
+    state (``queued``, ``sent``, ``failed``, ``cancelled``), when it is
+    due, when it went out and why it did not (if it did not).
+
+    Idempotent: the table is created only when it is not there, and the
+    index that finds the items that are due only when it is missing too.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS outreach_queue ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  lead_id INTEGER NOT NULL,"
+        "  step INTEGER NOT NULL DEFAULT 1,"
+        "  status TEXT NOT NULL DEFAULT 'queued',"
+        "  scheduled_at INTEGER NOT NULL DEFAULT 0,"
+        "  sent_at INTEGER,"
+        "  last_error TEXT,"
+        "  created_at INTEGER NOT NULL DEFAULT 0,"
+        "  updated_at INTEGER NOT NULL DEFAULT 0)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_outreach_queue_status "
+        "ON outreach_queue (status, scheduled_at)")
+
+
+MIGRATIONS.append((71, "outreach_queue: the daily-capped queue of the outreach (task #294)",
+                   _mig_71_outreach_queue))

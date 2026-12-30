@@ -98,6 +98,28 @@ button.next{background:var(--cl-accent-soft);color:var(--cl-accent-ink)}
 /* The send of a draft: the accent of the page, the action the owner came
    for. It sits with the other actions of the row. */
 button.send{background:var(--cl-accent);color:var(--cl-on-accent)}
+/* The queue of the outreach: the counts of the day (same look as the
+   counters of the summary bar) and the items that wait for their turn.
+   The strict policy of the server (style-src 'self') allows no inline
+   style: the look of the card lives here. */
+.queue-bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.queue-bar .stat-value{color:var(--cl-accent-ink)}
+.queue-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px}
+.queue-actions button{margin-top:0}
+/* The box of the follow-ups: it is a choice of the owner, not a label of
+   a field, so it sits with the buttons of the row. */
+.queue-check{display:flex;gap:6px;align-items:center;margin:0;font-size:13px;color:var(--cl-ink)}
+.queue-check input{width:auto;margin:0;padding:0}
+.queue-item{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px 0;border-bottom:1px solid var(--cl-border)}
+.queue-item:last-child{border-bottom:0}
+.queue-who{min-width:0}
+.queue-meta{font-size:12px;color:var(--cl-ink-muted);margin-top:2px;overflow-wrap:anywhere}
+/* The reason of a failure: the server cleaned it of anything that looks
+   like a secret, and it is shown as it is. */
+.queue-error{font-size:12px;color:var(--cl-danger);margin-top:4px;overflow-wrap:anywhere}
+.queue-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
+.queue-side button{margin-top:0;padding:4px 11px;font-size:12px}
+
 /* The email connection: folded away, so the page stays a list of leads. */
 .email-connection summary{cursor:pointer;display:flex;flex-direction:column;gap:2px}
 .email-connection summary::-webkit-details-marker{color:var(--cl-ink-muted)}
@@ -197,6 +219,17 @@ button.send{background:var(--cl-accent);color:var(--cl-on-accent)}
   .export-row{gap:8px}
   .export-row button{flex:0 1 auto}
   .export-row .hint{flex:1 1 100%}
+
+  /* The queue of the outreach: the counts wrap two by two, the actions
+     wrap on their own lines and the items of the queue stack (the item
+     on top, its button under it). */
+  .queue-bar{gap:6px}
+  .queue-bar .stat{flex:1 1 calc(50% - 3px);min-width:0;padding:6px 9px}
+  .queue-actions{gap:8px}
+  .queue-actions button{flex:0 1 auto;min-height:34px}
+  .queue-item{flex-direction:column;align-items:stretch;gap:8px}
+  .queue-side{align-items:flex-start}
+  .queue-who,.queue-meta,.queue-error{overflow-wrap:anywhere}
 
   /* The email connection: its buttons take the width of the line. */
   .email-connection .row{gap:8px}

@@ -149,6 +149,26 @@
     "email_test": "Test connection",
     "email_test_ok": "The connection works.",
     "email_test_failed": "The connection failed: {msg}",
-    "email_hint": "The password is kept in the system keychain and is never shown again. The test saves what is in the form first."
+    "email_hint": "The password is kept in the system keychain and is never shown again. The test saves what is in the form first.",
+    "queue_title": "Outreach queue",
+    "queue_queued": "Queued",
+    "queue_sent_today": "Sent today",
+    "queue_daily_limit": "Daily cap",
+    "queue_approved": "Queue approved",
+    "queue_followups": "Queue follow-ups",
+    "queue_send_due": "Send due now",
+    "queue_refresh": "Refresh",
+    "queue_hint": "Nothing goes out without the daily cap of the day and the safety policy of this machine.",
+    "queue_empty": "The queue is empty.",
+    "queue_cancel": "Cancel",
+    "queue_cancelled": "The item was taken out of the queue.",
+    "queue_queued_done": "{queued} drafts queued, {skipped} skipped.",
+    "queue_processed": "{count} messages sent.",
+    "queue_blocked": "The safety policy of this machine does not allow sending emails.",
+    "queue_cap": "The daily cap of the day was reached.",
+    "queue_failed": "The queue could not be read: {msg}",
+    "queue_failed_state": "Failed",
+    "queue_outreach": "First contact",
+    "queue_followup": "Follow-up"
   }
 }

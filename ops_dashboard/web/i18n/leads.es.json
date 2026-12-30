@@ -149,6 +149,26 @@
     "email_test": "Probar conexión",
     "email_test_ok": "La conexión funciona.",
     "email_test_failed": "La conexión falló: {msg}",
-    "email_hint": "La contraseña se guarda en el llavero del sistema y no se vuelve a mostrar. La prueba guarda antes lo que hay en el formulario."
+    "email_hint": "La contraseña se guarda en el llavero del sistema y no se vuelve a mostrar. La prueba guarda antes lo que hay en el formulario.",
+    "queue_title": "Cola de contacto",
+    "queue_queued": "En cola",
+    "queue_sent_today": "Enviados hoy",
+    "queue_daily_limit": "Límite diario",
+    "queue_approved": "Encolar los aprobados",
+    "queue_followups": "Encolar los seguimientos",
+    "queue_send_due": "Enviar los que tocan",
+    "queue_refresh": "Actualizar",
+    "queue_hint": "No sale nada sin el límite diario del día ni la política de seguridad de esta máquina.",
+    "queue_empty": "La cola está vacía.",
+    "queue_cancel": "Cancelar",
+    "queue_cancelled": "El elemento se ha sacado de la cola.",
+    "queue_queued_done": "{queued} borradores en cola, {skipped} omitidos.",
+    "queue_processed": "{count} mensajes enviados.",
+    "queue_blocked": "La política de seguridad de esta máquina no permite enviar emails.",
+    "queue_cap": "Se ha alcanzado el límite diario del día.",
+    "queue_failed": "No se pudo leer la cola: {msg}",
+    "queue_failed_state": "Falló",
+    "queue_outreach": "Primer contacto",
+    "queue_followup": "Seguimiento"
   }
 }

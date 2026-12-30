@@ -608,6 +608,19 @@ def tick(now: datetime | None = None, *, ticker: str | None = None) -> list[dict
             results.append({"connector_auto_sync": outcome})
     except Exception:
         log.exception("the automatic sync of the connectors failed")
+    # The queue of the outreach (task #294): the drafts the owner approved
+    # go out within the daily cap of the day and the safety policy of the
+    # machine. A failure here never stops the tick: the rest of the
+    # schedule matters more than one message.
+    try:
+        from . import outreach_queue
+
+        outcome = outreach_queue.process_due(now=int(now.timestamp()))
+        if outcome.get("processed"):
+            log.info("the outreach queue sent %s message(s)", outcome.get("sent"))
+            results.append({"outreach_queue": outcome})
+    except Exception:
+        log.exception("the queue of the outreach failed")
     _record_tick(now, results, ticker=who)
     return results
 

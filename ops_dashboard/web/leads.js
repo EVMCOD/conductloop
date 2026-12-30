@@ -1120,6 +1120,160 @@ document.getElementById('create').addEventListener('click', async () => {
     btn.textContent = label;
   }
 });
+// ---- The queue of the outreach ----
+// The drafts the owner approved wait in the queue for their turn, and
+// the day has a limit: the card says how many are waiting, how many
+// messages went out today and how many the day still has room for.
+//
+// Nothing here sends anything by itself: the server decides (the cap of
+// the day and the safety policy of the machine), and the page says what
+// it decided.
+let queueItems = [];
+let queueSummary = {};
+
+function setText(id, value){
+  const el = document.getElementById(id);
+  if(el) el.textContent = String(value);
+}
+
+// The items the card shows: the ones that wait and the ones that failed.
+// The ones that went out are in the past: the card is not a history.
+function queueRows(){
+  return queueItems.filter(i => i.status === 'queued' || i.status === 'failed');
+}
+
+function renderQueue(){
+  const s = queueSummary || {};
+  setText('queue-queued', s.queued || 0);
+  setText('queue-sent-today', s.sent_today || 0);
+  setText('queue-daily-limit', s.daily_limit || 0);
+  const list = document.getElementById('queue-list');
+  if(!list) return;
+  const rows = queueRows();
+  if(!rows.length){
+    list.innerHTML = '<span class="hint">'+esc(t('leads.queue_empty'))+'</span>';
+    return;
+  }
+  list.innerHTML = rows.map(item => {
+    const who = '<div class="queue-who"><strong>'+esc(item.name || item.email || '')+'</strong>'+
+      (item.company ? ' <span class="hint">'+esc(item.company)+'</span>' : '')+'</div>';
+    const meta = '<div class="queue-meta">'+esc(item.email || '')+
+      (item.draft_subject ? ' · '+esc(item.draft_subject) : '')+'</div>';
+    // The step of the message: the first contact or the follow-up.
+    const step = Number(item.step) === 2 ? t('leads.queue_followup') : t('leads.queue_outreach');
+    const failed = String(item.status || '') === 'failed';
+    const state = '<span class="pill state">'+esc(failed ? t('leads.queue_failed_state') : t('leads.queue_queued'))+'</span>';
+    const tags = '<div class="lead-tags">'+state+'<span class="pill">'+esc(step)+'</span></div>';
+    // The reason of a failure: the server cleaned it of anything that
+    // looks like a secret, and it is shown as it is.
+    const error = item.last_error ? '<div class="queue-error">'+esc(item.last_error)+'</div>' : '';
+    const cancel = '<button type="button" class="ghost" data-action="queue-cancel" data-id="'+
+      esc(String(item.id))+'">'+esc(t('leads.queue_cancel'))+'</button>';
+    return '<div class="queue-item"><div>'+who+meta+tags+error+'</div>'+
+      '<div class="queue-side">'+cancel+'</div></div>';
+  }).join('');
+}
+
+// Read the queue of the server and paint it.
+async function loadQueue(){
+  try{
+    const data = await api('/api/leads/outreach-queue?limit=50');
+    queueItems = (data && data.items) || [];
+    queueSummary = (data && data.summary) || {};
+  }catch(e){
+    queueItems = [];
+    queueSummary = {};
+    // The card says what happened: an empty queue would look like "there
+    // is nothing to send", which is a different thing.
+    notifyError(t('leads.queue_failed', {msg: e.message}));
+  }
+  renderQueue();
+}
+
+// Queue the approved leads. The box of the follow-ups says whether the
+// ones that wait for an answer come too.
+async function queueApproved(){
+  const btn = document.getElementById('queue-approved');
+  const box = document.getElementById('queue-followups');
+  const include = !!(box && box.checked);
+  if(btn) btn.disabled = true;
+  try{
+    const data = await api('/api/leads/outreach-queue/enqueue-approved', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({include_followups: include})
+    });
+    await loadQueue();
+    notify(t('leads.queue_queued_done', {
+      queued: String((data && data.queued_count) || 0),
+      skipped: String((data && data.skipped_count) || 0)
+    }));
+  }catch(e){
+    notifyError(t('leads.error', {msg: e.message}));
+  }finally{
+    // The button never stays stuck, whatever happened.
+    if(btn) btn.disabled = false;
+  }
+}
+
+// Send what is due: the server sends within the cap of the day and the
+// safety policy of the machine, and says what it did.
+async function sendDue(){
+  const btn = document.getElementById('queue-send-due');
+  if(btn) btn.disabled = true;
+  try{
+    const data = await api('/api/leads/outreach-queue/process', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({max_items: 10})
+    });
+    await loadQueue();
+    await load();
+    if(data && data.blocked_by_policy){
+      notifyError(t('leads.queue_blocked'));
+      return;
+    }
+    if(data && data.cap_reached){
+      notifyError(t('leads.queue_cap'));
+      return;
+    }
+    notify(t('leads.queue_processed', {count: String((data && data.sent) || 0)}));
+  }catch(e){
+    notifyError(t('leads.error', {msg: e.message}));
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
+// Take one item out of the queue: one click, and it does not go out.
+async function cancelQueueItem(id, btn){
+  if(btn) btn.disabled = true;
+  try{
+    await api('/api/leads/outreach-queue/'+encodeURIComponent(id), {method: 'DELETE'});
+    await loadQueue();
+    notify(t('leads.queue_cancelled'));
+  }catch(e){
+    notifyError(t('leads.error', {msg: e.message}));
+  }finally{
+    if(btn) btn.disabled = false;
+  }
+}
+
+const queueApprovedBtn = document.getElementById('queue-approved');
+if(queueApprovedBtn) queueApprovedBtn.addEventListener('click', () => { queueApproved(); });
+const queueSendBtn = document.getElementById('queue-send-due');
+if(queueSendBtn) queueSendBtn.addEventListener('click', () => { sendDue(); });
+const queueRefreshBtn = document.getElementById('queue-refresh');
+if(queueRefreshBtn) queueRefreshBtn.addEventListener('click', () => { loadQueue(); });
+const queueList = document.getElementById('queue-list');
+if(queueList) queueList.addEventListener('click', (ev) => {
+  const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-action="queue-cancel"]') : null;
+  if(!btn || !queueList.contains(btn)) return;
+  const id = btn.getAttribute('data-id');
+  if(!id) return;
+  cancelQueueItem(id, btn);
+});
+
 // ---- The email connection ----
 // The settings of the account live on the server; the password lives in the
 // system keychain and the page only learns whether there is one. The field
@@ -1263,8 +1417,10 @@ whenWords(() => {
   // change too.
   if (window._i18n && window._i18n.onLocaleChange) window._i18n.onLocaleChange(() => {
     renderList();
+    renderQueue();
     renderEmailStatus();
   });
   load();
+  loadQueue();
   loadEmailConfig();
 });

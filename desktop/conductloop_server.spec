@@ -182,6 +182,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.orchestrator",
     "ops_dashboard.org_defaults",
     "ops_dashboard.origin_guard",
+    "ops_dashboard.outreach_queue",
     "ops_dashboard.parent_watch",
     "ops_dashboard.platform_caps",
     "ops_dashboard.plugins",
