@@ -1,5 +1,5 @@
-"""The narrow screens of /leads, /workflows, /sessions, /agents and
-/learning: the CSS that makes them fit.
+"""The narrow screens of /leads, /workflows, /sessions, /agents, /learning
+and /brain: the CSS that makes them fit.
 
 A page that only looks right on a wide screen is a page a person on a
 phone (or in the narrow pane of a split window) cannot use: the counters
@@ -52,6 +52,7 @@ STYLESHEETS = {
     "agents": WEB / "agents.css",
     "learning": WEB / "learning.css",
     "mobile": WEB / "mobile.css",
+    "brain": WEB / "brain.css",
 }
 PAGES = {
     "leads": WEB / "leads.html",
@@ -60,6 +61,7 @@ PAGES = {
     "agents": WEB / "agents.html",
     "learning": WEB / "learning.html",
     "mobile": WEB / "mobile.html",
+    "brain": WEB / "brain.html",
 }
 SCRIPTS = {
     "leads": WEB / "leads.js",
@@ -68,6 +70,7 @@ SCRIPTS = {
     "agents": WEB / "agents.js",
     "learning": WEB / "learning.js",
     "mobile": WEB / "mobile.js",
+    "brain": WEB / "brain.js",
 }
 
 # The width of a narrow screen: the phone of a person, and the narrow pane
@@ -87,6 +90,7 @@ SUMMARY = {
     "agents": ".summary-bar",
     "learning": ".stats",
     "mobile": ".summary-bar",
+    "brain": ".summary-bar",
 }
 
 # The search of each page: it is the one control of the filter that needs
@@ -98,6 +102,7 @@ SEARCH = {
     "agents": ".agent-search",
     "learning": ".learning-search",
     "mobile": ".mobile-search",
+    "brain": ".mem-search",
 }
 
 # The texts of each page that must break instead of running off the
@@ -111,6 +116,7 @@ BREAKS = {
     "agents": (".agent-who", ".shift-meta", ".shift-error", ".stat-label"),
     "learning": (".mono", ".feed .excerpt", ".feed .comment"),
     "mobile": (".mob-name", ".mob-meta", ".mob-text", ".stat-label"),
+    "brain": (".mem-key", ".mem-value", ".mem-badge", ".stat-label"),
 }
 
 # The properties a script may write through the CSSOM. The width of the

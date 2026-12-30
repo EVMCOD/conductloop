@@ -1,5 +1,5 @@
-"""The theme of /leads, /workflows, /browser, /agents, /sessions and
-/learning: one palette, two appearances.
+"""The theme of /leads, /workflows, /browser, /agents, /sessions, /learning
+and /brain: one palette, two appearances.
 
 The app has three appearances (light, dark and system) and the design system
 of /theme.css carries the tokens of each of them. A page that writes a colour
@@ -50,6 +50,7 @@ STYLESHEETS = {
     "sessions": WEB / "sessions.css",
     "learning": WEB / "learning.css",
     "mobile": WEB / "mobile.css",
+    "brain": WEB / "brain.css",
 }
 PAGES = {
     "leads": WEB / "leads.html",
@@ -59,6 +60,7 @@ PAGES = {
     "sessions": WEB / "sessions.html",
     "learning": WEB / "learning.html",
     "mobile": WEB / "mobile.html",
+    "brain": WEB / "brain.html",
 }
 THEME = WEB / "theme.css"
 

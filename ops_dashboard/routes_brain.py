@@ -309,11 +309,13 @@ def brain_ask_tools(handler) -> None:
             return
         project_key = brain._detect_project(q)
         today = time.strftime("%Y-%m-%d")
-        prefs = db.memory_list()
-        pref_str = "\n".join(f"- {p['key']}: {p['value']}" for p in prefs) or "(none yet)"
+        # The pinned memories of the owner are always in the prompt (task #299).
+        pinned_block, pref_str = brain._memory_prompt_parts()
         system = brain.SYSTEM_PROMPT_BASE.format(today=today, preferences=pref_str) + (
             "\n\nThere are no numbered excerpts here: cite facts from tool results by "
             "source, like [obsidian:filename.md] or [repo:name].")
+        if pinned_block:
+            system += "\n\n" + pinned_block
         messages = [{"role": "user", "content": q}]
         tool_log = []
 
@@ -378,7 +380,12 @@ def brain_stream(handler) -> None:
         from .web_ask import guard_web_docs  # browser PR 7: web clips are untrusted
         docs, web_rules = guard_web_docs(docs)
         context, citations = brain._format_context(docs)
-        system = brain.SYSTEM_PROMPT_BASE.format(today=time.strftime("%Y-%m-%d"), preferences="(none yet)")
+        # The memories of the owner: the pinned ones are always in the prompt
+        # (task #299).
+        pinned_block, pref_str = brain._memory_prompt_parts()
+        system = brain.SYSTEM_PROMPT_BASE.format(today=time.strftime("%Y-%m-%d"), preferences=pref_str)
+        if pinned_block:
+            system += "\n\n" + pinned_block
         system, lessons_used = brain.apply_lessons(system, q, project_key)  # L4
         system += "\n\nRelevant context (cite with [N]):\n" + (context or "(no matches)") + web_rules
         messages = [{"role": "user", "content": q}]
@@ -577,6 +584,187 @@ def brain_memory_set(handler) -> None:
         return
     db.memory_set(key, value)
     handler._send(200, b'{"ok":true}', "application/json")
+
+
+# ── the saved memories (task #299) ─────────────────────────────────────────
+#
+# The manager of /brain: the memories the owner saved, with their category
+# and their pinned flag. The two routes above stay exactly as they were —
+# the old chain keeps its answers — and these four are the new ones.
+#
+# They are local-only, like every other write that touches the owner's own
+# data: the memories of a person never travel through a tunnel.
+#
+#   GET    /api/brain/memories            ?q= &category= &pinned=1
+#   POST   /api/brain/memories            {"key","value","category","pinned"}
+#   PATCH  /api/brain/memories/<key>      {"value"?,"category"?,"pinned"?}
+#   DELETE /api/brain/memories/<key>
+#
+# A body that is not JSON, a body that is not an object, a field of the
+# wrong type, an empty key, a value that is too long: every one of them is
+# a 400 with a reason, and never a 500 of the server.
+
+def _local_only(handler) -> bool:
+    """True when the caller is on this machine.
+
+    A caller that is not is refused with a 403 "local_only". A handler that
+    is not the one of the server (the offline evals call the routes in this
+    very process) is local by definition: it reads the disk of this
+    machine, like the owner does.
+    """
+    probe = getattr(handler, "_is_local", None)
+    if probe is None:
+        return True
+    try:
+        if probe():
+            return True
+    except Exception:
+        return False
+    handler._send(403, json.dumps({"ok": False, "error": "local_only"},
+                                 separators=(",", ":")).encode(), "application/json")
+    return False
+
+
+def _memory_key(raw: str) -> str:
+    """The key of a memory, as it comes in the path of the request.
+
+    The key travels URL-encoded (``a%20b``), so it is decoded here: the
+    owner writes ``a b`` and the manager stores ``a b``.
+    """
+    from urllib.parse import unquote
+    try:
+        return unquote(raw or "")
+    except Exception:
+        return str(raw or "")
+
+
+def _pinned_from_query(raw: str) -> bool:
+    """The ``pinned`` parameter of the query: a yes or a no.
+
+    Anything else is a bad request, not a silent "no".
+    """
+    text = str(raw or "").strip().lower()
+    if text in ("", "0", "false", "no"):
+        return False
+    if text in ("1", "true", "yes"):
+        return True
+    raise ValueError("pinned must be 1 or 0")
+
+
+@router.get("/api/brain/memories")
+@_guarded
+def brain_memories_list(handler) -> None:
+    """GET /api/brain/memories — the saved memories and a summary of them.
+
+    ``?q=`` filters on the key and on the value, ``?category=`` keeps one
+    category and ``?pinned=1`` keeps only the pinned ones.
+    """
+    if not _local_only(handler):
+        return
+    from . import brain_memories
+    qs = _qs(handler)
+    q = _text((qs.get("q") or [""])[0])
+    category = _text((qs.get("category") or [""])[0])
+    pinned_raw = (qs.get("pinned") or [""])[0]
+    try:
+        pinned_only = _pinned_from_query(pinned_raw)
+    except ValueError as e:
+        _bad_request(handler, str(e))
+        return
+    try:
+        answer = brain_memories.list_memories(q=q, category=category,
+                                              pinned_only=pinned_only)
+    except brain_memories.MemoryValidationError as e:
+        _bad_request(handler, str(e))
+        return
+    handler._send(200, _json({"ok": True, **answer}).encode(), "application/json")
+
+
+@router.post("/api/brain/memories")
+@_guarded
+def brain_memories_create(handler) -> None:
+    """POST /api/brain/memories — save a memory.
+
+    The body is ``{"key": ..., "value": ..., "category"?: ...,
+    "pinned"?: ...}``. The answer is the memory itself (201).
+    """
+    if not _local_only(handler):
+        return
+    data, error = _body(handler)
+    if error:
+        _bad_request(handler, error)
+        return
+    from . import brain_memories
+    key = data.get("key")
+    value = data.get("value")
+    if not isinstance(key, str) or not isinstance(value, str):
+        _bad_request(handler, "key and value must be strings")
+        return
+    try:
+        memory = brain_memories.upsert_memory(
+            key, value,
+            category=data.get("category") or brain_memories.DEFAULT_CATEGORY,
+            pinned=data.get("pinned"),
+        )
+    except brain_memories.MemoryValidationError as e:
+        _bad_request(handler, str(e))
+        return
+    handler._send(201, _json({"ok": True, "memory": memory}).encode(),
+                  "application/json")
+
+
+@router.patch("/api/brain/memories/<key>")
+@_guarded
+def brain_memories_update(handler, key: str) -> None:
+    """PATCH /api/brain/memories/<key> — change one memory.
+
+    Only the fields of the body are changed: the value, the category and
+    the pinned flag. A memory that is not there is a 404.
+    """
+    if not _local_only(handler):
+        return
+    data, error = _body(handler)
+    if error:
+        _bad_request(handler, error)
+        return
+    from . import brain_memories
+    try:
+        memory = brain_memories.update_memory(
+            _memory_key(key),
+            value=data.get("value"),
+            category=data.get("category"),
+            pinned=data.get("pinned"),
+        )
+    except brain_memories.MemoryValidationError as e:
+        _bad_request(handler, str(e))
+        return
+    except brain_memories.MemoryNotFound:
+        _not_found(handler, "memory not found")
+        return
+    handler._send(200, _json({"ok": True, "memory": memory}).encode(),
+                  "application/json")
+
+
+@router.delete("/api/brain/memories/<key>")
+@_guarded
+def brain_memories_delete(handler, key: str) -> None:
+    """DELETE /api/brain/memories/<key> — forget a memory.
+
+    A memory that is not there is a 404.
+    """
+    if not _local_only(handler):
+        return
+    from . import brain_memories
+    try:
+        forgotten = brain_memories.forget_memory(_memory_key(key))
+    except brain_memories.MemoryValidationError as e:
+        _bad_request(handler, str(e))
+        return
+    if not forgotten:
+        _not_found(handler, "memory not found")
+        return
+    handler._send(200, _json({"ok": True, "key": _memory_key(key)}).encode(),
+                  "application/json")
 
 
 # ── the map of the brain, and the search over the conversations ───────────

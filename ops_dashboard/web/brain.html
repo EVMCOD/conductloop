@@ -33,6 +33,35 @@
     </div>
     <div id="recall-out"></div>
 
+    <h2>🧠 <span data-i18n="brain.memories_title">Saved Memories</span></h2>
+    <div class="summary-bar mem-summary" id="mem-summary"></div>
+    <div class="mem-toolbar">
+      <div class="pills filters mem-filters" id="mem-filters">
+        <button class="pill filter is-active" type="button" data-mem-filter="all"><span data-i18n="brain.memories_all">All</span></button>
+        <button class="pill filter" type="button" data-mem-filter="pinned"><span data-i18n="brain.memories_pinned">Pinned</span></button>
+        <button class="pill filter" type="button" data-mem-filter="preference"><span data-i18n="brain.memories_preference">Preferences</span></button>
+        <button class="pill filter" type="button" data-mem-filter="fact"><span data-i18n="brain.memories_fact">Facts</span></button>
+        <button class="pill filter" type="button" data-mem-filter="rule"><span data-i18n="brain.memories_rule">Rules</span></button>
+        <button class="pill filter" type="button" data-mem-filter="goal"><span data-i18n="brain.memories_goal">Goals</span></button>
+        <button class="pill filter" type="button" data-mem-filter="context"><span data-i18n="brain.memories_context">Context</span></button>
+      </div>
+      <input id="mem-q" class="mem-search" placeholder="Search the saved memories…" data-i18n-ph="brain.memories_search_ph" />
+    </div>
+    <div class="mem-add">
+      <input id="mem-key" class="mem-key-input" placeholder="key — db, tone, deadline…" data-i18n-ph="brain.memories_key_ph" />
+      <input id="mem-value" class="mem-value-input" placeholder="what should the brain always know…" data-i18n-ph="brain.memories_value_ph" />
+      <select id="mem-category" class="mem-category">
+        <option value="preference" data-i18n="brain.memories_preference">Preferences</option>
+        <option value="fact" selected data-i18n="brain.memories_fact">Facts</option>
+        <option value="rule" data-i18n="brain.memories_rule">Rules</option>
+        <option value="goal" data-i18n="brain.memories_goal">Goals</option>
+        <option value="context" data-i18n="brain.memories_context">Context</option>
+      </select>
+      <label class="mem-pin-label"><input type="checkbox" id="mem-pinned" /><span data-i18n="brain.memories_pin">Pin</span></label>
+      <button id="mem-add-button" data-i18n="brain.memories_add">Add memory</button>
+    </div>
+    <div id="mem-list"></div>
+
     <h2>📚 <span data-i18n="brain.documents_title">Synced Knowledge &amp; Connector Documents</span></h2>
     <div class="row">
       <input id="doc-q" placeholder="Search the notes of the vault and the pages of the connectors…" data-i18n-ph="brain.documents_search_ph" />

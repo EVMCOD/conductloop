@@ -1082,6 +1082,35 @@ def apply_lessons(system: str, question: str, project_key: str | None = None) ->
         return system, []
 
 
+def _memory_prompt_parts() -> tuple[str, str]:
+    """The two blocks of the prompt that carry the memories of the owner.
+
+    The first is the block of the **pinned** memories (task #299): the ones
+    the owner pinned are always true and always apply, so they go in the
+    prompt of every turn. The second is the list of the other preferences.
+
+    A pinned memory is written once and once only: it is in the pinned
+    block, not in the list of the preferences.
+
+    Never raises: a database that cannot be read loses the memories of this
+    turn, but never the turn itself.
+    """
+    try:
+        from . import brain_memories
+        memories = brain_memories.list_memories().get("memories", [])
+        pinned = brain_memories.pinned_context_block()
+    except Exception:
+        log.debug("the memories could not be read", exc_info=True)
+        try:
+            prefs = db.memory_list()
+        except Exception:
+            prefs = []
+        return "", ("\n".join(f"- {p['key']}: {p['value']}" for p in prefs) or "(none yet)")
+    rest = [m for m in memories if not m.get("pinned")]
+    preferences = "\n".join(f"- {m['key']}: {m['value']}" for m in rest) or "(none yet)"
+    return pinned, preferences
+
+
 def mark_lessons_used(ids: list[int], answer_text: str) -> None:
     try:
         from .learning import lessons as _lessons
@@ -1149,12 +1178,16 @@ def ask(question: str, *, conversation_id: int | None = None,
             context = anomaly_block + ("\n\n" + context if context else "")
 
     today = time.strftime("%Y-%m-%d")
-    # Load persistent preferences
-    prefs = db.memory_list()
-    pref_str = "\n".join(f"- {p['key']}: {p['value']}" for p in prefs) or "(none yet)"
+    # The memories of the owner: the pinned ones (always in the prompt) and
+    # the other preferences (task #299).
+    pinned_block, pref_str = _memory_prompt_parts()
     system = SYSTEM_PROMPT_BASE.format(today=today, preferences=pref_str) + (
         "\n\nRelevant context (cite with [N]):\n" + (context if context else "(no matches found)")
     )
+    # The pinned memories are always true and always apply: they go in the
+    # prompt of every turn, right after the preferences.
+    if pinned_block:
+        system += "\n\n" + pinned_block
     # L4: approved lessons for this scope (<= 5 and ~800 tokens, D12).
     system, lessons_used = apply_lessons(system, question, project_key)
 

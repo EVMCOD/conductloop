@@ -9,6 +9,7 @@ ops_dashboard/brain_citations.py
 ops_dashboard/brain_context.py
 ops_dashboard/brain_documents.py
 ops_dashboard/brain_local.py
+ops_dashboard/brain_memories.py
 ops_dashboard/brain_registry.py
 ops_dashboard/briefing.py
 ops_dashboard/byok_keys.py

@@ -223,6 +223,195 @@
       if (btn && window.processCap) window.processCap(btn.dataset.capId);
     });
 
+    // ── The saved memories (task #299) ──────────────────────────────────
+    // The manager of /brain: the memories the owner saved, with their
+    // category and their pinned flag. The pinned ones are the memories that
+    // are always in the prompt of the brain and of the team chat.
+    let memories = [];
+    let memSummary = null;
+    let memFilter = 'all';
+    let memQuery = '';
+    let memEditing = '';
+    let memTimer = null;
+
+    // The words of the categories: the five of them, always the same.
+    const MEM_CATEGORY_WORDS = {
+      preference: 'brain.memories_preference',
+      fact: 'brain.memories_fact',
+      rule: 'brain.memories_rule',
+      goal: 'brain.memories_goal',
+      context: 'brain.memories_context',
+    };
+    function memCategoryWord(category) {
+      const key = MEM_CATEGORY_WORDS[category] || MEM_CATEGORY_WORDS.fact;
+      return t(key);
+    }
+    function memCategoryOptions(current) {
+      return Object.keys(MEM_CATEGORY_WORDS).map(name =>
+        '<option value="' + esc(name) + '"' + (name === current ? ' selected' : '') + '>'
+        + esc(memCategoryWord(name)) + '</option>').join('');
+    }
+    function renderMemSummary(d) {
+      const el = $('#mem-summary');
+      if (!el) return;
+      const s = (d && d.summary) || { total: 0, pinned: 0 };
+      el.innerHTML = [
+        [t('brain.memories_total'), Number(s.total) || 0],
+        [t('brain.memories_pinned_count'), Number(s.pinned) || 0],
+      ].map(([label, n]) =>
+        '<div class="stat"><div class="stat-value">' + n + '</div>'
+        + '<div class="stat-label">' + label + '</div></div>').join('');
+    }
+    function memCard(m) {
+      const key = esc(m.key);
+      const badges = '<span class="mem-badge">' + esc(memCategoryWord(m.category)) + '</span>'
+        + (m.pinned ? '<span class="mem-badge is-pinned">' + t('brain.memories_pinned_badge') + '</span>' : '');
+      if (memEditing === m.key) {
+        // The edit of a memory: the value and the category, in the card
+        // itself, with the two buttons that close it.
+        return '<div class="mem-card is-editing">'
+          + '<div class="mem-main">'
+          + '<div class="mem-key">' + key + '</div>'
+          + '<input class="mem-edit-value" id="mem-edit-value" value="' + esc(m.value) + '" />'
+          + '<select class="mem-edit-category" id="mem-edit-category">'
+          + memCategoryOptions(m.category) + '</select>'
+          + '</div>'
+          + '<div class="mem-actions">'
+          + '<button type="button" data-mem-save="' + key + '">' + t('brain.memories_save') + '</button>'
+          + '<button type="button" data-mem-cancel="1">' + t('brain.memories_cancel') + '</button>'
+          + '</div></div>';
+      }
+      return '<div class="mem-card">'
+        + '<div class="mem-main">'
+        + '<div class="mem-key">' + key + '</div>'
+        + '<div class="mem-value">' + esc(m.value) + '</div>'
+        + '<div class="mem-meta">' + badges + '</div>'
+        + '</div>'
+        + '<div class="mem-actions">'
+        + '<button type="button" data-mem-pin="' + key + '">'
+        + (m.pinned ? t('brain.memories_unpin') : t('brain.memories_pin')) + '</button>'
+        + '<button type="button" data-mem-edit="' + key + '">' + t('brain.memories_edit') + '</button>'
+        + '<button type="button" data-mem-forget="' + key + '">' + t('brain.memories_forget') + '</button>'
+        + '</div></div>';
+    }
+    function renderMemories(d) {
+      const el = $('#mem-list');
+      if (!el) return;
+      memories = (d && d.memories) || [];
+      memSummary = (d && d.summary) || null;
+      renderMemSummary(d);
+      if (!memories.length) {
+        el.innerHTML = '<div class="muted mem-empty">' + t('brain.memories_empty') + '</div>';
+        return;
+      }
+      el.innerHTML = memories.map(memCard).join('');
+    }
+    function renderMemoriesFailed() {
+      const el = $('#mem-list');
+      if (el) el.innerHTML = '<div class="muted mem-empty">' + t('brain.memories_failed') + '</div>';
+    }
+    async function memApi(method, path, body) {
+      const opts = { method: method, headers: { 'Content-Type': 'application/json' } };
+      if (body !== undefined) opts.body = JSON.stringify(body);
+      const response = await fetch(path, opts);
+      let data = {};
+      try { data = await response.json(); } catch (e) { data = {}; }
+      return { ok: response.ok && data.ok !== false, status: response.status, data: data };
+    }
+    async function loadMemories() {
+      let url = '/api/brain/memories';
+      const params = [];
+      if (memQuery) params.push('q=' + encodeURIComponent(memQuery));
+      if (memFilter === 'pinned') params.push('pinned=1');
+      else if (memFilter && memFilter !== 'all') {
+        params.push('category=' + encodeURIComponent(memFilter));
+      }
+      if (params.length) url += '?' + params.join('&');
+      try {
+        const r = await memApi('GET', url);
+        if (!r.ok) { renderMemoriesFailed(); return; }
+        renderMemories(r.data);
+      } catch (e) {
+        renderMemoriesFailed();
+      }
+    }
+    $('#mem-add-button').onclick = async () => {
+      const key = $('#mem-key').value.trim();
+      const value = $('#mem-value').value.trim();
+      if (!key || !value) return;
+      const r = await memApi('POST', '/api/brain/memories', {
+        key: key,
+        value: value,
+        category: $('#mem-category').value || 'fact',
+        pinned: $('#mem-pinned').checked === true,
+      });
+      if (!r.ok) { renderMemoriesFailed(); return; }
+      $('#mem-key').value = '';
+      $('#mem-value').value = '';
+      $('#mem-pinned').checked = false;
+      loadMemories();
+    };
+    $('#mem-key').addEventListener('keydown', e => { if (e.key === 'Enter') $('#mem-value').focus(); });
+    $('#mem-value').addEventListener('keydown', e => { if (e.key === 'Enter') $('#mem-add-button').click(); });
+    // The pills of the filter and the three buttons of every card. The list
+    // listens: an inline handler does not run under a strict policy.
+    $('#mem-filters').addEventListener('click', e => {
+      const btn = e.target.closest('button[data-mem-filter]');
+      if (!btn) return;
+      memFilter = btn.dataset.memFilter || 'all';
+      const pills = $('#mem-filters').querySelectorAll('button[data-mem-filter]');
+      for (const pill of pills) pill.classList.toggle('is-active', pill === btn);
+      loadMemories();
+    });
+    $('#mem-q').addEventListener('input', () => {
+      memQuery = $('#mem-q').value.trim();
+      if (memTimer) clearTimeout(memTimer);
+      memTimer = setTimeout(loadMemories, 200);
+    });
+    $('#mem-list').addEventListener('click', async e => {
+      const pin = e.target.closest('button[data-mem-pin]');
+      if (pin) {
+        const key = pin.dataset.memPin;
+        const current = memories.find(m => m.key === key);
+        const r = await memApi('PATCH', '/api/brain/memories/' + encodeURIComponent(key),
+          { pinned: !(current && current.pinned) });
+        if (!r.ok) { renderMemoriesFailed(); return; }
+        loadMemories();
+        return;
+      }
+      const edit = e.target.closest('button[data-mem-edit]');
+      if (edit) {
+        memEditing = edit.dataset.memEdit;
+        renderMemories({ memories: memories, summary: memSummary });
+        return;
+      }
+      const forget = e.target.closest('button[data-mem-forget]');
+      if (forget) {
+        const r = await memApi('DELETE', '/api/brain/memories/' + encodeURIComponent(forget.dataset.memForget));
+        if (!r.ok) { renderMemoriesFailed(); return; }
+        loadMemories();
+        return;
+      }
+      const save = e.target.closest('button[data-mem-save]');
+      if (save) {
+        const value = $('#mem-edit-value');
+        const category = $('#mem-edit-category');
+        const r = await memApi('PATCH', '/api/brain/memories/' + encodeURIComponent(save.dataset.memSave), {
+          value: value ? value.value.trim() : '',
+          category: category ? category.value : 'fact',
+        });
+        memEditing = '';
+        if (!r.ok) { renderMemoriesFailed(); return; }
+        loadMemories();
+        return;
+      }
+      const cancel = e.target.closest('button[data-mem-cancel]');
+      if (cancel) {
+        memEditing = '';
+        renderMemories({ memories: memories, summary: memSummary });
+      }
+    });
+
     whenWords(() => {
       // When the person switches the language, the words around the page
       // change too.
@@ -231,7 +420,8 @@
         if (captures) renderInbox(captures);
         if (cacheStats) renderCacheStats(cacheStats);
         if (documents) renderDocuments(documents);
+        renderMemories({ memories: memories, summary: memSummary });
       });
-      loadAnalytics(); loadCacheStats(); loadInbox(); loadDocuments();
+      loadAnalytics(); loadCacheStats(); loadInbox(); loadDocuments(); loadMemories();
     });
 

@@ -86,6 +86,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.brain_context",
     "ops_dashboard.brain_documents",
     "ops_dashboard.brain_local",
+    "ops_dashboard.brain_memories",
     "ops_dashboard.brain_registry",
     "ops_dashboard.briefing",
     "ops_dashboard.browse_tools",

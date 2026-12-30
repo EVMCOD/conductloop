@@ -2528,3 +2528,43 @@ def _mig_72_session_checkpoints(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((72, "session_checkpoints: the checkpoints of a session (task #298)",
                    _mig_72_session_checkpoints))
+
+
+def _mig_73_brain_memory_pinned_category(conn: sqlite3.Connection) -> None:
+    """The pinned flag and the category of a saved memory (task #299).
+
+    A saved memory can be *pinned*: the pinned ones are the memories the
+    owner always wants in the prompt of the brain and of the team chat, and
+    they are the ones shown first in the manager of /brain. Every memory
+    also carries a category (``preference``, ``fact``, ``rule``, ``goal``,
+    ``context``), so the manager can filter them.
+
+    Idempotent: a column is added only when it is not there yet, so
+    running the migration again (or on a database that already has the
+    columns) never fails.
+    """
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='brain_memory'"
+    ).fetchone()
+    if not row:
+        # A database that never had the table (the schema of the app
+        # creates it): create it with the two columns of this migration.
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS brain_memory ("
+            "  key TEXT PRIMARY KEY,"
+            "  value TEXT NOT NULL,"
+            "  updated_at INTEGER NOT NULL,"
+            "  pinned INTEGER NOT NULL DEFAULT 0,"
+            "  category TEXT NOT NULL DEFAULT 'fact')")
+        return
+    columns = {r[1] for r in conn.execute("PRAGMA table_info(brain_memory)")}
+    if "pinned" not in columns:
+        conn.execute(
+            "ALTER TABLE brain_memory ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
+    if "category" not in columns:
+        conn.execute(
+            "ALTER TABLE brain_memory ADD COLUMN category TEXT NOT NULL DEFAULT 'fact'")
+
+
+MIGRATIONS.append((73, "brain_memory: the pinned flag and the category of a memory (task #299)",
+                   _mig_73_brain_memory_pinned_category))

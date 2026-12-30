@@ -864,6 +864,21 @@ def _context_block(context: str, web_rules: str) -> str:
             + (context or "(no matches)") + web_rules)
 
 
+def _pinned_block() -> str:
+    """The pinned memories of the owner, as a block of the prompt (task #299).
+
+    The memories the owner pinned are always true and always apply: they go
+    in the prompt of every agent of the team chat. The block is empty when
+    no memory is pinned, and a database that cannot be read never loses the
+    turn: it only loses the block.
+    """
+    try:
+        from . import brain_memories
+        return brain_memories.pinned_context_block()
+    except Exception:
+        return ""
+
+
 def agent_system(agent: dict, context: str, web_rules: str, *, lead: dict | None = None,
                  peers: list[dict] | None = None, task: str = "", workspace: str = "") -> str:
     who = (f"You are {agent['name']}, {agent['title']} on {_owner()}'s team."
@@ -881,7 +896,9 @@ def agent_system(agent: dict, context: str, web_rules: str, *, lead: dict | None
     # The workspace of the project (task #272): the instructions and the
     # memory the owner wrote for it. They are the rules of the project, so
     # they come before the context of the notes.
-    return (who + how + _RULES + workspace + skills_block
+    # The pinned memories of the owner (task #299) come before both: they
+    # are true of every answer of every agent.
+    return (who + how + _RULES + _pinned_block() + workspace + skills_block
             + _peers_block(peers) + _context_block(context, web_rules))
 
 
@@ -942,6 +959,9 @@ def synthesis_system(lead: dict, context: str, web_rules: str, *, task: str = ""
         f"{_owner()}'s request and their answers are below. Write the final answer: decide, combine "
         "and settle disagreements, credit people by name when it helps, and do not repeat everything "
         "they said. Under 250 words.\n" + _RULES
+        # The pinned memories of the owner (task #299): they are true of the
+        # final answer too.
+        + _pinned_block()
         # The workspace of the project (task #272): the final answer is
         # written under its rules too.
         + workspace
@@ -1200,7 +1220,11 @@ class ChatTurn:
                 citations: list[dict] | None = None, workspace: str = "") -> Iterator[dict]:
         messages = history + [{"role": "user", "content": self.message}]
         if self.agent["kind"] == "brain":
-            system = brain.SYSTEM_PROMPT_BASE.format(today=time.strftime("%Y-%m-%d"), preferences="(none yet)")
+            # The pinned memories of the owner are always in the prompt (task #299).
+            pinned_block, pref_str = brain._memory_prompt_parts()
+            system = brain.SYSTEM_PROMPT_BASE.format(today=time.strftime("%Y-%m-%d"), preferences=pref_str)
+            if pinned_block:
+                system += "\n\n" + pinned_block
             system += workspace
             system += "\n\nRelevant context (cite with [N]):\n" + (context or "(no matches)") + web_rules
         else:
