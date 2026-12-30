@@ -42,6 +42,11 @@ _WORDS = re.compile(r"\b(?:commit|commits|pytest|ruff|lint|unit tests?|tests?|re
                     r"fichero|archivo|código|codigo|code|implement\w*|arregl\w*|fix\w*|endpoint|"
                     r"migration|migración|docstring|changelog|readme)\b", re.I)
 
+# The command that hands a task to a code session without asking anyone
+# (task #304): "/code <task>". It is deterministic: the person wrote the
+# command, so a code session is what they asked for.
+CODE_COMMAND = "/code"
+
 CLASSIFY_SYSTEM = (
     "You sort requests sent to a team of AI agents. Answer with exactly one word.\n"
     "CODE: the person asks to change files in a software repository: write or edit "
@@ -108,6 +113,56 @@ def _repos() -> list[dict]:
     return [r for r in rows if r.get("enabled", 1)]
 
 
+def _same_path(one: str, other: str) -> bool:
+    """Whether two paths are the same folder.
+
+    The path the person typed and the path the repository is marked with
+    are rarely written the same way: one is absolute, the other may carry a
+    trailing slash or a symlink. The folder they name is what counts.
+    """
+    def norm(path: str) -> str:
+        try:
+            return os.path.normcase(os.path.realpath(os.path.abspath(os.path.expanduser(path))))
+        except OSError:
+            return os.path.normcase(os.path.abspath(path))
+
+    return norm(one) == norm(other)
+
+
+def find_repo(repo_path: str) -> dict | None:
+    """The marked repository of a path, when it is marked.
+
+    A path that is not marked is not a repository of the app: a code
+    session works on a copy of a marked repository, and on nothing else.
+    """
+    wanted = str(repo_path or "").strip()
+    if not wanted:
+        return None
+    for repo in _repos():
+        path = str(repo.get("repo_path") or "")
+        if path and _same_path(path, wanted):
+            return repo
+    return None
+
+
+def code_command_task(message: str) -> str:
+    """The task of a ``/code <task>`` message, or an empty string.
+
+    The command is deterministic (task #304): it does not ask the model
+    whether the person wants a code session, it opens one. The task is
+    what comes after the command; a message that is only the command, or
+    that is another word that starts the same way (``/codec``), is not a
+    command at all.
+    """
+    text = str(message or "").strip()
+    if not text.startswith(CODE_COMMAND):
+        return ""
+    rest = text[len(CODE_COMMAND):]
+    if not rest or not rest[0].isspace():
+        return ""
+    return rest.strip()
+
+
 def pick_repo(message: str) -> dict | None:
     """The marked repository the message is about: the only one, the one whose
     folder name the message mentions, or else the most recently marked."""
@@ -165,8 +220,13 @@ def _prune_worktree(store, session_id: int) -> None:
         log.info("the worktree of session %s was kept: %s", session_id, e)
 
 
-def start(message: str) -> dict:
+def start(message: str, *, repo_path: str | None = None) -> dict:
     """Open a code session for ``message``, queue it as the task and start it.
+
+    The repository is the one the message is about (``pick_repo``), unless
+    the caller names one: a path that is not marked for code sessions is
+    refused with ``unknown_repo``, because a code session works on a copy
+    of a marked repository and on nothing else.
 
     Returns ``{"ok": True, session_id, task_id, repo, repo_name, branch,
     base_ref, provider, model, flat_rate}`` or ``{"ok": False, "error",
@@ -180,21 +240,27 @@ def start(message: str) -> dict:
     if not platform_caps.code_sessions_supported():
         return {"ok": False, "error": "platform_unsupported",
                 "message": "code sessions are not available on Windows yet"}
-    repo = pick_repo(message)
-    if repo is None:
-        return {"ok": False, "error": "no_repo",
-                "message": "no repository is marked for code sessions yet"}
+    if repo_path:
+        repo = find_repo(repo_path)
+        if repo is None:
+            return {"ok": False, "error": "unknown_repo",
+                    "message": "that repository is not marked for code sessions"}
+    else:
+        repo = pick_repo(message)
+        if repo is None:
+            return {"ok": False, "error": "no_repo",
+                    "message": "no repository is marked for code sessions yet"}
     defaults = providers.session_defaults()
     if not defaults["provider"]:
         return {"ok": False, "error": "no_provider", "message": "no AI provider is set up yet"}
-    repo_path = repo["repo_path"]
-    base = _base_ref(repo_path)
+    target = repo["repo_path"]
+    base = _base_ref(target)
     store = rs._store()
 
     def _open() -> int:
         return rs.open_code_session(name="From the chat", role="engineer",
                                     provider=defaults["provider"], model=defaults["model"] or "",
-                                    repo_path=repo_path, base_ref=base,
+                                    repo_path=target, base_ref=base,
                                     budget_cost_cents=defaults["budget_cost_cents"],
                                     max_iterations=MAX_ITERATIONS)
 
@@ -236,8 +302,8 @@ def start(message: str) -> dict:
     if not started:
         return {"ok": False, "error": "budget_spent", "session_id": sid, "task_id": tid,
                 "message": reason}
-    return {"ok": True, "session_id": sid, "task_id": tid, "repo": repo_path,
-            "repo_name": os.path.basename(repo_path.rstrip("/")), "branch": session.get("branch"),
+    return {"ok": True, "session_id": sid, "task_id": tid, "repo": target,
+            "repo_name": os.path.basename(target.rstrip("/")), "branch": session.get("branch"),
             "base_ref": base, "provider": session.get("provider"), "model": session.get("model"),
             "flat_rate": providers.flat_rate(session.get("provider")),
             # The number of the product this task moves (task #158). It is

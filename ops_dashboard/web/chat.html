@@ -156,12 +156,20 @@
         <button class="canvas-btn canvas-save" id="canvas-save" type="button"
                 data-i18n="chat.canvas_save" data-i18n-title="chat.canvas_save"
                 data-i18n-label="chat.canvas_save">Save to Vault</button>
+        <!-- The handoff to a code session (task #304): the text of the Canvas
+             goes to a session of the app with one click. -->
+        <button class="canvas-btn canvas-delegate" id="canvas-delegate" type="button"
+                data-i18n="chat.canvas_delegate" data-i18n-title="chat.canvas_delegate"
+                data-i18n-label="chat.canvas_delegate">Send to Coding Session</button>
         <button class="canvas-close" id="canvas-close" type="button"
                 data-i18n-title="chat.canvas_close" data-i18n-label="chat.canvas_close">×</button>
       </div>
     </div>
     <textarea class="canvas-editor" id="canvas-editor" spellcheck="false"
               aria-label="Canvas" data-i18n-label="chat.canvas_editor"></textarea>
+    <!-- What the handoff did: the session that opened, or the reason it did
+         not open (task #304). -->
+    <p class="canvas-status" id="canvas-status" role="status" hidden></p>
     <p class="canvas-hint" data-i18n="chat.canvas_hint">Edit the text here: what you save in the Vault is what you wrote.</p>
   </aside>
 
