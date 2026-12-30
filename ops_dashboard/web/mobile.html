@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <title data-i18n="mobile.doc_title">Mobile companion — ConductLoop</title>
+  <link rel="icon" href="data:," />
+  <!-- The design system first, so the tokens are there before the rules of
+       the page ask for them. -->
+  <link rel="stylesheet" href="/theme.css" />
+  <link rel="stylesheet" href="/mobile.css" />
+  <!-- The script of the page comes before the loader of the words: it has to
+       know the token of the phone before the first request goes out. -->
+  <script src="/mobile.js"></script>
+  <script src="/i18n.js" data-i18n-pages="mobile" defer></script>
+</head>
+<body>
+  <!-- The appearance switch first: the page follows the door the person
+       chose (light, dark or the system), like every other page. -->
+  <script src="/appearance.js"></script>
+  <header class="bar">
+    <div class="bar-main">
+      <h1 data-i18n="mobile.title">Mobile companion</h1>
+      <p class="bar-sub" id="who" data-i18n="mobile.who">This machine</p>
+    </div>
+    <button class="btn ghost" id="refresh" type="button" data-i18n="mobile.refresh">Refresh</button>
+  </header>
+
+  <main class="wrap">
+    <!-- What went wrong, when something went wrong. -->
+    <p class="alert" id="alert" role="alert" hidden></p>
+
+    <!-- 1. the note the phone throws at the app. -->
+    <section class="card">
+      <h2 class="card-title" data-i18n="mobile.capture_title">Quick capture to the vault</h2>
+      <form class="capture" id="capture-form">
+        <input class="capture-input" id="capture-input" type="text" autocomplete="off"
+               placeholder="A note, a link, an idea…" data-i18n-ph="mobile.capture_placeholder" />
+        <button class="btn" id="capture-send" type="submit" data-i18n="mobile.capture_send">Send</button>
+      </form>
+      <p class="note" id="capture-note" role="status"></p>
+    </section>
+
+    <!-- 2. the sessions that are alive. -->
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title" data-i18n="mobile.sessions_title">Live sessions</h2>
+        <a class="more" href="/sessions" data-i18n="mobile.sessions_all">All sessions</a>
+      </div>
+      <div class="summary-bar" id="stats"></div>
+      <div class="filters" id="filters">
+        <button class="filter" type="button" data-filter="all" aria-pressed="true" data-i18n="mobile.filter_all">All</button>
+        <button class="filter" type="button" data-filter="waiting_human" aria-pressed="false" data-i18n="mobile.filter_waiting">Waiting</button>
+        <button class="filter" type="button" data-filter="running" aria-pressed="false" data-i18n="mobile.filter_running">Running</button>
+      </div>
+      <input class="mobile-search" id="session-search" type="search" autocomplete="off"
+             placeholder="Find a session…" data-i18n-ph="mobile.search_placeholder" />
+      <ul class="list" id="sessions"></ul>
+    </section>
+
+    <!-- 3. the 1-click playbooks and the runs of the last while. -->
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title" data-i18n="mobile.taskflows_title">1-click TaskFlows</h2>
+        <a class="more" href="/workflows" data-i18n="mobile.taskflows_all">All TaskFlows</a>
+      </div>
+      <div class="quick" id="templates"></div>
+      <p class="note" id="launch-note" hidden data-i18n="mobile.launch_local_only">A TaskFlow starts on the machine itself.</p>
+      <h3 class="sub-title" data-i18n="mobile.runs_title">Recent runs</h3>
+      <ul class="list" id="runs"></ul>
+    </section>
+
+    <!-- 4. the health of the connectors. -->
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title" data-i18n="mobile.connectors_title">Connector health</h2>
+        <a class="more" href="/connectors" data-i18n="mobile.connectors_all">All connectors</a>
+      </div>
+      <div class="pills" id="connectors"></div>
+    </section>
+
+    <!-- 5. what the inbox holds. -->
+    <section class="card">
+      <h2 class="card-title" data-i18n="mobile.captures_title">Recent captures</h2>
+      <ul class="list" id="captures"></ul>
+    </section>
+
+    <footer class="foot">
+      <a href="/pair" data-i18n="mobile.pair_link">Pair another phone</a>
+      <a href="/" data-i18n="mobile.home_link">The dashboard</a>
+    </footer>
+  </main>
+</body>
+</html>

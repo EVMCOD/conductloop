@@ -219,6 +219,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.routes_mcp",
     "ops_dashboard.routes_media",
     "ops_dashboard.routes_meta",
+    "ops_dashboard.routes_mobile",
     "ops_dashboard.routes_night",
     "ops_dashboard.routes_notes",
     "ops_dashboard.routes_onboarding",

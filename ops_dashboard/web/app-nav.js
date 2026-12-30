@@ -131,6 +131,9 @@
       // settings page: a page nobody opens is a page nobody uses. It has a
       // door of its own now, one click away, in the sidebar of every page.
       ['link', '/pair', 'nav.pair', 'Pair phone (QR)', 'phone'],
+      // The cockpit of the phone (task #292): the same machine, seen from
+      // a thumb. It stands on its own, so it is a door of its own.
+      ['link', '/mobile', 'nav.mobile', 'Mobile companion', 'phone'],
       ['link', '/ai', 'nav.connect_ai', 'Connect AI', 'sparkle'],
       ['link', '/connectors', 'nav.connectors', 'Connectors', 'plug'],
       ['link', '/channels', 'nav.channels', 'Channels', 'send'],
@@ -145,7 +148,7 @@
   // Pages that are not part of the app window stand on their own: the
   // setup wizard, the tour, device pairing, and the in-app browser (its tabs
   // are native views laid out against the window edges).
-  var STANDALONE = ['/wizard', '/tour', '/pair', '/browser'];
+  var STANDALONE = ['/wizard', '/tour', '/pair', '/browser', '/mobile'];
 
   // Two names for the same door: the server answers "/settings" and
   // "/setup" with the same page, and the nav calls that group "Settings".

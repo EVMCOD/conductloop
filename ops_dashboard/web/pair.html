@@ -57,6 +57,9 @@
         <div class="hosts" id="hosts"></div>
         <label data-i18n="pair.token_label">Token (shown once)</label>
         <div><code id="tok"></code></div>
+        <label data-i18n="pair.mobile_title">Mobile companion</label>
+        <div><a class="mobile-link" id="mobile-link" href="/mobile" data-i18n="pair.mobile_open">Open the cockpit of the phone</a></div>
+        <p class="qr-hint" data-i18n="pair.mobile_hint">The link carries the token of this device in the fragment of its address (the fragment never reaches the server): open it on the phone and the cockpit of ConductLoop opens there.</p>
         <p class="warn" id="net-warn" hidden data-i18n="pair.net_warn">⚠ The phone can't reach this computer while network access is off. Turn it on above and restart ConductLoop.</p>
         <p class="warn ok"><span data-i18n="pair.remote_warn_a">🌐 Remote access (outside your Wi-Fi): install</span> <a href="https://tailscale.com">Tailscale</a> <span data-i18n="pair.remote_warn_b">on this computer and your phone (same account). The QR already includes your Tailscale address, so the app connects from anywhere — no ports, no cloud.</span></p>
       </div>

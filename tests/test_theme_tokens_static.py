@@ -49,6 +49,7 @@ STYLESHEETS = {
     "agents": WEB / "agents.css",
     "sessions": WEB / "sessions.css",
     "learning": WEB / "learning.css",
+    "mobile": WEB / "mobile.css",
 }
 PAGES = {
     "leads": WEB / "leads.html",
@@ -57,6 +58,7 @@ PAGES = {
     "agents": WEB / "agents.html",
     "sessions": WEB / "sessions.html",
     "learning": WEB / "learning.html",
+    "mobile": WEB / "mobile.html",
 }
 THEME = WEB / "theme.css"
 

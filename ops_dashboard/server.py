@@ -969,7 +969,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
     # GET endpoints reachable without auth from a NON-local origin (phone/relay).
     # Localhost (the desktop webview) is always allowed. Everything else over the
     # network requires a paired-device Bearer token or a logged-in session.
-    _PUBLIC_GET_PATHS = {"/api/health", "/health"}
+    #
+    # The shell of the mobile companion (task #292) is in here too: the page
+    # of the phone, its stylesheet, its script and the two shared assets it
+    # loads (the design system and the loader of the words). None of them
+    # carries data of the app: every number the page shows comes from
+    # /api/mobile/overview, which asks the caller for its token. Without
+    # these a phone that paired with this machine could not open the cockpit
+    # in its own browser (a browser cannot send a Bearer header with a page,
+    # so the shell has to load without one).
+    _PUBLIC_GET_PATHS = {
+        "/api/health", "/health",
+        "/mobile", "/mobile.css", "/mobile.js", "/theme.css", "/i18n.js",
+    }
 
     def _get_allowed(self) -> bool:
         if self._is_local():

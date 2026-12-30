@@ -254,13 +254,21 @@ def pair_start(handler) -> None:
     lan = [f"http://{ip}:{port}" for ip in lan_ips()]
     ts = [f"http://{ip}:{port}" for ip in tailscale_ips()]
     hosts = lan + [h for h in ts if h not in lan]
-    payload = json.dumps({"v": 1, "name": name, "token": raw, "hosts": hosts},
+    # The mobile companion (task #292): the cockpit of the phone, with the
+    # token of this device in the *fragment* of the address. A fragment is
+    # never sent to the server, so the token does not end up in the log of
+    # the server and the page asks for it with a header instead.
+    base = hosts[0] if hosts else f"http://127.0.0.1:{port}"
+    mobile = f"{base}/mobile#token={raw}"
+    payload = json.dumps({"v": 1, "name": name, "token": raw, "hosts": hosts,
+                           "mobile": mobile},
                          separators=(",", ":"))
     handler._send(200, _json({
         "ok": True,
         "name": name,
         "token": raw,           # shown ONCE; only the hash is stored
         "hosts": hosts,
+        "mobile": mobile,       # the cockpit of the phone (task #292)
         "qr_payload": payload,
     }).encode(), "application/json")
 

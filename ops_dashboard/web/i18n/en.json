@@ -175,7 +175,8 @@
     "leads": "Leads",
     "workflows": "Workflows",
     "night": "The night",
-    "pair": "Pair phone (QR)"
+    "pair": "Pair phone (QR)",
+    "mobile": "Mobile companion"
   },
   "command_palette": {
     "open": "Command palette",

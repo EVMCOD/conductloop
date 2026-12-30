@@ -51,6 +51,7 @@ STYLESHEETS = {
     "sessions": WEB / "sessions.css",
     "agents": WEB / "agents.css",
     "learning": WEB / "learning.css",
+    "mobile": WEB / "mobile.css",
 }
 PAGES = {
     "leads": WEB / "leads.html",
@@ -58,6 +59,7 @@ PAGES = {
     "sessions": WEB / "sessions.html",
     "agents": WEB / "agents.html",
     "learning": WEB / "learning.html",
+    "mobile": WEB / "mobile.html",
 }
 SCRIPTS = {
     "leads": WEB / "leads.js",
@@ -65,6 +67,7 @@ SCRIPTS = {
     "sessions": WEB / "sessions.js",
     "agents": WEB / "agents.js",
     "learning": WEB / "learning.js",
+    "mobile": WEB / "mobile.js",
 }
 
 # The width of a narrow screen: the phone of a person, and the narrow pane
@@ -83,6 +86,7 @@ SUMMARY = {
     "sessions": ".summary-bar",
     "agents": ".summary-bar",
     "learning": ".stats",
+    "mobile": ".summary-bar",
 }
 
 # The search of each page: it is the one control of the filter that needs
@@ -93,6 +97,7 @@ SEARCH = {
     "sessions": ".session-search",
     "agents": ".agent-search",
     "learning": ".learning-search",
+    "mobile": ".mobile-search",
 }
 
 # The texts of each page that must break instead of running off the
@@ -105,6 +110,7 @@ BREAKS = {
                  ".stat-label"),
     "agents": (".agent-who", ".shift-meta", ".shift-error", ".stat-label"),
     "learning": (".mono", ".feed .excerpt", ".feed .comment"),
+    "mobile": (".mob-name", ".mob-meta", ".mob-text", ".stat-label"),
 }
 
 # The properties a script may write through the CSSOM. The width of the
@@ -556,6 +562,7 @@ def test_the_pages_are_served_with_the_strict_policy():
     from ops_dashboard.routes_agents import PAGE_CSP as AGENTS_CSP
     from ops_dashboard.routes_leads import PAGE_CSP as LEADS_CSP
     from ops_dashboard.routes_learning import PAGE_CSP as LEARNING_CSP
+    from ops_dashboard.routes_mobile import PAGE_CSP as MOBILE_CSP
     from ops_dashboard.routes_sessions import PAGE_CSP as SESSIONS_CSP
     from ops_dashboard.routes_workflows import PAGE_CSP as WORKFLOWS_CSP
 
@@ -565,6 +572,7 @@ def test_the_pages_are_served_with_the_strict_policy():
         "learning": LEARNING_CSP,
         "sessions": SESSIONS_CSP,
         "workflows": WORKFLOWS_CSP,
+        "mobile": MOBILE_CSP,
     }
     for name, policy in policies.items():
         assert "style-src 'self'" in policy, \

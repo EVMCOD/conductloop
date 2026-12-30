@@ -175,7 +175,8 @@
     "leads": "Leads",
     "workflows": "Workflows",
     "night": "La noche",
-    "pair": "Vincular móvil (QR)"
+    "pair": "Vincular móvil (QR)",
+    "mobile": "Compañero móvil"
   },
   "command_palette": {
     "open": "Paleta de comandos",

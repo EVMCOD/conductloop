@@ -99,6 +99,10 @@
         document.getElementById('qr-img').src = qrUrl(d.qr_payload);
         document.getElementById('qr-img').alt = tr('pair.qr_alt');
         document.getElementById('tok').textContent = d.token;
+        // The cockpit of the phone (task #292): the link that opens it on
+        // the device that just paired, with its token in the fragment.
+        const mobileLink = document.getElementById('mobile-link');
+        if (mobileLink) mobileLink.href = d.mobile || '/mobile';
         last = { payload: d.qr_payload, token: d.token, hosts: d.hosts || [], name: d.name || name };
         const hosts = document.getElementById('hosts');
         hosts.innerHTML = (d.hosts && d.hosts.length)
