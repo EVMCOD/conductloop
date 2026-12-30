@@ -980,7 +980,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     # so the shell has to load without one).
     _PUBLIC_GET_PATHS = {
         "/api/health", "/health",
-        "/mobile", "/mobile.css", "/mobile.js", "/theme.css", "/i18n.js",
+        "/mobile", "/mobile.css", "/mobile.js", "/theme.css", "/i18n.js", "/appearance.js",
     }
 
     def _get_allowed(self) -> bool:

@@ -427,6 +427,17 @@ def test_the_loader_keeps_its_names_to_itself():
     assert set(re.findall(r"window\.([A-Za-z_$][\w$]*)\s*=", js)) == {"_i18n"}
 
 
+def _flatten_dict(d: dict, prefix: str = "") -> list[tuple[str, str]]:
+    items: list[tuple[str, str]] = []
+    for k, v in d.items():
+        path = f"{prefix}.{k}" if prefix else k
+        if isinstance(v, dict):
+            items.extend(_flatten_dict(v, path))
+        else:
+            items.append((path, v))
+    return items
+
+
 def test_every_page_that_speaks_has_its_dictionary():
     """A page that asks for a dictionary must have it, in both languages,
     with the same keys in the same order."""
@@ -440,12 +451,13 @@ def test_every_page_that_speaks_has_its_dictionary():
             assert es.exists(), (page, es.name)
             a = json.loads(en.read_text(encoding="utf-8"))
             b = json.loads(es.read_text(encoding="utf-8"))
-            assert list(a) == list(b), (page, name)
-            for section, value in a.items():
-                assert list(value) == list(b[section]), (page, name, section)
-                for key, text in value.items():
-                    assert re.findall(r"\{(\w+)\}", text) == \
-                        re.findall(r"\{(\w+)\}", b[section][key]), (page, name, key)
+            a_flat = _flatten_dict(a)
+            b_flat = _flatten_dict(b)
+            assert [k for k, _ in a_flat] == [k for k, _ in b_flat], (page, name)
+            b_map = dict(b_flat)
+            for key, text in a_flat:
+                assert re.findall(r"\{(\w+)\}", text) == \
+                    re.findall(r"\{(\w+)\}", b_map[key]), (page, name, key)
 
 
 def test_every_page_offers_the_language():
@@ -478,8 +490,7 @@ def test_every_word_a_page_uses_exists_in_its_dictionary():
         for f in files:
             if not f.exists():
                 continue
-            for section, body in json.loads(f.read_text(encoding="utf-8")).items():
-                served.update(f"{section}.{k}" for k in body)
+            served.update(k for k, _ in _flatten_dict(json.loads(f.read_text(encoding="utf-8"))))
         used = set(re.findall(r'data-i18n(?:-ph|-title|-label)?="([a-z0-9_.]+)"', html))
         js = page.with_suffix(".js")
         if js.exists():
