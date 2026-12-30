@@ -8,7 +8,10 @@ Three endpoints, and they are the three sides of the same thing:
   (the template, the project, the note of the person and the steps that
   were queued) and gives it back;
 * ``GET  /api/taskflows/runs`` — the runs of the last while, the most
-  recent first.
+  recent first;
+* ``POST /api/taskflows/tick`` — one cycle of the background executor,
+  right now: the schedules that are due fire and the queued runs are
+  worked on.
 
 Every answer of these routes is JSON and every refusal is a status of its
 own: a body that is not JSON, a body that is not an object, a template
@@ -146,6 +149,62 @@ def _parse_schedule_id(raw: str) -> int | None:
     return val if 0 < val <= 2**62 else None
 
 
+# How many runs one tick of the executor works on when the body does not say.
+DEFAULT_MAX_RUNS = 3
+# The most a body may ask for: the tick is a chore of the app, not a batch.
+MAX_RUNS = 20
+
+
+@router.post("/api/taskflows/tick")
+@_local_only
+def taskflows_tick(handler) -> None:
+    """POST /api/taskflows/tick — one cycle of the executor, right now.
+
+    The body is optional: ``{"max_runs": 3}`` says how many of the queued
+    runs are worked on (three by default, twenty at most). The answer
+    says what the cycle did: the schedules that fired and the runs that
+    were executed.
+
+    **Never a 500.** A body that is not JSON is a 400 (the mistake of the
+    caller), and a fault of the machine while the cycle runs is written
+    down in the answer (``errors``) instead of crashing the server: the
+    person who pressed the button sees what happened.
+    """
+    data = _body(handler)
+    if data is None:
+        return
+    max_runs = data.get("max_runs", DEFAULT_MAX_RUNS)
+    if isinstance(max_runs, bool) or not isinstance(max_runs, (int, float, str)):
+        max_runs = DEFAULT_MAX_RUNS
+    try:
+        count = int(max_runs)
+    except (TypeError, ValueError):
+        count = DEFAULT_MAX_RUNS
+    count = max(1, min(count, MAX_RUNS))
+    errors: list[str] = []
+    fired: list[dict] = []
+    executed: list[dict] = []
+    try:
+        fired = taskflows.fire_due_schedules()
+    except Exception as exc:
+        errors.append("schedules: " + (str(exc) or exc.__class__.__name__))
+    try:
+        executed = taskflows.execute_queued_runs(limit=count)
+    except Exception as exc:
+        errors.append("runs: " + (str(exc) or exc.__class__.__name__))
+    _send_json(handler, 200, dict(
+        ok=True,
+        fired=len(fired),
+        executed=len(executed),
+        runs=[dict(run_id=int(run.get("run_id") or 0),
+                   status=str(run.get("status") or ""),
+                   output_summary=str(run.get("output_summary") or ""),
+                   error_message=str(run.get("error_message") or ""))
+              for run in executed],
+        errors=errors,
+    ))
+
+
 @router.get("/api/taskflows/schedules")
 @_local_only
 def taskflows_schedules_list(handler) -> None:
@@ -245,5 +304,6 @@ for _path in (
     "/api/taskflows/runs",
     "/api/taskflows/schedules",
     "/api/taskflows/schedules/<schedule_id>",
+    "/api/taskflows/tick",
 ):
     _answer_every_method(_path, _local_only)

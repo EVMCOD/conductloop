@@ -2402,3 +2402,37 @@ def _mig_68_taskflow_schedules(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((68, "taskflow_schedules: recurring TaskFlow schedules (task #285)",
                    _mig_68_taskflow_schedules))
+
+
+def _mig_69_taskflow_run_lifecycle(conn: sqlite3.Connection) -> None:
+    """The lifecycle of a TaskFlow run (task #286).
+
+    A run used to be a record of a click: it said which playbook was
+    started and when. Now the background executor works on it, so the run
+    also says what happened to it:
+
+    * ``output_summary`` — what the playbook said when it was executed;
+    * ``error_message`` — why it could not be executed;
+    * ``started_at`` — when the executor took it;
+    * ``finished_at`` — when the executor was done with it.
+
+    Idempotent: a column that is already there is not added again, and a
+    database without the table of the runs is left alone (the schema of
+    the app creates it).
+    """
+    exists = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'taskflow_runs'"
+    ).fetchone()
+    if not exists:
+        return
+    # The rows of PRAGMA table_info are read by position: the connection of
+    # a test (or of a tool) may not be a connection of rows.
+    columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(taskflow_runs)")}
+    for name, ddl in (("output_summary", "TEXT"), ("error_message", "TEXT"),
+                      ("started_at", "INTEGER"), ("finished_at", "INTEGER")):
+        if name not in columns:
+            conn.execute("ALTER TABLE taskflow_runs ADD COLUMN " + name + " " + ddl)
+
+
+MIGRATIONS.append((69, "taskflow_runs: the lifecycle of a run (task #286)",
+                   _mig_69_taskflow_run_lifecycle))

@@ -43,11 +43,14 @@ person wrote wrong is a clean answer and never a 500 of the server.
 """
 from __future__ import annotations
 
+import inspect
 import json
+import os
 import re
 import sqlite3
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from . import db
@@ -65,8 +68,29 @@ MAX_PROJECT_KEY = 120
 _KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$")
 
 # The state a run is in when it is created. It is queued: the app has the
-# record, and the agents of the project pick it up.
+# record, and the executor of the app picks it up.
 QUEUED = "queued"
+
+# The states a run goes through once the executor takes it (task #286):
+# it is running while the playbook works, and it ends as completed (with
+# the summary of what it said) or as failed (with the reason why not).
+RUNNING = "running"
+COMPLETED = "completed"
+FAILED = "failed"
+
+# The longest summary a run keeps: enough to say what the playbook did,
+# short enough for the page to show a preview of it.
+MAX_SUMMARY = 8000
+
+# The columns the lifecycle of a run needs. The migration (69) adds them;
+# this is the belt to its braces, for a database that was made before it
+# existed.
+RUN_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("output_summary", "TEXT"),
+    ("error_message", "TEXT"),
+    ("started_at", "INTEGER"),
+    ("finished_at", "INTEGER"),
+)
 
 
 class TaskFlowError(ValueError):
@@ -604,7 +628,9 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
     """The table of the runs, if it is not there yet.
 
     The migration creates it; this is the belt to its braces, for a
-    database that was made before the migration existed.
+    database that was made before the migration existed. The columns of
+    the lifecycle (task #286) are added the same way: a database that was
+    made before the migration of the lifecycle existed still works.
     """
     conn.execute(
         "CREATE TABLE IF NOT EXISTS taskflow_runs ("
@@ -615,7 +641,30 @@ def ensure_schema(conn: sqlite3.Connection) -> None:
         "  status TEXT NOT NULL DEFAULT 'queued',"
         "  steps TEXT NOT NULL DEFAULT '[]',"
         "  prompt TEXT NOT NULL DEFAULT '',"
+        "  output_summary TEXT,"
+        "  error_message TEXT,"
+        "  started_at INTEGER,"
+        "  finished_at INTEGER,"
         "  created_at INTEGER NOT NULL)")
+    _ensure_run_columns(conn)
+
+
+def _ensure_run_columns(conn: sqlite3.Connection) -> None:
+    """The columns of the lifecycle of a run, when they are not there yet.
+
+    Idempotent: a column that is already there is not added again.
+    """
+    try:
+        columns = {str(row[1]) for row in conn.execute("PRAGMA table_info(taskflow_runs)")}
+    except sqlite3.Error:
+        return
+    for name, ddl in RUN_COLUMNS:
+        if name in columns:
+            continue
+        try:
+            conn.execute("ALTER TABLE taskflow_runs ADD COLUMN " + name + " " + ddl)
+        except sqlite3.Error:
+            pass
 
 
 def build_prompt(template: TaskFlow, note: str = "") -> str:
@@ -673,7 +722,8 @@ def list_runs(limit: int = 20) -> list[dict]:
             ensure_schema(conn)
             rows = conn.execute(
                 "SELECT id, template_id, project_key, custom_note, status, steps, "
-                "created_at FROM taskflow_runs ORDER BY id DESC LIMIT ?",
+                "output_summary, error_message, created_at, started_at, finished_at "
+                "FROM taskflow_runs ORDER BY id DESC LIMIT ?",
                 (count,)).fetchall()
     except sqlite3.Error:
         return []
@@ -692,7 +742,11 @@ def list_runs(limit: int = 20) -> list[dict]:
             custom_note=str(row["custom_note"] or ""),
             status=str(row["status"] or QUEUED),
             steps=[str(step) for step in steps],
+            output_summary=str(row["output_summary"] or ""),
+            error_message=str(row["error_message"] or ""),
             created_at=int(row["created_at"] or 0),
+            started_at=int(row["started_at"] or 0),
+            finished_at=int(row["finished_at"] or 0),
         ))
     return out
 
@@ -831,3 +885,427 @@ def delete_schedule(schedule_id: int) -> bool:
         ensure_schedules_schema(conn)
         cur = conn.execute("DELETE FROM taskflow_schedules WHERE id = ?", (schedule_id,))
         return (cur.rowcount or 0) > 0
+
+
+# ── the executor (task #286) ───────────────────────────────────────────────
+#
+# Until now a run was a record of a click and nothing more: the row said
+# which playbook was started, and the rest was up to the person. This
+# section closes the loop:
+#
+#   * ``fire_due_schedules`` starts the runs of the recurring schedules
+#     that are due (the hourly, daily, weekday and weekly ones);
+#   * ``execute_queued_runs`` takes the runs that are waiting in the
+#     queue, works on them and writes down what happened to each one.
+#
+# Both are safe to call from the tick of the scheduler: they never raise
+# for a fault of the outside world, they answer with what they did.
+
+def _now_utc(now_ts: int | None = None) -> datetime:
+    """The moment the executor works on, in UTC.
+
+    The moment can be given (``now_ts``, seconds since the epoch) so a
+    test can ask what a schedule would do at a given hour. Without it,
+    the clock of the machine is the answer.
+    """
+    if now_ts is None:
+        return datetime.now(UTC)
+    try:
+        stamp = int(now_ts)
+    except (TypeError, ValueError):
+        stamp = int(time.time())
+    try:
+        return datetime.fromtimestamp(stamp, tz=UTC)
+    except (OverflowError, OSError, ValueError):
+        return datetime.now(UTC)
+
+
+def _window_of(schedule: dict, now: datetime) -> tuple[int, int] | None:
+    """The window of time a schedule fires in, in seconds since the epoch.
+
+    ``None`` when the schedule cannot fire in this window: a weekday
+    schedule on a Saturday, or a daily one whose hour has not come yet.
+
+    The window is what keeps a schedule from firing twice: the hour of an
+    hourly one, the day of a daily one, the week of a weekly one. A
+    schedule that already fired in its window is not due any more.
+    """
+    cadence = str(schedule.get("cadence") or "daily")
+    try:
+        hour = int(schedule.get("hour_utc") or 0)
+    except (TypeError, ValueError):
+        hour = 0
+    hour = max(0, min(hour, 23))
+    if cadence == "hourly":
+        start = now.replace(minute=0, second=0, microsecond=0)
+        return (int(start.timestamp()),
+                int((start + timedelta(hours=1)).timestamp()))
+    if cadence == "weekly":
+        # The week starts on Monday, in UTC: the same week for everybody.
+        start = (now - timedelta(days=now.weekday())).replace(
+            hour=0, minute=0, second=0, microsecond=0)
+    else:
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if cadence == "weekdays" and now.weekday() >= 5:
+        return None
+    fire_at = start + timedelta(hours=hour)
+    if now < fire_at:
+        # The hour of the schedule has not come yet.
+        return None
+    if cadence == "weekly":
+        end = start + timedelta(days=7)
+    else:
+        end = start + timedelta(days=1)
+    return int(fire_at.timestamp()), int(end.timestamp())
+
+
+def due_schedules(now_ts: int | None = None) -> list[dict]:
+    """The recurring schedules that are due to fire right now.
+
+    Only the ones that are enabled are looked at, and only the ones that
+    have not fired in their window: a schedule that fired ten minutes ago
+    is not due again until its next window.
+    """
+    now = _now_utc(now_ts)
+    try:
+        with db.db() as conn:
+            ensure_schedules_schema(conn)
+            rows = conn.execute(
+                "SELECT id, template_id, cadence, hour_utc, enabled, project_key, "
+                "custom_note, last_run_at, created_at FROM taskflow_schedules "
+                "WHERE enabled = 1").fetchall()
+    except sqlite3.Error:
+        return []
+    out: list[dict] = []
+    for row in rows:
+        schedule = _schedule_row(row)
+        window = _window_of(schedule, now)
+        if window is None:
+            continue
+        start, end = window
+        last = schedule.get("last_run_at")
+        if last is not None and int(last) >= start:
+            # It already fired in this window.
+            continue
+        schedule["window_start"] = start
+        schedule["window_end"] = end
+        out.append(schedule)
+    return out
+
+
+def _claim_schedule(schedule_id: int, window_start: int, stamp: int) -> bool:
+    """Take the window of a schedule, once.
+
+    The claim is the update itself: it only happens when the schedule has
+    not fired in this window, so two ticks (or two machines on the same
+    database) cannot start the same run twice.
+    """
+    try:
+        with db.db() as conn:
+            ensure_schedules_schema(conn)
+            cur = conn.execute(
+                "UPDATE taskflow_schedules SET last_run_at = ? "
+                "WHERE id = ? AND (last_run_at IS NULL OR last_run_at < ?)",
+                (stamp, schedule_id, window_start))
+            return (cur.rowcount or 0) > 0
+    except sqlite3.Error:
+        return False
+
+
+def fire_due_schedules(now_ts: int | None = None) -> list[dict]:
+    """Start the runs of the schedules that are due, and say which ones.
+
+    Every run that starts here is a run of the library: the template, the
+    project and the note of the schedule are the ones of the click.
+    """
+    now = _now_utc(now_ts)
+    stamp = int(now.timestamp())
+    out: list[dict] = []
+    for schedule in due_schedules(stamp):
+        schedule_id = int(schedule.get("id") or 0)
+        window_start = int(schedule.get("window_start") or 0)
+        template = get_taskflow(schedule.get("template_id"))
+        if template is None:
+            # The playbook is not in the library any more. The window is
+            # claimed anyway, so the tick does not look at it again every
+            # thirty seconds.
+            _claim_schedule(schedule_id, window_start, stamp)
+            continue
+        if not _claim_schedule(schedule_id, window_start, stamp):
+            # Somebody else took the window.
+            continue
+        try:
+            run = create_run(template, project_key=schedule.get("project_key"),
+                             custom_note=str(schedule.get("custom_note") or ""))
+        except sqlite3.Error:
+            continue
+        run["schedule_id"] = schedule_id
+        out.append(run)
+    return out
+
+
+def _runner_timeout() -> float:
+    """How long one run may wait for its provider.
+
+    ``OPS_TASKFLOW_TIMEOUT`` overrides it; anything that is not a positive
+    number falls back to two minutes, and nothing waits longer than a
+    quarter of an hour (the tick of the scheduler must not be stuck).
+    """
+    raw = (os.environ.get("OPS_TASKFLOW_TIMEOUT") or "").strip()
+    try:
+        value = float(raw)
+    except ValueError:
+        return 120.0
+    if not value > 0:
+        return 120.0
+    return min(value, 900.0)
+
+
+def _dry_summary(run: dict) -> str:
+    """What a run says when there is no model to say it.
+
+    The steps of the playbook are the plan; a machine without a key
+    prepared it but could not run it. The person reads that, and knows
+    what the playbook was going to do.
+    """
+    steps = run.get("steps") or []
+    lines: list[str] = []
+    for index, step in enumerate(steps, start=1):
+        lines.append(f"{index}. {step}")
+    body = "\n".join(lines) if lines else "(the playbook has no steps)"
+    return ("The playbook was prepared but not executed: no AI provider is "
+            "configured on this machine. The steps it was going to run:\n" + body)
+
+
+def _ask_the_brain(prompt: str, run: dict):
+    """Ask the brain of the machine, with a deadline.
+
+    The deadline matters: the tick of the scheduler is one thread, and a
+    call that never returns would stop every other job of the app.
+    """
+    from . import brain
+
+    timeout = _runner_timeout()
+    try:
+        import concurrent.futures as cf
+    except ImportError:  # pragma: no cover - the stdlib always has it
+        return brain.ask(prompt, project_key=run.get("project_key"))
+    ex = cf.ThreadPoolExecutor(max_workers=1)
+    try:
+        future = ex.submit(brain.ask, prompt, project_key=run.get("project_key"))
+        return future.result(timeout=timeout)
+    except cf.TimeoutError:
+        raise TimeoutError(
+            f"the provider did not answer within {timeout:g}s, so the run did not finish"
+        ) from None
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+
+
+def _default_runner(prompt: str, run: dict) -> dict:
+    """The runner of the app: the brain of the machine, or a dry run.
+
+    A machine without a key (or with a provider that cannot answer) does
+    not crash: the run is marked as failed with the reason written down,
+    and its summary says what the playbook was going to do. A run that
+    did not happen is never written down as a run that did.
+    """
+    from . import brain
+
+    try:
+        provider = brain.resolve_provider()
+    except Exception as exc:
+        return {"summary": _dry_summary(run),
+                "error": str(exc) or "the provider could not be resolved"}
+    name = str(getattr(provider, "name", "") or "")
+    if not name or name == "mock":
+        # The mock provider answers without a model: it is the floor of the
+        # app, not a real answer. Never write it down as one.
+        return {"summary": _dry_summary(run),
+                "error": "no AI provider is configured: the playbook was prepared "
+                         "but not sent to a model"}
+    try:
+        answer = _ask_the_brain(prompt, run)
+    except Exception as exc:
+        return {"summary": _dry_summary(run),
+                "error": str(exc) or "the provider did not answer"}
+    text = str(getattr(answer, "answer", "") or "").strip()
+    if not text:
+        return {"summary": _dry_summary(run),
+                "error": "the provider answered with nothing"}
+    return {"summary": text}
+
+
+def _call_runner(runner, prompt: str, run: dict):
+    """Call the runner of a run.
+
+    A runner takes the prompt of the run, and the run with it when it
+    wants it: the two are both given, and a runner that only wants the
+    prompt is called with the prompt alone.
+    """
+    try:
+        params = [p for p in inspect.signature(runner).parameters.values()
+                  if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+        takes_run = len(params) >= 2
+    except (TypeError, ValueError):
+        takes_run = True
+    if takes_run:
+        return runner(prompt, run)
+    return runner(prompt)
+
+
+def _reading_of(result: Any) -> tuple[str, str]:
+    """What a runner said: the summary of the run, and the error (if any).
+
+    A runner may answer with a text, or with an object that carries the
+    summary and the reason it could not do the work.
+    """
+    if result is None:
+        return "", ""
+    if isinstance(result, str):
+        return result.strip(), ""
+    if isinstance(result, dict):
+        error = str(result.get("error") or "").strip()
+        summary = ""
+        for key in ("summary", "output", "text", "answer"):
+            value = result.get(key)
+            if isinstance(value, str) and value.strip():
+                summary = value.strip()
+                break
+        if not summary:
+            try:
+                summary = json.dumps(result, ensure_ascii=False)
+            except (TypeError, ValueError):
+                summary = str(result)
+        return summary, error
+    return str(result).strip(), ""
+
+
+def _update_run(run_id: int, **fields: Any) -> None:
+    """Write down a change in the life of a run."""
+    if not run_id:
+        return
+    names = [name for name in fields
+             if name in ("status", "output_summary", "error_message",
+                         "started_at", "finished_at")]
+    if not names:
+        return
+    sets = ", ".join(name + " = ?" for name in names)
+    params: list[Any] = [fields[name] for name in names] + [run_id]
+    try:
+        with db.db() as conn:
+            ensure_schema(conn)
+            conn.execute("UPDATE taskflow_runs SET " + sets + " WHERE id = ?", params)
+    except sqlite3.Error:
+        pass
+
+
+def _claim_run(run_id: int, started: int) -> bool:
+    """Take a run of the queue, once.
+
+    The claim is the update itself: it only happens when the run is still
+    queued, so the tick of the scheduler and a cycle asked for by the
+    person cannot work on the same run at the same time.
+    """
+    try:
+        with db.db() as conn:
+            ensure_schema(conn)
+            cur = conn.execute(
+                "UPDATE taskflow_runs SET status = ?, started_at = ?, "
+                "finished_at = NULL, error_message = NULL "
+                "WHERE id = ? AND status = ?", (RUNNING, started, run_id, QUEUED))
+            return (cur.rowcount or 0) > 0
+    except sqlite3.Error:
+        return False
+
+
+def _run_of(row: sqlite3.Row) -> dict:
+    """A row of the table of the runs, as the executor reads it."""
+    try:
+        steps = json.loads(row["steps"] or "[]")
+    except (TypeError, ValueError):
+        steps = []
+    if not isinstance(steps, list):
+        steps = []
+    return dict(
+        run_id=int(row["id"]),
+        template_id=str(row["template_id"] or ""),
+        project_key=str(row["project_key"]) if row["project_key"] else None,
+        custom_note=str(row["custom_note"] or ""),
+        status=str(row["status"] or QUEUED),
+        steps=[str(step) for step in steps],
+        prompt=str(row["prompt"] or ""),
+        created_at=int(row["created_at"] or 0),
+    )
+
+
+def execute_queued_runs(limit: int = 3, runner_fn=None) -> list[dict]:
+    """Run the runs that are waiting in the queue, and say how they went.
+
+    A run is taken, marked as running, executed (the prompt of the
+    playbook) and marked as completed with what it said, or as failed
+    with the reason why it could not be done. A run that cannot be
+    executed is a failed run with the reason written down: it is never a
+    crash of the server, and never a run that says it worked when it did
+    not.
+
+    ``runner_fn`` replaces the brain of the machine (the tests use it to
+    run without a provider). It takes the prompt of the run, and the run
+    with it when it wants it.
+    """
+    try:
+        count = int(limit)
+    except (TypeError, ValueError):
+        count = 3
+    count = max(1, min(count, 20))
+    try:
+        with db.db() as conn:
+            ensure_schema(conn)
+            rows = conn.execute(
+                "SELECT id, template_id, project_key, custom_note, status, steps, "
+                "prompt, created_at FROM taskflow_runs WHERE status = ? "
+                "ORDER BY id ASC LIMIT ?", (QUEUED, count)).fetchall()
+    except sqlite3.Error:
+        return []
+    runner = runner_fn if runner_fn is not None else _default_runner
+    out: list[dict] = []
+    for row in rows:
+        done = _execute_run(_run_of(row), runner)
+        if done is not None:
+            out.append(done)
+    return out
+
+
+def _execute_run(run: dict, runner) -> dict | None:
+    """One run, from the queue to its end.
+
+    ``None`` when the run was not claimed: somebody else took it (the tick
+    of the scheduler and the cycle of the person can cross).
+    """
+    run_id = int(run.get("run_id") or 0)
+    started = int(time.time())
+    if not _claim_run(run_id, started):
+        return None
+    prompt = str(run.get("prompt") or "")
+    try:
+        result = _call_runner(runner, prompt, run)
+    except Exception as exc:
+        message = str(exc) or exc.__class__.__name__
+        finished = int(time.time())
+        _update_run(run_id, status=FAILED, error_message=message[:MAX_SUMMARY],
+                    finished_at=finished)
+        return dict(run_id=run_id, status=FAILED, error_message=message[:MAX_SUMMARY],
+                    output_summary="", started_at=started, finished_at=finished)
+    summary, error = _reading_of(result)
+    finished = int(time.time())
+    if error:
+        _update_run(run_id, status=FAILED, error_message=error[:MAX_SUMMARY],
+                    output_summary=summary[:MAX_SUMMARY], finished_at=finished)
+        return dict(run_id=run_id, status=FAILED, error_message=error[:MAX_SUMMARY],
+                    output_summary=summary[:MAX_SUMMARY], started_at=started,
+                    finished_at=finished)
+    _update_run(run_id, status=COMPLETED, output_summary=summary[:MAX_SUMMARY],
+                error_message="", finished_at=finished)
+    return dict(run_id=run_id, status=COMPLETED, error_message="",
+                output_summary=summary[:MAX_SUMMARY], started_at=started,
+                finished_at=finished)

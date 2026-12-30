@@ -146,9 +146,15 @@
       <div id="tf-list" class="tf-grid"><span class="hint" data-i18n="workflows.loading">Loading…</span></div>
       <p class="hint tf-no-match" id="tf-no-match" hidden data-i18n="workflows.tf_no_match">No playbook matches this family.</p>
       <!-- The runs of the last while, the newest first: the person sees
-           that the click did something. -->
+           that the click did something. The button of the queue asks the
+           executor to work on the runs that are waiting, now, instead of
+           waiting for the next tick of the scheduler (task #286). -->
       <div class="tf-runs">
-        <h3 class="tf-runs-title" data-i18n="workflows.tf_runs_title">Recent runs</h3>
+        <div class="tf-runs-head">
+          <h3 class="tf-runs-title" data-i18n="workflows.tf_runs_title">Recent runs</h3>
+          <button type="button" id="tf-process-queue" class="ghost"
+                  data-i18n="workflows.tf_process_queue">Process queued now</button>
+        </div>
         <div id="tf-runs" class="tf-runs-list"></div>
       </div>
       <div class="tf-schedules" id="tf-schedules-section">

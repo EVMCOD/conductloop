@@ -580,6 +580,20 @@ def tick(now: datetime | None = None, *, ticker: str | None = None) -> list[dict
             results.append({"media": reaped})
     except Exception:
         log.debug("media reaper failed", exc_info=True)
+    # The TaskFlows (task #286): the recurring schedules that are due and
+    # the runs that are waiting in the queue. This is the end of the
+    # autonomous loop: a click, a schedule or a webhook writes a run, and
+    # the tick of the app works on it. A failure here never stops the
+    # tick: the rest of the schedule matters more than one playbook.
+    try:
+        from . import taskflows
+
+        for run in taskflows.fire_due_schedules(int(now.timestamp())):
+            results.append({"taskflow_run": run})
+        for run in taskflows.execute_queued_runs():
+            results.append({"taskflow_run": run})
+    except Exception:
+        log.exception("the taskflows of the tick failed")
     _record_tick(now, results, ticker=who)
     return results
 
@@ -587,11 +601,12 @@ def tick(now: datetime | None = None, *, ticker: str | None = None) -> list[dict
 def _tick_summary(results: list[dict]) -> dict:
     """What the tick did, in numbers the panel can show.
 
-    Three things can happen in a tick: a trigger of an agent fires, a
-    chore of the app runs, a job of the agent starts its session. The
+    Four things can happen in a tick: a trigger of an agent fires, a
+    chore of the app runs, a job of the agent starts its session, and the
+    executor of the TaskFlows works on a queued run (task #286). The
     counts are what the person reads: "1 job of the agent, 2 chores".
     """
-    counts = {"triggers": 0, "chores": 0, "agent_jobs": 0}
+    counts = {"triggers": 0, "chores": 0, "agent_jobs": 0, "taskflows": 0}
     for item in results or []:
         if not isinstance(item, dict):
             continue
@@ -601,6 +616,8 @@ def _tick_summary(results: list[dict]) -> dict:
             counts["chores"] += 1
         elif "agent_job" in item:
             counts["agent_jobs"] += 1
+        elif "taskflow_run" in item:
+            counts["taskflows"] += 1
     return {name: number for name, number in counts.items() if number}
 
 

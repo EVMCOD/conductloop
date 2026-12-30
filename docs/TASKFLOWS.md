@@ -105,6 +105,73 @@ The runs live in the table `taskflow_runs` (migration 62): one row per
 click, with the template it came from, the project it belongs to, the note
 of the person, the state of the run and the steps that were queued.
 
+Migration 69 adds the lifecycle of the run to that table: `output_summary`
+(what the playbook said), `error_message` (why it could not be executed),
+`started_at` and `finished_at`.
+
+## The scheduled TaskFlows (task #285)
+
+A schedule is a playbook that starts by itself: `hourly`, `daily`,
+`weekdays` (Monday to Friday) or `weekly`, always at an hour of the UTC
+day (`hour_utc`, 0 to 23). The schedules live in the table
+`taskflow_schedules` (migration 68).
+
+| Method | Path | What it does |
+|--------|------|--------------|
+| `GET` | `/api/taskflows/schedules` | The schedules of this machine (local only) |
+| `POST` | `/api/taskflows/schedules` | Write a schedule: `{"template_id": "...", "cadence": "daily", "hour_utc": 8}` (local only) |
+| `PATCH` | `/api/taskflows/schedules/<id>` | Pause it, resume it, or change its cadence or hour (local only) |
+| `DELETE` | `/api/taskflows/schedules/<id>` | Forget it (local only) |
+
+## The executor (task #286)
+
+The loop closes here. A run used to be a record of a click and nothing
+more; now the runs are really executed.
+
+**The states of a run** are `queued` → `running` → `completed` or
+`failed`. A completed run carries what the playbook said
+(`output_summary`); a failed one carries the reason why it could not be
+executed (`error_message`). A run that did not happen is never written
+down as a run that did: a machine without a provider marks the run as
+failed and says what the playbook was going to do, instead of pretending
+that the mock provider answered.
+
+**The tick of the scheduler** (`ops_dashboard/scheduler.py`) fires the
+schedules that are due and works on the queue, every thirty seconds. A
+fault in there is a fault of the chore: the tick never stops because of
+it.
+
+**The cadence** of a schedule is a window, and the window is what keeps it
+from firing twice: the hour of an hourly one, the day of a daily one, the
+week (from Monday, in UTC) of a weekly one. A schedule that already fired
+in its window is not due again until the next one, and the claim of the
+window is the update of `last_run_at` itself, so two ticks (or two
+machines on one database) cannot start the same run twice.
+
+**The executor on demand** — the button of the page, or a script:
+
+| Method | Path | What it does |
+|--------|------|--------------|
+| `POST` | `/api/taskflows/tick` | One cycle of the executor, right now (local only) |
+
+The body is optional: `{"max_runs": 3}` says how many of the queued runs
+are worked on (three by default, twenty at most). The answer says what
+the cycle did, and it never answers with a 500: a body that is not JSON is
+a 400, and a fault of the machine while the cycle runs is written down in
+the answer (`errors`) instead of crashing the server.
+
+```json
+{
+  "ok": true,
+  "fired": 1,
+  "executed": 2,
+  "runs": [
+    {"run_id": 12, "status": "completed", "output_summary": "...", "error_message": ""}
+  ],
+  "errors": []
+}
+```
+
 ## The inbound webhooks (task #283)
 
 A webhook is a TaskFlow that somebody else starts: GitHub, Stripe, Linear

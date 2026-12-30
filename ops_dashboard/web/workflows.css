@@ -243,10 +243,17 @@ button.tf-run{margin-top:0;padding:5px 14px;font-size:12px;font-weight:600}
    the moment it was written. */
 .tf-runs{margin-top:16px;padding-top:12px;border-top:1px solid var(--cl-border)}
 .tf-runs-title{font-size:13px;margin:0 0 6px}
+.tf-runs-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.tf-runs-head .tf-runs-title{margin:0}
 .tf-runs-list{display:grid;gap:6px}
 .tf-run-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px}
 .pill.tf-status{background:var(--cl-bg-3);color:var(--cl-ink-soft);border-color:var(--cl-border)}
+.pill.tf-status-completed{background:var(--cl-accent-soft);color:var(--cl-accent-ink);border-color:var(--cl-accent)}
+.pill.tf-status-failed{background:var(--cl-danger-soft);color:var(--cl-danger);border-color:var(--cl-danger)}
+.pill.tf-status-running{background:var(--cl-bg-3);color:var(--cl-ink);border-color:var(--cl-ink-soft)}
 .tf-run-name{font-weight:600;color:var(--cl-ink)}
+.tf-run-summary{flex:1 1 240px;min-width:0;color:var(--cl-ink-soft);line-height:1.4}
+.tf-run-error{flex:1 1 240px;min-width:0;color:var(--cl-danger);line-height:1.4}
 .tf-run-when{margin:0;margin-left:auto}
 
 /* ── The inbound webhooks (task #283) ───────────────────────────────────

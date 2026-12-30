@@ -208,6 +208,14 @@
     "tf_sched_delete": "Eliminar",
     "tf_sched_created": "Programación creada.",
     "tf_sched_updated": "Programación actualizada.",
-    "tf_sched_deleted": "Programación eliminada."
+    "tf_sched_deleted": "Programación eliminada.",
+    "tf_status_queued": "En cola",
+    "tf_status_running": "En curso",
+    "tf_status_completed": "Completado",
+    "tf_status_failed": "Fallido",
+    "tf_process_queue": "Procesar cola",
+    "tf_processing": "Procesando…",
+    "tf_processed": "La cola se procesó: {n} ejecuciones.",
+    "tf_process_failed": "La cola no se pudo procesar: {msg}"
   }
 }

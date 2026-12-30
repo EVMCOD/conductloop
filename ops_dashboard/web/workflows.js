@@ -1430,15 +1430,51 @@ function taskflowWhen(seconds) {
   }
 }
 
-// One run of the list: its state, the playbook it came from, the project
-// and the moment it was written.
+// The state of a run, in the language of the person: the four states the
+// executor of the app writes (queued, running, completed, failed). A
+// state the app does not know about is shown as it is.
+function taskflowStatusWord(status){
+  const key = String(status || 'queued');
+  let word = '';
+  if (key === 'running') word = t('workflows.tf_status_running');
+  else if (key === 'completed') word = t('workflows.tf_status_completed');
+  else if (key === 'failed') word = t('workflows.tf_status_failed');
+  else if (key === 'queued') word = t('workflows.tf_status_queued');
+  if (!word || word.indexOf('workflows.tf_status_') === 0) return key;
+  return word;
+}
+
+// A preview of a text: the first words of it, without cutting a word in
+// half when it can be helped.
+function taskflowPreview(text, limit){
+  const clean = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+  if (clean.length <= limit) return clean;
+  const cut = clean.slice(0, limit);
+  const space = cut.lastIndexOf(' ');
+  return (space > limit * 0.6 ? cut.slice(0, space) : cut) + '…';
+}
+
+// One run of the list: its state, the playbook it came from, the project,
+// the moment it was written and what the executor said about it.
 function taskflowRunHtml(run) {
   const r = run || {};
+  const status = String(r.status || 'queued');
   let html = '<div class="tf-run-row">';
-  html += '<span class="pill tf-status">' + esc(String(r.status || '')) + '</span>';
+  html += '<span class="pill tf-status tf-status-' + esc(status) + '">' +
+          esc(taskflowStatusWord(status)) + '</span>';
   html += '<span class="tf-run-name">' + esc(taskflowName(r.template_id)) + '</span>';
   if (r.project_key) {
     html += '<span class="hint tf-run-project">' + esc(String(r.project_key)) + '</span>';
+  }
+  const summary = String(r.output_summary || '').trim();
+  if (summary) {
+    html += '<span class="tf-run-summary" title="' + esc(summary) + '">' +
+            esc(taskflowPreview(summary, 240)) + '</span>';
+  }
+  const error = String(r.error_message || '').trim();
+  if (error) {
+    html += '<span class="tf-run-error" title="' + esc(error) + '">' +
+            esc(taskflowPreview(error, 240)) + '</span>';
   }
   html += '<span class="hint tf-run-when">' + esc(taskflowWhen(r.created_at)) + '</span>';
   html += '</div>';
@@ -1485,6 +1521,41 @@ async function loadTaskflowRuns() {
     taskflowRuns = [];
   }
   renderTaskflowRuns();
+}
+
+// The 1-click of the queue (task #286): the person asks the local server
+// to work on the runs that are waiting, right now, instead of waiting for
+// the next tick of the scheduler. The server answers what the cycle did,
+// and the list of the runs is painted again with the new states.
+async function processTaskflowQueue(button) {
+  if (button) button.disabled = true;
+  const label = button ? button.textContent : '';
+  if (button) button.textContent = t('workflows.tf_processing');
+  try {
+    const data = await api('/api/taskflows/tick', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({max_runs: 3})
+    });
+    const done = Number((data && data.executed) || 0);
+    notify(t('workflows.tf_processed', {n: String(done)}));
+    await loadTaskflowRuns();
+  } catch (e) {
+    notifyError(t('workflows.tf_process_failed', {msg: e.message}));
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  }
+}
+
+// The button of the queue: one click and the executor works on the runs
+// that are waiting. The listener is attached to the button of the page,
+// not to the rows of the list (those are painted again and again).
+const tfProcessQueueBtn = document.getElementById('tf-process-queue');
+if (tfProcessQueueBtn) {
+  tfProcessQueueBtn.addEventListener('click', () => processTaskflowQueue(tfProcessQueueBtn));
 }
 
 // The deep link of the ⌘K palette (task #278): the page is opened with

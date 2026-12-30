@@ -208,6 +208,14 @@
     "tf_sched_delete": "Delete",
     "tf_sched_created": "Schedule created.",
     "tf_sched_updated": "Schedule updated.",
-    "tf_sched_deleted": "Schedule deleted."
+    "tf_sched_deleted": "Schedule deleted.",
+    "tf_status_queued": "Queued",
+    "tf_status_running": "Running",
+    "tf_status_completed": "Completed",
+    "tf_status_failed": "Failed",
+    "tf_process_queue": "Process queued now",
+    "tf_processing": "Processing…",
+    "tf_processed": "The queue was processed: {n} runs.",
+    "tf_process_failed": "The queue could not be processed: {msg}"
   }
 }
