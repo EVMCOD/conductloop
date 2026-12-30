@@ -846,6 +846,9 @@
     // export of the chat writes down the words, not the button.
     var node = el('<div class="msg-user"><span class="msg-text">' + esc(text) + '</span></div>');
     node.appendChild(branchButton(messageId, t('chat.branch_here'), '⑂'));
+    // The Remember action (task #300): the words of the person go into the
+    // saved memories of the Brain with one click.
+    node.appendChild(rememberButton(text));
     $('messages').appendChild(node);
     return node;
   }
@@ -864,9 +867,19 @@
     // and the same text can go straight to the vault.
     var openBtn = canvasAction('open', t('chat.canvas_open'));
     var saveBtn = canvasAction('save', t('chat.canvas_save'));
+    // The Remember action (task #300): the answer of the agent goes into
+    // the saved memories of the Brain with one click. The text is read
+    // when the button is pressed: the answer is still being written.
+    var rememberBtn = rememberButton(function () {
+      var answer = node.querySelector('.answer');
+      return answer ? (answer.rawAnswer || answer.textContent || '') : '';
+    });
+    // It appears with the answer, like the buttons of the Canvas.
+    rememberBtn.hidden = true;
     var actions = node.querySelector('.msg-actions');
     actions.appendChild(openBtn);
     actions.appendChild(saveBtn);
+    actions.appendChild(rememberBtn);
     actions.appendChild(branch);
     $('messages').appendChild(node);
     return {
@@ -877,6 +890,7 @@
       copyBtn: node.querySelector('.answer-copy'),
       canvasOpenBtn: openBtn,
       canvasSaveBtn: saveBtn,
+      rememberBtn: rememberBtn,
       branch: branch,
       cards: {},
       started: Date.now()
@@ -888,9 +902,11 @@
     var has = !!block.answer.text();
     block.copyBtn.hidden = !has;
     // The buttons of the Canvas appear with the answer: before it, there is
-    // nothing to open and nothing to save.
+    // nothing to open and nothing to save. The Remember button is one of
+    // them: there is nothing to remember before the answer is there.
     if (block.canvasOpenBtn) block.canvasOpenBtn.hidden = !has;
     if (block.canvasSaveBtn) block.canvasSaveBtn.hidden = !has;
+    if (block.rememberBtn) block.rememberBtn.hidden = !has;
   }
   function setStatus(card, cls, label) {
     card.status.className = 'status ' + cls;
@@ -1449,6 +1465,211 @@
   }
   var branchBtn = $('branch-thread');
   if (branchBtn) branchBtn.addEventListener('click', function () { forkFrom(null); });
+
+  // ---------- the Remember action (task #300) ----------
+  // One click on a message of the chat, and it goes into the saved memories
+  // of the Brain: the person never writes a file to keep a fact. The panel
+  // opens with the key, the value, the category and the pin already filled
+  // in; the person only has to say yes (or to change the name).
+  //
+  // The name of the memory is read out of the message: the first fact of
+  // it (the same cues the server looks for), or its first clause, in
+  // readable words, plus a short hash of the whole message. The hash is
+  // what makes the name safe: two different messages never land on the
+  // same memory, and the same message always lands on the same one.
+  // The server reads the same name (brain_memories.derive_key), so the name
+  // the person sees is the name the memory carries.
+  var REMEMBER_FACT_CUE = new RegExp(
+    '\\b(is|are|uses?|prefers?|likes?|always|never|works? (on|at|with)|' +
+    'lives? in|decided|chose|named|called|based (on|in)|runs? on' +
+    '|es|son|est[a\u00e1]n?|soy|somos|estoy|estamos|usa(n|mos)?|uso|utiliza(n|mos)?|prefier[eo]n?|preferimos|' +
+    '(me|le|les|nos) gustan?|siempre|nunca|jam[a\u00e1]s|trabaj(a|an|o|amos) (en|con|para)|' +
+    'viv(e|en|o|imos) en|decid(imos|i[o\u00f3]|ieron|[i\u00ed])|(he|ha|hemos|han) decidido|' +
+    'eleg(imos|[i\u00ed])|eligi(\u00f3|o|eron)|escogimos|(se|me) llam(a|an|o)|llamad[oa]s?|' +
+    'basad[oa]s? en|con sede en|corre en|funciona (en|con|sobre))\\b', 'i');
+  function rememberNormalize(text) {
+    var s = String(text == null ? '' : text);
+    try { s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+    catch (e) { /* a browser without normalize: the words stay as they are */ }
+    return s.toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+  function rememberSlug(text) {
+    var s = rememberNormalize(text).replace(/[^a-z0-9]+/g, '-')
+             .replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '');
+    if (s.length > 60) s = s.slice(0, 60).replace(/-+$/, '');
+    return s;
+  }
+  function rememberChunks(text) {
+    // The sentences of the message: the split of the server, without the
+    // lookbehind (an old WebView does not know it).
+    var s = String(text == null ? '' : text), chunks = [], buf = '', i = 0;
+    while (i < s.length) {
+      var ch = s.charAt(i);
+      if (ch === '\n') {
+        if (buf) chunks.push(buf);
+        buf = '';
+        i++;
+        while (i < s.length && s.charAt(i) === '\n') i++;
+        continue;
+      }
+      buf += ch;
+      i++;
+      if ('.!?'.indexOf(ch) >= 0) {
+        var j = i;
+        while (j < s.length && /\s/.test(s.charAt(j))) j++;
+        if (j > i) { chunks.push(buf); buf = ''; i = j; }
+      }
+    }
+    if (buf) chunks.push(buf);
+    return chunks;
+  }
+  function rememberFirstClause(text) {
+    var chunks = rememberChunks(text);
+    for (var k = 0; k < chunks.length; k++) {
+      var c = chunks[k].replace(/^[ \-*\t]+|[ \-*\t]+$/g, '');
+      if (c) return c.slice(0, 120);
+    }
+    return '';
+  }
+  function rememberFirstFact(text) {
+    // The first durable fact of the message: the same length and the same
+    // cues the server uses (memory_ai.propose_from_text).
+    var chunks = rememberChunks(text);
+    for (var k = 0; k < chunks.length; k++) {
+      var c = chunks[k].replace(/^[ \-*\t]+|[ \-*\t]+$/g, '');
+      if (c.length < 12 || c.length > 240) continue;
+      if (REMEMBER_FACT_CUE.test(c)) return c;
+    }
+    return '';
+  }
+  function rememberHash(text) {
+    // FNV-1a over the UTF-8 bytes of the text: the same eight characters
+    // the server writes.
+    var s = rememberNormalize(text), h = 0x811c9dc5, bytes = [], i, c, j;
+    for (i = 0; i < s.length; i++) {
+      c = s.codePointAt(i);
+      if (c > 0xffff) i++;
+      if (c < 0x80) bytes.push(c);
+      else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+      else if (c < 0x10000) bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+      else bytes.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    }
+    for (j = 0; j < bytes.length; j++) {
+      h ^= bytes[j];
+      // Math.imul: the multiplication of two 32-bit numbers, without the
+      // rounding a plain multiply would do.
+      h = Math.imul(h, 0x01000193) >>> 0;
+    }
+    var out = (h >>> 0).toString(16);
+    while (out.length < 8) out = '0' + out;
+    return out;
+  }
+  function rememberKey(text) {
+    var base = rememberSlug(rememberFirstFact(text) || rememberFirstClause(text)) || 'memory';
+    return (base + '-' + rememberHash(text)).slice(0, 120);
+  }
+  // The button of a message: it opens the panel with the text of the
+  // message (a function, because the answer of an agent is written while
+  // the person reads it).
+  function rememberButton(textOf) {
+    var label = t('chat.remember');
+    var btn = el('<button class="remember-btn" type="button" title="' + esc(label) +
+      '" aria-label="' + esc(label) + '">' + esc(label) + '</button>');
+    btn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      var body = typeof textOf === 'function' ? textOf() : textOf;
+      openRemember(body);
+    });
+    return btn;
+  }
+  // The word of the button is the one of the language of the person: when
+  // the language changes, the buttons that are on the screen are told the
+  // new word.
+  function labelRememberButtons(root) {
+    var nodes = (root || document).querySelectorAll('.remember-btn');
+    for (var i = 0; i < nodes.length; i++) {
+      var label = t('chat.remember');
+      nodes[i].textContent = label;
+      nodes[i].setAttribute('title', label);
+      nodes[i].setAttribute('aria-label', label);
+    }
+  }
+  function rememberModalOpen() {
+    var modal = $('remember-modal');
+    return !!(modal && !modal.hidden);
+  }
+  function openRemember(text) {
+    var modal = $('remember-modal');
+    if (!modal) return;
+    var body = String(text == null ? '' : text).trim();
+    var key = $('remember-key'), value = $('remember-value');
+    var cat = $('remember-category'), pin = $('remember-pinned');
+    var status = $('remember-status');
+    if (key) key.value = rememberKey(body);
+    if (value) value.value = body;
+    if (cat) cat.value = 'fact';
+    if (pin) pin.checked = false;
+    if (status) { status.textContent = ''; status.hidden = true; }
+    modal.hidden = false;
+    if (key) key.focus();
+  }
+  function closeRemember() {
+    var modal = $('remember-modal');
+    if (modal) modal.hidden = true;
+  }
+  // The answer of the panel: what happened, and where to see it.
+  function rememberStatus(text, ok) {
+    var status = $('remember-status');
+    if (!status) return;
+    status.textContent = '';
+    status.hidden = false;
+    status.classList.remove('done', 'failed');
+    status.classList.add(ok ? 'done' : 'failed');
+    status.appendChild(document.createTextNode(text + ' '));
+    if (ok) {
+      var link = document.createElement('a');
+      link.href = '/brain';
+      link.textContent = t('chat.remember_open_brain');
+      status.appendChild(link);
+    }
+  }
+  async function saveRemember() {
+    var key = $('remember-key'), value = $('remember-value');
+    var cat = $('remember-category'), pin = $('remember-pinned');
+    var text = value ? String(value.value || '').trim() : '';
+    if (!text) { rememberStatus(t('chat.remember_empty'), false); return; }
+    var payload = { text: text, category: cat ? cat.value : 'fact' };
+    var name = key ? String(key.value || '').trim() : '';
+    if (name) payload.key = name;
+    if (pin && pin.checked) payload.pinned = true;
+    var opts = { method: 'POST', credentials: 'same-origin',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify(payload) };
+    var c = csrfToken(); if (c) opts.headers['X-CSRF-Token'] = c;
+    var btn = $('remember-save');
+    if (btn) btn.disabled = true;
+    try {
+      await api('/api/brain/memories/from-message', opts);
+      rememberStatus(t('chat.remember_saved'), true);
+    } catch (e) {
+      rememberStatus(t('chat.remember_failed') + ' ' + e.message, false);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+  var rememberClose = $('remember-close');
+  if (rememberClose) rememberClose.addEventListener('click', function () { closeRemember(); focusComposer(); });
+  var rememberCancel = $('remember-cancel');
+  if (rememberCancel) rememberCancel.addEventListener('click', function () { closeRemember(); focusComposer(); });
+  var rememberSave = $('remember-save');
+  if (rememberSave) rememberSave.addEventListener('click', saveRemember);
+  var rememberModal = $('remember-modal');
+  if (rememberModal) {
+    rememberModal.addEventListener('click', function (ev) {
+      if (ev.target === rememberModal) { closeRemember(); focusComposer(); }
+    });
+  }
 
   // ---------- sending ----------
   // The answer comes as a stream: the page reads it while the model writes.
@@ -2107,6 +2328,8 @@
       if (canvasIsOpen()) { closeCanvas(); closed = true; }
       // The workspace of the project closes too (task #272).
       if (projectModalOpen()) { closeProjectWorkspace(); closed = true; }
+      // The panel of the Remember action closes too (task #300).
+      if (rememberModalOpen()) { closeRemember(); closed = true; }
       if (closed) e.preventDefault();
       focusComposer();
       return;
@@ -2197,6 +2420,8 @@
     labelCopyButtons(document);
     // The same for the buttons of the Canvas: they are drawn by the page.
     labelCanvasButtons(document);
+    // And for the buttons of the Remember action (task #300).
+    labelRememberButtons(document);
     var sel = $('provider');
     if (sel) {
       var keep = sel.value;

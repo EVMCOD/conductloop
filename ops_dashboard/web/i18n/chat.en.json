@@ -170,6 +170,25 @@
     "project_instructions_saved": "Project instructions saved.",
     "project_instructions_failed": "The project instructions could not be saved.",
     "custom_instructions": "Custom instructions",
-    "memory_notes": "Project memory"
+    "memory_notes": "Project memory",
+    "remember": "Remember",
+    "remember_title": "Remember this",
+    "remember_close": "Close",
+    "remember_key": "Key",
+    "remember_value": "Value",
+    "remember_category": "Category",
+    "remember_pin": "Pin",
+    "remember_cancel": "Cancel",
+    "remember_save": "Save to Brain Memory",
+    "remember_saved": "Saved to Brain Memory",
+    "remember_failed": "The memory could not be saved.",
+    "remember_open_brain": "Open /brain",
+    "remember_hint": "It goes to the saved memories of the Brain.",
+    "remember_empty": "There is nothing to remember here.",
+    "remember_cat_preference": "Preferences",
+    "remember_cat_fact": "Facts",
+    "remember_cat_rule": "Rules",
+    "remember_cat_goal": "Goals",
+    "remember_cat_context": "Context"
   }
 }

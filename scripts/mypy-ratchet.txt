@@ -3,6 +3,7 @@ ops_dashboard/app_token_guard.py
 ops_dashboard/boardroom.py
 ops_dashboard/boardroom_context.py
 ops_dashboard/boardroom_roles.py
+ops_dashboard/brain.py
 ops_dashboard/brain_analytics.py
 ops_dashboard/brain_cache.py
 ops_dashboard/brain_citations.py

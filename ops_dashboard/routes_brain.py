@@ -597,6 +597,7 @@ def brain_memory_set(handler) -> None:
 #
 #   GET    /api/brain/memories            ?q= &category= &pinned=1
 #   POST   /api/brain/memories            {"key","value","category","pinned"}
+#   POST   /api/brain/memories/from-message  {"text","key"?,"category"?,"pinned"?}
 #   PATCH  /api/brain/memories/<key>      {"value"?,"category"?,"pinned"?}
 #   DELETE /api/brain/memories/<key>
 #
@@ -705,6 +706,70 @@ def brain_memories_create(handler) -> None:
             key, value,
             category=data.get("category") or brain_memories.DEFAULT_CATEGORY,
             pinned=data.get("pinned"),
+        )
+    except brain_memories.MemoryValidationError as e:
+        _bad_request(handler, str(e))
+        return
+    handler._send(201, _json({"ok": True, "memory": memory}).encode(),
+                  "application/json")
+
+
+@router.post("/api/brain/memories/from-message")
+@_guarded
+def brain_memories_from_message(handler) -> None:
+    """POST /api/brain/memories/from-message — remember a message of the chat.
+
+    The body is ``{"text": ..., "key"?: ..., "category"?: ...,
+    "pinned"?: ...}``. The key is optional: without one the server reads a
+    readable name out of the text itself (the name of the first fact of the
+    text, or of its first clause, plus a short hash of it), so the same
+    message always lands on the same memory and two different messages
+    never land on the same one.
+
+    A text that is not a text, an empty text, a category that does not
+    exist and a pinned flag that is not a yes or a no are 400s of the
+    route; a caller that is not on this machine is a 403. Never a 500.
+    """
+    if not _local_only(handler):
+        return
+    data, error = _body(handler)
+    if error:
+        _bad_request(handler, error)
+        return
+    from . import brain_memories
+    text = data.get("text")
+    if not isinstance(text, str):
+        _bad_request(handler, "text must be a string")
+        return
+    if not text.strip():
+        _bad_request(handler, "text is required")
+        return
+    key = data.get("key")
+    if key is not None and not isinstance(key, str):
+        _bad_request(handler, "key must be a string")
+        return
+    category = data.get("category")
+    if category is None:
+        category = brain_memories.DEFAULT_CATEGORY
+    if not isinstance(category, str) or \
+            category.strip().lower() not in brain_memories.CATEGORIES:
+        _bad_request(handler, "category must be one of "
+                    + ", ".join(brain_memories.CATEGORIES))
+        return
+    pinned = data.get("pinned")
+    if pinned is None:
+        pinned = False
+    if not isinstance(pinned, bool):
+        _bad_request(handler, "pinned must be true or false")
+        return
+    value = text.strip()[:brain_memories.MAX_VALUE]
+    if not key or not key.strip():
+        key = brain_memories.derive_key(text)
+    try:
+        memory = brain_memories.upsert_memory(
+            key.strip(), value,
+            category=category.strip().lower(),
+            pinned=pinned,
         )
     except brain_memories.MemoryValidationError as e:
         _bad_request(handler, str(e))

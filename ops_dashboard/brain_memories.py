@@ -19,8 +19,10 @@ manager reads and writes the same table.
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 import time
+import unicodedata
 from typing import Any
 
 log = logging.getLogger("conductloop.brain_memories")
@@ -40,6 +42,13 @@ MAX_VALUE = 4000
 # How many characters the pinned block of the prompt may take. A prompt that
 # grows without a bound is a prompt that costs money and says less.
 MAX_BLOCK_CHARS = 2400
+
+# How long the readable part of a derived key may be: the name of a memory
+# is a name, not a sentence.
+MAX_KEY_BASE = 60
+
+# The name a derived key gets when the text has no word in it at all.
+FALLBACK_KEY_BASE = "memory"
 
 
 class MemoryValidationError(ValueError):
@@ -96,6 +105,94 @@ def _clean_pinned(value: Any) -> bool:
     if isinstance(value, bool):
         return value
     raise MemoryValidationError("pinned must be true or false")
+
+
+# ---- the name of a memory --------------------------------------------------
+#
+# The owner does not have to write a key to save a memory: the name of a
+# memory can be read out of the text itself (the "Remember" of the chat
+# does exactly that). The name it reads is:
+#
+#   * a readable slug of the first durable fact of the text when the
+#     extractor finds one ("the-db-is-postgresql"), of the first clause of
+#     the text otherwise;
+#   * plus a short, stable hash of the whole text, so two different
+#     messages never land on the same memory, and the same message always
+#     lands on the same one (clicking "Remember" twice updates a memory
+#     instead of making a second one).
+
+def _normalized(text: str) -> str:
+    """A text ready to become a name: no accents, no extra spaces."""
+    s = unicodedata.normalize("NFD", str(text or ""))
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def _slug(text: str, limit: int = MAX_KEY_BASE) -> str:
+    """A readable name for a text: its words, in lowercase, joined by dashes."""
+    s = re.sub(r"[^a-z0-9]+", "-", _normalized(text)).strip("-")
+    s = re.sub(r"-{2,}", "-", s)
+    if len(s) > limit:
+        s = s[:limit].rstrip("-")
+    return s
+
+
+def _chunks(text: str) -> list[str]:
+    """The sentences of a text: the parts a fact can hide in.
+
+    The split is the one of ``memory_ai.propose_from_text``: a sentence
+    ends at a full stop (and what follows it), and a line ends at a line
+    break.
+    """
+    return re.split(r"(?<=[.!?])\s+|\n+", str(text or ""))
+
+
+def _first_clause(text: str) -> str:
+    """The first sentence of a text: the part that names it best."""
+    for chunk in _chunks(text):
+        chunk = chunk.strip(" -*\t")
+        if chunk:
+            return chunk[:120]
+    return ""
+
+
+def _first_fact(text: str) -> str:
+    """The first durable fact of a text, when the extractor finds one.
+
+    The extractor is the one of ``memory_ai``: it knows the cues of a fact
+    in English and in Spanish. A text it cannot read (an old database, a
+    broken module) simply has no fact.
+    """
+    try:
+        from . import memory_ai
+        proposals = memory_ai.propose_from_text(text)
+    except Exception:
+        log.debug("the facts of the text could not be read", exc_info=True)
+        return ""
+    return proposals[0] if proposals else ""
+
+
+def _hash_of(text: str) -> str:
+    """A short, stable hash of a text (FNV-1a): the suffix of a derived key.
+
+    The same eight characters in Python and in the browser: the chat names
+    a memory the way the server names it.
+    """
+    h = 0x811C9DC5
+    for byte in _normalized(text).encode("utf-8"):
+        h ^= byte
+        h = (h * 0x01000193) & 0xFFFFFFFF
+    return format(h, "08x")
+
+
+def derive_key(text: str) -> str:
+    """The key of a memory read out of the text of a message.
+
+    It never grows past the limit of a key, and it is never empty: a
+    message with no word in it still gets a name.
+    """
+    base = _slug(_first_fact(text) or _first_clause(text)) or FALLBACK_KEY_BASE
+    return (base + "-" + _hash_of(text))[:MAX_KEY]
 
 
 # ---- the store --------------------------------------------------------------

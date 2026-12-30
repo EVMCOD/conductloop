@@ -173,6 +173,53 @@
     </div>
   </div>
 
+  <!-- The Remember action (task #300): a message of the chat goes into the
+       saved memories of the Brain with one click. The key, the value, the
+       category and the pin are already there; the person only has to say
+       yes. -->
+  <div class="remember-modal" id="remember-modal" role="dialog" aria-modal="true"
+       aria-labelledby="remember-title" hidden>
+    <div class="remember-box">
+      <div class="remember-head">
+        <h2 class="remember-title" id="remember-title" data-i18n="chat.remember_title">Remember this</h2>
+        <button class="remember-close" id="remember-close" type="button"
+                data-i18n-title="chat.remember_close" data-i18n-label="chat.remember_close">×</button>
+      </div>
+      <label class="remember-field">
+        <span class="remember-field-label" data-i18n="chat.remember_key">Key</span>
+        <input id="remember-key" type="text" autocomplete="off" spellcheck="false"
+               aria-label="Key" data-i18n-label="chat.remember_key" />
+      </label>
+      <label class="remember-field">
+        <span class="remember-field-label" data-i18n="chat.remember_value">Value</span>
+        <textarea id="remember-value" rows="4" spellcheck="false"
+                  aria-label="Value" data-i18n-label="chat.remember_value"></textarea>
+      </label>
+      <label class="remember-field">
+        <span class="remember-field-label" data-i18n="chat.remember_category">Category</span>
+        <select id="remember-category" aria-label="Category" data-i18n-label="chat.remember_category">
+          <option value="preference" data-i18n="chat.remember_cat_preference">Preferences</option>
+          <option value="fact" selected data-i18n="chat.remember_cat_fact">Facts</option>
+          <option value="rule" data-i18n="chat.remember_cat_rule">Rules</option>
+          <option value="goal" data-i18n="chat.remember_cat_goal">Goals</option>
+          <option value="context" data-i18n="chat.remember_cat_context">Context</option>
+        </select>
+      </label>
+      <label class="remember-pin">
+        <input type="checkbox" id="remember-pinned" />
+        <span data-i18n="chat.remember_pin">Pin</span>
+      </label>
+      <p class="remember-hint" id="remember-hint" data-i18n="chat.remember_hint">It goes to the saved memories of the Brain.</p>
+      <p class="remember-status" id="remember-status" role="status" hidden></p>
+      <div class="remember-foot">
+        <button class="remember-cancel" id="remember-cancel" type="button"
+                data-i18n="chat.remember_cancel">Cancel</button>
+        <button class="remember-save" id="remember-save" type="button"
+                data-i18n="chat.remember_save">Save to Brain Memory</button>
+      </div>
+    </div>
+  </div>
+
   <!-- The sheet of shortcuts: it says what the keys of the chat do. -->
   <div class="shortcuts-modal" id="shortcuts-modal" role="dialog" aria-modal="true"
        aria-labelledby="shortcuts-title" hidden>

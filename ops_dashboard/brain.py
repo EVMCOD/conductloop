@@ -886,7 +886,11 @@ class MiniMaxProvider(Provider):
         """The Anthropic-compatible client when the base URL points there."""
         if not self.base_url.endswith("/anthropic"):
             return None
-        return AnthropicProvider(api_key=self.api_key, model=self.model, base_url=self.base_url)
+        # The Anthropic-compatible client wants a key (a string): without one
+        # the call ends in the friendly "missing_api_key" error of the
+        # provider, exactly as before.
+        return AnthropicProvider(api_key=self.api_key or "", model=self.model,
+                                 base_url=self.base_url)
 
     def _client(self):
         try:

@@ -170,6 +170,25 @@
     "project_instructions_saved": "Instrucciones del proyecto guardadas.",
     "project_instructions_failed": "No se pudieron guardar las instrucciones del proyecto.",
     "custom_instructions": "Instrucciones propias",
-    "memory_notes": "Memoria del proyecto"
+    "memory_notes": "Memoria del proyecto",
+    "remember": "Recordar",
+    "remember_title": "Recordar esto",
+    "remember_close": "Cerrar",
+    "remember_key": "Clave",
+    "remember_value": "Valor",
+    "remember_category": "Categoría",
+    "remember_pin": "Fijar",
+    "remember_cancel": "Cancelar",
+    "remember_save": "Guardar en la memoria del cerebro",
+    "remember_saved": "Guardado en la memoria del cerebro",
+    "remember_failed": "No se pudo guardar la memoria.",
+    "remember_open_brain": "Abrir /brain",
+    "remember_hint": "Va a las memorias guardadas del cerebro.",
+    "remember_empty": "Aquí no hay nada que recordar.",
+    "remember_cat_preference": "Preferencias",
+    "remember_cat_fact": "Hechos",
+    "remember_cat_rule": "Reglas",
+    "remember_cat_goal": "Objetivos",
+    "remember_cat_context": "Contexto"
   }
 }
