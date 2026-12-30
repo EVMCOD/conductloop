@@ -438,6 +438,7 @@ SUBPACKAGE_MODULES = [
     "ops_dashboard.sessions.browser",
     "ops_dashboard.sessions.browser_effects",
     "ops_dashboard.sessions.browser_runner",
+    "ops_dashboard.sessions.checkpoints",
     "ops_dashboard.sessions.code_tools",
     "ops_dashboard.sessions.commits",
     "ops_dashboard.sessions.cycles",

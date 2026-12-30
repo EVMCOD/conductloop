@@ -145,6 +145,7 @@ ops_dashboard/server_boot.py
 ops_dashboard/server_http.py
 ops_dashboard/server_static.py
 ops_dashboard/sessions/__init__.py
+ops_dashboard/sessions/checkpoints.py
 ops_dashboard/sessions/code_tools.py
 ops_dashboard/sessions/commits.py
 ops_dashboard/sessions/gate.py

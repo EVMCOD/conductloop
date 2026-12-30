@@ -237,7 +237,26 @@
       <h3 class="diff-subtitle" data-i18n="sessions.diff_files">Changed files</h3>
       <ul class="list diff-files" id="diff-modal-files"></ul>
       <pre class="diff" id="diff-modal-body" hidden></pre>
+      <p class="error" id="diff-modal-error" hidden></p>
+
+      <!-- The work of the session as a file, and the checkpoints (task
+           #298): the .patch is a standard unified diff (git apply reads
+           it), and a checkpoint is a copy of the worktree that can be
+           restored later. The rewind never loses the work: the state of
+           the moment is kept as an automatic backup before anything is
+           written. -->
+      <h3 class="diff-subtitle" data-i18n="sessions.checkpoints">Checkpoints</h3>
+      <div class="row checkpoint-row">
+        <input type="text" id="diff-modal-checkpoint-label" maxlength="120"
+               data-i18n-ph="sessions.checkpoint_label"
+               data-i18n-label="sessions.checkpoint_name"
+               placeholder="Label (optional)" />
+        <button type="button" id="diff-modal-checkpoint-save" data-i18n="sessions.checkpoint_save">Save checkpoint</button>
+      </div>
+      <ul class="list checkpoints" id="diff-modal-checkpoints"></ul>
+
       <div class="diff-actions">
+        <button type="button" id="diff-modal-patch" data-i18n="sessions.patch_download">Download .patch</button>
         <button type="button" id="diff-modal-refresh" data-i18n="sessions.diff_refresh">Refresh</button>
         <button type="button" class="ghost" id="diff-modal-cancel" data-i18n="sessions.diff_close">Close</button>
       </div>

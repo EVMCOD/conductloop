@@ -185,6 +185,26 @@
     "diff_no_files": "Ningún fichero modificado.",
     "diff_no_worktree": "Esta sesión no tiene worktree: no hay nada que mostrar.",
     "diff_loading": "Leyendo el diff…",
-    "diff_meta": "Rama {0} contra {1}"
+    "diff_meta": "Rama {0} contra {1}",
+    "patch_download": "Descargar .patch",
+    "checkpoints": "Puntos de control",
+    "checkpoint_save": "Guardar punto de control",
+    "checkpoint_saved": "Punto de control guardado.",
+    "checkpoint_label": "Etiqueta (opcional)",
+    "checkpoint_name": "Nombre del punto de control",
+    "checkpoint_default": "Punto de control #{0}",
+    "checkpoint_files": "{0} ficheros",
+    "checkpoint_rewind": "Retroceder",
+    "confirm_rewind": "¿Retroceder al punto de control #{0}? El trabajo de ahora se guarda como copia.",
+    "checkpoint_restored": "Retrocedido. El trabajo de ahora se guardó como copia.",
+    "no_checkpoints": "Todavía no hay puntos de control.",
+    "err_session_running": "Esta sesión está trabajando: párala antes de retroceder.",
+    "err_head_changed": "El worktree se movió a otro commit: el punto de control no se restauró.",
+    "err_no_worktree": "Esta sesión no tiene worktree.",
+    "err_not_a_worktree": "Esto no es un worktree de la app.",
+    "err_session_closed": "Esta sesión está cerrada.",
+    "err_restore_failed": "No se pudo restaurar el punto de control.",
+    "err_not_saved": "No se pudo guardar el punto de control.",
+    "err_local_only": "Esto solo se lee en esta máquina."
   }
 }

@@ -108,7 +108,27 @@
       view_diff: 'View diff', diff_title: 'Diff of the session', diff_refresh: 'Refresh',
       diff_close: 'Close', diff_files: 'Changed files', diff_no_files: 'No file changed.',
       diff_no_worktree: 'This session has no worktree: there is nothing to show.',
-      diff_loading: 'Reading the diff…', diff_meta: 'Branch {0} against {1}'
+      diff_loading: 'Reading the diff…', diff_meta: 'Branch {0} against {1}',
+      patch_download: 'Download .patch',
+      checkpoints: 'Checkpoints',
+      checkpoint_save: 'Save checkpoint',
+      checkpoint_saved: 'Checkpoint saved.',
+      checkpoint_label: 'Label (optional)',
+      checkpoint_name: 'Name of the checkpoint',
+      checkpoint_default: 'Checkpoint #{0}',
+      checkpoint_files: '{0} files',
+      checkpoint_rewind: 'Rewind',
+      confirm_rewind: 'Rewind to checkpoint #{0}? The work of the moment is kept as a backup.',
+      checkpoint_restored: 'Rewound. The work of the moment was kept as a backup.',
+      no_checkpoints: 'No checkpoint yet.',
+      err_session_running: 'This session is working: stop it before rewinding.',
+      err_head_changed: 'The worktree moved to another commit: the checkpoint was not restored.',
+      err_no_worktree: 'This session has no worktree.',
+      err_not_a_worktree: 'This is not a worktree of the app.',
+      err_session_closed: 'This session is closed.',
+      err_restore_failed: 'The checkpoint could not be restored.',
+      err_not_saved: 'The checkpoint could not be saved.',
+      err_local_only: 'This is only read on this machine.'
     },
     es: {
       title: 'Sesiones de agentes',
@@ -204,7 +224,27 @@
       view_diff: 'Ver diff', diff_title: 'Diff de la sesión', diff_refresh: 'Actualizar',
       diff_close: 'Cerrar', diff_files: 'Ficheros modificados', diff_no_files: 'Ningún fichero modificado.',
       diff_no_worktree: 'Esta sesión no tiene worktree: no hay nada que mostrar.',
-      diff_loading: 'Leyendo el diff…', diff_meta: 'Rama {0} contra {1}'
+      diff_loading: 'Leyendo el diff…', diff_meta: 'Rama {0} contra {1}',
+      patch_download: 'Descargar .patch',
+      checkpoints: 'Puntos de control',
+      checkpoint_save: 'Guardar punto de control',
+      checkpoint_saved: 'Punto de control guardado.',
+      checkpoint_label: 'Etiqueta (opcional)',
+      checkpoint_name: 'Nombre del punto de control',
+      checkpoint_default: 'Punto de control #{0}',
+      checkpoint_files: '{0} ficheros',
+      checkpoint_rewind: 'Retroceder',
+      confirm_rewind: '¿Retroceder al punto de control #{0}? El trabajo de ahora se guarda como copia.',
+      checkpoint_restored: 'Retrocedido. El trabajo de ahora se guardó como copia.',
+      no_checkpoints: 'Todavía no hay puntos de control.',
+      err_session_running: 'Esta sesión está trabajando: párala antes de retroceder.',
+      err_head_changed: 'El worktree se movió a otro commit: el punto de control no se restauró.',
+      err_no_worktree: 'Esta sesión no tiene worktree.',
+      err_not_a_worktree: 'Esto no es un worktree de la app.',
+      err_session_closed: 'Esta sesión está cerrada.',
+      err_restore_failed: 'No se pudo restaurar el punto de control.',
+      err_not_saved: 'No se pudo guardar el punto de control.',
+      err_local_only: 'Esto solo se lee en esta máquina.'
     }
   };
   var LANG = 'en';
@@ -362,6 +402,14 @@
       case 'cli_alive': return t('err_cli_alive');
       case 'worktree_error': return t('err_worktree', msg);
       case 'not_a_repo': return t('err_not_a_repo', msg);
+      case 'session_running': return t('err_session_running');
+      case 'head_changed': return t('err_head_changed');
+      case 'no_worktree': return t('err_no_worktree');
+      case 'not_a_worktree': return t('err_not_a_worktree');
+      case 'session_closed': return t('err_session_closed');
+      case 'restore_failed': return t('err_restore_failed');
+      case 'not_saved': return t('err_not_saved');
+      case 'local_only': return t('err_local_only');
     }
     if (err && err.status === 401) return t('err_auth');
     var PE = window.ProviderErrors;
@@ -1021,11 +1069,13 @@
     var refresh = document.getElementById('diff-modal-refresh');
     if (refresh) refresh.focus();
     await loadDiffModal();
+    await loadCheckpoints(sid);
   }
 
   // Close the sheet: the diff of nothing.
   function closeDiffModal() {
     diffSessionId = null;
+    checkpointSessionId = null;
     var modal = diffModal();
     if (modal) modal.hidden = true;
     var back = diffReturnFocus;
@@ -1090,6 +1140,100 @@
       body.appendChild(h('span', { class: 'ln ' + diffLineClass(ln), text: ln + '\n' }));
     });
     show(body, !!d.diff);
+  }
+
+  // ── the .patch and the checkpoints of a session (task #298) ───────────────
+  // The work of the session as a file: a standard unified diff (the one
+  // `git apply` reads). A page cannot write a file by itself: the browser
+  // asks the server for the diff and saves it.
+  async function downloadPatch(sid) {
+    var id = sid || diffSessionId;
+    if (!id) return;
+    var r;
+    try {
+      r = await fetch('/api/sessions/' + encodeURIComponent(id) + '/patch?raw=1', { credentials: 'same-origin' });
+    } catch (e) {
+      throw new ApiFailure(0, { error: 'network' });
+    }
+    if (!r.ok) {
+      var data = null;
+      try { data = await r.json(); } catch (e) { data = null; }
+      throw new ApiFailure(r.status, data || { error: 'bad_response' });
+    }
+    var blob = await r.blob();
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.setAttribute('href', url);
+    a.setAttribute('download', 'cl-session-' + id + '.patch');
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 0);
+  }
+
+  // The checkpoints of the session: the moments that can be restored.
+  var checkpointSessionId = null;
+
+  async function loadCheckpoints(sid) {
+    var id = sid || diffSessionId;
+    var ul = $('diff-modal-checkpoints');
+    if (!id || !ul) return;
+    checkpointSessionId = String(id);
+    try {
+      var d = await api('GET', '/api/sessions/' + encodeURIComponent(id) + '/checkpoints');
+      if (checkpointSessionId !== String(id)) return;
+      paintCheckpoints(d.items || []);
+    } catch (e) {
+      if (checkpointSessionId !== String(id)) return;
+      console.error(e);
+      paintCheckpoints([]);
+      showError($('diff-modal-error'), asFailure(e));
+    }
+  }
+
+  function paintCheckpoints(items) {
+    var ul = $('diff-modal-checkpoints');
+    if (!ul) return;
+    clear(ul);
+    if (!items.length) {
+      ul.appendChild(h('li', { class: 'hint', text: t('no_checkpoints') }));
+      return;
+    }
+    items.forEach(function (cp) {
+      var err = $('diff-modal-error');
+      ul.appendChild(h('li', { class: 'checkpoint' },
+        h('span', { class: 'checkpoint-label', text: cp.label || t('checkpoint_default', cp.id) }),
+        h('span', { class: 'hint', text: t('checkpoint_files', cp.files_count || 0) + ' · ' + when(cp.created_at) }),
+        h('button', { type: 'button', class: 'small ghost', text: t('checkpoint_rewind'),
+          on: { click: guarded(err, function () { return rewindCheckpoint(cp.id); }) } })));
+    });
+  }
+
+  // Save the work of the session as it is now: a checkpoint that can be
+  // restored later. Nothing is written to the worktree.
+  async function saveCheckpoint() {
+    var sid = diffSessionId;
+    if (!sid) return;
+    var input = $('diff-modal-checkpoint-label');
+    var label = input ? String(input.value || '').trim() : '';
+    var d = await api('POST', '/api/sessions/' + encodeURIComponent(sid) + '/checkpoints', { label: label });
+    if (input) input.value = '';
+    showInfo($('diff-modal-error'), t('checkpoint_saved'));
+    await loadCheckpoints(sid);
+    return d;
+  }
+
+  // Go back to a checkpoint: the work of the moment is kept as a backup
+  // before anything is written, so nothing is ever lost.
+  async function rewindCheckpoint(cid) {
+    var sid = checkpointSessionId || diffSessionId;
+    if (!sid) return;
+    if (!(await confirmBox(t('confirm_rewind', cid)))) return;
+    var d = await api('POST', '/api/sessions/' + encodeURIComponent(sid) + '/checkpoints/' + encodeURIComponent(cid) + '/restore');
+    showInfo($('diff-modal-error'), t('checkpoint_restored'));
+    await loadCheckpoints(sid);
+    await loadDiffModal();
+    return d;
   }
 
   // claims
@@ -1248,6 +1392,15 @@
     $('diff-modal-close').addEventListener('click', closeDiffModal);
     $('diff-modal-cancel').addEventListener('click', closeDiffModal);
     $('diff-modal-refresh').addEventListener('click', function () { loadDiffModal(); });
+    // The .patch and the checkpoints of the session (task #298): the diff
+    // of the work as a file, the checkpoint of the moment, and the way
+    // back to one of them.
+    $('diff-modal-patch').addEventListener('click', guarded($('diff-modal-error'), function () {
+      return downloadPatch(diffSessionId);
+    }));
+    $('diff-modal-checkpoint-save').addEventListener('click', guarded($('diff-modal-error'), function () {
+      return saveCheckpoint();
+    }));
     var diffSheet = diffModal();
     if (diffSheet) diffSheet.addEventListener('click', function (ev) {
       if (ev.target === diffSheet) closeDiffModal();

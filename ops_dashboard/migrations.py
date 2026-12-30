@@ -2494,3 +2494,37 @@ def _mig_71_outreach_queue(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((71, "outreach_queue: the daily-capped queue of the outreach (task #294)",
                    _mig_71_outreach_queue))
+
+
+def _mig_72_session_checkpoints(conn: sqlite3.Connection) -> None:
+    """The checkpoints of a session (task #298).
+
+    One row per checkpoint: the session it belongs to, the label the
+    owner gave it, the base of the session, the ``HEAD`` of its worktree
+    when the checkpoint was taken, the patch of the tracked files against
+    that ``HEAD``, the content of the untracked files (as a JSON map of
+    path to text), how many files the checkpoint holds and when it was
+    taken.
+
+    Idempotent: the table is created only when it is not there, and the
+    index that finds the checkpoints of a session only when it is
+    missing too.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS session_checkpoints ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  session_id INTEGER NOT NULL,"
+        "  label TEXT NOT NULL DEFAULT '',"
+        "  base_ref TEXT NOT NULL DEFAULT '',"
+        "  head_sha TEXT NOT NULL DEFAULT '',"
+        "  patch_text TEXT NOT NULL DEFAULT '',"
+        "  untracked_json TEXT NOT NULL DEFAULT '{}',"
+        "  files_count INTEGER NOT NULL DEFAULT 0,"
+        "  created_at INTEGER NOT NULL DEFAULT 0)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_session_checkpoints_session "
+        "ON session_checkpoints (session_id, id)")
+
+
+MIGRATIONS.append((72, "session_checkpoints: the checkpoints of a session (task #298)",
+                   _mig_72_session_checkpoints))

@@ -46,7 +46,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import loop_budget, platform_caps
 from .routing import router
-from .sessions import commits, limits, livediff, objective, providers, trace, worktrees
+from .sessions import checkpoints, commits, limits, livediff, objective, providers, trace, worktrees
 from .sessions.limits import SessionLimitError, SessionValidationError
 from .sessions.paths import PathConflictError
 from .sessions.store import SessionStore, empty_handover
@@ -105,6 +105,31 @@ class ApiError(Exception):
 def _send(handler, status: int, obj: Any) -> None:
     body = limits.redact(json.dumps(obj, default=str, ensure_ascii=False))
     handler._send(status, body.encode("utf-8"), "application/json")
+
+
+class _Raw:
+    """An answer that is not JSON: a file the browser downloads.
+
+    The patch of a session (``GET /api/sessions/<id>/patch?raw=1``) is
+    one: a ``text/x-diff`` with a ``Content-Disposition`` that says its
+    name. The route returns it and the wrapper sends it as it is — the
+    JSON of the other routes is never built around it.
+    """
+
+    def __init__(self, body: bytes, content_type: str,
+                 headers: dict[str, str] | None = None):
+        self.body = body
+        self.content_type = content_type
+        self.headers = headers or {}
+
+
+def _send_raw(handler, status: int, raw: _Raw) -> None:
+    """The raw answer of a route (a file, not a JSON body)."""
+    try:
+        handler._send(status, raw.body, raw.content_type, raw.headers)
+    except TypeError:
+        # A handler that does not take extra headers (the offline evals).
+        handler._send(status, raw.body, raw.content_type)
 
 
 def _error(handler, e: ApiError) -> None:
@@ -297,7 +322,10 @@ def route(method: str, path: str) -> Callable:
                 if not _origin_ok(handler):
                     raise ApiError(403, "forbidden_origin", "cross-site requests are not allowed")
                 status, obj = fn(handler, **kw)
-                _send(handler, status, obj)
+                if isinstance(obj, _Raw):
+                    _send_raw(handler, status, obj)
+                else:
+                    _send(handler, status, obj)
             except ApiError as e:
                 _error(handler, e)
             except SessionValidationError as e:
@@ -1155,6 +1183,114 @@ def session_diff(handler, sid):
         raise ApiError(400, "validation_error", str(e), field="max_bytes") from None
     s = _session_or_404(sid)
     return 200, livediff.live_diff(s, max_bytes=max_bytes)
+
+
+# ── the patch and the checkpoints of a session (task #298) ───────────────────
+
+@route("GET", "/api/sessions/<sid>/patch")
+def session_patch(handler, sid):
+    """GET /api/sessions/<id>/patch — the work of the session as a .patch.
+
+    The patch is a standard unified diff (``git apply`` reads it): the
+    tracked files of the worktree of the session against the base of the
+    session (``HEAD`` when the base is gone), and the untracked files as
+    the additions they are. The secrets it may carry are redacted before
+    it leaves the app, and it is cut at its limit — the answer says so
+    with ``truncated``.
+
+    With ``?raw=1`` the answer is the file itself: ``text/x-diff`` with a
+    ``Content-Disposition`` that says its name, so the browser (or a
+    ``curl``) saves it as ``cl-session-<id>.patch``.
+
+    A session without a worktree, or with a worktree that is gone, is a
+    200 with an empty patch — not a failure. The patch is read on this
+    machine only: from another machine the answer is a 403
+    ``local_only``.
+    """
+    if not _local_call(handler):
+        raise ApiError(403, "local_only",
+                       "the patch of a session is only read on this machine")
+    s = _session_or_404(sid)
+    out = checkpoints.build_session_patch(s)
+    if (_qs(handler).get("raw") or "").strip() == "1":
+        name = str(out.get("filename") or "session.patch")
+        headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+        return 200, _Raw(str(out.get("patch") or "").encode("utf-8"),
+                         "text/x-diff; charset=utf-8", headers)
+    return 200, {"ok": True,
+                 "filename": out.get("filename"),
+                 "patch": out.get("patch"),
+                 "truncated": out.get("truncated"),
+                 "base_ref": out.get("base_ref"),
+                 "branch": out.get("branch")}
+
+
+@route("GET", "/api/sessions/<sid>/checkpoints")
+def session_checkpoints(handler, sid):
+    """GET /api/sessions/<id>/checkpoints — the checkpoints of a session.
+
+    The newest first, with their metadata only: the patch of a checkpoint
+    is big, and the list of the page does not need it.
+
+    The checkpoints are read on this machine only: from another machine
+    the answer is a 403 ``local_only``.
+    """
+    if not _local_call(handler):
+        raise ApiError(403, "local_only",
+                       "the checkpoints of a session are only read on this machine")
+    s = _session_or_404(sid)
+    return 200, {"ok": True, "items": checkpoints.list_checkpoints(s["id"])}
+
+
+@route("POST", "/api/sessions/<sid>/checkpoints")
+def create_session_checkpoint(handler, sid):
+    """POST /api/sessions/<id>/checkpoints — save a checkpoint of the session.
+
+    The body is ``{"label": "…"}``: the name the owner gives the
+    checkpoint. The answer is the checkpoint itself (201).
+
+    A session without a worktree is a 404 (``no_worktree``), a closed
+    session a 409 (``session_closed``): nothing is saved in either case.
+    """
+    if not _local_call(handler):
+        raise ApiError(403, "local_only",
+                       "the checkpoints of a session are only written on this machine")
+    s = _session_or_404(sid)
+    data = _body(handler)
+    label = _str(data, "label", required=False, max_len=120) or ""
+    try:
+        cp = checkpoints.create_checkpoint(s, label=label)
+    except checkpoints.CheckpointError as e:
+        raise ApiError(e.status, e.code, str(e)) from None
+    return 201, {"ok": True, "checkpoint": cp}
+
+
+@route("POST", "/api/sessions/<sid>/checkpoints/<cid>/restore")
+def restore_session_checkpoint(handler, sid, cid):
+    """POST /api/sessions/<id>/checkpoints/<checkpoint_id>/restore — rewind.
+
+    The worktree of the session goes back to the state of the checkpoint.
+    A checkpoint of the current state is taken first ("Auto-backup before
+    restore"), so the work is never lost.
+
+    The answer is a 409 when the session is working (``session_running``)
+    or when the ``HEAD`` of its worktree moved to another commit since
+    the checkpoint was taken (``head_changed``), and a 404 when the
+    checkpoint is not one of this session.
+    """
+    if not _local_call(handler):
+        raise ApiError(403, "local_only",
+                       "the checkpoints of a session are only written on this machine")
+    s = _session_or_404(sid)
+    n = _id_of(cid, "checkpoint")
+    running = s["id"] in supervisor().running()
+    try:
+        out = checkpoints.restore_checkpoint(s, n, is_running=running)
+    except checkpoints.CheckpointError as e:
+        raise ApiError(e.status, e.code, str(e)) from None
+    return 200, {"ok": True,
+                 "restored": out.get("restored"),
+                 "backup_checkpoint": out.get("backup_checkpoint")}
 
 
 # ── publish: the one step the person takes (chat → code session) ────────────

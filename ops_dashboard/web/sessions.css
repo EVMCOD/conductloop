@@ -143,6 +143,17 @@ pre.diff .meta { color:var(--cl-ink-muted); font-weight:600; }
 .diff-box :focus-visible { outline:2px solid var(--cl-accent); outline-offset:2px; }
 .diff-box pre.diff { max-height:52vh; }
 
+/* The checkpoints of a session (task #298): the moments of the work that
+   can be restored, and the row that saves a new one. The list is a list of
+   the page (the same .list), with one button per checkpoint: the way back
+   is one click away. */
+.checkpoint-row { gap:8px; margin:4px 0 2px; }
+.checkpoint-row input { flex:1 1 220px; min-width:0; font-size:12px; }
+.checkpoint-row button { flex:0 1 auto; }
+.checkpoints { margin:0; }
+.checkpoints li { gap:8px; }
+.checkpoint-label { font-size:13px; font-weight:500; overflow-wrap:anywhere; }
+
 /* ── the narrow screens (a phone, the narrow pane of a split window) ──────
    Below 768px the page has one column: the counters of the summary bar
    wrap two by two, the pills of the quick filter wrap, the search takes a
@@ -213,4 +224,13 @@ pre.diff .meta { color:var(--cl-ink-muted); font-weight:600; }
   .diff-actions { gap:8px; }
   .diff-actions button { flex:1 1 auto; }
   .diff-box pre.diff { max-height:44vh; }
+
+  /* The checkpoints of the sheet: the field takes a line of its own, the
+     button is big enough for a finger and the list of the checkpoints
+     breaks its texts instead of running off the screen. */
+  .checkpoint-row { gap:6px; }
+  .checkpoint-row input { flex:1 1 100%; width:100%; }
+  .checkpoint-row button { flex:0 1 auto; min-height:34px; }
+  .checkpoints li { gap:6px; }
+  .checkpoint-label { overflow-wrap:anywhere; }
 }

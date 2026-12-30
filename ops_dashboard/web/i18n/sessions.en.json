@@ -185,6 +185,26 @@
     "diff_no_files": "No file changed.",
     "diff_no_worktree": "This session has no worktree: there is nothing to show.",
     "diff_loading": "Reading the diff…",
-    "diff_meta": "Branch {0} against {1}"
+    "diff_meta": "Branch {0} against {1}",
+    "patch_download": "Download .patch",
+    "checkpoints": "Checkpoints",
+    "checkpoint_save": "Save checkpoint",
+    "checkpoint_saved": "Checkpoint saved.",
+    "checkpoint_label": "Label (optional)",
+    "checkpoint_name": "Name of the checkpoint",
+    "checkpoint_default": "Checkpoint #{0}",
+    "checkpoint_files": "{0} files",
+    "checkpoint_rewind": "Rewind",
+    "confirm_rewind": "Rewind to checkpoint #{0}? The work of the moment is kept as a backup.",
+    "checkpoint_restored": "Rewound. The work of the moment was kept as a backup.",
+    "no_checkpoints": "No checkpoint yet.",
+    "err_session_running": "This session is working: stop it before rewinding.",
+    "err_head_changed": "The worktree moved to another commit: the checkpoint was not restored.",
+    "err_no_worktree": "This session has no worktree.",
+    "err_not_a_worktree": "This is not a worktree of the app.",
+    "err_session_closed": "This session is closed.",
+    "err_restore_failed": "The checkpoint could not be restored.",
+    "err_not_saved": "The checkpoint could not be saved.",
+    "err_local_only": "This is only read on this machine."
   }
 }
