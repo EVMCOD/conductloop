@@ -240,6 +240,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.routes_skills_workshop",
     "ops_dashboard.routes_system",
     "ops_dashboard.routes_taskflows",
+    "ops_dashboard.routes_teams_org",
     "ops_dashboard.routes_urls",
     "ops_dashboard.routes_vault",
     "ops_dashboard.routes_webhooks",

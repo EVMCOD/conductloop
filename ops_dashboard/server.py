@@ -11,6 +11,7 @@ import re
 import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
 import typer
 from rich.console import Console
@@ -159,6 +160,18 @@ def _optional_run_id(raw: object) -> int | None:
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
+    # The body of the request is a stream the guard of the body replaces
+    # with a replay of the bytes it read (BodyReplay), so the attribute is
+    # not a BufferedIOBase any more: it is typed as it is used (task #296).
+    rfile: Any
+
+    # The headers a route wants to add to the next answer, and the
+    # Set-Cookie lines of the next answer. They are reset to None after
+    # every answer, because the handler of the stdlib serves the requests
+    # of a connection one after the other.
+    _extra_headers: dict[str, str] | None = None
+    _pending_cookies: list[str] | None = None
+
     def log_message(self, format, *args):
         # Route the stdlib request log (method/path/status) through our logger
         # at DEBUG — off by default at INFO, but captured to the rotating file
@@ -221,7 +234,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         for k, v in _og.cors_headers(self, path_of(getattr(self, "path", "/"))).items():
             self.send_header(k, v)
         # If the handler queued extra headers (e.g. Set-Cookie from auth), apply them
-        extras = getattr(self, "_extra_headers", None)
+        extras = self._extra_headers
         if extras:
             for k, v in extras.items():
                 self.send_header(k, v)
@@ -229,7 +242,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # Multiple Set-Cookie headers (session + CSRF): send each on its own
         # line. Headers dict can't dedupe Set-Cookie properly when there are
         # multiple values for the same name.
-        cookies = getattr(self, "_pending_cookies", None)
+        cookies = self._pending_cookies
         if cookies:
             for c in cookies:
                 self.send_header("Set-Cookie", c)
@@ -566,54 +579,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
         # The settings of the app (the connections it holds and their
         # credentials) answer on the route registry: they live in
         # routes_settings.py now (task #43).
-        elif path == "/api/teams":
-            from . import db as _db
-            qs = query_of(self.path)
-            _db.seed_default_teams()
-            self._send(200, _json(_db.list_teams()).encode(), "application/json")
-        elif path.startswith("/api/teams/"):
-            from . import db as _db
-            qs = query_of(self.path)
-            try: tid = int(path[len("/api/teams/"):])
-            except ValueError: self._send(400, error_body("bad id"), "application/json"); return
-            t = _db.get_team(tid)
-            if not t: self._send(404, error_body("not found"), "application/json"); return
-            self._send(200, _json(t).encode(), "application/json")
-        elif path == "/api/members":
-            from . import db as _db
-            from . import team_chat as _team_chat
-            members = _db.list_members()
-            for m in members:
-                m["mark"] = _team_chat.mark_for(m.get("role") or "")
-            self._send(200, _json(members).encode(), "application/json")
-        elif path.startswith("/api/members/"):
-            from . import db as _db
-            try: mid = int(path[len("/api/members/"):])
-            except ValueError: self._send(400, error_body("bad id"), "application/json"); return
-            m = _db.get_member(mid)
-            if not m: self._send(404, error_body("not found"), "application/json"); return
-            self._send(200, _json(m).encode(), "application/json")
-        elif path == "/api/teams":
-            from . import db as _db
-            _db.seed_default_teams()
-            self._send(200, _json(_db.list_teams()).encode(), "application/json")
-        elif path.startswith("/api/teams/"):
-            from . import db as _db
-            try: tid = int(path[len("/api/teams/"):])
-            except ValueError: self._send(400, error_body("bad id"), "application/json"); return
-            t = _db.get_team(tid)
-            if not t: self._send(404, error_body("not found"), "application/json"); return
-            self._send(200, _json(t).encode(), "application/json")
-        elif path == "/api/members":
-            from . import db as _db
-            self._send(200, _json(_db.list_members()).encode(), "application/json")
-        elif path.startswith("/api/members/"):
-            from . import db as _db
-            try: mid = int(path[len("/api/members/"):])
-            except ValueError: self._send(400, error_body("bad id"), "application/json"); return
-            m = _db.get_member(mid)
-            if not m: self._send(404, error_body("not found"), "application/json"); return
-            self._send(200, _json(m).encode(), "application/json")
+        # The teams, the members and the organisation answer on the route
+        # registry: they live in routes_teams_org.py now (task #296). The
+        # chain used to carry the blocks of /api/teams and /api/members
+        # twice (the second copy of the members did not even add the mark
+        # of the role) and the blocks of the POST three times.
         # The ledger (the code TODOs, the decisions, the costs and the task
         # templates) answers on the route registry: it lives in
         # routes_ops_ledger.py now (task #295).
@@ -705,9 +675,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # Project prefix filter (e.g. ":acme verifactu")
             project_prefix, q = db.parse_project_prefix(q)
             # Date range filter (e.g. "qué hice ayer")
-            date_range = db.parse_date_range(q)
-            since_ts = date_range[0] if date_range else None
-            until_ts = date_range[1] if date_range else None
+            range_q = db.parse_date_range(q)
+            since_ts = range_q[0] if range_q else None
+            until_ts = range_q[1] if range_q else None
             if mode == "semantic":
                 try:
                     from . import embeddings
@@ -780,29 +750,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 rows = [r for r in rows if r["mtime"] is not None and since_ts <= r["mtime"] <= until_ts]
             out = [dict(r) if not isinstance(r, dict) else r for r in rows[:limit]]
             self._send(200, _json(out).encode(), "application/json")
-        elif path == "/api/orgchart":
-            self._send(200, _json(self._orgchart()).encode(), "application/json")
-        elif path == "/api/hierarchy":
-            qs = query_of(self.path)
-            root = query_value(qs, "root")
-            root_id = int(root) if root else None
-            tree = db.get_org_tree(root_id=root_id)
-            tree["balance_suggestions"] = db.hierarchy_balance_suggestions()
-            self._send(200, _json(tree).encode(), "application/json")
-        elif path == "/api/hierarchy/balance-suggestions":
-            self._send(200, _json(db.hierarchy_balance_suggestions()).encode(), "application/json")
         elif path == "/api/tasks" or (path.startswith("/api/tasks/") and re.match(r"^/api/tasks/\d+(?:/runs)?/?$", path)):
             qs = query_of(self.path)
             project = query_value(qs, "project")
-            status  = (qs.get("status")  or [None])[0]
+            status_values = qs.get("status") or []
+            status = status_values[0] if status_values else None
             try: limit = query_int(qs, "limit", 100)
             except Exception: limit = 100
             tail = path[len("/api/tasks"):]
             # /api/tasks/123 or /api/tasks/123/runs
-            m = re.match(r"^/(\d+)(?:/(runs))?/?$", tail)
-            if m:
-                task_id = int(m.group(1))
-                if m.group(2) == "runs":
+            rx = re.match(r"^/(\d+)(?:/(runs))?/?$", tail)
+            if rx:
+                task_id = int(rx.group(1))
+                if rx.group(2) == "runs":
                     self._send(200, _json(db.list_runs(task_id)).encode(), "application/json")
                 else:
                     task = db.get_task(task_id)
@@ -819,10 +779,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if self.command != "POST":
                 self._send(405, error_body("use POST"), "application/json")
                 return
-            m = re.match(r"^/api/tasks/(\d+)/run$", path)
-            if m:
+            rx = re.match(r"^/api/tasks/(\d+)/run$", path)
+            if rx:
                 from . import orchestrator
-                tid = int(m.group(1))
+                tid = int(rx.group(1))
                 qs = query_of(self.path)
                 sync = query_bool(qs, "sync", True)
                 result = orchestrator.run_task(tid, sync=sync)
@@ -836,9 +796,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if self.command != "POST":
                 self._send(405, error_body("use POST"), "application/json")
                 return
-            m = re.match(r"^/api/tasks/(\d+)/approve$", path)
-            if m:
-                self._approve_task_run(int(m.group(1)))
+            rx = re.match(r"^/api/tasks/(\d+)/approve$", path)
+            if rx:
+                self._approve_task_run(int(rx.group(1)))
             else:
                 self._send(404, b"not found")
         else:
@@ -1163,18 +1123,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                     resp["run"] = run_result
                 self._send(200, _json(resp).encode(), "application/json")
                 return
-            m = re.match(r"^/api/members/(\d+)/chat$", path)
-            if m:
-                self._member_chat(int(m.group(1)))
-                return
-            if re.match(r"^/api/members/\d+/reports$", path):
-                self._add_report(path)
-                return
+            # The chat with a member and the report of a sub-agent answer on
+            # the route registry: they live in routes_teams_org.py now
+            # (task #296), with the teams and the members.
             # POST /api/tasks/<id>/run
-            m = re.match(r"^/api/tasks/(\d+)/run$", path)
-            if m:
+            rx = re.match(r"^/api/tasks/(\d+)/run$", path)
+            if rx:
                 from . import orchestrator
-                tid = int(m.group(1))
+                tid = int(rx.group(1))
                 try: data = self._read_json()
                 except Exception: data = {}
                 sync = bool(data.get("sync", False))
@@ -1182,9 +1138,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 _pe.send_result(self, result, 200 if result.get("ok") else 400, _json(result).encode())
                 return
             # POST /api/tasks/<id>/approve  (the <id> is a task_id; body may name the run)
-            m = re.match(r"^/api/tasks/(\d+)/approve$", path)
-            if m:
-                self._approve_task_run(int(m.group(1)))
+            rx = re.match(r"^/api/tasks/(\d+)/approve$", path)
+            if rx:
+                self._approve_task_run(int(rx.group(1)))
                 return
             if path == "/api/tags":
                 self._tags_action()
@@ -1200,42 +1156,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/docs/create":
                 self._docs_create()
-                return
-            if path == "/api/teams":
-                self._teams_create()
-                return
-            if path.startswith("/api/teams/"):
-                self._team_action(path[len("/api/teams/"):])
-                return
-            if path == "/api/members":
-                self._members_create()
-                return
-            if path.startswith("/api/members/"):
-                self._member_action(path[len("/api/members/"):])
-                return
-            if path == "/api/teams":
-                self._teams_create()
-                return
-            if path.startswith("/api/teams/"):
-                self._team_action(path[len("/api/teams/"):])
-                return
-            if path == "/api/members":
-                self._members_create()
-                return
-            if path.startswith("/api/members/"):
-                self._member_action(path[len("/api/members/"):])
-                return
-            if path == "/api/teams":
-                self._teams_create()
-                return
-            if path.startswith("/api/teams/"):
-                self._team_action(path[len("/api/teams/"):])
-                return
-            if path == "/api/members":
-                self._members_create()
-                return
-            if path.startswith("/api/members/"):
-                self._member_action(path[len("/api/members/"):])
                 return
             if path.startswith("/api/ideas/"):
                 self._idea_delete(int(path[len("/api/ideas/"):]))
@@ -1306,26 +1226,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             # ── Boardroom (2026-07-01): PUT autonomy
             # (/api/boardroom/autonomy/<id> answers on the route registry:
             # routes_boardroom.py, task #36.)
-            if path.startswith("/api/members/"):
-                # One path for every member update, so a manager change always
-                # goes through the loop check in _member_action.
-                try:
-                    self._member_action(path[len("/api/members/"):])
-                except Exception as e:
-                    self._send(400, error_body(str(e)), "application/json")
-                return
-            if path.startswith("/api/teams/"):
-                try:
-                    tid = int(path[len("/api/teams/"):])
-                    payload = self._read_json()
-                    ok = db.update_team(tid, **payload)
-                    if not ok: self._send(404, error_body("not found"), "application/json"); return
-                    self._send(200, b'{"ok":true}', "application/json")
-                except ValueError:
-                    self._send(400, error_body("bad id"), "application/json")
-                except Exception as e:
-                    self._send(400, error_body(str(e)), "application/json")
-                return
+            # The teams and the members answer on the route registry too:
+            # they live in routes_teams_org.py now (task #296). One path
+            # for every member update, so a manager change always goes
+            # through the loop check of the route.
             if path == "/api/docs/delete":
                 self._docs_delete()
                 return
@@ -1350,85 +1254,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except Exception as e:
             self._send_500(e)
 
-    def _orgchart(self) -> dict:
-        """Return the agent org chart: projects → teams → members + cross-links.
-
-        Layout:
-          {
-            stats: {total_projects, total_teams, total_members, humans, ai, systems, active, paused, avg_workload},
-            projects: [
-              {
-                key, name, color,
-                teams: [
-                  {id, name, key, type, icon, member_count, members: [...]},
-                ],
-              },
-            ],
-            orphans: { teams: [...], members: [...] },  // teams/members not in any project
-          }
-        """
-        from . import projects as proj_registry
-        # Index all members by team
-        all_teams = db.list_teams()
-        members_by_team: dict[int, list[dict]] = {}
-        for t in all_teams:
-            members_by_team[t["id"]] = db.list_members(team_id=t["id"])
-
-        # Map each team to a project via team.key (teams seeded as example-team, acme, etc.)
-        # If a team key matches a project, attach; otherwise it goes to "orphans".
-        proj_by_key = {p.key: p for p in proj_registry.PROJECTS}
-        teams_per_project: dict[str, list[dict]] = {}
-        orphan_teams: list[dict] = []
-        for t in all_teams:
-            enriched = dict(t)
-            enriched["members"] = members_by_team.get(t["id"], [])
-            proj = proj_by_key.get(t["key"])
-            if proj:
-                teams_per_project.setdefault(proj.key, []).append(enriched)
-            else:
-                orphan_teams.append(enriched)
-
-        # Build the projects list
-        projects_out = []
-        for p in proj_registry.PROJECTS:
-            teams = teams_per_project.get(p.key, [])
-            member_count = sum(len(t["members"]) for t in teams)
-            projects_out.append({
-                "key": p.key,
-                "name": p.name,
-                "color": getattr(p, "color", "cyan"),
-                "team_count": len(teams),
-                "member_count": member_count,
-                "teams": teams,
-            })
-
-        # Stats
-        all_members = [m for ms in members_by_team.values() for m in ms]
-        humans    = [m for m in all_members if m["type"] == "human"]
-        ai_agents = [m for m in all_members if m["type"] == "ai_agent"]
-        systems   = [m for m in all_members if m["type"] == "system"]
-        active    = [m for m in all_members if m.get("status") == "active"]
-        paused    = [m for m in all_members if m.get("status") == "paused"]
-        workloads = [m.get("workload") or 0 for m in all_members]
-        avg_wl    = sum(workloads) / len(workloads) if workloads else 0
-        max_wl    = max(workloads) if workloads else 0
-        return {
-            "stats": {
-                "total_projects": len(proj_registry.PROJECTS),
-                "total_teams": len(all_teams),
-                "total_members": len(all_members),
-                "humans": len(humans),
-                "ai_agents": len(ai_agents),
-                "systems": len(systems),
-                "active": len(active),
-                "paused": len(paused),
-                "avg_workload": round(avg_wl, 1),
-                "max_workload": max_wl,
-            },
-            "projects": projects_out,
-            "orphans": {"teams": orphan_teams, "members": []},
-        }
-
+    # The org chart (the projects, their teams and their members) answers
+    # on the route registry: it lives in routes_teams_org.py now (task #296).
     def do_PATCH(self) -> None:
         """PATCH /api/leads/<id> — change one row and leave the rest alone.
 
@@ -1504,24 +1331,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             if path.startswith("/api/ideas/"):
                 self._idea_delete(int(path[len("/api/ideas/"):]))
                 return
-            if path.startswith("/api/members/"):
-                try:
-                    mid = int(path[len("/api/members/"):])
-                    ok = db.delete_member(mid)
-                    if not ok: self._send(404, error_body("not found"), "application/json"); return
-                    self._send(200, b'{"ok":true}', "application/json")
-                except ValueError:
-                    self._send(400, error_body("bad id"), "application/json")
-                return
-            if path.startswith("/api/teams/"):
-                try:
-                    tid = int(path[len("/api/teams/"):])
-                    ok = db.delete_team(tid)
-                    if not ok: self._send(404, error_body("not found"), "application/json"); return
-                    self._send(200, b'{"ok":true}', "application/json")
-                except ValueError:
-                    self._send(400, error_body("bad id"), "application/json")
-                return
+            # The teams and the members answer on the route registry: they
+            # live in routes_teams_org.py now (task #296). Their blocks
+            # used to sit here, before the dispatch below, so the registry
+            # never saw a DELETE of a team or of a member.
             # Registered DELETE routes (media assets, 2026-10-23; the ledger of
             # the operations, task #295). The legacy chain above still
             # answers everything it already handled.
@@ -1732,7 +1545,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         the same key in _extra_headers and only the last survived.
         """
         max_age = max_age_days * 86400
-        if not hasattr(self, "_pending_cookies"):
+        if self._pending_cookies is None:
             self._pending_cookies = []
         # Session cookie (HttpOnly, not readable by JS)
         self._pending_cookies.append(
@@ -1774,7 +1587,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return cookie_value(self.headers.get("Cookie", "") or "", name, default)
 
     def _clear_session_cookie(self) -> None:
-        if not hasattr(self, "_pending_cookies"):
+        """Take the cookies of the session away (the log-out).
+
+        Both cookies go: the session and the CSRF token that was bound to
+        it. The token is forgotten too, so a token that was copied out of
+        the browser does not open the door after the log-out.
+
+        There was a second definition of this method below the first one
+        (it only cleared the cookie of the session, through
+        ``_extra_headers``, and it left the CSRF cookie alive): the last
+        definition of a method is the one that runs, so the log-out never
+        cleared the CSRF cookie. The duplicate is gone (task #296).
+        """
+        if self._pending_cookies is None:
             self._pending_cookies = []
         # Clear both cookies
         self._pending_cookies.append(
@@ -1787,13 +1612,6 @@ class DashboardHandler(BaseHTTPRequestHandler):
         session = self._session_token()
         if session:
             forget_csrf_token(session, _CSRF_TOKENS)
-
-    def _clear_session_cookie(self) -> None:
-        if not hasattr(self, "_extra_headers"):
-            self._extra_headers = {}
-        self._extra_headers["Set-Cookie"] = (
-            "ops_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"
-        )
 
     def _auth_body(self) -> tuple[dict, str | None]:
         """The body of an auth request, as an object of strings.
@@ -2035,84 +1853,42 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         self._send(200, b'{"ok": true}', "application/json")
 
-    def _teams_create(self) -> None:
-        data = self._read_json()
-        key = (data.get("key") or "").strip()
-        name = (data.get("name") or "").strip()
-        if not key or not name:
-            self._send(400, error_body("key and name required"), "application/json")
-            return
-        new_id = db.create_team(
-            key=key, name=name, description=data.get("description"),
-            type=data.get("type", "mixed"), color=data.get("color"), icon=data.get("icon"),
+    def _teams_create(self, key: str, name: str, *, description: str | None = None,
+                      type: str = "mixed", color: str | None = None,
+                      icon: str | None = None) -> int:
+        """Write a team and answer with its id.
+
+        The write of a team is here (the teams are the organisation the
+        whole app is built on); the route that calls it — with the check
+        of every field of the body — lives in routes_teams_org.py
+        (task #296).
+        """
+        return db.create_team(
+            key=key, name=name, description=description,
+            type=type, color=color, icon=icon,
         )
-        self._send(200, _json({"ok": True, "id": new_id}).encode(), "application/json")
 
-    def _team_action(self, tail: str) -> None:
-        try: tid = int(tail)
-        except ValueError: self._send(400, error_body("bad id"), "application/json"); return
-        if self.command == "PUT":
-            data = self._read_json()
-            if not db.update_team(tid, **data): self._send(404, error_body("not found"), "application/json"); return
-            self._send(200, b'{"ok": true}', "application/json")
-        elif self.command == "DELETE":
-            if not db.delete_team(tid): self._send(404, error_body("not found"), "application/json"); return
-            self._send(200, b'{"ok": true}', "application/json")
+    def _members_create(self, team_id: int, name: str, *, type: str = "human",
+                        role: str | None = None, status: str = "active",
+                        contact: str | None = None, capabilities: str | None = None,
+                        model: str | None = None, notes: str | None = None,
+                        manager_id: int | None = None) -> int:
+        """Write a member and answer with its id.
 
-    def _members_create(self) -> None:
-        data = self._read_json()
-        team_id = data.get("team_id")
-        name = (data.get("name") or "").strip()
-        if not team_id or not name:
-            self._send(400, error_body("team_id and name required"), "application/json")
-            return
-        # The new agent may report to somebody from the start: the form for a
-        # new agent asks for it (prompt-minimax-2026-11-15 P1-1).
-        manager = data.get("manager_id")
-        if manager in (None, ""):
-            manager = None
-        else:
-            try:
-                manager = int(manager)
-            except (TypeError, ValueError):
-                self._send(400, error_body("bad manager_id"), "application/json")
-                return
-            if not db.get_member(manager):
-                self._send(400, error_body("manager not found"), "application/json")
-                return
-        new_id = db.add_member(
-            team_id=int(team_id), name=name, type=data.get("type", "human"),
-            role=data.get("role"), status=data.get("status", "active"),
-            contact=data.get("contact"), capabilities=data.get("capabilities"),
-            model=data.get("model"), notes=data.get("notes"),
+        The write of a member is here (the members are the organisation the
+        whole app is built on); the route that calls it — with the check
+        of every field of the body — lives in routes_teams_org.py
+        (task #296).
+
+        The new agent may report to somebody from the start: the form for
+        a new agent asks for it (prompt-minimax-2026-11-15 P1-1).
+        """
+        manager = manager_id
+        return db.add_member(
+            team_id=team_id, name=name, type=type, role=role, status=status,
+            contact=contact, capabilities=capabilities, model=model, notes=notes,
             manager_id=manager,
         )
-        self._send(200, _json({"ok": True, "id": new_id}).encode(), "application/json")
-
-    def _member_action(self, tail: str) -> None:
-        try: mid = int(tail)
-        except ValueError: self._send(400, error_body("bad id"), "application/json"); return
-        if self.command == "PUT":
-            data = self._read_json()
-            if not db.get_member(mid): self._send(404, error_body("not found"), "application/json"); return
-            # A new manager goes through the loop check: dragging a manager onto
-            # someone in its own branch used to write A→B→A, and the tree lost both.
-            if "manager_id" in data:
-                mgr = data.pop("manager_id")
-                try:
-                    mgr = None if mgr in (None, "") else int(mgr)
-                except (TypeError, ValueError):
-                    self._send(400, error_body("bad manager_id"), "application/json"); return
-                if mgr is not None and not db.get_member(mgr):
-                    self._send(400, error_body("manager not found"), "application/json"); return
-                if not db.set_member_manager(mid, mgr):
-                    self._send(409, error_body("that would make a loop"), "application/json"); return
-            if data and not db.update_member(mid, **data):
-                self._send(404, error_body("not found"), "application/json"); return
-            self._send(200, b'{"ok": true}', "application/json")
-        elif self.command == "DELETE":
-            if not db.delete_member(mid): self._send(404, error_body("not found"), "application/json"); return
-            self._send(200, b'{"ok": true}', "application/json")
 
     def _member_chat(self, member_id: int) -> None:
         """Chat with a team member (the agent). Uses brain.ask() with a
@@ -2140,7 +1916,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         caps  = member.get("capabilities") or ""
         model = member.get("model")
         chain = db.get_member_chain(member_id)  # [self, parent, grandparent, ...]
-        chain_str = " → ".join(m.get("name") for m in chain) or name
+        chain_str = " → ".join(str(m.get("name") or "") for m in chain) or name
 
         owner = os.environ.get("OPS_OWNER_NAME", "the operator")
         system_prompt = (
@@ -2618,6 +2394,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         model = (data.get("model") or "").strip() or None
         parent_caps = parent["capabilities"] if parent["capabilities"] else ""
         own_caps    = (data.get("capabilities") or "").strip()
+        caps: str | None
         if own_caps and parent_caps:
             caps = f"{parent_caps}\n\nSub-agent specialization:\n{own_caps}"
         elif own_caps:

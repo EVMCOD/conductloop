@@ -38,8 +38,15 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from email.message import Message
 from typing import Any
 from urllib.parse import parse_qs, urlparse
+
+# The headers of a request. The server hands over ``self.headers`` (the
+# message of the stdlib) and the tests hand over a plain mapping: both
+# are read the same way here, with one ``get`` of the Content-Length, so
+# both are accepted (task #296).
+Headers = Mapping[str, str] | Message
 
 __all__ = [
     "BODY_LIMIT_BY_PATH",
@@ -48,6 +55,7 @@ __all__ = [
     "BodyNotAnObject",
     "BodyReplay",
     "BodyTooLarge",
+    "Headers",
     "InvalidContentLength",
     "InvalidJsonBody",
     "JSON_CONTENT_TYPE",
@@ -203,7 +211,7 @@ def internal_error_body(error_id: str) -> bytes:
 
 
 def check_body_length(
-    headers: Mapping[str, str],
+    headers: Headers,
     *,
     max_bytes: int | None = None,
 ) -> int:
@@ -236,7 +244,7 @@ def check_body_length(
     return length
 
 
-def body_length(headers: Mapping[str, str]) -> int:
+def body_length(headers: Headers) -> int:
     """The number of bytes the body of a request has.
 
     A missing (or unreadable) ``Content-Length`` is a body of nothing:
@@ -279,7 +287,7 @@ def parse_json_body(raw: bytes | str, *, max_bytes: int | None = None) -> Any:
 
 def read_json_body(
     stream: Any,
-    headers: Mapping[str, str],
+    headers: Headers,
     *,
     max_bytes: int | None = None,
 ) -> Any:
@@ -314,7 +322,7 @@ def parse_json_object(raw: bytes | str, *, max_bytes: int | None = None) -> dict
 
 def read_json_object(
     stream: Any,
-    headers: Mapping[str, str],
+    headers: Headers,
     *,
     max_bytes: int | None = None,
 ) -> dict:

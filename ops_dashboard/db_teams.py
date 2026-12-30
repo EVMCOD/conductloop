@@ -10,8 +10,8 @@ from ops_dashboard import db as _dbmod
 
 # ---- Team helpers ----
 
-def create_team(key: str, name: str, description: str = None, type: str = "mixed",
-               color: str = None, icon: str = None) -> int:
+def create_team(key: str, name: str, description: str | None = None, type: str = "mixed",
+               color: str | None = None, icon: str | None = None) -> int:
     with _dbmod.db() as conn:
         cur = conn.execute(
             "INSERT INTO teams (key, name, description, type, color, icon, created_at, updated_at) "
@@ -64,9 +64,10 @@ def delete_team(team_id: int) -> bool:
         return cur.rowcount > 0
 
 
-def add_member(team_id: int, name: str, type: str = "human", role: str = None,
-               status: str = "active", contact: str = None, capabilities: str = None,
-               model: str = None, notes: str = None,
+def add_member(team_id: int, name: str, type: str = "human", role: str | None = None,
+               status: str = "active", contact: str | None = None,
+               capabilities: str | None = None, model: str | None = None,
+               notes: str | None = None,
                level: str = "agent", manager_id: int | None = None) -> int:
     with _dbmod.db() as conn:
         cur = conn.execute(
