@@ -3,17 +3,93 @@
 PR 4 only serves the ``/browser`` page (tab strip + URL bar). The tabs
 themselves are native child webviews driven by the desktop app's
 ``browser_*`` commands; nothing here talks to them.
+
+None of the routes of this module answers with a 500 of the server (task
+#288). A body that is not JSON, a body that is JSON but not an object, a
+field of the wrong type, an address that is not http(s) and a failure
+nobody expected are a 400, a 404 or a clean 503 with the reason — never
+a traceback. A 500 in the browser is an empty window with no explanation,
+and the browser is the surface of the app a person uses every day.
 """
 from __future__ import annotations
 
+import functools
+import json
 import logging
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from .routing import router
 from .server_http import MAX_CLIP_BODY
 
 _WEB = Path(__file__).resolve().parent / "web"
+
+log = logging.getLogger(__name__)
+
+
+def _reply(handler: Any, status: int, obj: dict) -> None:
+    """The answer of a route of the browser: JSON, always."""
+    handler._send(status, json.dumps(obj, ensure_ascii=False).encode(),
+                  "application/json; charset=utf-8")
+
+
+def _read_body(handler: Any) -> tuple[dict | None, str]:
+    """The body of the request as an object — or the reason it is not one.
+
+    The guard of the request layer already read the body and refused the
+    ones that are not objects, so this is the second line: a route that
+    is called outside the server (the offline evals, a test) still gets
+    an answer with a status and never a crash.
+
+    * a body that is not there, or a length that is not a number of bytes:
+      "bad_size" (a 400);
+    * a body that is bigger than the limit of the route: "too_big" (a 413);
+    * a body that is not JSON: "bad_json" (a 400);
+    * a body that is JSON but not an object: "bad_payload" (a 400).
+    """
+    try:
+        length = int(handler.headers.get("Content-Length", "0"))
+    except (TypeError, ValueError):
+        return None, "bad_size"
+    if length <= 0:
+        return None, "bad_size"
+    if length > MAX_CLIP_BODY:
+        return None, "too_big"
+    try:
+        raw = handler.rfile.read(length)
+    except (OSError, ValueError):
+        return None, "bad_size"
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None, "bad_json"
+    if not isinstance(data, dict):
+        return None, "bad_payload"
+    return data, ""
+
+
+def _http_url(value: object) -> str:
+    """The address of a page of the web, or an empty string.
+
+    Only http(s) is a page of the web: a "javascript:", a "file:" or a
+    "ftp:" address is not something the app can read, and it is refused
+    with a 400 instead of being handed to the code that reads pages.
+    """
+    if not isinstance(value, str):
+        return ""
+    address = value.strip()
+    if not address:
+        return ""
+    try:
+        parts = urlsplit(address)
+    except ValueError:
+        return ""
+    if parts.scheme.lower() not in ("http", "https"):
+        return ""
+    if not parts.hostname:
+        return ""
+    return address
 
 
 def _serve_web_file(handler: Any, name: str, content_type: str) -> None:
@@ -50,69 +126,93 @@ def browser_css(handler: Any) -> None:
 
 @router.post("/api/web/clip")
 def web_clip(handler: Any) -> None:
-    """Body: the object returned by the desktop app's browser_extract."""
-    import json
+    """Body: the object returned by the desktop app's browser_extract.
 
+    Everything the route cannot use is refused with a 400 that says what
+    is wrong: a body that is not JSON ("bad_json"), a body that is not an
+    object ("bad_payload"), a body that is not there ("bad_size"), a
+    body that does not fit ("bad_size", a 413) and a page that is not a
+    page of the web ("bad_url"). A failure nobody expected is a clean
+    503: the reason stays in the log of the server.
+    """
     from . import web_clip as wc
 
-    def reply(status: int, obj: dict) -> None:
-        handler._send(status, json.dumps(obj).encode(), "application/json")
-
-    try:
-        length = int(handler.headers.get("Content-Length", "0"))
-    except ValueError:
-        length = -1
-    if length <= 0 or length > MAX_CLIP_BODY:
-        reply(413 if length > MAX_CLIP_BODY else 400, {"ok": False, "error": "bad_size"})
+    payload, error = _read_body(handler)
+    if error == "too_big":
+        _reply(handler, 413, {"ok": False, "error": "bad_size"})
+        return
+    if error:
+        _reply(handler, 400, {"ok": False, "error": error})
         return
     try:
-        payload = json.loads(handler.rfile.read(length).decode("utf-8"))
-        reply(200, wc.save_clip(payload))
+        answer = wc.save_clip(payload)
     except wc.ClipError as e:
-        reply(400, {"ok": False, "error": e.code, "message": str(e)})
-    except (ValueError, UnicodeDecodeError):
-        reply(400, {"ok": False, "error": "bad_json"})
+        _reply(handler, 400, {"ok": False, "error": e.code, "message": str(e)})
+        return
+    except Exception:
+        # A failure nobody expected is not a 500 of the server.
+        log.warning("the route %s failed", getattr(handler, "path", "?"), exc_info=True)
+        _reply(handler, 503, {"ok": False, "error": "unavailable"})
+        return
+    _reply(handler, 200, answer)
 
 
 @router.post("/api/brain/ask-page")
 def brain_ask_page(handler: Any) -> None:
     """Body: {question, page: <browser_extract result>, provider?}. No tools,
-    no memory, page wrapped as untrusted (see web_ask)."""
-    import json
+    no memory, page wrapped as untrusted (see web_ask).
 
+    The fields are checked before anything is asked of the brain: a
+    question that is not a text ("question_required"), a page that is not
+    an object ("bad_payload") and a page that is not a page of the web
+    ("bad_url") are a 400 with the reason. A failure nobody expected is
+    a clean 503, never a 500 of the server.
+    """
     from . import brain, web_ask
     from .web_clip import ClipError
 
-    def reply(status: int, obj: dict) -> None:
-        handler._send(status, json.dumps(obj, ensure_ascii=False).encode(), "application/json; charset=utf-8")
-
-    try:
-        length = int(handler.headers.get("Content-Length", "0"))
-    except ValueError:
-        length = -1
-    if length <= 0 or length > MAX_CLIP_BODY:
-        reply(413 if length > MAX_CLIP_BODY else 400, {"ok": False, "error": "bad_size"})
+    data, error = _read_body(handler)
+    if error == "too_big":
+        _reply(handler, 413, {"ok": False, "error": "bad_size"})
         return
-    # The body is read on its own: a broken JSON is a broken request, and
-    # the answer of the route below is about something else entirely.
+    if error:
+        _reply(handler, 400, {"ok": False, "error": error})
+        return
+    question = data.get("question")
+    if not isinstance(question, str) or not question.strip():
+        _reply(handler, 400, {"ok": False, "error": "question_required"})
+        return
+    page = data.get("page")
+    if not isinstance(page, dict):
+        _reply(handler, 400, {"ok": False, "error": "bad_payload",
+                              "message": "page must be an object"})
+        return
+    if not _http_url(page.get("url")):
+        _reply(handler, 400, {"ok": False, "error": "bad_url",
+                              "message": "only http(s) pages can be asked about"})
+        return
+    provider = data.get("provider") if isinstance(data.get("provider"), str) else None
+    if provider is not None and len(provider) > 60:
+        _reply(handler, 400, {"ok": False, "error": "unknown_provider"})
+        return
     try:
-        data = json.loads(handler.rfile.read(length).decode("utf-8"))
-        if not isinstance(data, dict):
-            raise ValueError
-        provider = data.get("provider") if isinstance(data.get("provider"), str) else None
-        reply(200, web_ask.ask_page(data.get("question"), data.get("page"), provider_name=provider))
+        answer = web_ask.ask_page(question, page, provider_name=provider)
     except ClipError as e:
-        reply(400, {"ok": False, "error": e.code, "message": str(e)})
+        _reply(handler, 400, {"ok": False, "error": e.code, "message": str(e)})
+        return
     except brain.ProviderError as e:
-        reply(e.status or 502, {"ok": False, "error": e.code, "message": e.message})
+        _reply(handler, e.status or 502, {"ok": False, "error": e.code, "message": e.message})
+        return
     except (ValueError, UnicodeDecodeError):
-        reply(400, {"ok": False, "error": "bad_json"})
+        _reply(handler, 400, {"ok": False, "error": "bad_json"})
+        return
     except Exception:
         # A failure nobody expected is not a 500 of the server: the reason
         # stays in the log of the server and the client gets a clean answer.
-        logging.getLogger(__name__).warning(
-            "the route %s failed", getattr(handler, "path", "?"), exc_info=True)
-        reply(503, {"ok": False, "error": "unavailable"})
+        log.warning("the route %s failed", getattr(handler, "path", "?"), exc_info=True)
+        _reply(handler, 503, {"ok": False, "error": "unavailable"})
+        return
+    _reply(handler, 200, answer)
 
 
 # ── Agent browser sessions (browser design PR 8) ─────────────────────────────
@@ -122,8 +222,47 @@ def brain_ask_page(handler: Any) -> None:
 
 from . import routes_sessions as _rs  # noqa: E402
 
+# The failures the API of the sessions already knows how to answer: they
+# keep their own status (400, 409, 503) and reach the wrapper of the
+# sessions untouched.
+_MAPPED_ERRORS = (
+    _rs.ApiError,
+    _rs.SessionValidationError,
+    _rs.SessionLimitError,
+    _rs.PathConflictError,
+    _rs.ResumeBlocked,
+    _rs.SupervisorError,
+    _rs.platform_caps.PlatformUnsupported,
+    _rs.providers.ProviderUnavailable,
+    _rs.worktrees.WorktreeError,
+)
+
+
+def _never_500(fn):
+    """A browser route that answers with a status and never with a 500.
+
+    The API of the sessions answers with a 500 when a failure nobody
+    expected happens. A 500 in the browser is an empty window with no
+    explanation at all, so the routes of the browser catch the surprise
+    themselves: the reason stays in the log of the server and the client
+    gets a clean 503.
+    """
+
+    @functools.wraps(fn)
+    def wrapper(handler: Any, **kwargs: Any) -> tuple[int, dict]:
+        try:
+            return fn(handler, **kwargs)
+        except _MAPPED_ERRORS:
+            raise
+        except Exception:
+            log.warning("the route %s failed", getattr(handler, "path", "?"), exc_info=True)
+            return 503, {"ok": False, "error": "unavailable"}
+
+    return wrapper
+
 
 @_rs.route("POST", "/api/sessions/browser")
+@_never_500
 def create_browser_session(handler: Any) -> tuple[int, dict]:
     from .sessions import browser as sb
     from .sessions import providers as sp
@@ -171,6 +310,7 @@ def create_browser_session(handler: Any) -> tuple[int, dict]:
 
 
 @_rs.route("POST", "/api/sessions/<sid>/browser-mode")
+@_never_500
 def set_browser_mode(handler: Any, sid: str) -> tuple[int, dict]:
     from .sessions import browser as sb
 
@@ -190,6 +330,7 @@ def set_browser_mode(handler: Any, sid: str) -> tuple[int, dict]:
 # them. An approval is single use and bound to the DOM it was asked on.
 
 @_rs.route("GET", "/api/sessions/<sid>/browser-approvals")
+@_never_500
 def list_browser_approvals(handler: Any, sid: str) -> tuple[int, dict]:
     from .sessions import browser as sb
 
@@ -198,6 +339,7 @@ def list_browser_approvals(handler: Any, sid: str) -> tuple[int, dict]:
 
 
 @_rs.route("POST", "/api/sessions/<sid>/browser-approvals")
+@_never_500
 def decide_browser_approval(handler: Any, sid: str) -> tuple[int, dict]:
     from .sessions import browser as sb
 

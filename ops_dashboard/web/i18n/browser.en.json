@@ -171,6 +171,27 @@
     "reason_empty": "Nothing readable on this page.",
     "reason_bad_url": "Only http(s) pages can be saved or asked about.",
     "reason_question_required": "Type a question first.",
-    "reason_provider_required": "Choose the AI provider first (anthropic, openai, ollama…)."
+    "reason_provider_required": "Choose the AI provider first (anthropic, openai, ollama…).",
+    "capture_button": "Capture to Brain",
+    "capture_title": "Send this page to the inbox of the Brain",
+    "capture_saving": "Capturing the page…",
+    "capture_done": "Captured: {title}",
+    "capture_failed": "The page could not be captured: {msg}",
+    "capture_no_page": "Open a page of the web first.",
+    "lead_form_button": "Fill in",
+    "lead_form_title": "Open the form of the lead, written with the page that is open",
+    "lead_field_name": "Name",
+    "lead_field_name_ph": "Name of the prospect",
+    "lead_field_company": "Company",
+    "lead_field_company_ph": "Company of the prospect",
+    "lead_field_website": "Website",
+    "lead_field_website_ph": "https://example.com",
+    "lead_field_notes": "Notes",
+    "lead_field_notes_ph": "What you saw on that page",
+    "lead_form_save": "Save lead",
+    "lead_form_cancel": "Cancel",
+    "lead_error_name": "Give the lead a name.",
+    "lead_error_url": "Only http and https addresses are allowed.",
+    "shortcuts_search": "Search / address bar"
   }
 }

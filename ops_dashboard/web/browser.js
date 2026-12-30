@@ -80,6 +80,10 @@
   // through untouched: the desktop app judges it and says why it refuses.
   function normalizeInputToUrl(input, engine) {
     var raw = String(input == null ? "" : input).trim();
+    // The quotes of a paste are not part of what was written: a page
+    // that copies an address brings them along ("https://example.com"),
+    // and a search in quotes is the search itself.
+    raw = raw.replace(/^["'“”‘’]+/, "").replace(/["'“”‘’]+$/, "").trim();
     if (!raw) return "";
     if (/^https?:\/\//i.test(raw)) return raw;
     if (looksLikeDomain(raw)) return "https://" + raw;
@@ -161,6 +165,18 @@
   // shows it, so a person knows where the prospect was found.
   var LEAD_SOURCE = "browser";
   var LEAD_NAME_MAX = 120;                      // how long the name of a lead is
+  var LEAD_NOTES_MAX = 2000;                    // how long the note of a lead is
+
+  // The door of the Mini-CRM (/leads): the page that is open becomes a
+  // prospect of the pipeline with one click.
+  var LEAD_ENDPOINT = "/api/leads";
+
+  // The door of the inbox of the Brain (/api/capture): the page that is
+  // open (its address, its title and a line about it) is thrown into the
+  // inbox with one click, to be triaged later.
+  var CAPTURE_ENDPOINT = "/api/capture";
+  var CAPTURE_SOURCE = "browser";
+  var CAPTURE_TEXT_MAX = 2000;                  // how long the note of a capture is
 
   // The door of the local server that looks at a page of the web and says
   // how it answers and what is wrong with it (the health and the SEO of
@@ -408,18 +424,58 @@
 
   // The lead a page would become, or null when the page is not one. The
   // name is the title of the page and its host when the page has no title;
-  // the address is the one that is open.
+  // the address is the one that is open; the company is the domain of
+  // the page and the note says what the person was looking at.
   function leadFor(url, title) {
+    var target = pageTargetOf(url, title);
+    if (!target) return null;
+    var name = target.title || target.host;
+    if (!name) return null;
+    return {
+      name: name.slice(0, LEAD_NAME_MAX),
+      company: target.company,
+      website: target.url,
+      notes: target.notes,
+      source: LEAD_SOURCE
+    };
+  }
+
+  // What the page that is open is: its address, its title and its host.
+  // Only a page of the web counts. A blank tab, a local file, an address
+  // that is not http(s) ("javascript:", "file:", "ftp:") and the local
+  // network of the person (the server of the app itself included) are
+  // not pages: the tabs of the desktop app cannot reach them anyway.
+  function pageTargetOf(url, title) {
     var address = String(url == null ? "" : url).trim();
     if (!address) return null;
     var parsed = null;
     try { parsed = new URL(address); } catch (e) { return null; }
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
     if (isLocalAddress(parsed.hostname)) return null;
+    var host = String(parsed.hostname || "").replace(/^www\./i, "");
+    if (!host) return null;
     var name = String(title == null ? "" : title).trim();
-    if (!name) name = parsed.hostname;
-    if (!name) return null;
-    return { name: name.slice(0, LEAD_NAME_MAX), website: address, source: LEAD_SOURCE };
+    return {
+      url: address,
+      title: name,
+      host: host,
+      company: host,
+      notes: name ? name + " (" + host + ")" : host
+    };
+  }
+
+  // The page that is open right now: the tab that is active, or the
+  // address the person wrote in the bar (outside the desktop app there
+  // are no tabs at all, and the bar is the only page there is).
+  function pageTarget() {
+    var tab = activeTab();
+    if (tab && !isBlank(tab)) {
+      return pageTargetOf(tab.url, tab.title);
+    }
+    var bar = $("url");
+    var raw = String(bar ? bar.value : "").trim();
+    if (!raw) return null;
+    return pageTargetOf(normalizeInputToUrl(raw, state.engine), "");
   }
 
   // The pure parts of the omnibox are on the window: the tests drive them
@@ -454,8 +510,21 @@
     toggleQuickBookmarkButton: toggleQuickBookmarkButton,
     leadSource: LEAD_SOURCE,
     leadFor: leadFor,
+    leadEndpoint: LEAD_ENDPOINT,
     isLocalAddress: isLocalAddress,
     saveActivePageAsLead: saveActivePageAsLead,
+    openLeadForm: openLeadForm,
+    closeLeadForm: closeLeadForm,
+    saveLeadFromForm: saveLeadFromForm,
+    leadFromForm: leadFromForm,
+    pageTarget: pageTarget,
+    pageTargetOf: pageTargetOf,
+    captureEndpoint: CAPTURE_ENDPOINT,
+    captureSource: CAPTURE_SOURCE,
+    captureText: captureText,
+    captureToBrain: captureToBrain,
+    paintCaptureButton: paintCaptureButton,
+    toast: toast,
     qaEndpoint: QA_ENDPOINT,
     qaUrl: qaUrl,
     runQaCheck: runQaCheck,
@@ -629,6 +698,7 @@
     }
     paintStart();
     paintLeadButton();
+    paintCaptureButton();
     paintQaButton();
     paintCopyButton();
     paintQuickBar();
@@ -833,6 +903,7 @@
     var mod = shortcutMod();
     box.textContent = [
       mod + "L " + t("browser.shortcuts_address"),
+      "/ " + t("browser.shortcuts_search"),
       mod + "T " + t("browser.shortcuts_new_tab"),
       mod + "R " + t("browser.shortcuts_reload"),
       mod + "W " + t("browser.shortcuts_close_tab")
@@ -957,6 +1028,15 @@
   function focusUrlBar() {
     try { $("url").focus(); $("url").select(); } catch (e) { }
   }
+  // Is the person writing in a box? A key that belongs to the page (the
+  // slash of the omnibox) must not steal the keyboard from a field.
+  function isTypingTarget(target) {
+    if (!target) return false;
+    var tag = String(target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") return true;
+    if (target.isContentEditable) return true;
+    return false;
+  }
   // The search of the start page: the keyboard goes there when a tab opens.
   function focusStartSearch() {
     try { $("startq").focus(); } catch (e) { }
@@ -1013,6 +1093,16 @@
   }
   function onKeyDown(ev) {
     if (!ev) return;
+    // The slash of the browsers everybody knows: it takes the omnibox, so
+    // the person types the address without taking the mouse. It only
+    // works when the person is not writing in a box (a "/" in a note is
+    // a "/"), and never with the command key (that is ⌘L).
+    if (ev.key === "/" && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+      if (isTypingTarget(ev.target)) return;
+      ev.preventDefault();
+      focusUrlBar();
+      return;
+    }
     // The keys of the browser: the letter with the command key of the
     // platform, and nothing else (a shift or an alt is another shortcut).
     if (!(ev.metaKey || ev.ctrlKey)) return;
@@ -1113,45 +1203,201 @@
 
 
   // ── The door to the Mini-CRM ────────────────────────────────────────────
-  // The page that is open: the tab that is active, or the address the
-  // person wrote in the bar (outside the desktop app there are no tabs at
-  // all, and the bar is the only page there is).
+  // The lead the page that is open would become, or null when the page
+  // that is open is not a page of the web.
   function leadTarget() {
     var tab = activeTab();
     if (tab && !isBlank(tab)) return leadFor(tab.url, tab.title);
     var bar = $("url");
-    return leadFor(bar ? bar.value : "", "");
+    var raw = String(bar ? bar.value : "").trim();
+    if (!raw) return null;
+    return leadFor(normalizeInputToUrl(raw, state.engine), "");
   }
-  // The door to the Mini-CRM is grey when there is no page to save, and it
-  // lights up when there is one.
+  // The doors of the Mini-CRM are grey when there is no page to save, and
+  // they light up when there is one.
   function paintLeadButton() {
     var btn = $("savelead");
     if (!btn) return;
     btn.disabled = !leadTarget();
+    var form = $("leadedit");
+    if (form) form.disabled = !leadTarget();
   }
-  // Save the page that is open in the Mini-CRM (/leads). The request is
-  // safe: whatever the server says, the person is told what happened and
-  // the button comes back, so the click can be tried again.
-  async function saveActivePageAsLead() {
-    var target = leadTarget();
-    if (!target) { say(t("browser.lead_no_page")); return false; }
-    var btn = $("savelead");
-    if (btn) btn.disabled = true;
+  // The word of a click that worked (or that did not): it appears for a
+  // moment over the page and goes away. The bar of the page says it too,
+  // but the bar keeps the word for a long time and the toast does not
+  // cover what the person is reading.
+  var toastTimer = null;
+  function toast(message, isError) {
+    var box = $("toast");
+    if (!box) return;
+    box.textContent = String(message || "");
+    box.className = "toast show" + (isError ? " err" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      var again = $("toast");
+      if (!again) return;
+      again.className = "toast";
+      again.textContent = "";
+    }, 2600);
+  }
+  // Send the lead to the Mini-CRM (/leads). The request is safe: whatever
+  // the server says, the person is told what happened and the button
+  // comes back, so the click can be tried again.
+  async function postLead(body) {
     say(t("browser.lead_saving"));
     try {
-      var answer = await fetch("/api/leads", {
+      var answer = await fetch(LEAD_ENDPOINT, {
         method: "POST", credentials: "same-origin",
-        headers: JSON_HEADERS, body: JSON.stringify(target)
+        headers: JSON_HEADERS, body: JSON.stringify(body)
       });
       var json = (await answer.json()) || {};
       if (!answer.ok || !json.ok) throw (json.error || json.message || answer.status);
-      say(t("browser.lead_saved", { name: target.name }));
+      var word = t("browser.lead_saved", { name: body.name });
+      say(word);
+      toast(word);
       return true;
     } catch (e) {
-      say(t("browser.lead_failed", { msg: String(e && e.message ? e.message : e) }));
+      var msg = t("browser.lead_failed", { msg: String(e && e.message ? e.message : e) });
+      say(msg);
+      toast(msg, true);
       return false;
     } finally {
       paintLeadButton();
+    }
+  }
+  // Save the page that is open in the Mini-CRM (/leads) with one click:
+  // the name, the company, the address and the note are already written.
+  async function saveActivePageAsLead() {
+    var target = leadTarget();
+    if (!target) { say(t("browser.lead_no_page")); toast(t("browser.lead_no_page"), true); return false; }
+    var btn = $("savelead");
+    if (btn) btn.disabled = true;
+    var saved = await postLead(target);
+    return saved;
+  }
+
+
+  // ── The form of the lead ───────────────────────────────────────────────
+  // The same lead, but written by the person before it is saved: the form
+  // opens with the page that is open already in it (the name, the company
+  // of the domain, the address and a note about what was seen), so the
+  // person only has to correct what is wrong.
+  var leadFormOpen = false;
+  function showLeadError(text) {
+    var box = $("lp-error");
+    if (!box) return;
+    box.textContent = String(text || "");
+    box.hidden = !text;
+  }
+  function hideLeadError() {
+    showLeadError("");
+  }
+  function openLeadForm() {
+    var panel = $("leadpanel");
+    var target = leadTarget();
+    if (!panel || !target) { say(t("browser.lead_no_page")); toast(t("browser.lead_no_page"), true); return false; }
+    $("lp-name").value = target.name || "";
+    $("lp-company").value = target.company || "";
+    $("lp-website").value = target.website || "";
+    $("lp-notes").value = target.notes || "";
+    hideLeadError();
+    panel.hidden = false;
+    leadFormOpen = true;
+    try { $("lp-name").focus(); } catch (e) { }
+    return true;
+  }
+  function closeLeadForm() {
+    var panel = $("leadpanel");
+    if (panel) panel.hidden = true;
+    leadFormOpen = false;
+    hideLeadError();
+  }
+  // The lead of the form: the four fields the Mini-CRM knows. A name is
+  // needed (a lead without a name is not a lead) and the address has to
+  // be an address of the web.
+  function leadFromForm() {
+    var name = String($("lp-name").value || "").trim();
+    if (!name) return { ok: false, error: t("browser.lead_error_name"), body: null };
+    var website = String($("lp-website").value || "").trim();
+    if (website && !/^https?:\/\//i.test(website)) {
+      return { ok: false, error: t("browser.lead_error_url"), body: null };
+    }
+    return {
+      ok: true,
+      error: "",
+      body: {
+        name: name.slice(0, LEAD_NAME_MAX),
+        company: String($("lp-company").value || "").trim().slice(0, LEAD_NAME_MAX),
+        website: website,
+        notes: String($("lp-notes").value || "").trim().slice(0, LEAD_NOTES_MAX),
+        source: LEAD_SOURCE
+      }
+    };
+  }
+  async function saveLeadFromForm() {
+    var lead = leadFromForm();
+    if (!lead.ok) { showLeadError(lead.error); return false; }
+    var btn = $("lp-save");
+    if (btn) btn.disabled = true;
+    var saved = await postLead(lead.body);
+    if (btn) btn.disabled = false;
+    if (saved) closeLeadForm();
+    return saved;
+  }
+
+
+  // ── The page in the inbox of the Brain ─────────────────────────────────
+  // One click and the page that is open is thrown into the inbox of the
+  // Brain (/api/capture): its address, its title and a line about it. The
+  // inbox is where the person triages what they found later.
+  //
+  // Only a page of the web counts: a blank tab, a local file, an address
+  // that is not http(s) and the local network of the person are not
+  // pages, so the door stays grey.
+  function paintCaptureButton() {
+    var btn = $("capturebrain");
+    if (!btn) return;
+    btn.disabled = !pageTarget();
+  }
+  // The note of the capture: the title of the page and its address.
+  function captureText(target) {
+    var head = String(target.title || "").trim() || String(target.host || "").trim();
+    return ((head ? head + "\n" : "") + target.url).slice(0, CAPTURE_TEXT_MAX);
+  }
+  async function captureToBrain() {
+    var target = pageTarget();
+    if (!target) {
+      say(t("browser.capture_no_page"));
+      toast(t("browser.capture_no_page"), true);
+      return false;
+    }
+    var btn = $("capturebrain");
+    if (btn) btn.disabled = true;
+    say(t("browser.capture_saving"));
+    try {
+      var answer = await fetch(CAPTURE_ENDPOINT, {
+        method: "POST", credentials: "same-origin",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({
+          kind: "url",
+          url: target.url,
+          text: captureText(target),
+          source: CAPTURE_SOURCE
+        })
+      });
+      var json = (await answer.json()) || {};
+      if (!answer.ok || !json.ok) throw (json.error || json.message || answer.status);
+      var word = t("browser.capture_done", { title: target.title || target.host });
+      say(word);
+      toast(word);
+      return true;
+    } catch (e) {
+      var msg = t("browser.capture_failed", { msg: String(e && e.message ? e.message : e) });
+      say(msg);
+      toast(msg, true);
+      return false;
+    } finally {
+      paintCaptureButton();
     }
   }
 
@@ -1454,7 +1700,7 @@
       quietly(inv("browser_focus_ui"));
     });
   });
-  $("url").addEventListener("input", function () { editing = true; paintLeadButton(); paintQaButton(); paintCopyButton(); paintQuickBookmarkButton(); });
+  $("url").addEventListener("input", function () { editing = true; paintLeadButton(); paintCaptureButton(); paintQaButton(); paintCopyButton(); paintQuickBookmarkButton(); });
   $("url").addEventListener("blur", function () { editing = false; });
   $("url").addEventListener("keydown", function (e) {
     if (e.key === "Enter") {
@@ -1588,6 +1834,12 @@
       closeQaDialog();
       return;
     }
+    // The form of the lead is not a dialog: the Escape key closes it too.
+    if (leadFormOpen) {
+      ev.preventDefault();
+      closeLeadForm();
+      return;
+    }
     if (!bookmarkDialogOpen) return;
     ev.preventDefault();
     closeBookmarkDialog();
@@ -1611,6 +1863,21 @@
   // click, and the prospect is in the pipeline.
   $("savelead").addEventListener("click", function () {
     quietly(saveActivePageAsLead());
+  });
+  // The same lead, written by the person before it is saved: the form
+  // opens with the page that is open already in it.
+  $("leadedit").addEventListener("click", function () {
+    openLeadForm();
+  });
+  $("lp-cancel").addEventListener("click", function () { closeLeadForm(); });
+  $("leadform").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    quietly(saveLeadFromForm());
+  });
+  // The page that is open goes into the inbox of the Brain: one click,
+  // and it is there to be triaged later.
+  $("capturebrain").addEventListener("click", function () {
+    quietly(captureToBrain());
   });
   // The health and the SEO of the page that is open: one click and the
   // local server looks at it and says what it finds.
@@ -1766,7 +2033,7 @@
   function showFallback() {
     $("tabs").classList.add("gone");
     $("startnote").hidden = false;
-    ["back", "fwd", "reload", "newtab", "agenttoggle", "asktoggle", "clip", "savelead", "qa", "copyurl"].forEach(function (id) {
+    ["back", "fwd", "reload", "newtab", "agenttoggle", "asktoggle", "clip", "capturebrain", "savelead", "leadedit", "qa", "copyurl"].forEach(function (id) {
       var el = $(id);
       if (el) el.disabled = true;
     });

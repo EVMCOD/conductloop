@@ -1758,7 +1758,8 @@ def test_the_door_is_grey_when_there_is_no_page_to_save():
 
 def test_the_click_sends_the_page_to_the_mini_crm(lead):
     """The request goes to the door of the Mini-CRM with the name of the
-    page, its address and the place it came from."""
+    page, its address, the company of its domain and the place it came
+    from."""
     answer = lead("https://northwind.example", "")
     assert answer["saved"] is True
     assert len(answer["lead"]) == 1
@@ -1766,7 +1767,9 @@ def test_the_click_sends_the_page_to_the_mini_crm(lead):
     assert call["method"] == "POST"
     assert json.loads(call["body"]) == {
         "name": "northwind.example",
+        "company": "northwind.example",
         "website": "https://northwind.example",
+        "notes": "northwind.example",
         "source": "browser",
     }
     # The person is told what happened, in the language of the person.
@@ -1803,13 +1806,17 @@ def test_only_a_page_of_the_web_can_be_saved_as_a_lead(lead):
     targets = answer["targets"]
     assert targets[0] == {
         "name": "Northwind",
+        "company": "northwind.example",
         "website": "https://northwind.example",
+        "notes": "Northwind (northwind.example)",
         "source": "browser",
     }
     # An address of the web without a title: the host is the name.
     assert targets[1] == {
         "name": "northwind.example",
+        "company": "northwind.example",
         "website": "http://northwind.example/pricing",
+        "notes": "northwind.example",
         "source": "browser",
     }
     for refused in targets[2:]:
@@ -1838,15 +1845,19 @@ def test_a_server_that_is_not_there_says_what_happened(lead):
 def test_the_request_of_the_lead_is_safe_and_relative():
     """The request is caught (whatever the server says) and the button
     comes back in every case; and it only asks the local server."""
-    save = _function(SCRIPT, "saveActivePageAsLead")
-    assert LEAD_ENDPOINT in save
+    save = _function(SCRIPT, "postLead")
+    assert "LEAD_ENDPOINT" in save
+    assert 'var LEAD_ENDPOINT = "' + LEAD_ENDPOINT + '";' in SCRIPT
     assert 'method: "POST"' in save
-    assert "JSON.stringify(target)" in save
+    assert "JSON.stringify(body)" in save
     assert "try {" in save and "catch (e)" in save and "finally {" in save
     assert "paintLeadButton();" in save          # the button comes back
     # The door of the Mini-CRM is relative: the page never leaves the
     # local server.
     assert not re.search(r"""fetch\(\s*['"](?:https?:)?//""", save)
+    # And the click of the bar goes through that door.
+    click = _function(SCRIPT, "saveActivePageAsLead")
+    assert "postLead(target)" in click
 
 
 def test_the_lead_the_page_builds_is_the_one_the_server_wants():
@@ -1993,7 +2004,7 @@ def test_the_door_is_grey_when_there_is_no_page_to_check():
     assert "function paintQaButton()" in SCRIPT
     assert "btn.disabled = !qaUrl();" in SCRIPT
     # The page asks the question every time it is painted.
-    assert re.search(r"paintStart\(\);\s*paintLeadButton\(\);\s*paintQaButton\(\);", SCRIPT)
+    assert re.search(r"paintStart\(\);\s*paintLeadButton\(\);\s*paintCaptureButton\(\);\s*paintQaButton\(\);", SCRIPT)
     # And every time the person writes in the bar.
     assert re.search(r'\$\("url"\)\.addEventListener\("input"[^\n]*paintQaButton\(\)', SCRIPT)
 

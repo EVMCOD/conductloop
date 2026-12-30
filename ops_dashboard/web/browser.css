@@ -100,6 +100,105 @@ body { display: flex; flex-direction: column; }
 
 #bar button.copy:hover:not(:disabled) { color: var(--cl-ink); border-color: var(--cl-accent); }
 
+/* The door of the inbox of the Brain: as discreet as the others, and grey
+   when there is no page of the web to capture. */
+#bar button.capture { color: var(--cl-ink-muted); }
+
+#bar button.capture:hover:not(:disabled) { color: var(--cl-ink); border-color: var(--cl-accent); }
+
+/* The door of the form of the lead: it is a word, not a symbol, because it
+   is the door that opens a form and not the one that saves. */
+#bar button.lead-edit { color: var(--cl-ink-muted); }
+
+#bar button.lead-edit:hover:not(:disabled) { color: var(--cl-ink); border-color: var(--cl-accent); }
+
+/* ── The word of a click that worked ─────────────────────────────────── */
+
+/* The toast: it appears for a moment over the page and goes away. It is
+   a live region for the screen reader (the markup says role="status"). */
+#toast {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 99999;
+  max-width: 380px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--cl-overlay);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  color: var(--cl-ink);
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: var(--cl-shadow-3);
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  pointer-events: none;
+}
+
+#toast.show { opacity: 1; transform: translateY(0); }
+
+#toast.err { color: var(--cl-danger); }
+
+/* ── The form of the lead ────────────────────────────────────────────── */
+
+/* The form is not a dialog: it opens under the bar of the window and the
+   person types in it without leaving the page. */
+#leadpanel {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--cl-border);
+  background: var(--cl-bg-soft);
+}
+
+#leadpanel[hidden] { display: none; }
+
+#leadform {
+  display: grid;
+  grid-template-columns: max-content minmax(140px, 1fr);
+  gap: 6px 8px;
+  align-items: center;
+}
+
+.lp-label { font-size: 11px; color: var(--cl-ink-muted); }
+
+.lp-input {
+  background: var(--cl-bg-raised);
+  color: var(--cl-ink);
+  border: 1px solid var(--cl-border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.lp-input:focus { outline: 2px solid var(--cl-accent); outline-offset: -1px; }
+
+.lp-notes { resize: vertical; font-family: inherit; }
+
+.lp-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  color: var(--cl-danger);
+}
+
+.lp-error[hidden] { display: none; }
+
+.lp-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
+
+.lp-actions button {
+  background: var(--cl-bg-raised);
+  color: var(--cl-ink);
+  border: 1px solid var(--cl-border);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lp-actions .lp-save { border-color: var(--cl-accent); color: var(--cl-accent-ink); }
+
 /* The box of the old way of copying: it is there for a moment, out of
    sight, and nobody ever sees it. */
 .copy-helper {
@@ -884,6 +983,14 @@ body { display: flex; flex-direction: column; }
   .bm-modal, .qa-modal { padding: 12px; }
 
   .bm-box, .qa-box { max-width: calc(100vw - 24px); }
+
+  /* The form of the lead: one column under the bar, so every field has
+     the whole width of the window. */
+  #leadform { grid-template-columns: minmax(0, 1fr); }
+
+  .lp-label { grid-column: 1; }
+
+  .lp-input { grid-column: 1; }
 }
 
 /* ── The quick bar of the research ───────────────────────────────────── */

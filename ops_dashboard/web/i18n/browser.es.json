@@ -171,6 +171,27 @@
     "reason_empty": "No hay nada legible en esta página.",
     "reason_bad_url": "Solo se pueden guardar o preguntar por páginas http(s).",
     "reason_question_required": "Escribe primero una pregunta.",
-    "reason_provider_required": "Elige primero el proveedor de IA (anthropic, openai, ollama…)."
+    "reason_provider_required": "Elige primero el proveedor de IA (anthropic, openai, ollama…).",
+    "capture_button": "Capturar al Brain",
+    "capture_title": "Envía esta página a la bandeja del cerebro",
+    "capture_saving": "Capturando la página…",
+    "capture_done": "Capturado: {title}",
+    "capture_failed": "No se pudo capturar la página: {msg}",
+    "capture_no_page": "Abre primero una página de la web.",
+    "lead_form_button": "Rellenar",
+    "lead_form_title": "Abre el formulario del lead, escrito con la página que está abierta",
+    "lead_field_name": "Nombre",
+    "lead_field_name_ph": "Nombre del prospecto",
+    "lead_field_company": "Empresa",
+    "lead_field_company_ph": "Empresa del prospecto",
+    "lead_field_website": "Sitio web",
+    "lead_field_website_ph": "https://ejemplo.com",
+    "lead_field_notes": "Notas",
+    "lead_field_notes_ph": "Lo que viste en esa página",
+    "lead_form_save": "Guardar lead",
+    "lead_form_cancel": "Cancelar",
+    "lead_error_name": "Ponle un nombre al lead.",
+    "lead_error_url": "Solo se permiten direcciones http y https.",
+    "shortcuts_search": "Buscar / barra de direcciones"
   }
 }
