@@ -136,7 +136,7 @@
     "shortcuts_hint": "Press ? outside the text box to open this sheet again.",
     "shortcut_new_chat": "New chat, with the cursor in the message box",
     "shortcut_search": "Search the chats by topic",
-    "shortcut_templates": "Open the prompt templates",
+    "shortcut_templates": "Open the commands and the skills",
     "shortcut_palette": "Open the command palette",
     "shortcut_escape": "Close what is open and go back to the message box",
     "shortcut_send": "Send the message (Shift+Enter for a new line)",
@@ -189,6 +189,17 @@
     "remember_cat_fact": "Facts",
     "remember_cat_rule": "Rules",
     "remember_cat_goal": "Goals",
-    "remember_cat_context": "Context"
+    "remember_cat_context": "Context",
+    "slash_menu_label": "Commands and skills",
+    "slash_commands": "Commands",
+    "slash_skills": "Skills",
+    "slash_empty": "Nothing matches what you typed.",
+    "slash_new": "Start a new conversation",
+    "slash_remember": "Keep this in the memory of the Brain",
+    "slash_canvas": "Open the last answer in the Canvas",
+    "slash_branch": "Fork this conversation",
+    "slash_workspace": "Open the workspace of the project",
+    "slash_export": "Export this conversation as a .md file",
+    "slash_templates": "Open the library of prompts"
   }
 }

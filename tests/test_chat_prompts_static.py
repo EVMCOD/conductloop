@@ -5,8 +5,9 @@ four prompts come with the app (the summary of the day, the audit of the code,
 the review of the vault notes and the plan of a task) and the ones the person
 writes are saved in the browser, never on the server.
 
-The library opens with the slash in an empty box (the shortest way to it) or
-with the button next to the send button. The built-in templates speak the
+The library opens with the button next to the send button, and with the
+slash: the palette of the slash (task #301) carries it as one of its
+commands. The built-in templates speak the
 language of the person: their words live in the dictionary (chat.tpl_*), so
 the same prompt is "Resumen del día" in Spanish and "Summary of the day" in
 English.
@@ -49,9 +50,12 @@ def test_the_composer_has_a_button_for_the_library():
 
 
 def test_the_library_opens_with_the_slash_and_with_the_button():
-    # A slash in an empty box: the way the hands that already type it reach it.
+    # A slash in an empty box: the way the hands that already type it reach
+    # it. The slash opens the palette of the commands and of the skills
+    # (task #301), and the library is one of the commands of that palette.
     assert "if ($('input').value === '/')" in CHAT_JS
     assert "openTemplates();" in CHAT_JS
+    assert "'/templates'" in CHAT_JS
     # And the button, which opens and closes it.
     assert "function openTemplates()" in CHAT_JS
     assert "function closeTemplates()" in CHAT_JS

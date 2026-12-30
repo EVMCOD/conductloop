@@ -477,9 +477,12 @@ body.canvas-open .app { padding-right: min(560px, 94vw); }
 
 /* On a narrow screen the Canvas takes the whole width: there is no room for
    the two of them side by side. */
-@media (max-width: 760px) {
+@media (max-width: 768px) {
   body.canvas-open .app { padding-right: 0; }
   .canvas { width: 100%; }
+  /* The palette of the slash (task #301): on a phone the keyboard takes
+     half of the screen, so the palette takes a part of what is left. */
+  .slash-menu { max-height: 46vh; }
 }
 
 /* ---------- the project and its workspace (task #272) ---------- */
@@ -570,3 +573,24 @@ body.canvas-open .app { padding-right: min(560px, 94vw); }
   color: var(--cl-on-accent); cursor: pointer; }
 .remember-save:hover { filter: brightness(1.05); }
 .remember-save[disabled] { opacity: .6; cursor: default; }
+
+/* ---------- the slash palette (task #301) ---------- */
+/* The palette of the slash: the commands of the chat and the skills of the
+   workshop. It opens above the box of the message (like the library of
+   prompts), it is filtered as the person types, and the arrow keys walk
+   through it. Every colour comes from the design system. */
+.slash-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); max-height: 320px;
+  overflow-y: auto; z-index: 30; padding: 6px; background: var(--cl-bg);
+  border: 1px solid var(--cl-border-2); border-radius: var(--cl-radius-lg);
+  box-shadow: var(--cl-shadow-2); }
+.slash-group + .slash-group { margin-top: 4px; border-top: 1px solid var(--cl-border); padding-top: 4px; }
+.slash-group-label { padding: 4px 8px 2px; font-size: 10.5px; font-weight: 700; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--cl-ink-faint); }
+.slash-item { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border-radius: var(--cl-radius-sm);
+  cursor: pointer; }
+.slash-item:hover { background: var(--cl-bg-hover); }
+.slash-item[aria-selected="true"] { background: var(--cl-bg-active); }
+.slash-cmd { flex: none; font-family: var(--cl-font-mono); font-size: 12px; color: var(--cl-accent); }
+.slash-name { flex: none; font-size: 12.5px; font-weight: 600; color: var(--cl-ink); }
+.slash-desc { flex: 1; min-width: 0; font-size: 12.5px; color: var(--cl-ink-soft); overflow-wrap: anywhere; }
+.slash-empty { margin: 0; padding: 8px; font-size: 12px; color: var(--cl-ink-muted); }

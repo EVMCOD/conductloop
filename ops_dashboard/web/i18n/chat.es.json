@@ -136,7 +136,7 @@
     "shortcuts_hint": "Pulsa ? fuera del cuadro de texto para volver a abrir esta hoja.",
     "shortcut_new_chat": "Nuevo chat, con el cursor en el cuadro de mensaje",
     "shortcut_search": "Buscar los chats por tema",
-    "shortcut_templates": "Abrir las plantillas de prompts",
+    "shortcut_templates": "Abrir los comandos y las skills",
     "shortcut_palette": "Abrir la paleta de comandos",
     "shortcut_escape": "Cerrar lo que esté abierto y volver al cuadro de mensaje",
     "shortcut_send": "Enviar el mensaje (Mayús+Intro para una línea nueva)",
@@ -189,6 +189,17 @@
     "remember_cat_fact": "Hechos",
     "remember_cat_rule": "Reglas",
     "remember_cat_goal": "Objetivos",
-    "remember_cat_context": "Contexto"
+    "remember_cat_context": "Contexto",
+    "slash_menu_label": "Comandos y skills",
+    "slash_commands": "Comandos",
+    "slash_skills": "Skills",
+    "slash_empty": "Nada coincide con lo que has escrito.",
+    "slash_new": "Empezar una conversación nueva",
+    "slash_remember": "Guardar esto en la memoria del cerebro",
+    "slash_canvas": "Abrir la última respuesta en el Canvas",
+    "slash_branch": "Ramificar esta conversación",
+    "slash_workspace": "Abrir el espacio de trabajo del proyecto",
+    "slash_export": "Exportar esta conversación como un archivo .md",
+    "slash_templates": "Abrir la biblioteca de prompts"
   }
 }

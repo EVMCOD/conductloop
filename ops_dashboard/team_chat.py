@@ -1031,6 +1031,76 @@ class _ProviderFailed(Exception):
         self.err = err
 
 
+# ── the skills of the workshop (task #301) ───────────────────────────────────
+# The palette of the slash of the composer writes "/skill:<slug>" in the box
+# of the message. The instructions of a skill are long, and the box of the
+# person is not the place for them: they go into the prompt of the turn, and
+# the message that is stored carries them, so the conversation says what the
+# skill said.
+SKILL_PREFIX = "/skill:"
+
+
+def _enabled_skill(slug: str) -> dict[str, Any] | None:
+    """The skill of the workshop with that name, if it is switched on.
+
+    A skill that is not there, or that the owner switched off, is not used:
+    the message goes to the agent as it was written.
+    """
+    try:
+        from .skills import workshop
+        skills = workshop.list_skills()
+    except Exception:
+        return None
+    for skill in skills or []:
+        if not isinstance(skill, dict) or not skill.get("enabled"):
+            continue
+        if str(skill.get("slug") or "") == slug or str(skill.get("id") or "") == slug:
+            return skill
+    return None
+
+
+def expand_skill_command(message: str) -> str:
+    """The message of the person, with the skill it asks for expanded.
+
+    A message that does not start with "/skill:", or that names a skill that
+    is not there, is returned as it was written.
+    """
+    text = str(message or "").strip()
+    if not text.startswith(SKILL_PREFIX):
+        return text
+    rest = text[len(SKILL_PREFIX):]
+    slug, _, prompt = rest.partition(" ")
+    slug = slug.strip()
+    if not slug:
+        return text
+    skill = _enabled_skill(slug)
+    if not skill:
+        return text
+    name = str(skill.get("name") or slug)
+    instructions = str(skill.get("instructions") or "").strip()
+    tail = prompt.strip()
+    head = "[Skill: " + name + "]\n"
+    # The prompt of a turn has a size: the instructions of the skill are cut
+    # so that the message of the person always fits in it.
+    room = max(0, MAX_MESSAGE_CHARS - len(head) - len(tail) - 2)
+    block = head + instructions[:room]
+    return block + ("\n\n" + tail if tail else "")
+
+
+def skill_free_text(message: str) -> str:
+    """The message without the skill it asks for.
+
+    It names the conversation: the title says what the person asked, not
+    which skill of the workshop did it.
+    """
+    text = str(message or "").strip()
+    if not text.startswith(SKILL_PREFIX):
+        return text
+    rest = text[len(SKILL_PREFIX):]
+    _, _, prompt = rest.partition(" ")
+    return prompt.strip() or text
+
+
 class ChatTurn:
     """One user message to one agent. ``prepare`` resolves everything that can
     fail before the stream starts (unknown agent, provider unavailable), so the
@@ -1055,6 +1125,11 @@ class ChatTurn:
         if thread_id is not None and _thread_agent(thread_id) != agent_key:
             raise LookupError("that conversation belongs to another agent")
         self.message = message
+        # The skill of the workshop that the message asks for (task #301):
+        # the palette of the slash writes "/skill:<slug>" in the box, and
+        # the instructions of that skill go into the prompt of the turn.
+        self.asked = message
+        self.message = expand_skill_command(message)
         self.thread_id = thread_id
         self.provider_name = provider or None
         # The project the person chose in the picker of the page: the
@@ -1132,7 +1207,8 @@ class ChatTurn:
         except project_workspace.WorkspaceError:
             chosen = ""
         if self.thread_id is None:
-            self.thread_id = _new_thread(self.agent["key"], self.mode, self.message,
+            self.thread_id = _new_thread(self.agent["key"], self.mode,
+                                         skill_free_text(self.asked),
                                          chosen or None)
         elif chosen and not _thread_project(self.thread_id):
             # The person chose a project for a conversation that had none:

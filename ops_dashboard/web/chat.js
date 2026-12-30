@@ -2052,6 +2052,289 @@
   var exportBtn = $('export-md');
   if (exportBtn) exportBtn.addEventListener('click', function () { exportThread(); });
 
+  // ---------- the slash palette (task #301) ----------
+  // A slash at the beginning of the box opens the palette: the commands of
+  // the chat and the skills of the workshop. It filters as the person
+  // types, the arrow keys walk through it, Enter runs what is highlighted
+  // and Escape closes it. The palette is drawn with elements (never with a
+  // string of markup): the names of the skills come from the server.
+  var SLASH_COMMANDS = [
+    { cmd: '/new', desc: 'chat.slash_new', run: function () { newChat(); } },
+    { cmd: '/remember', desc: 'chat.slash_remember',
+      run: function (arg) { openRemember(arg || lastAnswer().text); } },
+    { cmd: '/canvas', desc: 'chat.slash_canvas',
+      run: function () { var a = lastAnswer(); openCanvas(a.text, a.name); } },
+    { cmd: '/branch', desc: 'chat.slash_branch', run: function () { forkFrom(null); } },
+    { cmd: '/workspace', desc: 'chat.slash_workspace', run: function () { openWorkspace(); } },
+    { cmd: '/export', desc: 'chat.slash_export', run: function () { exportThread(); } },
+    { cmd: '/templates', desc: 'chat.slash_templates', run: function () { openTemplates(); } }
+  ];
+
+  var slash = { open: false, items: [], index: 0 };
+  var slashSkills = null;      // the skills of the workshop, asked for once
+  var slashSkillsBusy = false;
+
+  function slashMenu() { return $('slash-menu'); }
+  function slashOpen() {
+    var menu = slashMenu();
+    return !!(menu && !menu.hidden);
+  }
+  // The word of the box that starts with a slash: it ends at the first
+  // space. It is '' when the box does not start with a slash, or when the
+  // person pressed Enter before that space (a new line is not a command).
+  function slashToken(value) {
+    var text = String(value == null ? '' : value);
+    if (text.charAt(0) !== '/') return '';
+    var cut = text.indexOf(' ');
+    var token = cut < 0 ? text : text.slice(0, cut);
+    if (token.indexOf('\n') >= 0 || token.indexOf('\r') >= 0) return '';
+    return token;
+  }
+  // What the person wrote after the command: its argument.
+  function slashArg(value) {
+    var text = String(value == null ? '' : value);
+    var cut = text.indexOf(' ');
+    if (cut < 0) return '';
+    return text.slice(cut + 1).trim();
+  }
+  // The command of the chat that a token names (null when there is none).
+  function slashCommand(token) {
+    for (var i = 0; i < SLASH_COMMANDS.length; i++) {
+      if (SLASH_COMMANDS[i].cmd === token) return SLASH_COMMANDS[i];
+    }
+    return null;
+  }
+  // The last answer of the conversation: what the Canvas opens and what the
+  // Remember panel takes when the person writes no text.
+  function lastAnswer() {
+    var box = $('messages');
+    var nodes = box ? box.querySelectorAll('.msg-agent .answer') : [];
+    var last = nodes[nodes.length - 1];
+    if (!last) return { text: '', name: '' };
+    var body = last.closest ? last.closest('.msg-body') : null;
+    var who = body ? body.querySelector('.msg-name') : null;
+    return {
+      text: String(last.rawAnswer || last.textContent || ''),
+      name: who ? String(who.textContent || '') : ''
+    };
+  }
+  // The workspace of the project: the panel of its instructions, or the
+  // picker of the project when the conversation has no project yet.
+  function openWorkspace() {
+    if (state.projectKey) { openProjectWorkspace(); return; }
+    var picker = $('project-picker');
+    if (picker) picker.focus();
+  }
+  // The skills of the workshop, asked for once. If the server is not
+  // answering, the palette shows the commands of the chat and nothing else.
+  async function loadSlashSkills() {
+    if (slashSkills || slashSkillsBusy) return;
+    slashSkillsBusy = true;
+    try {
+      var data = await api('/api/skills');
+      var list = (data && data.skills) || [];
+      slashSkills = [];
+      list.forEach(function (skill) {
+        if (!skill || !skill.enabled || !skill.slug) return;
+        slashSkills.push({
+          slug: String(skill.slug),
+          name: String(skill.name || skill.slug),
+          description: String(skill.description || '')
+        });
+      });
+    } catch (e) {
+      // The server is not there: the commands of the chat are enough.
+      slashSkills = [];
+    } finally {
+      slashSkillsBusy = false;
+    }
+    if (slashOpen()) renderSlash();
+  }
+  // The items of the palette: the commands of the chat first, then the
+  // skills of the workshop. The filter is the word that was typed.
+  function slashItems(token) {
+    var items = [];
+    SLASH_COMMANDS.forEach(function (cmd) {
+      items.push({
+        kind: 'command', cmd: cmd.cmd, name: '', desc: t(cmd.desc),
+        text: cmd.cmd + ' ' + t(cmd.desc), run: cmd.run
+      });
+    });
+    (slashSkills || []).forEach(function (skill) {
+      var cmd = '/skill:' + skill.slug;
+      items.push({
+        kind: 'skill', cmd: cmd, name: skill.name, desc: skill.description,
+        text: cmd + ' ' + skill.name + ' ' + skill.description, run: null
+      });
+    });
+    var query = String(token || '').toLowerCase();
+    if (!query) return items;
+    return items.filter(function (item) {
+      return item.text.toLowerCase().indexOf(query) >= 0;
+    });
+  }
+  // The palette is drawn with elements: the words of the server (the names
+  // and the descriptions of the skills) are never markup.
+  function renderSlash() {
+    var menu = slashMenu();
+    if (!menu) return;
+    var box = $('input');
+    var items = slashItems(slashToken(box ? box.value : ''));
+    menu.textContent = '';
+    slash.items = [];
+    slash.index = 0;
+    if (!items.length) {
+      var empty = document.createElement('p');
+      empty.className = 'slash-empty';
+      empty.textContent = t('chat.slash_empty');
+      menu.appendChild(empty);
+      return;
+    }
+    var groups = [
+      { kind: 'command', label: t('chat.slash_commands') },
+      { kind: 'skill', label: t('chat.slash_skills') }
+    ];
+    groups.forEach(function (group) {
+      var mine = items.filter(function (item) { return item.kind === group.kind; });
+      if (!mine.length) return;
+      var section = document.createElement('div');
+      section.className = 'slash-group';
+      section.setAttribute('role', 'group');
+      section.setAttribute('aria-label', group.label);
+      var head = document.createElement('div');
+      head.className = 'slash-group-label';
+      head.textContent = group.label;
+      section.appendChild(head);
+      mine.forEach(function (item) {
+        var row = document.createElement('div');
+        row.className = 'slash-item';
+        row.setAttribute('role', 'option');
+        row.setAttribute('id', 'slash-option-' + slash.items.length);
+        row.setAttribute('aria-selected', 'false');
+        var cmd = document.createElement('span');
+        cmd.className = 'slash-cmd';
+        cmd.textContent = item.cmd;
+        row.appendChild(cmd);
+        if (item.name) {
+          var who = document.createElement('span');
+          who.className = 'slash-name';
+          who.textContent = item.name;
+          row.appendChild(who);
+        }
+        var desc = document.createElement('span');
+        desc.className = 'slash-desc';
+        desc.textContent = item.desc;
+        row.appendChild(desc);
+        row.addEventListener('click', function () { pickSlash(item); });
+        row.addEventListener('mouseenter', function () { setSlashIndex(slash.items.indexOf(item)); });
+        section.appendChild(row);
+        slash.items.push(item);
+      });
+      menu.appendChild(section);
+    });
+    setSlashIndex(0);
+  }
+  // The item that is highlighted: the arrow keys walk through the palette.
+  function setSlashIndex(index) {
+    var items = slash.items || [];
+    if (!items.length) { slash.index = 0; return; }
+    var at = index;
+    if (at < 0) at = items.length - 1;
+    if (at >= items.length) at = 0;
+    slash.index = at;
+    var menu = slashMenu();
+    var rows = menu ? menu.querySelectorAll('[role="option"]') : [];
+    for (var i = 0; i < rows.length; i++) {
+      rows[i].setAttribute('aria-selected', i === at ? 'true' : 'false');
+    }
+    if (rows[at] && rows[at].scrollIntoView) {
+      try { rows[at].scrollIntoView({ block: 'nearest' }); } catch (e) { /* no scroll */ }
+    }
+    var box = $('input');
+    if (box && rows.length) box.setAttribute('aria-activedescendant', 'slash-option-' + at);
+  }
+  function openSlash() {
+    var menu = slashMenu();
+    if (!menu) return;
+    slash.open = true;
+    menu.hidden = false;
+    renderSlash();
+    loadSlashSkills();
+  }
+  function closeSlash() {
+    var menu = slashMenu();
+    slash.open = false;
+    slash.items = [];
+    slash.index = 0;
+    if (menu) menu.hidden = true;
+    var box = $('input');
+    if (box) box.removeAttribute('aria-activedescendant');
+  }
+  // The text goes into the box and the cursor waits at its end.
+  function insertInComposer(text) {
+    var box = $('input');
+    if (!box) return;
+    box.value = String(text == null ? '' : text);
+    var pos = box.value.length;
+    try { box.setSelectionRange(pos, pos); } catch (e) { /* no selection */ }
+    box.focus();
+    autosize();
+  }
+  // A command of the chat runs: the box is emptied and the command does
+  // its work. It says whether there was such a command.
+  function runSlash(token, arg) {
+    var cmd = slashCommand(token);
+    if (!cmd) return false;
+    var box = $('input');
+    if (box) { box.value = ''; autosize(); }
+    closeSlash();
+    cmd.run(arg);
+    return true;
+  }
+  // The item that the person chose: a skill goes into the box with its
+  // name, the commands that need an argument go into the box too, and the
+  // commands that need nothing run at once.
+  function pickSlash(item) {
+    if (!item) return;
+    if (item.kind === 'skill') { insertInComposer(item.cmd + ' '); closeSlash(); return; }
+    if (item.cmd === '/remember') { insertInComposer('/remember '); closeSlash(); return; }
+    runSlash(item.cmd, '');
+  }
+  // Enter with the palette open: the command that was typed runs with its
+  // argument, or the item that is highlighted is chosen.
+  function runSlashFromBox() {
+    var box = $('input');
+    var value = box ? String(box.value || '') : '';
+    var token = slashToken(value);
+    var hasArg = value.indexOf(' ') >= 0;
+    if (hasArg) {
+      // The person wrote the command and its argument: it runs now.
+      if (runSlash(token, slashArg(value))) return;
+      // It is not a command of the chat: it is a message (a skill of the
+      // workshop, most of the time) and it goes to the agent.
+      closeSlash();
+      send(value);
+      return;
+    }
+    // A slash alone is not a command yet: the palette closes and nothing
+    // is sent (a stray Enter never starts a new conversation).
+    if (token === '/') { closeSlash(); return; }
+    // The item that is highlighted is chosen.
+    var item = slash.items[slash.index];
+    if (item) { pickSlash(item); return; }
+    if (runSlash(token, '')) return;
+    closeSlash();
+    send(value);
+  }
+  // A click outside closes the palette: the keys of the box keep working.
+  document.addEventListener('click', function (ev) {
+    if (!slashOpen()) return;
+    var menu = slashMenu();
+    var box = $('input');
+    if (menu.contains(ev.target) || (box && box.contains(ev.target))) return;
+    closeSlash();
+  });
+
   // ---------- composer ----------
   function autosize() {
     var t = $('input');
@@ -2060,19 +2343,57 @@
   }
   function onComposerInput() {
     autosize();
-    // A slash in an empty box opens the library of prompts: the shortest way
-    // to it, for the hands that already type it.
+    // A slash at the beginning of the box opens the palette of the commands
+    // and of the skills (task #301), and the palette filters as the person
+    // types. When the word stops being a slash, the palette goes away.
+    var token = slashToken($('input').value);
+    if (token) {
+      if (slashOpen()) renderSlash(); else openSlash();
+    } else if (slashOpen()) {
+      closeSlash();
+    }
+    // The first slash of an empty box: the palette opens and the skills of
+    // the workshop are asked for once (the library of prompts is one of the
+    // commands of the palette).
     if ($('input').value === '/') {
-      $('input').value = '';
-      autosize();
-      openTemplates();
+      loadSlashSkills();
     }
   }
   $('input').addEventListener('input', onComposerInput);
   $('input').addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($('input').value); }
+    // The palette of the slash: the arrow keys walk through it, Tab and
+    // Enter choose what is highlighted, and Escape closes it.
+    if (slashOpen()) {
+      var key = e.key;
+      if (key === 'ArrowDown') { e.preventDefault(); setSlashIndex(slash.index + 1); return; }
+      if (key === 'ArrowUp') { e.preventDefault(); setSlashIndex(slash.index - 1); return; }
+      if (key === 'Escape') { e.preventDefault(); closeSlash(); return; }
+      if (key === 'Tab') { e.preventDefault(); pickSlash(slash.items[slash.index]); return; }
+      if (key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        runSlashFromBox();
+        return;
+      }
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      var value = $('input').value;
+      // A command of the chat, typed by hand, runs instead of being sent as
+      // a message ("/new" is not a question for the agent).
+      var token = slashToken(value);
+      if (token && runSlash(token, slashArg(value))) return;
+      send(value);
+    }
   });
-  $('composer').addEventListener('submit', function (e) { e.preventDefault(); send($('input').value); });
+  $('composer').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var value = $('input').value;
+    // A command of the chat runs instead of being sent as a message, even
+    // when the person pressed the button of the send.
+    var token = slashToken(value);
+    if (token && runSlash(token, slashArg(value))) return;
+    send(value);
+  });
   $('new-chat').addEventListener('click', function () { if (!state.busy) newChat(); });
   $('provider').addEventListener('change', function () {
     try { localStorage.setItem('chat-provider', $('provider').value); } catch (e) { /* storage off */ }
@@ -2323,6 +2644,8 @@
       var closed = false;
       if (shortcutsOpen()) { closeShortcuts(); closed = true; }
       if (templatesOpen()) { closeTemplates(); closed = true; }
+      // The palette of the slash closes too (task #301).
+      if (slashOpen()) { closeSlash(); closed = true; }
       // The Canvas closes too: the panel is what is open in front of the
       // person, and Escape is the way out of it.
       if (canvasIsOpen()) { closeCanvas(); closed = true; }
@@ -2441,6 +2764,9 @@
     // The sheet of shortcuts is drawn by the page: it says the same things
     // in the new language.
     if (shortcutsOpen()) renderShortcuts();
+    // The palette of the slash is drawn by the page: it is told the new
+    // word here (task #301).
+    if (slashOpen()) renderSlash();
     loadThreads();
   });
 
