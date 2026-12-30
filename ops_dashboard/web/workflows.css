@@ -368,20 +368,19 @@ button.wf-webhook-delete{border-color:var(--cl-danger);color:var(--cl-danger)}
   .tf-card-foot .hint{flex:1 1 auto;min-width:0}
   button.tf-run{flex:0 1 auto}
 
-  /* The inbound webhooks: one field per line, and the button of a webhook
-     takes a finger and not a mouse. */
+  /* The inbound webhooks & scheduled TaskFlows: one field per line. */
   .wf-webhook-form{grid-template-columns:1fr}
   .wf-webhook{flex-direction:column;gap:8px}
   .wf-webhook-actions{width:100%}
   .wf-webhook-actions button{flex:1 1 auto;text-align:center}
+  .tf-sched-form{grid-template-columns:1fr}
 }
 
 /* Scheduled TaskFlows (task #285) */
-.tf-schedules { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+.tf-schedules { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--cl-border); }
 .tf-sched-form { display: grid; grid-template-columns: 2fr 1fr 110px auto; gap: 10px; align-items: end; margin: 10px 0 12px; }
 .tf-sched-actions { display: flex; align-items: end; }
 .tf-sched-list { display: flex; flex-direction: column; gap: 8px; }
-.tf-sched-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2, var(--bg)); }
+.tf-sched-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--cl-border); border-radius: 8px; background: var(--cl-bg); }
 .tf-sched-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tf-sched-btns { display: flex; gap: 6px; }
-@media (max-width: 768px) { .tf-sched-form { grid-template-columns: 1fr; } }
