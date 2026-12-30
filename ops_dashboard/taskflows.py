@@ -53,7 +53,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from . import db
+from . import db, safety_policy
 
 # The families of the library. Every TaskFlow belongs to one of them: the
 # pills of the page are these, and a TaskFlow of a new family is one line
@@ -682,7 +682,16 @@ def create_run(template: TaskFlow, *, project_key: str | None = None,
     The run is the record of the click: what was run, in which project,
     with which note, and the steps that were queued. It is written in the
     database of the app, so the recent runs survive a restart.
+
+    A run is agent work: the playbooks of this product act (they write
+    their artifacts, they create leads, they send mail). So the policy of
+    /settings has the last word here (task #287): a machine whose policy
+    does not let the agents write refuses the run with a 403 that says
+    why, instead of queueing work the agents may not do.
     """
+    allowed, reason = safety_policy.check_tool_action(capability="write_workspace")
+    if not allowed:
+        raise TaskFlowError(safety_policy.REFUSAL_CODE, reason, 403)
     now = int(time.time())
     steps = list(template.steps)
     prompt = build_prompt(template, custom_note)
@@ -1037,7 +1046,10 @@ def fire_due_schedules(now_ts: int | None = None) -> list[dict]:
         try:
             run = create_run(template, project_key=schedule.get("project_key"),
                              custom_note=str(schedule.get("custom_note") or ""))
-        except sqlite3.Error:
+        except (sqlite3.Error, TaskFlowError):
+            # The database said no, or the safety policy of the machine
+            # does not let the agents write: the window is claimed anyway,
+            # so the tick does not look at it again every thirty seconds.
             continue
         run["schedule_id"] = schedule_id
         out.append(run)

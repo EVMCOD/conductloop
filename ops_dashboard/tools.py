@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path as _Path
 from typing import Any
 
-from . import db, projects, relpaths
+from . import db, projects, relpaths, safety_policy
 from .indexers import live_urls
 
 log = logging.getLogger(__name__)
@@ -30,6 +30,40 @@ def _ok(payload: Any) -> dict:
 
 def _err(message: str) -> dict:
     return {"ok": False, "error": message}
+
+
+# ── the safety policy of the machine (task #287) ───────────────────────────
+#
+# The tools of the Brain are the hands of the agents: they read the vault,
+# they write their artifacts, they append to the daily note. The policy of
+# /settings says what the agents may do, so every tool asks before it does
+# anything: a capability that is closed is a refusal, and a path the owner
+# protected is a refusal too. The refusal is a normal answer of the tool
+# (the agent reads it and carries on), never a crash.
+
+# The capability each read tool needs. A tool that is not in this table
+# needs none: it only looks at what the app already owns.
+_READ_CAPABILITY = "read_files"
+# The capability the write tools need: they touch the workspace of the
+# agents (their artifacts, the daily note, the todos of the person).
+_WRITE_CAPABILITY = "write_workspace"
+
+# The tools that only read. Their capability is checked once, here.
+_READ_TOOLS = (
+    "list_failing_urls",
+    "list_url_health",
+    "list_open_todos",
+    "project_status",
+    "vault_search",
+    "diff_since_yesterday",
+    "recent_documents",
+)
+
+
+def _refuse(capability: str, path: str | None = None) -> str:
+    """The reason this action is refused, or ``""`` when it may go on."""
+    allowed, reason = safety_policy.check_tool_action(capability=capability, path=path)
+    return "" if allowed else reason
 
 
 # ---- Tool definitions ----
@@ -297,12 +331,11 @@ def _impl_write_artifact(args: dict) -> dict:
         })
 
     # Build the file path
-    folder = _agent_vault_root() / project
-    folder.mkdir(parents=True, exist_ok=True)
     slug = _slugify(title)
     ts = _date.today().isoformat()
     # Add a short timestamp suffix to avoid collisions
     filename = f"{slug}-{ts}.md"
+    folder = _agent_vault_root() / project
     path = folder / filename
     if path.exists():
         # Add a numeric suffix until unique
@@ -313,6 +346,13 @@ def _impl_write_artifact(args: dict) -> dict:
                 path = cand
                 break
             i += 1
+
+    # The policy of the machine first: a closed capability or a protected
+    # path is a refusal, and nothing is written (not even the folder).
+    reason = _refuse(_WRITE_CAPABILITY, path=str(path))
+    if reason:
+        return _err(reason)
+    folder.mkdir(parents=True, exist_ok=True)
 
     # Prepend a small frontmatter so the obsidian indexer can pick up project + tags
     frontmatter = (
@@ -385,6 +425,11 @@ def _impl_create_todo(args: dict) -> dict:
         return _err("text is required")
     if len(text) > 500:
         text = text[:500]
+    # A todo of the person is a write of the workspace of the app: the
+    # policy of the machine decides whether the agents may make one.
+    reason = _refuse(_WRITE_CAPABILITY)
+    if reason:
+        return _err(reason)
     tid = db.add_user_todo(text, project_key=project, priority=priority)
     return _ok({"id": tid, "text": text, "project": project})
 
@@ -398,9 +443,14 @@ def _impl_append_to_daily(args: dict) -> dict:
         "OPS_DAILY_VAULT",
         str(db.vault_root() / "daily")
     ))
-    daily_root.mkdir(parents=True, exist_ok=True)
     today = _date.today().isoformat()
     path = daily_root / f"{today}.md"
+    # The policy of the machine first: nothing is written (not even the
+    # folder) when the agents may not write or the file is protected.
+    reason = _refuse(_WRITE_CAPABILITY, path=str(path))
+    if reason:
+        return _err(reason)
+    daily_root.mkdir(parents=True, exist_ok=True)
     ts_line = f"\n{heading}\n_added {time.strftime('%H:%M')}_\n\n{text}\n"
     if not path.exists():
         path.write_text(f"# {today}\n" + ts_line, encoding="utf-8")
@@ -511,6 +561,12 @@ def call(name: str, args: dict) -> dict:
             from . import connector_tools
             return connector_tools.call(name, args)
         return _err(f"unknown tool: {name}")
+    # The policy of the machine decides whether the agents may read at all
+    # (the write tools ask again, with the path they touch).
+    if name in _READ_TOOLS:
+        reason = _refuse(_READ_CAPABILITY)
+        if reason:
+            return _err(reason)
     # Fix #4: warn about unknown args the LLM may have passed by mistake
     allowed = _KNOWN_ARGS.get(name)
     if allowed is not None and isinstance(args, dict):

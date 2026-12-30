@@ -533,3 +533,85 @@ def is_command_blocked(command: str, rules: Any = None) -> bool:
             return True
     return False
 
+
+# ── the runtime: the one door an action goes through (task #287) ───────────
+#
+# The allowlist and the block rules were written and read, but nothing asked
+# them before an agent wrote a file, ran a command, opened a browser or sent
+# an email. :func:`check_tool_action` is that question, asked in one place:
+# the tools call it before they do anything, and the answer is either "go on"
+# or a sentence that says what was refused and where the decision lives.
+
+# The code every refusal carries, so a caller (an HTTP route, a tool) can
+# answer with it and the person can recognise it.
+REFUSAL_CODE = "safety_policy"
+
+# How much of a path or a command travels in the reason. Enough to know what
+# was refused, short enough to be a sentence.
+MAX_REASON_DETAIL = 120
+
+
+def _detail(value: str) -> str:
+    """The part of a path or a command that travels in a reason."""
+    text = " ".join(str(value or "").split())
+    if len(text) > MAX_REASON_DETAIL:
+        text = text[:MAX_REASON_DETAIL - 1] + "…"
+    return text
+
+
+def check_tool_action(*, capability: str | None = None, path: str | None = None,
+                      command: str | None = None) -> tuple[bool, str]:
+    """May this action happen? The answer is ``(allowed, reason)``.
+
+    The one door of the runtime. It asks the three questions of the policy
+    of this machine, in this order:
+
+    * ``capability`` — the flag of the allowlist that the action needs
+      (``write_workspace``, ``run_shell``, ``browser_write``…). A flag that
+      is closed is a refusal;
+    * ``path`` — the file the action touches. A path that matches the
+      ``protected_paths`` of the owner is a refusal;
+    * ``command`` — the command the action runs. A command that matches the
+      ``blocked_commands`` of the owner is a refusal.
+
+    ``(True, "")`` when the action may go on. The reason is a sentence the
+    agent (or the person) can act on: it says what was refused and that the
+    decision lives in Settings → Safety.
+    """
+    if capability:
+        if not allows(capability):
+            return False, (
+                f"the safety policy of this machine does not allow '{capability}' "
+                "(Settings → Safety)")
+    if path and is_path_blocked(path):
+        return False, (
+            f"the path '{_detail(path)}' is protected by the block rules of this "
+            "machine (Settings → Safety)")
+    if command and is_command_blocked(command):
+        return False, (
+            f"the command '{_detail(command)}' is blocked by the block rules of this "
+            "machine (Settings → Safety)")
+    return True, ""
+
+
+def refusal(reason: str) -> dict:
+    """The refusal of an action, in the shape the tools answer in.
+
+    ``error`` carries the reason (the agent reads it) and ``code`` the
+    constant that says where the refusal came from.
+    """
+    return {"ok": False, "error": reason, "code": REFUSAL_CODE}
+
+
+# The connector actions that send an email. The agents may not ask for one
+# of them unless the policy opens the door (the capability ``send_email``).
+MAIL_ACTIONS: dict[str, tuple[str, ...]] = {
+    "gmail": ("send_message",),
+    "microsoft365": ("send_mail",),
+}
+
+
+def is_mail_action(connector_id: str, action: str) -> bool:
+    """Is this connector action one that sends an email?"""
+    return str(action or "") in MAIL_ACTIONS.get(str(connector_id or ""), ())
+

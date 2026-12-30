@@ -14,7 +14,7 @@ import os
 import threading
 from typing import Any
 
-from . import platform_caps
+from . import platform_caps, safety_policy
 
 log = logging.getLogger("conductloop.browse_tools")
 
@@ -139,6 +139,14 @@ def browse(args: dict[str, Any]) -> dict[str, Any]:
     mode = mode.strip().lower()
     if mode not in ("read", "act"):
         return {"ok": False, "error": "bad_request", "message": "mode must be 'read' or 'act'."}
+
+    # The policy of the machine decides what the browser may do (task #287):
+    # reading the web is one capability, clicking and filling it in another.
+    # A refusal is a clean answer of the tool, not a crash.
+    capability = "browser_write" if mode == "act" else "browser_read"
+    allowed, reason = safety_policy.check_tool_action(capability=capability)
+    if not allowed:
+        return {"ok": False, "error": safety_policy.REFUSAL_CODE, "message": reason}
 
     title = args.get("title") if isinstance(args.get("title"), str) else None
     title = ((title or "").strip() or task[:80])[:200]

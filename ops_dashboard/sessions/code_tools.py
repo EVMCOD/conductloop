@@ -47,6 +47,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from .. import safety_policy
 from . import limits, paths, sandbox, worktrees
 from .store import SessionStore
 
@@ -269,6 +270,25 @@ class CodeTools:
         self._event(tool, True, ms=int((time.monotonic() - t0) * 1000), **meta)
         return out
 
+    # ── the safety policy of the machine (task #287) ───────────────────
+    def _policy(self, *, capability: str, path: str | None = None,
+                command: str | None = None) -> None:
+        """Ask the policy of /settings before the tool does anything.
+
+        A refused action is a denial of the tool (the agent reads the
+        reason and carries on), never a crash of the run:
+
+        * ``read_files`` — the agent may look at the worktree;
+        * ``write_workspace`` — the agent may write in it, but never in a
+          file the owner protected (``protected_paths``);
+        * ``run_shell`` — the agent may run a command, but never one the
+          owner blocked (``blocked_commands``).
+        """
+        allowed, reason = safety_policy.check_tool_action(
+            capability=capability, path=path, command=command)
+        if not allowed:
+            raise ToolDenied(reason)
+
     # ── confinement ─────────────────────────────────────────────────────
     def resolve(self, path: str, *, for_write: bool = False) -> tuple[str, Path]:
         rel = clean_relpath(path)
@@ -349,6 +369,7 @@ class CodeTools:
         part; ``offset`` stays a byte offset for the rare case that needs it.
         """
         def go() -> dict:
+            self._policy(capability="read_files")
             rel, real = self.resolve(path)
             if not real.is_file():
                 raise ToolError(f"not a file: {rel or '.'}")
@@ -393,6 +414,7 @@ class CodeTools:
     def list_dir(self, path: str = ".", *, recursive: bool = False,
                  max_entries: int = MAX_LIST_ENTRIES) -> dict:
         def go() -> dict:
+            self._policy(capability="read_files")
             rel, real = self.resolve(path)
             if not real.is_dir():
                 raise ToolError(f"not a directory: {rel or '.'}")
@@ -429,6 +451,7 @@ class CodeTools:
             if not isinstance(query, str) or not query or len(query) > 500 or "\0" in query \
                     or "\n" in query:
                 raise ToolDenied("query must be a single line of 1-500 characters")
+            self._policy(capability="read_files")
             rel, _ = self.resolve(path)
             args = ["grep", "-n", "-I", "--no-color", "--untracked", "-E" if regex else "-F"]
             if ignore_case:
@@ -538,6 +561,7 @@ class CodeTools:
             if len(data) > MAX_WRITE_BYTES:
                 raise ToolDenied(f"content exceeds {MAX_WRITE_BYTES} bytes")
             rel, real = self.resolve(path, for_write=True)
+            self._policy(capability="write_workspace", path=rel)
             self.check_write(rel)
             existed = os.path.lexists(real)
             self._atomic_write(rel, real, data)
@@ -556,6 +580,7 @@ class CodeTools:
             if not isinstance(old, str) or not old or not isinstance(new, str):
                 raise ToolDenied("old must be non-empty text and new must be text")
             rel, real = self.resolve(path, for_write=True)
+            self._policy(capability="write_workspace", path=rel)
             self.check_write(rel)
             if not real.is_file():
                 raise ToolError(f"not a file: {rel}")
@@ -593,6 +618,7 @@ class CodeTools:
                 raise ToolError("the patch does not touch any file")
             for p in paths:
                 rel, _ = self.resolve(p, for_write=True)
+                self._policy(capability="write_workspace", path=rel)
                 self.check_write(rel)
             before = self._dirty()
             try:
@@ -812,6 +838,10 @@ class CodeTools:
             # worktree: the task must be in flight, and every file the command
             # changes is checked against this task's reservations afterwards.
             self._check_task()
+            # The policy of the machine first: the agents may not run a
+            # command the owner blocked ("rm -rf /", "git push --force"…).
+            command = " ".join(str(a) for a in argv) if isinstance(argv, list) else ""
+            self._policy(capability="run_shell", command=command)
             full, dirs = self.build_command(argv)
             _, real_cwd = self.resolve(cwd)
             if not real_cwd.is_dir():

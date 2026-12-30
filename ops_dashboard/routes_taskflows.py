@@ -111,6 +111,11 @@ def taskflows_run(handler) -> None:
     try:
         run = taskflows.create_run(template, project_key=project_key,
                                    custom_note=custom_note)
+    except taskflows.TaskFlowError as exc:
+        # The safety policy of the machine does not let the agents work
+        # (task #287): a 403 that says why, never a 500.
+        _err(handler, exc.status, exc.code, exc.message)
+        return
     except sqlite3.Error as exc:
         # The database said no. It is a fault of the machine, not of the
         # body, but the answer is still a clean JSON one.

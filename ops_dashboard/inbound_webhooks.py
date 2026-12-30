@@ -442,7 +442,12 @@ def trigger_webhook(slug: Any, raw_body: bytes | str,
         raise WebhookError("not_found",
                            "the playbook of this webhook is not there", 404)
 
-    run = taskflows.create_run(template, custom_note=_note_of(payload))
+    try:
+        run = taskflows.create_run(template, custom_note=_note_of(payload))
+    except taskflows.TaskFlowError as exc:
+        # The safety policy of the machine does not let the agents work
+        # (task #287): the delivery is refused with the reason.
+        raise WebhookError(exc.code, exc.message, exc.status) from None
     record_hit(str(row["slug"]))
     return dict(
         run_id=int(run["run_id"]),

@@ -279,7 +279,7 @@ def _id_of(raw) -> int | None:
 
 
 def _query_int(handler, name: str, default: int, *, minimum: int | None = None,
-               maximum: int | None = None) -> tuple[int | None, str]:
+               maximum: int | None = None) -> tuple[int, str]:
     """The number a parameter of the query carries, checked.
 
     A parameter that is not a number is a 400 of the route: the route
@@ -288,9 +288,11 @@ def _query_int(handler, name: str, default: int, *, minimum: int | None = None,
     is not a window of time. A number above the maximum is clamped, as it
     always was.
 
-    Returns ``(value, error)``: the number (the default one when the
-    parameter is not there) and the reason why it cannot be used
-    otherwise.
+    Returns ``(value, error)``: the number and the reason why it cannot
+    be used otherwise. The number is **always** a number: the default one
+    when the parameter is not there, and the default one too when the
+    parameter is wrong (the reason is what the route answers with, and the
+    route never uses the number of a refused parameter).
     """
     raw = (_qs(handler).get(name) or [None])[0]
     if raw is None or str(raw).strip() == "":
@@ -298,9 +300,9 @@ def _query_int(handler, name: str, default: int, *, minimum: int | None = None,
     try:
         value = int(str(raw).strip())
     except (TypeError, ValueError):
-        return None, f"{name} must be a number"
+        return default, f"{name} must be a number"
     if minimum is not None and value < minimum:
-        return None, f"{name} must be >= {minimum}"
+        return default, f"{name} must be >= {minimum}"
     if maximum is not None and value > maximum:
         value = maximum
     return value, ""

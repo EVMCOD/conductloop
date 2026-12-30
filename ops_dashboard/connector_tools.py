@@ -35,6 +35,7 @@ from typing import Any
 from . import connector_actions as actions
 from . import connector_registry as registry
 from . import connector_store as store
+from . import safety_policy
 
 # The tool name prefix. A connector's tool is ``<connector>_<action>``.
 TOOL_PREFIX = "connector_"
@@ -180,6 +181,14 @@ def call(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
         return {"ok": False, "error": f"unknown connector: {connector_id}"}
     if action not in spec.actions:
         return {"ok": False, "error": f"unknown action: {connector_id}.{action}"}
+    # The policy of the machine decides whether the agents may ask for this
+    # at all (task #287): sending an email leaves the machine, so it needs
+    # the ``send_email`` capability to be open. A refusal is a clean answer
+    # of the tool, not a crash.
+    if safety_policy.is_mail_action(connector_id, action):
+        allowed, reason = safety_policy.check_tool_action(capability="send_email")
+        if not allowed:
+            return {"ok": False, "error": safety_policy.REFUSAL_CODE, "message": reason}
     try:
         acc = store.get_account(connector_id)
     except Exception:
