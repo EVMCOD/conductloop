@@ -200,6 +200,15 @@
     "slash_branch": "Ramificar esta conversación",
     "slash_workspace": "Abrir el espacio de trabajo del proyecto",
     "slash_export": "Exportar esta conversación como un archivo .md",
-    "slash_templates": "Abrir la biblioteca de prompts"
+    "slash_templates": "Abrir la biblioteca de prompts",
+    "attach": "Adjuntar un archivo o un documento",
+    "attach_remove": "Quitar este adjunto",
+    "attach_max": "Puedes adjuntar hasta {n} piezas de contexto a la vez.",
+    "attach_too_large": "Ese archivo es demasiado grande para adjuntarlo (hasta 1 MB).",
+    "attach_binary": "Solo se pueden adjuntar archivos de texto.",
+    "attach_failed": "No se pudo leer el archivo.",
+    "mention_menu_label": "Documentos de la bóveda",
+    "mention_empty": "Ningún documento coincide con lo que escribiste.",
+    "mention_failed": "No se pudo adjuntar el documento."
   }
 }

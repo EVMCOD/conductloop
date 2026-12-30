@@ -104,12 +104,25 @@
 
       <footer class="composer-wrap">
         <div class="composer-box">
+          <!-- The context the person attaches to the turn (task #303): the
+               notes of the vault, the documents of the connectors and the
+               local files travel as chips above the box of the message. -->
+          <div class="attachments-bar" id="attachments-bar" hidden></div>
           <form class="composer" id="composer">
             <textarea id="input" rows="1" placeholder="Message…" aria-label="Message" data-i18n-ph="chat.message_placeholder" data-i18n-label="chat.message_placeholder"></textarea>
+            <!-- The paperclip (task #303): it opens the picker of the local
+                 files that travel with the message. -->
+            <button class="attach-btn" id="attach-btn" type="button" title="Attach" aria-label="Attach"
+                    data-i18n-title="chat.attach" data-i18n-label="chat.attach">📎</button>
             <button class="templates-btn" id="templates-btn" type="button" aria-haspopup="menu" aria-expanded="false"
                     data-i18n-title="chat.templates" data-i18n-label="chat.templates">▤</button>
             <button class="send" id="send" type="submit" aria-label="Send" data-i18n-label="chat.send">↑</button>
           </form>
+          <!-- The files the person attaches (task #303): only the text of
+               them is read, and only the first 12 000 characters of it. -->
+          <input id="attach-file" type="file"
+                 accept=".md,.txt,.json,.csv,.py,.js,.ts,.tsx,.html,.css,.yml,.yaml,.toml,.sql,.sh,.xml,.log"
+                 multiple hidden />
           <div class="templates-menu" id="templates-menu" role="menu" hidden
                data-i18n-label="chat.templates"></div>
           <!-- The palette of the slash (task #301): the commands of the chat
@@ -117,6 +130,11 @@
                It is a listbox: the arrow keys walk through it and Enter
                runs what is highlighted. -->
           <div class="slash-menu" id="slash-menu" role="listbox" hidden data-i18n-label="chat.slash_menu_label"></div>
+          <!-- The mentions of the documents (task #303): typing "@" in the
+               box offers the notes of the vault and the pages of the
+               connectors. It is a listbox too. -->
+          <div class="mention-menu" id="mention-menu" role="listbox" hidden
+               data-i18n-label="chat.mention_menu_label"></div>
         </div>
         <p class="composer-hint" id="hint"></p>
       </footer>

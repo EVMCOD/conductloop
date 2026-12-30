@@ -962,6 +962,50 @@ def brain_documents_route(handler) -> None:
                                   default=str).encode(), "application/json")
 
 
+@router.get("/api/brain/documents/<doc_id>")
+@_guarded
+def brain_document_route(handler, doc_id) -> None:
+    """GET /api/brain/documents/<doc_id> — one document, with its text.
+
+    The other half of the explorer of ``/brain``: the list tells the person
+    what the index holds, this door gives him the note itself. It is what
+    the ``@`` mentions of the chat (task #303) read, so a person can put a
+    note of the vault (or a page of a connector) into a request.
+
+    The answer is always the same shape::
+
+        {"ok": true, "document": {"id": 12, "title": "Pricing",
+                                   "source": "obsidian", "path": "…",
+                                   "content": "…", "truncated": false}}
+
+    * an id that is not a number is a clean 400 — never a 500 of the server;
+    * an id that no row can hold (too big for SQLite) or a document that is
+      not there is a clean 404;
+    * the text is cut to a size a prompt can carry, and it is redacted
+      before it travels: the vault holds pasted keys more often than not;
+    * the door is for this Mac only: the notes of the owner are private
+      data (403 "local_only" for anybody else).
+    """
+    if not handler._is_local():
+        handler._send(403, json.dumps({"ok": False, "error": "local_only"},
+                                      separators=(",", ":")).encode(), "application/json")
+        return
+    try:
+        wanted = int(str(doc_id).strip())
+    except (TypeError, ValueError):
+        _bad_request(handler, "doc_id must be an integer")
+        return
+    if wanted < 0 or wanted > _MAX_ID:
+        _not_found(handler, "no such document")
+        return
+    document = brain_documents.get_document(wanted)
+    if not document:
+        _not_found(handler, "no such document")
+        return
+    handler._send(200, json.dumps({"ok": True, "document": document},
+                                  ensure_ascii=False, default=str).encode(), "application/json")
+
+
 # ── the graph of the brain ────────────────────────────────────────────────
 
 def _brain_grafo() -> dict:

@@ -1690,6 +1690,15 @@
     if (state.threadId) body.thread_id = state.threadId;
     if (state.projectKey) body.project_key = state.projectKey;
     if ($('provider').value) body.provider = $('provider').value;
+    // The context the person attached (task #303): it travels with the
+    // request, and the bar of the chips is emptied when the turn starts.
+    if (attachments.length) {
+      body.attachments = attachments.map(function (item) {
+        return { title: item.title, source: item.source, content: item.content };
+      });
+    }
+    attachments = [];
+    renderAttachments();
     var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
     var stall = null;
     function awake() {
@@ -2335,6 +2344,298 @@
     closeSlash();
   });
 
+  // ---------- the attachments and the mentions (task #303) ----------
+  // A turn can carry context: a note of the vault, a page of a connector or
+  // a local file. The pieces of context travel as chips above the box of the
+  // message, and they go into the request as the "attachments" of the turn.
+  // The "@" mentions are the way of naming a document of the index: the
+  // person types "@" and the server offers the notes he has.
+  var MAX_ATTACHMENTS = 5;
+  var MAX_ATTACHMENT_CHARS = 12000;
+  var MAX_FILE_BYTES = 1048576;
+  var MENTION_DEBOUNCE_MS = 220;
+  var attachments = [];        // the context of the turn: {icon, title, source, content}
+  var mention = { open: false, items: [], index: 0, timer: null, token: null };
+
+  function attachmentsBar() { return $('attachments-bar'); }
+
+  // The chips are drawn with elements: the titles of the documents and the
+  // names of the files are text, never markup.
+  function renderAttachments() {
+    var bar = attachmentsBar();
+    if (!bar) return;
+    bar.textContent = '';
+    attachments.forEach(function (item, index) {
+      var chip = document.createElement('span');
+      chip.className = 'attach-chip';
+      chip.setAttribute('role', 'listitem');
+      var mark = document.createElement('span');
+      mark.className = 'attach-mark';
+      mark.textContent = item.icon || '📄';
+      chip.appendChild(mark);
+      var name = document.createElement('span');
+      name.className = 'attach-name';
+      name.textContent = String(item.title || '');
+      chip.appendChild(name);
+      if (item.source) {
+        var source = document.createElement('span');
+        source.className = 'attach-source';
+        source.textContent = '· ' + String(item.source);
+        chip.appendChild(source);
+      }
+      var remove = document.createElement('button');
+      remove.className = 'attach-remove';
+      remove.type = 'button';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', t('chat.attach_remove'));
+      remove.addEventListener('click', function () { removeAttachment(index); });
+      chip.appendChild(remove);
+      bar.appendChild(chip);
+    });
+    bar.hidden = !attachments.length;
+  }
+
+  function removeAttachment(index) {
+    if (index < 0 || index >= attachments.length) return;
+    attachments.splice(index, 1);
+    renderAttachments();
+  }
+
+  // A piece of context that travels with the message. There is a limit:
+  // five pieces, and the bar says so when there is one too many.
+  function addAttachment(item) {
+    if (!item) return false;
+    if (attachments.length >= MAX_ATTACHMENTS) {
+      notice(t('chat.attach_max', { n: MAX_ATTACHMENTS }));
+      return false;
+    }
+    attachments.push(item);
+    renderAttachments();
+    return true;
+  }
+
+  // A local file: only its text is read, and only the beginning of it. A
+  // file that is not text comes with its zeroes: it is refused with a
+  // sentence, not sent as a wall of rubbish.
+  function readAttachedFile(file) {
+    if (!file) return;
+    if (file.size > MAX_FILE_BYTES) { notice(t('chat.attach_too_large')); return; }
+    var reader = new FileReader();
+    reader.onerror = function () { notice(t('chat.attach_failed')); };
+    reader.onload = function () {
+      var text = String(reader.result || '');
+      if (text.indexOf('\u0000') >= 0) { notice(t('chat.attach_binary')); return; }
+      addAttachment({
+        icon: '📄', title: String(file.name || ''), source: '',
+        content: text.slice(0, MAX_ATTACHMENT_CHARS)
+      });
+    };
+    reader.readAsText(file);
+  }
+
+  function attachFiles(files) {
+    var list = Array.prototype.slice.call(files || []);
+    list.forEach(function (file) { readAttachedFile(file); });
+  }
+
+  // ---------- the mentions of the documents ----------
+  function mentionMenu() { return $('mention-menu'); }
+  function mentionOpen() { var menu = mentionMenu(); return !!(menu && !menu.hidden); }
+
+  // The word of the box that names a document: an "@" at the beginning of
+  // the box or after a space, and the word that follows it (no space in
+  // it: "@pricing" is a mention, "a@b.com" is an address).
+  function mentionAt(value, caret) {
+    var text = String(value == null ? '' : value);
+    var end = (typeof caret === 'number' && caret >= 0) ? Math.min(caret, text.length) : text.length;
+    var head = text.slice(0, end);
+    var at = head.lastIndexOf('@');
+    if (at < 0) return null;
+    if (at > 0 && !/\s/.test(head.charAt(at - 1))) return null;
+    var query = head.slice(at + 1);
+    if (/\s/.test(query)) return null;
+    return { start: at, end: end, query: query };
+  }
+
+  function closeMention() {
+    var menu = mentionMenu();
+    mention.open = false;
+    mention.items = [];
+    mention.index = 0;
+    mention.token = null;
+    if (menu) menu.hidden = true;
+    var box = $('input');
+    if (box) box.removeAttribute('aria-activedescendant');
+  }
+
+  // The item that is highlighted: the arrow keys walk through the menu.
+  function setMentionIndex(index) {
+    var items = mention.items || [];
+    if (!items.length) { mention.index = 0; return; }
+    var at = index;
+    if (at < 0) at = items.length - 1;
+    if (at >= items.length) at = 0;
+    mention.index = at;
+    var menu = mentionMenu();
+    var rows = menu ? menu.querySelectorAll('[role="option"]') : [];
+    for (var i = 0; i < rows.length; i++) {
+      rows[i].setAttribute('aria-selected', i === at ? 'true' : 'false');
+    }
+    if (rows[at] && rows[at].scrollIntoView) {
+      try { rows[at].scrollIntoView({ block: 'nearest' }); } catch (e) { /* no scroll */ }
+    }
+    var box = $('input');
+    if (box && rows.length) box.setAttribute('aria-activedescendant', 'mention-option-' + at);
+  }
+
+  // The menu is drawn with elements: the titles of the documents come from
+  // the server, and they are text, never markup.
+  function renderMention(docs) {
+    var menu = mentionMenu();
+    if (!menu) return;
+    menu.textContent = '';
+    mention.items = [];
+    mention.index = 0;
+    if (!docs.length) {
+      var empty = document.createElement('p');
+      empty.className = 'mention-empty';
+      empty.textContent = t('chat.mention_empty');
+      menu.appendChild(empty);
+      return;
+    }
+    docs.forEach(function (doc) {
+      var row = document.createElement('div');
+      row.className = 'mention-item';
+      row.setAttribute('role', 'option');
+      row.setAttribute('id', 'mention-option-' + mention.items.length);
+      row.setAttribute('aria-selected', 'false');
+      var mark = document.createElement('span');
+      mark.className = 'mention-mark';
+      mark.textContent = '📚';
+      row.appendChild(mark);
+      var title = document.createElement('span');
+      title.className = 'mention-title';
+      title.textContent = String(doc.title || '');
+      row.appendChild(title);
+      var source = document.createElement('span');
+      source.className = 'mention-source';
+      source.textContent = String(doc.source || '');
+      row.appendChild(source);
+      row.addEventListener('click', function () { pickMention(doc); });
+      row.addEventListener('mouseenter', function () { setMentionIndex(mention.items.indexOf(doc)); });
+      menu.appendChild(row);
+      mention.items.push(doc);
+    });
+    setMentionIndex(0);
+  }
+
+  async function loadMentions(query) {
+    try {
+      var data = await api('/api/brain/documents?q=' + encodeURIComponent(query || '') + '&limit=8');
+      var docs = (data && data.documents) || [];
+      var menu = mentionMenu();
+      if (!menu) return;
+      menu.hidden = false;
+      mention.open = true;
+      renderMention(docs);
+    } catch (e) {
+      // The server is not there: the mentions go away, the message goes on.
+      closeMention();
+    }
+  }
+
+  // The mentions follow what the person types: the server is asked once
+  // the word rests a moment (a request per keystroke is a request too many).
+  function scheduleMentions() {
+    var box = $('input');
+    if (!box) return;
+    var found = mentionAt(box.value, box.selectionStart);
+    if (!found) { closeMention(); return; }
+    mention.token = found;
+    if (mention.timer) clearTimeout(mention.timer);
+    mention.timer = setTimeout(function () { loadMentions(found.query); }, MENTION_DEBOUNCE_MS);
+  }
+
+  // The document the person chose: its text is read and it becomes a chip.
+  async function attachDocument(doc) {
+    try {
+      var data = await api('/api/brain/documents/' + encodeURIComponent(String(doc.id)));
+      var note = (data && data.document) || null;
+      if (!note) { notice(t('chat.mention_failed')); return; }
+      addAttachment({
+        icon: '📚',
+        title: String(note.title || (doc && doc.title) || ''),
+        source: String(note.source || ''),
+        content: String(note.content || '')
+      });
+    } catch (e) {
+      notice(t('chat.mention_failed'));
+    }
+  }
+
+  // The item that the person chose: the word of the mention goes out of the
+  // box (the document travels as a chip, not as a word of the message) and
+  // the document is read.
+  function pickMention(doc) {
+    if (!doc) return;
+    var box = $('input');
+    var token = mention.token;
+    if (box && token) {
+      var text = String(box.value || '');
+      box.value = text.slice(0, token.start) + text.slice(token.end);
+    }
+    closeMention();
+    autosize();
+    attachDocument(doc);
+  }
+
+  // The keys of the menu of the mentions: the arrow keys walk through it,
+  // Tab and Enter choose the document that is highlighted, and Escape
+  // closes it. It answers true when it has taken the key.
+  function mentionKey(ev) {
+    if (!mentionOpen()) return false;
+    var mkey = ev.key;
+    if (mkey === 'ArrowDown') { ev.preventDefault(); setMentionIndex(mention.index + 1); return true; }
+    if (mkey === 'ArrowUp') { ev.preventDefault(); setMentionIndex(mention.index - 1); return true; }
+    if (mkey === 'Escape') { ev.preventDefault(); closeMention(); return true; }
+    if (mkey === 'Tab') { ev.preventDefault(); pickMention(mention.items[mention.index]); return true; }
+    if (mkey === 'Enter' && !ev.shiftKey && !ev.isComposing && mention.items.length) {
+      ev.preventDefault();
+      pickMention(mention.items[mention.index]);
+      return true;
+    }
+    return false;
+  }
+  var mentionBox = $('input');
+  if (mentionBox) mentionBox.addEventListener('keydown', function (e) {
+    mentionKey(e);
+  });
+  // The mentions follow what the person types.
+  if (mentionBox) mentionBox.addEventListener('input', function () {
+    scheduleMentions();
+  });
+
+  // A click outside closes the menu of the mentions.
+  document.addEventListener('click', function (ev) {
+    if (!mentionOpen()) return;
+    var menu = mentionMenu();
+    var box = $('input');
+    if (menu.contains(ev.target) || (box && box.contains(ev.target))) return;
+    closeMention();
+  });
+
+  // The paperclip: it opens the picker of the local files.
+  var attachBtn = $('attach-btn');
+  if (attachBtn) attachBtn.addEventListener('click', function () {
+    var picker = $('attach-file');
+    if (picker) picker.click();
+  });
+  var attachFile = $('attach-file');
+  if (attachFile) attachFile.addEventListener('change', function () {
+    attachFiles(attachFile.files);
+    try { attachFile.value = ''; } catch (e) { /* the browser keeps the file */ }
+  });
+
   // ---------- composer ----------
   function autosize() {
     var t = $('input');
@@ -2361,6 +2662,10 @@
   }
   $('input').addEventListener('input', onComposerInput);
   $('input').addEventListener('keydown', function (e) {
+    // The menu of the mentions (task #303) has already taken the key when
+    // it was one of its own: the mention that is highlighted is chosen and
+    // the message does not go out.
+    if (e.defaultPrevented) return;
     // The palette of the slash: the arrow keys walk through it, Tab and
     // Enter choose what is highlighted, and Escape closes it.
     if (slashOpen()) {

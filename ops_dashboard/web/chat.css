@@ -483,6 +483,11 @@ body.canvas-open .app { padding-right: min(560px, 94vw); }
   /* The palette of the slash (task #301): on a phone the keyboard takes
      half of the screen, so the palette takes a part of what is left. */
   .slash-menu { max-height: 46vh; }
+  /* The mentions (task #303): the same keyboard, the same rule. */
+  .mention-menu { max-height: 40vh; }
+  /* The chips of the context (task #303): on a narrow screen they take
+     the whole width of the composer, one under the other. */
+  .attach-chip { max-width: 100%; }
 }
 
 /* ---------- the project and its workspace (task #272) ---------- */
@@ -594,3 +599,41 @@ body.canvas-open .app { padding-right: min(560px, 94vw); }
 .slash-name { flex: none; font-size: 12.5px; font-weight: 600; color: var(--cl-ink); }
 .slash-desc { flex: 1; min-width: 0; font-size: 12.5px; color: var(--cl-ink-soft); overflow-wrap: anywhere; }
 .slash-empty { margin: 0; padding: 8px; font-size: 12px; color: var(--cl-ink-muted); }
+
+/* ---------- the attachments and the mentions (task #303) ---------- */
+/* The chips of the context that travels with the message: a note of the
+   vault, a page of a connector or a local file. They sit above the box of
+   the message, and each one can be taken away. */
+.attachments-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0 2px; }
+.attach-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 280px;
+  padding: 3px 5px 3px 9px; border: 1px solid var(--cl-border);
+  border-radius: var(--cl-radius-full); background: var(--cl-bg-2);
+  font-size: 12px; color: var(--cl-ink-soft); }
+.attach-mark { flex: none; line-height: 1; }
+.attach-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attach-source { flex: none; color: var(--cl-ink-muted); font-size: 11px; }
+.attach-remove { flex: none; border: 0; background: transparent; color: var(--cl-ink-muted);
+  cursor: pointer; font-size: 13px; line-height: 1; padding: 2px 5px;
+  border-radius: var(--cl-radius-xs); }
+.attach-remove:hover { color: var(--cl-danger); background: var(--cl-bg-hover); }
+
+/* The paperclip: it opens the picker of the local files. */
+.attach-btn { width: 30px; height: 30px; flex: none; border: 1px solid transparent; border-radius: 10px;
+  background: transparent; color: var(--cl-ink-muted); cursor: pointer; font-size: 15px; line-height: 1;
+  display: grid; place-items: center; }
+.attach-btn:hover { background: var(--cl-bg-hover); color: var(--cl-ink); }
+
+/* The menu of the mentions: the documents of the vault and of the
+   connectors, filtered as the person types after the "@". */
+.mention-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); max-height: 320px;
+  overflow-y: auto; z-index: 30; padding: 6px; background: var(--cl-bg);
+  border: 1px solid var(--cl-border-2); border-radius: var(--cl-radius-lg);
+  box-shadow: var(--cl-shadow-2); }
+.mention-item { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px;
+  border-radius: var(--cl-radius-sm); cursor: pointer; }
+.mention-item:hover { background: var(--cl-bg-hover); }
+.mention-item[aria-selected="true"] { background: var(--cl-bg-active); }
+.mention-mark { flex: none; line-height: 1; }
+.mention-title { flex: none; font-size: 12.5px; font-weight: 600; color: var(--cl-ink); }
+.mention-source { flex: 1; min-width: 0; font-size: 12.5px; color: var(--cl-ink-muted); overflow-wrap: anywhere; }
+.mention-empty { margin: 0; padding: 8px; font-size: 12px; color: var(--cl-ink-muted); }

@@ -22,12 +22,19 @@ Three rules, because this is the private knowledge of the owner:
 
 The query itself is the plain SQL of the table (``db_documents`` owns the
 life cycle of the rows, this module only reads them).
+
+One more door was opened in task #303: :func:`get_document`, the text of
+one document, for the ``@`` mentions of the chat. The same rules hold
+there: the text is cut to a size a prompt can carry, and it is redacted
+before it travels (the vault holds pasted keys more often than not).
 """
 from __future__ import annotations
 
 import json
 import logging
 from typing import Any
+
+from . import redact
 
 log = logging.getLogger(__name__)
 
@@ -41,6 +48,10 @@ MAX_QUERY = 200
 MAX_SOURCE = 80
 # How long the snippet of a document is.
 SNIPPET_WIDTH = 220
+# The most text one document can give to a prompt (task #303).
+MAX_DOCUMENT_CHARS = 12_000
+# The biggest number SQLite can hold: an id above it is a bad id, not a row.
+_MAX_ID = 2 ** 63 - 1
 
 # The columns the explorer reads. They never change and they never come
 # from the caller.
@@ -215,4 +226,59 @@ def search(*, query: str = "", source: str = "", limit: int = DEFAULT_LIMIT) -> 
         "sources": [{"source": str(row["source"] or ""), "count": int(row["c"])}
                     for row in facets],
         "documents": [_row_to_document(row, query) for row in rows],
+    }
+
+
+def get_document(doc_id: int, *, max_chars: int = MAX_DOCUMENT_CHARS) -> dict:
+    """One document of the index, with its whole text (task #303).
+
+    This is the door of the ``@`` mentions of the chat: the person names a
+    note of the vault or a page of a connector, and the text of it goes
+    into the prompt of the turn. The answer is::
+
+        {"id": 12, "title": "Pricing", "source": "obsidian",
+         "path": "Notes/Pricing.md", "content": "…", "truncated": False}
+
+    * the text is cut to ``max_chars`` (never more than
+      ``MAX_DOCUMENT_CHARS``): a prompt has a size, and a note of the
+      owner can be very long;
+    * ``truncated`` says whether the text that comes back is the whole
+      note or only the beginning of it;
+    * the text is redacted (``redact.redact_secrets``) before it travels:
+      the vault holds pasted keys more often than not, and this text goes
+      to the provider the person chose;
+    * a document that is not there is an empty answer, not an error: the
+      caller answers 404 with it.
+    """
+    from . import db
+
+    try:
+        wanted = int(doc_id)
+    except (TypeError, ValueError):
+        return {}
+    if wanted < 0 or wanted > _MAX_ID:
+        return {}
+    try:
+        limit = int(max_chars)
+    except (TypeError, ValueError):
+        limit = MAX_DOCUMENT_CHARS
+    limit = max(0, min(limit, MAX_DOCUMENT_CHARS))
+    with db.db() as conn:
+        row = conn.execute(
+            "SELECT id, source, path, title, content FROM documents WHERE id = ?",
+            (wanted,)).fetchone()
+    if row is None:
+        return {}
+    path = str(row["path"] or "")
+    content = str(row["content"] or "")
+    truncated = len(content) > limit
+    if truncated:
+        content = content[:limit]
+    return {
+        "id": int(row["id"]),
+        "title": _title_of(row["title"], path),
+        "source": str(row["source"] or ""),
+        "path": path,
+        "content": redact.redact_secrets(content),
+        "truncated": truncated,
     }

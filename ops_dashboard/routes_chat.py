@@ -275,12 +275,20 @@ def send(handler) -> None:
         # not there, not a crash of the server.
         _err(handler, 404, "not_found", "no such conversation")
         return
+    # The context the person attached to the turn (task #303): a list of
+    # pieces of context (a note of the vault, a page of a connector, a
+    # local file). A body that is not a list is a clean 400, never a 500.
+    attachments = data.get("attachments")
+    if attachments is not None and not isinstance(attachments, list):
+        _err(handler, 400, "bad_request", "attachments must be a list")
+        return
     try:
         turn = team_chat.ChatTurn(
             str(data.get("agent") or ""), str(data.get("message") or ""),
             thread_id=thread_id, team=data.get("team", True) is not False,
             provider=(str(data["provider"]) if data.get("provider") else None),
             project_key=(str(data.get("project_key") or "") or None),
+            attachments=attachments,
         )
     except _pe.ProviderUnavailableError as e:
         _pe.send(handler, e)

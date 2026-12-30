@@ -200,6 +200,15 @@
     "slash_branch": "Fork this conversation",
     "slash_workspace": "Open the workspace of the project",
     "slash_export": "Export this conversation as a .md file",
-    "slash_templates": "Open the library of prompts"
+    "slash_templates": "Open the library of prompts",
+    "attach": "Attach a file or a document",
+    "attach_remove": "Take this attachment away",
+    "attach_max": "You can attach up to {n} pieces of context at a time.",
+    "attach_too_large": "That file is too big to attach (up to 1 MB).",
+    "attach_binary": "Only text files can be attached.",
+    "attach_failed": "The file could not be read.",
+    "mention_menu_label": "Documents of the vault",
+    "mention_empty": "No document matches what you typed.",
+    "mention_failed": "The document could not be attached."
   }
 }
