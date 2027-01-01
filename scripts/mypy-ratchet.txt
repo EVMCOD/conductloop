@@ -162,6 +162,7 @@ ops_dashboard/sessions/reconcile.py
 ops_dashboard/sessions/runner.py
 ops_dashboard/sessions/sandbox.py
 ops_dashboard/sessions/store.py
+ops_dashboard/sessions/spans.py
 ops_dashboard/sessions/supervisor.py
 ops_dashboard/sessions/worktrees.py
 ops_dashboard/skills/__init__.py

@@ -98,7 +98,9 @@ FILLS = ("var(--cl-accent)", "var(--cl-ok)", "var(--cl-warn)",
 # A coloured fill that is not on this list has to declare the ink of that
 # fill.
 DECORATIONS = {
-    "sessions": (".fill", ".fill.warn", ".fill.over"),
+    # The bar of the budget of a session and the bar of the trace (task #306):
+    # pictures, not lines of text, so they have no ink to declare.
+    "sessions": (".fill", ".fill.warn", ".fill.over", ".trace-bar > i"),
 }
 
 

@@ -69,6 +69,13 @@
       steer_sent: 'Correction queued.', steer_sent_toast: 'Session #{0} is being steered.',
       steer_empty: 'Write the correction first.',
       events: 'Events', no_events: 'No events.', you: 'you', session_n: 'session #{0}', task_n: 'task #{0}',
+      trace: 'Trace',
+      trace_none: 'The session has no turns yet.',
+      trace_turns: '{0} turns',
+      trace_tools: '{0} tools',
+      trace_time: '{0}',
+      trace_tokens: '{0} tokens',
+      trace_partial: '(the first {0} events of the session)',
       confirm: 'Confirm', ok: 'OK',
       confirm_close: 'Close session #{0}? The worktree is kept; an unfinished task goes back to the queue.',
       confirm_stalled_dialog: 'Session #{0} stalled (no heartbeat). Resume it only if you checked its worktree. Resume now?',
@@ -188,6 +195,13 @@
       steer_sent: 'Corrección en cola.', steer_sent_toast: 'Se está dirigiendo la sesión #{0}.',
       steer_empty: 'Escribe primero la corrección.',
       events: 'Eventos', no_events: 'Sin eventos.', you: 'tú', session_n: 'sesión #{0}', task_n: 'tarea #{0}',
+      trace: 'Traza',
+      trace_none: 'La sesión todavía no tiene turnos.',
+      trace_turns: '{0} turnos',
+      trace_tools: '{0} herramientas',
+      trace_time: '{0}',
+      trace_tokens: '{0} tokens',
+      trace_partial: '(los primeros {0} eventos de la sesión)',
       confirm: 'Confirmar', ok: 'Aceptar',
       confirm_close: '¿Cerrar la sesión #{0}? El worktree se conserva; una tarea sin terminar vuelve a la cola.',
       confirm_stalled_dialog: 'La sesión #{0} se atascó (sin latido). Reanúdala solo si has revisado su worktree. ¿Reanudar ahora?',
@@ -905,7 +919,7 @@
     show($('task-form'), active); show($('message-form'), active);
     renderHandover(d.handover, s);
     renderClaims(d.claims || []);
-    await Promise.all([loadTasks(), loadFeed('events'), loadFeed('messages')]);
+    await Promise.all([loadTasks(), loadFeed('events'), loadFeed('messages'), loadTrace()]);
   }
   // The card of the handover, in the panel of the session (task #183).
   function renderHandover(hand, session) {
@@ -915,6 +929,50 @@
     var card = handoverCard(hand, session, { target: $('detail-error') });
     if (!card) { show(box, false); return; }
     box.appendChild(card);
+    show(box, true);
+  }
+  // The trace of the session (task #306): what it did, how long it took and
+  // what it cost. The times are derived — the time between two things, not
+  // the duration of a turn — and the card says so.
+  async function loadTrace() {
+    var sid = S.selected;
+    if (sid == null) return;
+    var d = await api('GET', '/api/sessions/' + sid + '/spans');
+    if (S.selected !== sid) return;
+    renderTrace(d.trace || {});
+  }
+  function duration(seconds) {
+    var s = Math.max(0, Math.round(Number(seconds) || 0));
+    if (s < 60) return s + ' s';
+    var m = Math.floor(s / 60), r = s % 60;
+    if (m < 60) return m + ' min' + (r ? ' ' + r + ' s' : '');
+    return Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+  }
+  function renderTrace(trace) {
+    var box = $('trace'), head = $('trace-totals');
+    clear(box);
+    var n = trace.totals || {};
+    if (!n.spans) { head.textContent = t('trace_none'); show(box, false); return; }
+    var pills = [h('span', { class: 'pill', text: t('trace_turns', n.turns) }),
+                 h('span', { class: 'pill', text: t('trace_tools', n.tools) }),
+                 h('span', { class: 'pill', text: t('trace_time', duration(n.seconds)) })];
+    var tokens = (Number(n.tokens_in) || 0) + (Number(n.tokens_out) || 0);
+    if (tokens) pills.push(h('span', { class: 'pill', text: t('trace_tokens', tokens) }));
+    if (n.cost_cents) pills.push(h('span', { class: 'pill', text: eur(n.cost_cents) }));
+    clear(head);
+    pills.forEach(function (p) { head.appendChild(p); });
+    if (trace.truncated) head.appendChild(h('span', { class: 'hint', text: t('trace_partial', trace.events) }));
+    (trace.slowest || []).forEach(function (sp) {
+      var li = h('li', { class: 'trace-row' });
+      li.appendChild(h('span', { class: 'trace-label', text: sp.label }));
+      li.appendChild(h('span', { class: 'pill', text: duration(sp.seconds) }));
+      var bar = h('span', { class: 'trace-bar' });
+      var fill = h('i', {});
+      fill.style.width = Math.max(2, Number(sp.share) || 0) + '%';
+      bar.appendChild(fill);
+      li.appendChild(bar);
+      box.appendChild(li);
+    });
     show(box, true);
   }
   function fillResumeReason(s) {

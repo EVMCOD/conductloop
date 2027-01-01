@@ -455,6 +455,7 @@ SUBPACKAGE_MODULES = [
     "ops_dashboard.sessions.reconcile",
     "ops_dashboard.sessions.runner",
     "ops_dashboard.sessions.sandbox",
+    "ops_dashboard.sessions.spans",
     "ops_dashboard.sessions.store",
     "ops_dashboard.sessions.supervisor",
     "ops_dashboard.sessions.trace",

@@ -154,6 +154,13 @@ pre.diff .meta { color:var(--cl-ink-muted); font-weight:600; }
 .checkpoints li { gap:8px; }
 .checkpoint-label { font-size:13px; font-weight:500; overflow-wrap:anywhere; }
 
+/* The trace of a session (task #306): the spans that took the most time,
+   the longest first. The bar is the share of the slowest one. */
+.trace-row { gap:8px; }
+.trace-label { flex:1 1 auto; min-width:0; font-size:12px; overflow-wrap:anywhere; }
+.trace-bar { flex:0 0 110px; height:6px; border-radius:999px; background:var(--cl-bg-3); overflow:hidden; }
+.trace-bar > i { display:block; height:100%; background:var(--cl-accent); }
+
 /* ── the narrow screens (a phone, the narrow pane of a split window) ──────
    Below 768px the page has one column: the counters of the summary bar
    wrap two by two, the pills of the quick filter wrap, the search takes a
