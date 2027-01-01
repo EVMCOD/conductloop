@@ -117,12 +117,12 @@ def test_the_slowest_spans_come_first_with_their_share(env):
 
 def test_a_label_never_carries_a_path_of_the_machine(env):
     store, sid = env["store"], env["session"]
-    _event(store, sid, "tool.read", {"path": "/Users/enrique/secret-notes.md"})
+    _event(store, sid, "tool.read", {"path": "/Users/alice/secret-notes.md"})
     _event(store, sid, "tool.run", {"argv": ["curl", "https://x/?token=sk-secret-value"]})
 
     labels = [s["label"] for s in spans.of_session(store, sid)["spans"]]
 
-    assert not any("enrique" in l for l in labels), labels
+    assert not any("alice" in l for l in labels), labels
     assert not any("sk-secret-value" in l for l in labels), labels
 
 
