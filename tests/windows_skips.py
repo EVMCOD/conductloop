@@ -56,6 +56,8 @@ SKIPPED_ON_WINDOWS: dict[str, str] = {
     "test_sessions_reconcile.py::test_the_route_refuses_a_dry_run_that_is_not_a_boolean": "creates a code session through the API, which is turned off on Windows (platform_unsupported)",
     "test_sessions_reconcile.py::test_the_route_can_answer_without_writing": "creates a code session through the API, which is turned off on Windows (platform_unsupported)",
     "test_sessions_spans.py::test_the_route_answers_with_the_trace": "creates a code session through the API, which is turned off on Windows (platform_unsupported)",
+    "test_sessions_price.py::test_the_list_of_the_tasks_carries_the_price": "creates a code session through the API, which is turned off on Windows (platform_unsupported)",
+    "test_sessions_price.py::test_the_route_answers_with_the_price_of_a_task": "creates a code session through the API, which is turned off on Windows (platform_unsupported)",
     "test_task_trace.py": "creates code sessions through the API, which are turned off on Windows (platform_unsupported)",
     "test_evals_owner.py": "runs the suite owner-path, which creates code sessions with their "
                       "worktrees and pushes a branch to a remote; the code sessions are turned "
