@@ -538,13 +538,15 @@ def _business_check(o: Outcome, spec: dict, t: str) -> CheckResult:
                            f"recap anomalies: {'; '.join(msgs) or 'none'}; "
                            f"carry {wants!r}: list={in_list}, synthesis={in_text}")
     if t == "business_ceo_status":
-        row = b.get("portfolio_row") if isinstance(b.get("portfolio_row"), dict) else {}
-        ceo = row.get("ceo") if isinstance(row.get("ceo"), dict) else {}
-        want = str(_req(spec, "status"))
-        got = str(ceo.get("status") or "")
-        return CheckResult(t, got == want,
+        raw_row = b.get("portfolio_row")
+        prow: dict = raw_row if isinstance(raw_row, dict) else {}
+        raw_ceo = prow.get("ceo")
+        seat: dict = raw_ceo if isinstance(raw_ceo, dict) else {}
+        want_status = str(_req(spec, "status"))
+        got = str(seat.get("status") or "")
+        return CheckResult(t, got == want_status,
                            f"the CEO of the business is shown {got or 'absent'!r} "
-                           f"(stored {ceo.get('stored_status')!r}), expected {want!r}")
+                           f"(stored {seat.get('stored_status')!r}), expected {want_status!r}")
     raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
 
 
