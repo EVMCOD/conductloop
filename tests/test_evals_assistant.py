@@ -30,7 +30,7 @@ def test_the_suite_is_registered_like_the_others():
     suite = _suite()
     assert suite.target == "assistant.morning"
     assert suite.target in runner.TARGETS
-    assert len(suite.cases) == 7
+    assert len(suite.cases) == 10
 
 
 def test_the_required_cases_pass_offline():
@@ -89,3 +89,12 @@ def test_the_ci_runs_the_suite_as_a_blocking_step():
 def test_the_suite_file_is_valid_json():
     data = json.loads((EVALS / "assistant-morning" / "evals.json").read_text(encoding="utf-8"))
     assert data["conductloop"]["target"] == "assistant.morning"
+
+
+def test_a_briefing_that_does_not_sort_the_mail_fails_the_cases(monkeypatch):
+    """Break the triage: every message is noise, so nothing waits for the owner."""
+    from ops_dashboard import email_inbox
+
+    monkeypatch.setattr(email_inbox, "classify_email", lambda *a, **k: email_inbox.NOISE)
+    rep = runner.run([_suite()])
+    assert {"an-urgent-mail-is-in-the-briefing", "a-newsletter-is-left-out"} <= _failed(rep)

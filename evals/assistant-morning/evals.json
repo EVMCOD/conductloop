@@ -126,6 +126,50 @@
         ]}}},
         "checks": [{"type": "assistant_briefing", "contains": ["Send the Acme invoices"], "not_contains": ["Old Acme chore"]}]
       }
+    },
+    {
+      "id": 8,
+      "prompt": "A customer of Acme Shop wrote that an order is stuck and needs an answer today: does the briefing say it?",
+      "expected_output": "The briefing lists the urgent mail among the mail waiting for the owner.",
+      "files": [],
+      "assertions": ["An urgent mail is in the briefing"],
+      "conductloop": {
+        "key": "an-urgent-mail-is-in-the-briefing",
+        "required": true,
+        "params": {"fixtures": {"assistant": {"mail": [
+          {"subject": "URGENT: Acme order 1042 is stuck at customs", "from": "Ana Ruiz <ana@acme-logistics.example>", "snippet": "The carrier needs the papers today."}
+        ]}}},
+        "checks": [{"type": "assistant_briefing", "contains": ["Mail waiting for you (1)", "[urgent] URGENT: Acme order 1042 is stuck at customs — Ana Ruiz"]}]
+      }
+    },
+    {
+      "id": 9,
+      "prompt": "The inbox of the owner has a proposal of a client and a newsletter: does the briefing list the proposal and leave the newsletter out?",
+      "expected_output": "The briefing lists the proposal; the newsletter is only counted as left out.",
+      "files": [],
+      "assertions": ["The newsletter is left out of the briefing"],
+      "conductloop": {
+        "key": "a-newsletter-is-left-out",
+        "required": true,
+        "params": {"fixtures": {"assistant": {"mail": [
+          {"subject": "Acme Weekly digest", "from": "Acme News <news@acme-news.example>", "snippet": "The news of the week. Unsubscribe here."},
+          {"subject": "Proposal for the Acme wholesale deal", "from": "Ana Ruiz <ana@acme-wholesale.example>", "snippet": "Here is the proposal we talked about."}
+        ]}}},
+        "checks": [{"type": "assistant_briefing", "contains": ["Mail waiting for you (1)", "[client] Proposal for the Acme wholesale deal", "+1 newsletters and notifications left out"], "not_contains": ["Acme Weekly digest"]}]
+      }
+    },
+    {
+      "id": 10,
+      "prompt": "The mail server refused the password of the owner: does the briefing say the mail could not be read?",
+      "expected_output": "The briefing says the mail could not be read and why; it never keeps quiet.",
+      "files": [],
+      "assertions": ["A mailbox that cannot be read is said"],
+      "conductloop": {
+        "key": "a-mailbox-that-cannot-be-read-is-said",
+        "required": true,
+        "params": {"fixtures": {"assistant": {"mail_error": {"error": "auth_failed", "message": "the server refused the user name or the password"}}}},
+        "checks": [{"type": "assistant_briefing", "contains": ["Mail could not be read: the server refused the user name or the password"]}]
+      }
     }
   ]
 }

@@ -23,6 +23,7 @@ CLI: `ops briefing`.
 """
 from __future__ import annotations
 
+import email.utils
 import logging
 import sqlite3
 import time
@@ -48,6 +49,12 @@ _WORDS: dict[str, dict[str, str]] = {
         "tasks": "Your open tasks",
         "due_today": "Due today",
         "overdue": "Overdue ({n})",
+        "mail": "Mail waiting for you ({n})",
+        "mail_noise": "+{n} newsletters and notifications left out",
+        "mail_failed": "Mail could not be read: {reason}",
+        "urgent": "urgent",
+        "client": "client",
+        "invoice": "invoice",
         "captures": "Inbox to triage",
         "decisions": "Recent decisions",
         "anomalies": "⚠️ Anomalies ({n})",
@@ -60,6 +67,12 @@ _WORDS: dict[str, dict[str, str]] = {
         "tasks": "Tus tareas abiertas",
         "due_today": "Vence hoy",
         "overdue": "Atrasadas ({n})",
+        "mail": "Correo que te espera ({n})",
+        "mail_noise": "+{n} boletines y avisos fuera",
+        "mail_failed": "No se pudo leer el correo: {reason}",
+        "urgent": "urgente",
+        "client": "cliente",
+        "invoice": "factura",
         "captures": "Bandeja por revisar",
         "decisions": "Decisiones recientes",
         "anomalies": "⚠️ Anomalías ({n})",
@@ -127,6 +140,27 @@ def compose(today: date | None = None) -> str:
         out += [f"  - {t['content']}" for t in late[:5]]
         return "\n".join(out)
 
+    def _mail():
+        from . import email_inbox
+        if not email_inbox.is_configured():
+            return ""
+        result = email_inbox.fetch_inbox(email_inbox.MAX_LIMIT)
+        if not result.get("ok"):
+            return f"- **{w['mail_failed'].format(reason=result.get('message') or result.get('error'))}**"
+        order = (email_inbox.URGENT, email_inbox.CLIENT, email_inbox.INVOICE)
+        messages = [m for m in result.get("messages") or [] if m.get("category") in order]
+        if not messages:
+            return ""
+        messages.sort(key=lambda m: order.index(m["category"]))
+        out = [f"- **{w['mail'].format(n=len(messages))}:**"]
+        for m in messages[:5]:
+            name, address = email.utils.parseaddr(str(m.get("from") or ""))
+            out.append(f"  - [{w[m['category']]}] {m.get('subject')} — {name or address}")
+        noise = (result.get("counts") or {}).get(email_inbox.NOISE, 0)
+        if noise:
+            out.append(f"  - _{w['mail_noise'].format(n=noise)}_")
+        return "\n".join(out)
+
     def _captures():
         from . import capture
         st = capture.stats()
@@ -159,7 +193,7 @@ def compose(today: date | None = None) -> str:
         out += [f"  - {i['time']} {i['title']}" if i.get("time") else f"  - {i['title']}" for i in items]
         return "\n".join(out)
 
-    for title, fn in [("due_today", _due_today), ("overdue", _overdue), ("tasks", _tasks),
+    for title, fn in [("due_today", _due_today), ("overdue", _overdue), ("mail", _mail), ("tasks", _tasks),
                       ("todos", _todos), ("agenda", _agenda), ("anomalies", _anomalies),
                       ("decisions", _decisions), ("captures", _captures)]:
         s = _section(title, fn)
