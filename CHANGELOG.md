@@ -11,6 +11,10 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - **One click in the sessions page** ("Reconcile the queue"), and the same at night (03:50 by default, `RECONCILE_CRON`). The button asks before it does anything, and `POST /api/sessions/reconcile` with `{"dry_run": true}` answers the same question without writing anything.
 - **The report of the night counts the reconciled tasks apart**, so a night of bookkeeping is not read as a night of work by the trend of the loop.
 
+### The price of a task: what it cost in cents and in minutes
+
+- **The card of a task says its price.** The product knew what a session cost and how long its turns took; it did not know what a **task** cost — and the task is the unit of work of the loop. The list of the tasks now carries the price of each one (the cents, the minutes, the turns and the tools) and the cents per minute, which is what makes two tasks that cost the same money readable: one of them took forty minutes.
+
 ### The life of the rules and the failures of the period
 
 - **A new card in the page of the learning: the life of the rules.** The verdict of every rule, week by week — a bar per week, green when the rule carried the tasks and red when it did not. A rule that helped for a month and then stopped helping has the same pooled rate as a rule that always helped, and this is where the difference shows.

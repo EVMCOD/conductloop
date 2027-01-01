@@ -1,0 +1,11 @@
+# Task #309
+
+**The number this task moves:** 0 tasks whose price nobody knows (today: the money and the minutes are written on the session, and the task — the unit of work of the loop — has no price at all).
+
+**The task:** The price of a task: what it cost in cents and in minutes.
+
+**What was asked:** The product knows what a session cost and, since task #306, how long each of its turns took. It does not know what a task cost — and the task is the unit of work of the loop: the queue, the cards, the reports and the verdicts talk about tasks. Requirements: 1. The price of a task is the cost of its events plus the time between them (the same rule as the trace: the time until the next thing happened); 2. The cents per minute make two tasks that cost the same money readable; 3. A task that never did anything has no price (and not a price of zero); 4. The list of the tasks carries the price of each one and there is a route for the price of one task; 5. The card of the task says its price; 6. The checks of the batch in `tests/test_sessions_price.py`.
+
+**What was done:** `ops_dashboard/sessions/price.py` (new): `prices_of_session()` — the price of every task of a session (the events are read once and grouped by the task they belong to) and `price_of_task()` — the price of one task. `ops_dashboard/routes_sessions.py`: the list `GET /api/sessions/tasks` carries the price of every task (the session is read once for the whole list) and the new route `GET /api/sessions/tasks/<id>/price`. `ops_dashboard/web/sessions.js`: the card of the task says its price (the minutes, the cents and the number of turns and tools), in EN and ES. `scripts/mypy-ratchet.txt` and `desktop/conductloop_server.spec`: the new module is in the ratchet (mypy clean) and in the bundle. `tests/test_sessions_price.py`: 5 checks — the price of a task is its money and its minutes, two tasks of the same session have their own price, a task with nothing has no price, the price of one task is the price of its session and the price never raises.
+
+**Measured on the live database (1 Jan 2027, read only):** the task #301 of the session #302 — the `/` palette of the chat — took 805 seconds (13 minutes), 207 turns and 132 tools, and 0 cents: the Claude Code path reports no usage, so the money of that session is unknown to the product as well.

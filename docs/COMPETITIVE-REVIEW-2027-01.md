@@ -156,6 +156,11 @@ repository, and the night counts the bookkeeping apart from the work.
    #308** (task #308): the life of every rule week by week and the failures
    of the period grouped by kind.
 
+4. ~~**The price of a task**~~ — **done in the batch #309** (task #309):
+   the cents, the minutes, the turns and the tools of every task, and the
+   cents per minute. It came out of the trace of task #306: once the time of
+   the work was known, the price of the unit of work was one step away.
+
 ## Sources
 
 Read on 1 January 2027.

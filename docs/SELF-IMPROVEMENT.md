@@ -46,75 +46,69 @@ A task that moves no number is not an improvement: it is a cost.
 
 ## The current objective
 
-**The memory of the loop, read over time: the life of every rule and the
-failures of the period.**
+**The price of a task: what it cost in cents and in minutes.**
 
-The product keeps the verdicts of the rules one by one (660 rows on the live
-database of 1 January 2027) and the failures one by one (the kind, the
-signature, the first time, the last time, how many times it repeated).
-**Nobody read them as a history.** The report of the impact pools the whole
-life of a rule into one number: a rule that carried the tasks for a month
-and then stopped carrying them has the same number as a rule that always
-carried them. And the failures were a list, not a reading: 32 failures in 7
-kinds on the live database, of which 2 kinds became rules and 5 never did —
-and nothing said which.
+The product knows what a **session** cost (the cost of its turns) and, since
+task #306, how long each of its turns took. It does not know what a
+**task** cost — and the task is the unit of work of the loop: the queue, the
+cards, the reports and the verdicts talk about tasks, and the money and the
+minutes were written on the session.
 
-**The number of this batch:** 0 rules whose story over time nobody can read
-(today: the rate of a rule is a single number over its whole life) and 0
-failures that repeat without anybody noticing (today: the observations keep
-their first time, their last time and how many times they repeated, and
-nothing reads them).
+**The number of this batch:** 0 tasks whose price nobody knows (today: the
+money and the minutes are written on the session, and the task — the unit of
+work of the loop — has no price at all).
 
-Three things, in this order, because the order is the point:
+Two things, in this order, because the order is the point:
 
 | Task | The number it moves |
 |---|---|
-| The life of a rule is read bucket by bucket (a week by default) | 0 rules whose verdicts over time are hidden behind one number |
-| The failures of a period are grouped by kind | 0 groups of failures that nobody compared (today: 32 failures in 7 kinds, read one by one) |
-| The page says the life of the rules and the failures of the period | 0 stories of the loop that only the database knows |
+| The price of a task is the cost of its events and the time between them | 0 tasks without a price (today: the price of a task is the price of its session, and the sessions of the loop carried one task each) |
+| The card of the task says its price | 0 tasks whose cost nobody can see before choosing the next one (today: the minutes and the cents are on the session) |
 
-The buckets come first because they are the story: a rule that helped and
-then stopped helping is a rule to retire, and a rule that never helped is a
-rule that was never worth having. The single number cannot tell them apart.
-
-The failures come second because they are the raw material of the rules: a
-kind that repeats and never became a rule is a rule that was never written.
-
-The page comes last because it is the reading, and a reading that nobody
-opens is a writing.
+The price comes first because it is the number; the card comes second
+because it is the reading.
 
 Careful:
 
-- **the reading is about the rules, not about the tasks**: only ids, codes
-  and numbers cross it; no text of a task, no path and no secret;
-- **the failure that repeats is not a failure that is counted twice**: the
-  group says how many patterns it has and how many times each one happened;
-- **a rule that was never measured has no story**: it is not a rule with a
-  bad history, it is a rule without a history;
-- **it never raises**: a database that cannot be read is an empty history,
-  not a failure of the page.
+- **the time of a task is the same rule as the time of a span**: the time
+  until the next thing happened. It is derived, and the card says so;
+- **a task that never did anything has no price**: that is not a price of
+  zero, it is a task without a price;
+- **the cents per minute are what make the cents readable**: two tasks
+  that cost the same money are not the same task when one of them took
+  forty minutes;
+- **it never raises**: a timeline that cannot be read is a task with no
+  price, not a failure of the page.
 
 | Where | What |
 |---|---|
-| `ops_dashboard/learning/history.py` | the life of the rules (bucket by bucket) and the failures of a period (grouped by kind) |
-| `GET /api/learning/history` | the history of the loop (`days`, `bucket`) |
-| `ops_dashboard/web/learning.html` · `learning.js` · `learning.css` | the card of the life of the rules and the card of the failures of the period |
-| `tests/test_learning_history.py` | the checks of the batch |
+| `ops_dashboard/sessions/price.py` | the price of a task: the cents, the seconds, the turns, the tools and the cents per minute |
+| `GET /api/sessions/tasks` | the list of the tasks carries the price of each one |
+| `GET /api/sessions/tasks/<id>/price` | the price of one task |
+| `ops_dashboard/web/sessions.js` | the card of the task says its price |
+| `tests/test_sessions_price.py` | the checks of the batch |
 
 ## The batch before this one
+
+It was *the memory of the loop, read over time: the life of every rule and
+the failures of the period* (the verdicts week by week and the failures of
+the period grouped by kind). It is closed with the batch that came before
+it.
+
+## Two batches before this one
 
 It was *the preview of a task: what it would touch and what it would cost,
 before it is queued* (the files it names and the lines that mention them,
 the claims in flight, the policy and the cap of the day). It is closed with
 the batch that came before it.
 
-## Two batches before this one
+## Three batches before this one
 
 It was *the trace of a session: what it did, how long it took and what it
 cost* (the spans with their time, the totals and the card of the page). It
 is closed with the batch that came before it.
 
-## Three batches before this one
+## Four batches before this one
 
 It was *the queue of the loop tells the truth: the work that is already
 applied is not waiting for a review* (the work of a session that finishes
@@ -122,7 +116,7 @@ goes on its task, the queue is reconciled with the repository, and the night
 counts the reconciliation apart). It is closed with the batch that came
 before it.
 
-## Four batches before this one
+## Five batches before this one
 
 It was *the loop finishes its own work: the sessions that failed stop needing
 a hand* (the work left ready to be taken when the session cannot go on, the
@@ -130,7 +124,7 @@ quota that is spent is a wait and not a failure, and a task that is started
 again carries the context of the one that failed). It is closed with the
 batch that came before it.
 
-## Five batches before this one
+## Six batches before this one
 
 It was *the loop has a budget: it stops when the cap is reached*, and it is
 closed. What it moved, measured:
