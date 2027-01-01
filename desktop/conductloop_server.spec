@@ -428,6 +428,7 @@ SUBPACKAGE_MODULES = [
     "ops_dashboard.indexers.skills",
     "ops_dashboard.indexers.todos",
     "ops_dashboard.learning.evals_view",
+    "ops_dashboard.learning.history",
     "ops_dashboard.learning.impact",
     "ops_dashboard.learning.lessons",
     "ops_dashboard.learning.metrics",

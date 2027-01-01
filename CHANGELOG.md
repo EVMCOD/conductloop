@@ -11,6 +11,11 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - **One click in the sessions page** ("Reconcile the queue"), and the same at night (03:50 by default, `RECONCILE_CRON`). The button asks before it does anything, and `POST /api/sessions/reconcile` with `{"dry_run": true}` answers the same question without writing anything.
 - **The report of the night counts the reconciled tasks apart**, so a night of bookkeeping is not read as a night of work by the trend of the loop.
 
+### The life of the rules and the failures of the period
+
+- **A new card in the page of the learning: the life of the rules.** The verdict of every rule, week by week — a bar per week, green when the rule carried the tasks and red when it did not. A rule that helped for a month and then stopped helping has the same pooled rate as a rule that always helped, and this is where the difference shows.
+- **The failures of the period, grouped by kind**: how many times each one repeated, the first time, the last time, and whether it became a rule or was dismissed. What repeats and never became a rule is a rule that was never written.
+
 ### The preview of a task: what it would touch and what it would cost, before it is queued
 
 - **A new button next to the form of a task: "Preview".** It says which files the task names (do they exist, how big are they), the lines of those files that mention the task — the ones that name the most of it first — whether another session holds a path right now, whether the policy protects it, what the task would cost at most (the cap of the day, what is left of it, the budget the session would carry) and the gates it would have to pass.

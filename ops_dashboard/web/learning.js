@@ -163,6 +163,16 @@
       rule_disabled_msg: 'Regla desactivada: ya no entra en el prompt.',
       rule_enabled_msg: 'Regla activada: vuelve al prompt.',
       trend_title: 'La tendencia del bucle',
+      history_title: 'La vida de las reglas',
+      history_hint: 'El veredicto de cada regla, semana a semana: una regla que ayudaba y ha dejado de ayudar se ve aquí, y el número único del informe no lo enseña. Debajo, los fallos del periodo agrupados: lo que se repite es lo que nunca se convirtió en regla.',
+      history_none: 'Ninguna regla ha sido medida todavía.',
+      history_status: '{0} semanas medidas',
+      history_no_verdict: 'sin veredicto',
+      history_times: '{0} veces',
+      history_became: 'se convirtió en regla',
+      history_dismissed: 'descartada',
+      history_no_failures: 'No ha fallado nada en este periodo.',
+      failures_title: 'Los fallos del periodo',
       trend_hint: 'Los números del bucle, semana a semana: cuántas tareas salieron por su cuenta, cuántas hubo que llevar a mano y lo que costó la semana. Una semana con más rescatas es una semana peor.',
       trend_week: 'Semana', trend_own: 'Salieron por su cuenta', trend_rescued: 'Rescatas a mano',
       trend_closed: 'Tareas cerradas', trend_cost: 'Coste', trend_direction: 'Tendencia',
@@ -333,6 +343,16 @@
       rule_disabled_msg: 'Rule disabled: it no longer goes into the prompt.',
       rule_enabled_msg: 'Rule enabled: it goes into the prompt again.',
       trend_title: 'The trend of the loop',
+      history_title: 'The life of the rules',
+      history_hint: 'The verdict of every rule, week by week: a rule that helped and stopped helping shows here, and the single number of the report does not show it. Below, the failures of the period grouped: what repeats is what never became a rule.',
+      history_none: 'No rule has been measured yet.',
+      history_status: '{0} weeks measured',
+      history_no_verdict: 'no verdict',
+      history_times: '{0} times',
+      history_became: 'became a rule',
+      history_dismissed: 'dismissed',
+      history_no_failures: 'Nothing failed in this period.',
+      failures_title: 'The failures of the period',
       trend_hint: 'The numbers of the loop, week by week: how many tasks came through on their own, how many had to be carried by hand and what the week cost. A week with more rescues is a worse week.',
       trend_week: 'Week', trend_own: 'Came through on their own', trend_rescued: 'Rescued by hand',
       trend_closed: 'Tasks closed', trend_cost: 'Cost', trend_direction: 'Trend',
@@ -1044,6 +1064,56 @@
     if (w.direction === 'nothing') return el('span', 'pill', t('trend_nothing'));
     return el('span', 'pill', t('trend_unknown'));
   }
+  // The memory of the loop read over time (task #308): the life of the rules
+  // that were measured (week by week) and the failures of the period.
+  async function loadHistory() {
+    var d = await api('GET', '/api/learning/history');
+    var rules = (d.rules && d.rules.rules) || [];
+    var labels = (d.rules && d.rules.labels) || [];
+    var list = $('history-rules');
+    clear(list);
+    $('history-empty').hidden = rules.length > 0;
+    $('history-status').textContent = rules.length
+      ? t('history_status', labels.length) : '';
+    rules.forEach(function (r) {
+      var li = el('li', 'history-rule');
+      li.appendChild(el('span', 'history-label', r.text || r.signature || ('#' + r.ref_id)));
+      li.appendChild(el('span', 'pill', r.rate === null || r.rate === undefined
+        ? t('history_no_verdict') : r.rate + ' %'));
+      if (r.status) li.appendChild(el('span', 'pill', r.status));
+      var row = el('span', 'history-row');
+      r.buckets.forEach(function (b) {
+        var cell = el('span', 'history-cell');
+        var good = b.helpful, bad = b.neutral;
+        if (!b.total) { cell.className = 'history-cell empty'; row.appendChild(cell); return; }
+        cell.className = 'history-cell ' + (bad && !good ? 'bad' : (bad ? 'mixed' : 'good'));
+        cell.title = b.label + ': ' + b.helpful + '/' + b.total;
+        cell.style.height = Math.max(8, Math.round(28 * b.total / maxTotal(r))) + 'px';
+        row.appendChild(cell);
+      });
+      li.appendChild(row);
+      list.appendChild(li);
+    });
+    var fails = (d.failures && d.failures.kinds) || [];
+    var flist = $('history-failures');
+    clear(flist);
+    $('history-failures-empty').hidden = fails.length > 0;
+    fails.forEach(function (f) {
+      var li = el('li', 'history-failure');
+      li.appendChild(el('span', 'history-label', f.kind));
+      li.appendChild(el('span', 'pill', t('history_times', f.times)));
+      if (f.became_a_rule) li.appendChild(el('span', 'pill', t('history_became')));
+      if (f.dismissed) li.appendChild(el('span', 'pill', t('history_dismissed')));
+      li.appendChild(el('span', 'hint', f.signature));
+      flist.appendChild(li);
+    });
+    return d;
+  }
+  function maxTotal(r) {
+    var m = 1;
+    (r.buckets || []).forEach(function (b) { if (b.total > m) m = b.total; });
+    return m;
+  }
   async function loadTrend() {
     var d = await api('GET', '/api/learning/trend');
     var body = $('trend-body');
@@ -1314,6 +1384,7 @@
           loadEvals().catch(function (e) { reportOnce(e); }),
           loadMetrics().catch(function (e) { reportOnce(e); }),
           loadTrend().catch(function (e) { reportOnce(e); }),
+          loadHistory().catch(function (e) { reportOnce(e); }),
           loadRanker().catch(function (e) { reportOnce(e); }),
           loadImpact().catch(function (e) { reportOnce(e); })
         ]);

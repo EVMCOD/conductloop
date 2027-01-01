@@ -218,6 +218,35 @@ def learning_impact(handler) -> None:
     _send_json(handler, 200, {"ok": True, **impact.report()})
 
 
+@router.get("/api/learning/history")
+@_local_only
+def learning_history(handler) -> None:
+    """The memory of the loop, read over time (task #308).
+
+    The life of the rules that were measured — their verdicts week by week,
+    so a rule that used to carry the tasks and stopped carrying them says so
+    (the report of the impact pools the whole life of a rule into one
+    number) — and the failures of the period, grouped by kind: how many
+    times each one repeated, the first time, the last time and the rule it
+    became.
+
+    Local only, like the rest of /api/learning: it says how the owner's own
+    sessions go, not what the repository contains.
+    """
+    from .learning import history
+    qs = _qs(handler)
+    bucket = str((qs.get("bucket") or ["week"])[0] or "week")
+    if bucket not in history.BUCKETS:
+        _err(handler, 400, "validation_error", "bucket: week or day")
+        return
+    _send_json(handler, 200, {"ok": True,
+                              "rules": history.rule_history(
+                                  days=_int_arg(qs, "days", history.DEFAULT_DAYS),
+                                  bucket=bucket),
+                              "failures": history.failures(
+                                  days=_int_arg(qs, "days", history.DEFAULT_DAYS))})
+
+
 @router.post("/api/learning/impact/retire")
 @_local_only
 def learning_impact_retire(handler) -> None:
