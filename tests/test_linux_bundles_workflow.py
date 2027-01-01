@@ -163,5 +163,9 @@ def test_the_smoke_script_waits_for_the_first_run_state_and_says_what_was_wrong(
     assert "first_run" in code
     # The two failures are told apart.
     assert "the onboarding state is not fresh" in code
-    assert "/welcome is not served" in code
-    assert "onboarding not fresh or /welcome missing" not in code
+    # The first run lands on /wizard: the old /welcome page was retired on
+    # 2026-12-15 (v1.2.49) and now answers 302 with an empty body, so the
+    # smoke was failing on a page that does not exist any more (task #305).
+    assert "/wizard is not served" in code
+    assert "/welcome is not served" not in code
+    assert "onboarding not fresh or /wizard missing" not in code
