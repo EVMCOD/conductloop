@@ -235,3 +235,4 @@ Pregunta si el producto puede ser el asistente del dueño de un negocio. Su **pr
 
 - **Los fixtures** van en `params.fixtures.assistant`: `tz`, `calendar_ics` (con `{today}` en lugar de la fecha) y `decisions`; el tráfico, en `params.fixtures.business`, como en el examen del negocio.
 - **La hora de la agenda:** una hora con `Z` es UTC, una con `TZID` va en esa zona y una sin nada («flotante») en la del dueño; la agenda corta por el día local y escribe la hora local, y un evento de día entero va por su fecha. Eran los dos huecos del paso 1; ahora son obligatorios.
+- **Las tareas del dueño:** el briefing dice qué vence hoy y qué va atrasado (de `user_todos`, por el día local) y deja fuera lo ya hecho; la línea de casillas extraídas de las notas sigue como estaba. Los fixtures van en `params.fixtures.assistant.todos` (`content`, `due`: `today`/`yesterday`, `priority`, `status`).

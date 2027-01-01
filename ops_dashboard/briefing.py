@@ -27,7 +27,8 @@ import logging
 import sqlite3
 import time
 from collections.abc import Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from datetime import time as dtime
 from typing import Any
 
 from . import db
@@ -44,6 +45,9 @@ _WORDS: dict[str, dict[str, str]] = {
     "en": {
         "title": "Briefing",
         "todos": "Open TODOs",
+        "tasks": "Your open tasks",
+        "due_today": "Due today",
+        "overdue": "Overdue ({n})",
         "captures": "Inbox to triage",
         "decisions": "Recent decisions",
         "anomalies": "⚠️ Anomalies ({n})",
@@ -53,6 +57,9 @@ _WORDS: dict[str, dict[str, str]] = {
     "es": {
         "title": "Resumen",
         "todos": "TODOs abiertos",
+        "tasks": "Tus tareas abiertas",
+        "due_today": "Vence hoy",
+        "overdue": "Atrasadas ({n})",
         "captures": "Bandeja por revisar",
         "decisions": "Decisiones recientes",
         "anomalies": "⚠️ Anomalías ({n})",
@@ -89,6 +96,37 @@ def compose(today: date | None = None) -> str:
         s = db.todo_summary()
         return f"- **{w['todos']}:** {s.get('open', s.get('total', 0))}"
 
+    def _open_tasks() -> list[dict]:
+        with db.get_connection() as conn:
+            return [dict(r) for r in conn.execute(
+                "SELECT content, priority, due_date FROM user_todos WHERE status = 'open' "
+                "ORDER BY priority DESC, id").fetchall()]
+
+    start_of_today = int(datetime.combine(today, dtime.min).astimezone().timestamp())
+    start_of_tomorrow = int(datetime.combine(today + timedelta(days=1), dtime.min).astimezone().timestamp())
+
+    def _tasks():
+        n = len(_open_tasks())
+        return f"- **{w['tasks']}:** {n}" if n else ""
+
+    def _due_today():
+        due = [t for t in _open_tasks()
+               if t["due_date"] is not None and start_of_today <= t["due_date"] < start_of_tomorrow]
+        if not due:
+            return ""
+        out = [f"- **{w['due_today']}:**"]
+        out += [f"  - {t['content']}" for t in due[:5]]
+        return "\n".join(out)
+
+    def _overdue():
+        late = [t for t in _open_tasks()
+                if t["due_date"] is not None and t["due_date"] < start_of_today]
+        if not late:
+            return ""
+        out = [f"- **{w['overdue'].format(n=len(late))}:**"]
+        out += [f"  - {t['content']}" for t in late[:5]]
+        return "\n".join(out)
+
     def _captures():
         from . import capture
         st = capture.stats()
@@ -121,7 +159,8 @@ def compose(today: date | None = None) -> str:
         out += [f"  - {i['time']} {i['title']}" if i.get("time") else f"  - {i['title']}" for i in items]
         return "\n".join(out)
 
-    for title, fn in [("todos", _todos), ("agenda", _agenda), ("anomalies", _anomalies),
+    for title, fn in [("due_today", _due_today), ("overdue", _overdue), ("tasks", _tasks),
+                      ("todos", _todos), ("agenda", _agenda), ("anomalies", _anomalies),
                       ("decisions", _decisions), ("captures", _captures)]:
         s = _section(title, fn)
         if s:

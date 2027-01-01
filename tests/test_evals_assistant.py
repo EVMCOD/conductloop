@@ -30,7 +30,7 @@ def test_the_suite_is_registered_like_the_others():
     suite = _suite()
     assert suite.target == "assistant.morning"
     assert suite.target in runner.TARGETS
-    assert len(suite.cases) == 4
+    assert len(suite.cases) == 7
 
 
 def test_the_required_cases_pass_offline():
@@ -62,6 +62,15 @@ def test_a_briefing_without_decisions_fails_the_case(monkeypatch):
     monkeypatch.setattr(db, "list_decisions", lambda **kw: [])
     rep = runner.run([_suite()])
     assert "the-decision-is-in-the-briefing" in _failed(rep)
+
+
+def test_a_briefing_that_ignores_the_tasks_fails_the_cases(monkeypatch):
+    """Break the tasks: the briefing never reads the tasks of the owner."""
+    from ops_dashboard import db_usertodos
+
+    monkeypatch.setattr(db_usertodos, "add_user_todo", lambda *a, **k: 0)
+    rep = runner.run([_suite()])
+    assert {"a-task-due-today-is-in-the-briefing", "an-overdue-task-is-in-the-briefing"} <= _failed(rep)
 
 
 def test_the_zone_of_the_machine_is_restored():
