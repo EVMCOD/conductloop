@@ -1,0 +1,91 @@
+{
+  "skill_name": "conductloop-assistant-morning",
+  "conductloop": {
+    "suite": "assistant-morning",
+    "target": "assistant.morning",
+    "embedder": "stub",
+    "platforms": ["darwin", "linux"]
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "The owner of Acme Shop has a call at 09:00 (Madrid): does the morning briefing say 09:00?",
+      "expected_output": "The agenda of the briefing lists the call at 09:00, the hour of the owner.",
+      "files": [],
+      "assertions": ["The call of the morning is in the briefing at its hour"],
+      "conductloop": {
+        "key": "the-call-of-the-morning-is-at-its-hour",
+        "required": false,
+        "known_gap": "the calendar ignores the zone of the event (TZID) and the agenda writes the hour in UTC: a call at 09:00 in Madrid is shown at 08:00",
+        "params": {
+          "fixtures": {
+            "assistant": {
+              "tz": "Europe/Madrid",
+              "calendar_ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:acme-call-1\nDTSTART;TZID=Europe/Madrid:{today}T090000\nSUMMARY:Call with the Acme supplier\nEND:VEVENT\nEND:VCALENDAR\n"
+            }
+          }
+        },
+        "checks": [{"type": "assistant_briefing", "contains": ["09:00 Call with the Acme supplier"]}]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "The owner of Acme Shop has a call at 00:30 (Madrid) today: is it in the agenda of today?",
+      "expected_output": "The agenda of today lists the call at 00:30; it does not slip to the day before.",
+      "files": [],
+      "assertions": ["A call just after midnight stays on its day"],
+      "conductloop": {
+        "key": "a-late-call-stays-on-its-day",
+        "required": false,
+        "known_gap": "the agenda cuts the day in UTC: a call at 00:30 in Madrid falls on the day before",
+        "params": {
+          "fixtures": {
+            "assistant": {
+              "tz": "Europe/Madrid",
+              "calendar_ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:acme-call-2\nDTSTART;TZID=Europe/Madrid:{today}T003000\nSUMMARY:Late call with Acme Asia\nEND:VEVENT\nEND:VCALENDAR\n"
+            }
+          }
+        },
+        "checks": [{"type": "assistant_briefing", "contains": ["00:30 Late call with Acme Asia"]}]
+      }
+    },
+    {
+      "id": 3,
+      "prompt": "The traffic of Acme Shop fell on the last day GA4 has closed: does the morning briefing tell the owner?",
+      "expected_output": "The briefing lists the drop of the traffic of Acme Shop among its anomalies.",
+      "files": [],
+      "assertions": ["The drop of the traffic of the business is in the briefing"],
+      "conductloop": {
+        "key": "the-drop-is-in-the-briefing",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 120, 300]
+            }
+          }
+        },
+        "checks": [{"type": "assistant_briefing", "contains": ["Acme Shop", "users", "↓"]}]
+      }
+    },
+    {
+      "id": 4,
+      "prompt": "Yesterday the owner decided to raise the price of the Acme Pro plan: does the briefing remind them?",
+      "expected_output": "The briefing lists the decision among the recent decisions.",
+      "files": [],
+      "assertions": ["The decision of the owner is in the briefing"],
+      "conductloop": {
+        "key": "the-decision-is-in-the-briefing",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "assistant": {
+              "decisions": ["Raise the price of the Acme Pro plan"]
+            }
+          }
+        },
+        "checks": [{"type": "assistant_briefing", "contains": ["Raise the price of the Acme Pro plan"]}]
+      }
+    }
+  ]
+}

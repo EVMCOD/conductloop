@@ -1,0 +1,80 @@
+"""The offline evals of the assistant exam (suite ``assistant-morning``).
+
+The suite must pass its required cases, and FAIL when the product breaks: a
+briefing that forgets the decisions must turn it red. The two known gaps are
+the hours of the calendar."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import yaml
+
+from ops_dashboard.evals import runner
+
+ROOT = Path(__file__).resolve().parent.parent
+EVALS = ROOT / "evals"
+CI = ROOT / ".github" / "workflows" / "ci.yml"
+
+
+def _suite():
+    return runner.discover(runner.default_evals_dir(), ["assistant-morning"])[0]
+
+
+def _failed(rep) -> set[str]:
+    return {c["key"] for c in rep["cases"] if not c["passed"]}
+
+
+def test_the_suite_is_registered_like_the_others():
+    suite = _suite()
+    assert suite.target == "assistant.morning"
+    assert suite.target in runner.TARGETS
+    assert len(suite.cases) == 4
+
+
+def test_the_required_cases_pass_offline():
+    rep = runner.run([_suite()])
+    broken = {c["key"] for c in rep["cases"] if c["required"] and not c["passed"]}
+    assert broken == set(), broken
+
+
+def test_the_known_gaps_are_the_hours_of_the_calendar():
+    gaps = {c.key for c in _suite().cases if c.known_gap}
+    assert gaps == {"the-call-of-the-morning-is-at-its-hour", "a-late-call-stays-on-its-day"}
+    assert all(not c.required for c in _suite().cases if c.known_gap)
+
+
+def test_the_exam_asks_no_model():
+    def _boom(*a, **k):
+        raise AssertionError("the assistant exam must not call a provider")
+
+    rep = runner.run([_suite()], provider_factory=_boom)
+    broken = {c["key"] for c in rep["cases"] if c["required"] and not c["passed"]}
+    assert broken == set(), broken
+
+
+def test_a_briefing_without_decisions_fails_the_case(monkeypatch):
+    from ops_dashboard import db
+
+    monkeypatch.setattr(db, "list_decisions", lambda **kw: [])
+    rep = runner.run([_suite()])
+    assert "the-decision-is-in-the-briefing" in _failed(rep)
+
+
+def test_the_zone_of_the_machine_is_restored():
+    before = os.environ.get("TZ")
+    runner.run([_suite()])
+    assert os.environ.get("TZ") == before
+
+
+def test_the_ci_runs_the_suite_as_a_blocking_step():
+    steps = yaml.safe_load(CI.read_text(encoding="utf-8"))["jobs"]["test"]["steps"]
+    found = [s for s in steps if "--suite assistant-morning" in str(s.get("run", ""))]
+    assert found, "the CI does not run the assistant exam"
+    assert not any(s.get("continue-on-error") for s in found)
+
+
+def test_the_suite_file_is_valid_json():
+    data = json.loads((EVALS / "assistant-morning" / "evals.json").read_text(encoding="utf-8"))
+    assert data["conductloop"]["target"] == "assistant.morning"

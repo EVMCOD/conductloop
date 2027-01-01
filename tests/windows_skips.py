@@ -67,6 +67,7 @@ SKIPPED_ON_WINDOWS: dict[str, str] = {
     "test_evals_business.py": "runs the suite business-week, which declares the platforms darwin "
                       "and linux: the runner skips it on Windows, so its cases do not run there. "
                       "The exam is measured by the evals of the CI, on Linux",
+    "test_evals_assistant.py": "runs the suite assistant-morning, which declares the platforms darwin and linux (it pins the clock with time.tzset, which Windows does not have). The exam is measured by the evals of the CI, on Linux",
     # The chat cannot open a code session on Windows, so the room it makes is
     # a question the platform answers before the chat does.
     "test_sessions_slots.py::test_the_chat_closes_an_idle_session_to_make_room": "the chat cannot open a code session on Windows (platform_unsupported)",
