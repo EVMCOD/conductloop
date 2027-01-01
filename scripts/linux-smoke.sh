@@ -8,7 +8,7 @@
 # Checks, in order (each prints ✓ or ✗; the exit status is 1 if any failed):
 #   1. the local server answers /api/health on 127.0.0.1:7777 within $WAIT s;
 #   2. /api/platform says Linux, with the in-app browser off;
-#   3. it is a first run: /api/onboarding/state is fresh and /welcome is served;
+#   3. it is a first run: /api/onboarding/state is fresh and /wizard is served;
 #   4. a ConductLoop window is on the display (needs xwininfo; skipped without);
 #   5. closing the app stops its server (the port is free within 15 s).
 # A screenshot of the display after start-up goes to $OUT/linux-smoke-<mode>.png
@@ -176,16 +176,19 @@ if [[ "$first_run" -ge 2 ]]; then
 else
   bad "first run: the onboarding state is not fresh (state: ${state:-no answer})"
 fi
-welcome=""
+# The first run lands on /wizard. The old /welcome page was retired on
+# 2026-12-15: it answers 302 with an empty body now, so checking it for the
+# name of the product failed on every build since (task #305).
+wizard=""
 for _ in $(seq 1 10); do
-  welcome="$(curl -s -m 5 "$BASE/welcome" 2>/dev/null || true)"
-  if printf '%s' "$welcome" | grep -q "ConductLoop"; then break; fi
+  wizard="$(curl -s -m 5 "$BASE/wizard" 2>/dev/null || true)"
+  if printf '%s' "$wizard" | grep -q "ConductLoop"; then break; fi
   sleep 1
 done
-if printf '%s' "$welcome" | grep -q "ConductLoop"; then
-  ok "first run: /welcome is served"
+if printf '%s' "$wizard" | grep -q "ConductLoop"; then
+  ok "first run: /wizard is served"
 else
-  bad "first run: /welcome is not served (${#welcome} bytes)"
+  bad "first run: /wizard is not served (${#wizard} bytes)"
 fi
 
 # 4. A window, and what it shows.
