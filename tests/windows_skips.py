@@ -45,6 +45,13 @@ SKIPPED_ON_WINDOWS: dict[str, str] = {
     "test_sessions_loop_discipline.py": "needs code sessions and git worktrees, which are turned off on Windows",
     "test_sessions_apply_local.py": "creates code sessions with their worktrees, which are turned off on Windows (platform_unsupported)",
     "test_task_metric.py": "creates code sessions through the API, which are turned off on Windows (platform_unsupported)",
+    # The route of the reconciliation is opened over the API of a session,
+    # and a code session is turned off on Windows: the API refuses to start
+    # one, so the route cannot be reached there (platform_unsupported). The
+    # other checks of the batch (the reconciliation itself) run on Windows.
+    "test_sessions_reconcile.py::test_the_route_reconciles_the_queue_and_answers": "creates a code session through the API, which is turned off on Windows (platform_unsupported)",
+    "test_sessions_reconcile.py::test_the_route_refuses_a_dry_run_that_is_not_a_boolean": "creates a code session through the API, which is turned off on Windows (platform_unsupported)",
+    "test_sessions_reconcile.py::test_the_route_can_answer_without_writing": "creates a code session through the API, which is turned off on Windows (platform_unsupported)",
     "test_task_trace.py": "creates code sessions through the API, which are turned off on Windows (platform_unsupported)",
     "test_evals_owner.py": "runs the suite owner-path, which creates code sessions with their "
                       "worktrees and pushes a branch to a remote; the code sessions are turned "
