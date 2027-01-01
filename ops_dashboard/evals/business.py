@@ -150,7 +150,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
                                                        tzinfo=dt.UTC).timestamp())
                 db_revenue.insert_revenue_event(
                     source_id=source_id, source_type="stripe", project_key=PROJECT_KEY,
-                    external_id=PROJECT_KEY + "-" + str(i), event_type="charge",
+                    external_id=PROJECT_KEY + "-" + str(i), event_type="payment_succeeded",
                     amount_cents=cents, currency="eur", status="succeeded",
                     occurred_at=occurred_at)
     except Exception as e:                            # noqa: BLE001 - the case fails, not the suite
