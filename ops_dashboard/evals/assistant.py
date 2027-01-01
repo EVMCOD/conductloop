@@ -50,7 +50,7 @@ def _set_tz(value: str | None) -> None:
 def run_assistant_morning(suite: Any, case: Any, provider: Any, patches: Any) -> Any:
     """The morning of the owner: seed the business, the calendar and the
     decisions, then compose the briefing. ``provider`` is ignored."""
-    from .. import briefing, calendar_sync, db_decisions, db_usertodos, email_inbox
+    from .. import briefing, calendar_sync, db_decisions, db_usertodos, email_inbox, tools
 
     fx = _assistant_fixtures(case)
     old_tz = os.environ.get("TZ")
@@ -90,6 +90,16 @@ def run_assistant_morning(suite: Any, case: Any, provider: Any, patches: Any) ->
                     db_usertodos.update_user_todo(tid, status=str(item["status"]))
             except Exception as e:                    # noqa: BLE001 - the case fails, not the suite
                 out["errors"].append("todo: " + type(e).__name__ + ": " + str(e))
+
+        # The reminders the owner asked for in the chat: written with the REAL
+        # tool of the agents (``create_todo``), with the day it is due.
+        for item in fx.get("chat_todos") or []:
+            due = item.get("due")
+            day = today + dt.timedelta(days=1) if due == "tomorrow" else today
+            res = tools.call("create_todo", {"text": str(item["text"]), "project": _business.PROJECT_KEY,
+                                             "due": day.isoformat(), "confirm": True})
+            if not res.get("ok"):
+                out["errors"].append("create_todo: " + str(res.get("error")))
 
         # The mailbox of the owner, without a server: the fake answers what
         # ``fetch_inbox`` would, and every message is sorted by the REAL

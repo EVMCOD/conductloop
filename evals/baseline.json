@@ -2,14 +2,14 @@
   "version": 1,
   "policy": "fail if any required case fails or any score drops > 5 points",
   "overall": {
-    "passed": 73,
-    "total": 73,
+    "passed": 75,
+    "total": 75,
     "score": 100.0
   },
   "suites": {
     "assistant-morning": {
-      "passed": 10,
-      "total": 10,
+      "passed": 12,
+      "total": 12,
       "score": 100.0
     },
     "brain-rag": {
@@ -64,6 +64,8 @@
     "assistant-morning/an-urgent-mail-is-in-the-briefing": true,
     "assistant-morning/a-newsletter-is-left-out": true,
     "assistant-morning/a-mailbox-that-cannot-be-read-is-said": true,
+    "assistant-morning/a-reminder-of-the-chat-reaches-its-day": true,
+    "assistant-morning/a-reminder-for-tomorrow-waits": true,
     "brain-rag/rag-pricing-cite": true,
     "brain-rag/rag-architecture-cite": true,
     "brain-rag/rag-no-context-guard": true,
