@@ -96,6 +96,9 @@ Del camino de código (`session.code`): `code_claim`, `code_file`, `code_branch`
 Del camino del dueño (`owner.path`): `owner_task_metric`, `owner_task_claimed`,
 `owner_compare_url`, `owner_trace`.
 
+Del examen del negocio (`business.week`): `business_anomaly`, `business_revenue`,
+`business_owner`.
+
 Cassette (`evals/<suite>/cassettes/<key>.json`): `request.messages` debe
 coincidir exactamente con lo que envía el código, o el caso falla
 (`cassette_mismatch`). Si falta, falla (`missing_cassette`). Una segunda
@@ -103,10 +106,10 @@ llamada al proveedor también falla. No hay *fallback* ni red.
 
 ## Huecos conocidos (casos no obligatorios que hoy fallan)
 
-Ninguno ahora mismo: los 5 huecos que encontró #28 se arreglaron en #29–#33
+Hoy no hay ninguno: los 5 huecos que encontró #28 se arreglaron en #29–#33
 (redacción de credenciales, filtro por fuente, mayúsculas Unicode, fallback por
-palabras clave y verbos en español). Un hueco nuevo se añade como caso con
-`"required": false` y `"known_gap": "…"`.
+palabras clave y verbos en español). Un hueco nuevo se
+añade como caso con `"required": false` y `"known_gap": "…"`.
 
 Cuando se arregle uno, el runner avisa ("now passing") y hay que actualizar la
 referencia con `--update-baseline` en la misma PR.
@@ -196,3 +199,32 @@ determinista, sin red y sin claves, como las demás.
 
 Todos sus casos son obligatorios: si el camino del dueño se rompe, la CI se
 pone roja.
+
+## El examen del negocio (`business-week`)
+
+El examen pregunta, semana tras semana, si el producto puede llevar un negocio.
+Este es su **primer paso**: que los números de un negocio —su tráfico y su
+dinero— lleguen al Boardroom. Es offline, determinista, sin red y sin claves,
+como las demás.
+
+| Suite | Target | Qué se ejecuta de verdad | Qué se comprueba |
+|---|---|---|---|
+| `business-week` | `business.week` | El registro de proyectos de verdad (`projects.PROJECTS`, con un solo negocio ficticio, "Acme Shop"), el registro y las métricas de GA4 de verdad (`db_ga`), las fuentes y los eventos de ingresos de verdad (`db_revenue`), el detector de anomalías de verdad (`indexers.anomalies`), el resumen de ingresos de la semana de verdad (`db_revenue.revenue_summary`) y el portafolio de verdad del Boardroom (`boardroom.portfolio`) | La caída de tráfico del negocio llega al Boardroom como una anomalía del negocio. El dinero de los últimos siete días llega al Boardroom. Un negocio que nadie dirige es visible en el portafolio, y se ve que no tiene CEO. |
+
+- **Base de datos de usar y tirar:** cada caso tiene su propio SQLite (el
+  runner lo crea en un directorio temporal, como en el camino del dueño). El
+  negocio del caso es ficticio ("Acme Shop", key `acme`) y nunca se toca la
+  base de datos de la persona.
+- **Sin modelo:** el `provider` se acepta y se ignora; no hay cassettes, ni
+  claves, ni red.
+- **Los fixtures** van en `params.fixtures.business`: `ga_users` (usuarios por
+  día, el último es ayer en UTC), `revenue_cents` (ingresos por día) y `ceo`.
+- **Dónde corre:** en macOS y Linux (`"platforms": ["darwin", "linux"]`), como
+  el camino del dueño.
+- **El último día cerrado:** GA4 cierra un día 24-48 h después de que acaba,
+  así que el detector compara el anteayer (`anomalies.GA_SETTLE_DAYS`) con la
+  media de la semana; ayer todavía se está llenando. La caída del caso va en
+  ese último día cerrado, el penúltimo valor de `ga_users`.
+
+Sus tres casos (el tráfico, el dinero y el negocio que nadie dirige) son
+obligatorios y bloquean la CI.

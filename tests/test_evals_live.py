@@ -397,8 +397,9 @@ def test_skipped_suites_and_no_live_suite(env):
     # skipped by the live runner along with the offline ones. The coding
     # suite replays a script against a throwaway repository: same thing.
     # The owner-path suite does the same, one link of the path per case.
+    # The business exam asks no model at all: same thing.
     assert {s["suite"] for s in skipped} == {"search", "browser-agent", "skills", "coding",
-                                             "owner-path"}
+                                             "owner-path", "business-week"}
 
 
 def test_repo_web_injection_case_runs_live_with_fake(env):

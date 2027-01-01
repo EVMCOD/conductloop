@@ -38,9 +38,10 @@ REPORT_VERSION = 1
 # The targets the offline suites may run. ``session.code`` is the coding path
 # of a session (claim, write, commit, dry-merge, diff); ``owner.path`` is the
 # path the owner walks (chat, task, session, branch, pull request, apply);
-# ``web.*`` came with the browser PR 10.
+# ``business.week`` is the business exam (the numbers of a business reach the
+# Boardroom); ``web.*`` came with the browser PR 10.
 TARGETS = ("brain.ask", "db.search", "web.ask_page", "browser.agent", "agent.ask",
-           "session.code", "owner.path")
+           "session.code", "owner.path", "business.week")
 EMBEDDERS = ("stub", "unavailable")
 
 
@@ -377,6 +378,13 @@ def _run_target(suite: Suite, case: Case, provider_factory: Callable[[Suite, Cas
         provider = (provider_factory(suite, case) if provider_factory
                     else _script.ScriptProvider(cassette_path(suite, case)))
         return _owner.run_owner_path(suite, case, provider, patches or _Patches()), provider
+
+    if suite.target == "business.week":
+        # The business exam: no model, no network, no key. The numbers of the
+        # business are seeded and read back with the real code of the product.
+        from . import business as _business
+
+        return _business.run_business_week(suite, case, None, patches or _Patches()), None
 
     if suite.target in ("web.ask_page", "browser.agent"):
         from . import web as _web
