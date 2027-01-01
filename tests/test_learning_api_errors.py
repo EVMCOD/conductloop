@@ -105,6 +105,8 @@ SWEEP = (
     ("failures", "GET", "/api/learning/failures", None, 200, None),
     ("ranker", "GET", "/api/learning/ranker", None, 200, None),
     ("evals", "GET", "/api/learning/evals", None, 200, None),
+    ("evals history", "GET", "/api/learning/evals-history", None, 200, None),
+    ("evals history, weeks not a number", "GET", "/api/learning/evals-history?weeks=northwind", None, 200, None),
     ("metrics", "GET", "/api/learning/metrics", None, 200, None),
     ("metrics, days not a number", "GET", "/api/learning/metrics?days=northwind", None, 400, "bad_days"),
     ("lessons", "GET", "/api/learning/lessons", None, 200, None),

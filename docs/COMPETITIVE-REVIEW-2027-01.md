@@ -161,6 +161,11 @@ repository, and the night counts the bookkeeping apart from the work.
    cents per minute. It came out of the trace of task #306: once the time of
    the work was known, the price of the unit of work was one step away.
 
+5. **The history of the evals** — **done in the batch #310** (task #310):
+   every run leaves a digest and the product reads its own quality over
+   time. It is the same question the loop asks about itself, asked about
+   the product instead of about the loop.
+
 ## Sources
 
 Read on 1 January 2027.

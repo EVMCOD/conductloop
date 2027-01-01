@@ -566,6 +566,27 @@ def learning_evals(handler) -> None:
     _send_json(handler, 200, {"ok": True, **evals_view.overview()})
 
 
+@router.get("/api/learning/evals-history")
+@_local_only
+def learning_evals_history(handler) -> None:
+    """The history of the evals of the product (task #310).
+
+    Every run of the offline suite leaves a small digest in the data
+    directory of the machine: the date, the suite, the score and how many
+    cases passed. This is that history, run by run and week by week: the
+    product knows its score of yesterday and not only the one of today.
+
+    Local only, like the rest of /api/learning.
+    """
+    from .learning import evals_history
+    qs = _qs(handler)
+    _send_json(handler, 200, {"ok": True,
+                              "runs": evals_history.history(
+                                  limit=_int_arg(qs, "limit", evals_history.MAX_RUNS)),
+                              "trend": evals_history.trend(
+                                  weeks=_int_arg(qs, "weeks", evals_history.MAX_WEEKS))})
+
+
 @router.get("/api/learning/metrics")
 @_local_only
 def learning_metrics(handler) -> None:
@@ -661,6 +682,7 @@ for _path in (
     "/api/learning/ranker",
     "/api/learning/ranker/train",
     "/api/learning/evals",
+    "/api/learning/evals-history",
     "/api/learning/metrics",
     "/api/learning/metrics/settings",
     "/api/learning/trend",

@@ -285,6 +285,13 @@
         <ul id="evals-suites" class="feed"></ul>
         <h2 class="sub2" data-i18n="learning.evals_runs">Ejecuciones locales</h2>
         <ul id="evals-runs" class="list compact"></ul>
+        <!-- The history of the evals (task #310): the score of the product,
+             run by run. Every run leaves a small digest in the data
+             directory of the machine; before this, every run overwrote the
+             same report and the product knew only its score of today. -->
+        <h2 class="sub2" data-i18n="learning.evals_history">La historia de las evals</h2>
+        <p class="hint" id="evals-history-status"></p>
+        <ul id="evals-history" class="list compact"></ul>
       </div>
       <div class="card" id="metrics-card" role="tabpanel" data-panel="metrics">
         <div class="row between">

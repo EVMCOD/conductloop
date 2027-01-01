@@ -163,6 +163,9 @@
       rule_disabled_msg: 'Regla desactivada: ya no entra en el prompt.',
       rule_enabled_msg: 'Regla activada: vuelve al prompt.',
       trend_title: 'La tendencia del bucle',
+      evals_history: 'La historia de las evals',
+      evals_history_status: '{0} ejecuciones guardadas · {1} semanas',
+      evals_history_none: 'Todavía no se ha guardado ninguna corrida de las evals.',
       history_title: 'La vida de las reglas',
       history_hint: 'El veredicto de cada regla, semana a semana: una regla que ayudaba y ha dejado de ayudar se ve aquí, y el número único del informe no lo enseña. Debajo, los fallos del periodo agrupados: lo que se repite es lo que nunca se convirtió en regla.',
       history_none: 'Ninguna regla ha sido medida todavía.',
@@ -343,6 +346,9 @@
       rule_disabled_msg: 'Rule disabled: it no longer goes into the prompt.',
       rule_enabled_msg: 'Rule enabled: it goes into the prompt again.',
       trend_title: 'The trend of the loop',
+      evals_history: 'The history of the evals',
+      evals_history_status: '{0} runs kept · {1} weeks',
+      evals_history_none: 'No run of the evals has been kept yet.',
       history_title: 'The life of the rules',
       history_hint: 'The verdict of every rule, week by week: a rule that helped and stopped helping shows here, and the single number of the report does not show it. Below, the failures of the period grouped: what repeats is what never became a rule.',
       history_none: 'No rule has been measured yet.',
@@ -1223,6 +1229,29 @@
     showTab((window.location.hash || '').replace('#', ''));
   }
 
+  // The history of the evals (task #310): the score of the product, run
+  // by run, and the week it belongs to.
+  async function loadEvalsHistory() {
+    var d = await api('GET', '/api/learning/evals-history');
+    var list = $('evals-history');
+    clear(list);
+    var runs = d.runs || [];
+    var trend = d.trend || {};
+    var buckets = trend.buckets || [];
+    $('evals-history-status').textContent = runs.length
+      ? t('evals_history_status', runs.length, buckets.length) : t('evals_history_none');
+    runs.slice(0, 20).forEach(function (r) {
+      var li = el('li');
+      var meta = el('div', 'meta');
+      meta.appendChild(el('span', null, fmtTime(r.at)));
+      meta.appendChild(el('span', 'pill' + (r.ok ? '' : ' est'), r.score.toFixed(2)));
+      meta.appendChild(el('span', null, r.passed + '/' + r.total));
+      li.appendChild(meta);
+      if ((r.failed || []).length) li.appendChild(el('div', 'hint', r.failed.join(', ')));
+      list.appendChild(li);
+    });
+    return d;
+  }
   async function loadEvals() {
     var d = await api('GET', '/api/learning/evals');
     var st = $('evals-status');
@@ -1385,6 +1414,7 @@
           loadFeedback().catch(function (e) { reportOnce(e); }),
           loadFailures().catch(function (e) { reportOnce(e); }),
           loadEvals().catch(function (e) { reportOnce(e); }),
+          loadEvalsHistory().catch(function (e) { reportOnce(e); }),
           loadMetrics().catch(function (e) { reportOnce(e); }),
           loadTrend().catch(function (e) { reportOnce(e); }),
           loadHistory().catch(function (e) { reportOnce(e); }),

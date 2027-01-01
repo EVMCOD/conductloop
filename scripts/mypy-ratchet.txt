@@ -184,4 +184,5 @@ ops_dashboard/trend.py
 ops_dashboard/url_qa.py
 ops_dashboard/voice_autofile.py
 ops_dashboard/workflows_catalog.py
+ops_dashboard/learning/evals_history.py
 ops_dashboard/learning/history.py

@@ -46,69 +46,81 @@ A task that moves no number is not an improvement: it is a cost.
 
 ## The current objective
 
-**The price of a task: what it cost in cents and in minutes.**
+**The history of the evals: the score of the product, run by run.**
 
-The product knows what a **session** cost (the cost of its turns) and, since
-task #306, how long each of its turns took. It does not know what a
-**task** cost — and the task is the unit of work of the loop: the queue, the
-cards, the reports and the verdicts talk about tasks, and the money and the
-minutes were written on the session.
+The evals are the number the product keeps about itself: the offline suite is
+deterministic, it needs no keys and no network, and the CI fails when a
+required case fails or when a suite drops more than five points against the
+baseline. **But every run overwrote the same report**, so the product knew
+its score of today and nothing about yesterday.
 
-**The number of this batch:** 0 tasks whose price nobody knows (today: the
-money and the minutes are written on the session, and the task — the unit of
-work of the loop — has no price at all).
+**The number of this batch:** 0 runs of the evals that the product forgets
+(today: the report of a run is written over the report of the one before, so
+the history of the quality of the product is empty).
 
-Two things, in this order, because the order is the point:
+Three things, in this order, because the order is the point:
 
 | Task | The number it moves |
 |---|---|
-| The price of a task is the cost of its events and the time between them | 0 tasks without a price (today: the price of a task is the price of its session, and the sessions of the loop carried one task each) |
-| The card of the task says its price | 0 tasks whose cost nobody can see before choosing the next one (today: the minutes and the cents are on the session) |
+| Every run leaves a digest (the date, the suite, the score, what failed) | 0 runs of the evals without a trace (today: 100 % of the runs are forgotten) |
+| The history is read back, run by run and week by week | 0 weeks of the quality of the product without a number |
+| The page says the history | 0 scores of the product that only the CI knows |
 
-The price comes first because it is the number; the card comes second
-because it is the reading.
+The digest comes first because it is the writing: without it there is no
+history to read.
+
+The reading comes second because it is the number: a week is better than
+another week only when the score says so.
+
+The page comes last because it is the reading, and a reading that nobody
+opens is a writing.
 
 Careful:
 
-- **the time of a task is the same rule as the time of a span**: the time
-  until the next thing happened. It is derived, and the card says so;
-- **a task that never did anything has no price**: that is not a price of
-  zero, it is a task without a price;
-- **the cents per minute are what make the cents readable**: two tasks
-  that cost the same money are not the same task when one of them took
-  forty minutes;
-- **it never raises**: a timeline that cannot be read is a task with no
-  price, not a failure of the page.
+- **the digest carries numbers and codes, not the cases**: the report of a
+  run has every case with its prompt, and that belongs to the run;
+- **the history is pruned**: it keeps the last runs and does not fill the
+  disk;
+- **a run of the evals never fails because of the history**: a digest that
+  cannot be written is a note, not a failure;
+- **the person can forget it**: the history of the product is not a record
+  that outlives the wish of the owner.
 
 | Where | What |
 |---|---|
-| `ops_dashboard/sessions/price.py` | the price of a task: the cents, the seconds, the turns, the tools and the cents per minute |
-| `GET /api/sessions/tasks` | the list of the tasks carries the price of each one |
-| `GET /api/sessions/tasks/<id>/price` | the price of one task |
-| `ops_dashboard/web/sessions.js` | the card of the task says its price |
-| `tests/test_sessions_price.py` | the checks of the batch |
+| `ops_dashboard/learning/evals_history.py` | the digest of a run, the history and the trend by week |
+| `ops_dashboard/evals/__main__.py` | every offline run leaves its digest |
+| `GET /api/learning/evals-history` | the history of the product |
+| `ops_dashboard/web/learning.html` · `learning.js` | the card of the history, in the tab of the evals |
+| `tests/test_learning_evals_history.py` | the checks of the batch |
 
 ## The batch before this one
+
+It was *the price of a task: what it cost in cents and in minutes* (the
+cents, the minutes, the turns and the tools of every task, and the cents per
+minute). It is closed with the batch that came before it.
+
+## Two batches before this one
 
 It was *the memory of the loop, read over time: the life of every rule and
 the failures of the period* (the verdicts week by week and the failures of
 the period grouped by kind). It is closed with the batch that came before
 it.
 
-## Two batches before this one
+## Three batches before this one
 
 It was *the preview of a task: what it would touch and what it would cost,
 before it is queued* (the files it names and the lines that mention them,
 the claims in flight, the policy and the cap of the day). It is closed with
 the batch that came before it.
 
-## Three batches before this one
+## Four batches before this one
 
 It was *the trace of a session: what it did, how long it took and what it
 cost* (the spans with their time, the totals and the card of the page). It
 is closed with the batch that came before it.
 
-## Four batches before this one
+## Five batches before this one
 
 It was *the queue of the loop tells the truth: the work that is already
 applied is not waiting for a review* (the work of a session that finishes
@@ -116,7 +128,7 @@ goes on its task, the queue is reconciled with the repository, and the night
 counts the reconciliation apart). It is closed with the batch that came
 before it.
 
-## Five batches before this one
+## Six batches before this one
 
 It was *the loop finishes its own work: the sessions that failed stop needing
 a hand* (the work left ready to be taken when the session cannot go on, the
@@ -124,7 +136,7 @@ quota that is spent is a wait and not a failure, and a task that is started
 again carries the context of the one that failed). It is closed with the
 batch that came before it.
 
-## Six batches before this one
+## Seven batches before this one
 
 It was *the loop has a budget: it stops when the cap is reached*, and it is
 closed. What it moved, measured:
