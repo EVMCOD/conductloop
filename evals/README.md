@@ -228,3 +228,10 @@ como las demás.
 
 Sus tres casos (el tráfico, el dinero y el negocio que nadie dirige) son
 obligatorios y bloquean la CI.
+
+## El examen del asistente (`assistant-morning`)
+
+Pregunta si el producto puede ser el asistente del dueño de un negocio. Su **primer paso** lee el briefing de la mañana (`briefing.compose`) con el código real: el negocio sembrado por el examen del negocio (Acme), el calendario importado con `calendar_sync.import_ics` desde un .ics del caso, las decisiones con `db_decisions.add_decision`, y la hora del dueño fijada (`tz`, por defecto Europe/Madrid) durante el caso. Sin modelo, sin red y sin claves; corre en macOS y Linux.
+
+- **Los fixtures** van en `params.fixtures.assistant`: `tz`, `calendar_ics` (con `{today}` en lugar de la fecha) y `decisions`; el tráfico, en `params.fixtures.business`, como en el examen del negocio.
+- **Huecos conocidos:** la hora de la agenda. El calendario ignora la zona del evento (`TZID`) y la agenda corta el día y escribe la hora en UTC: una llamada a las 09:00 en Madrid sale a las 08:00, y una a las 00:30 se va al día anterior.

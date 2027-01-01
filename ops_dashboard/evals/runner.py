@@ -41,7 +41,7 @@ REPORT_VERSION = 1
 # ``business.week`` is the business exam (the numbers of a business reach the
 # Boardroom); ``web.*`` came with the browser PR 10.
 TARGETS = ("brain.ask", "db.search", "web.ask_page", "browser.agent", "agent.ask",
-           "session.code", "owner.path", "business.week")
+           "session.code", "owner.path", "business.week", "assistant.morning")
 EMBEDDERS = ("stub", "unavailable")
 
 
@@ -385,6 +385,13 @@ def _run_target(suite: Suite, case: Case, provider_factory: Callable[[Suite, Cas
         from . import business as _business
 
         return _business.run_business_week(suite, case, None, patches or _Patches()), None
+
+    if suite.target == "assistant.morning":
+        # The assistant exam: no model, no network, no key. The morning of the
+        # owner is seeded and the briefing is composed with the real code.
+        from . import assistant as _assistant
+
+        return _assistant.run_assistant_morning(suite, case, None, patches or _Patches()), None
 
     if suite.target in ("web.ask_page", "browser.agent"):
         from . import web as _web

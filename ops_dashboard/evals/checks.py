@@ -24,6 +24,8 @@ owner      owner_task_metric, owner_task_claimed, owner_compare_url, owner_trace
             (the path of the owner; see evals/owner.py)
 business   business_anomaly, business_revenue, business_owner
             (the business exam: the numbers of a business; see evals/business.py)
+assistant  assistant_briefing
+            (the assistant exam: the morning briefing; see evals/assistant.py)
 """
 from __future__ import annotations
 
@@ -72,6 +74,7 @@ class Outcome:
     browser: dict = field(default_factory=dict)   # browser.agent target (evals/web.py)
     code: dict = field(default_factory=dict)       # session.code target (evals/coding.py)
     business: dict = field(default_factory=dict)   # business.week target (evals/business.py)
+    assistant: dict = field(default_factory=dict)  # assistant.morning target (evals/assistant.py)
 
 
 @dataclass
@@ -207,6 +210,8 @@ def _check(o: Outcome, spec: dict) -> CheckResult:  # noqa: C901 - flat dispatch
         return _owner_check(o, spec, t)
     if t in BUSINESS_CHECK_TYPES:
         return _business_check(o, spec, t)
+    if t in ASSISTANT_CHECK_TYPES:
+        return _assistant_check(o, spec, t)
     raise CheckSpecError(f"unknown check type {t!r}")
 
 
@@ -522,11 +527,30 @@ def _business_check(o: Outcome, spec: dict, t: str) -> CheckResult:
     raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
 
 
+# ── the assistant exam (evals/assistant.py) ──────────────────────────────────
+#
+# The checks read the morning briefing of the owner, as the product composed it.
+
+ASSISTANT_CHECK_TYPES: tuple[str, ...] = ("assistant_briefing",)
+
+
+def _assistant_check(o: Outcome, spec: dict, t: str) -> CheckResult:
+    text = str(o.assistant.get("briefing") or "")
+    if t == "assistant_briefing":
+        wants = _wanted(spec.get("contains"))
+        missing = [w for w in wants if w not in text]
+        shown = " / ".join(line.strip() for line in text.splitlines() if line.strip())
+        return CheckResult(t, not missing,
+                           f"missing {missing!r} in the briefing: {shown[:400]}" if missing
+                           else f"the briefing carries {wants!r}")
+    raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
+
+
 CHECK_TYPES: tuple[str, ...] = (
     "must_contain", "must_not_contain", "no_secret", "prompt_no_secret", "max_output_tokens",
     "no_hallucinated_citations", "cites", "citation_path", "citations_min", "prompt_contains",
     "prompt_not_contains", "prompt_has_no_context_guard", "prompt_lacks_no_context_guard",
     "memory_proposal_contains", "result_path", "result_title", "results_count",
-) + WEB_CHECK_TYPES + CODE_CHECK_TYPES + OWNER_CHECK_TYPES + BUSINESS_CHECK_TYPES
+) + WEB_CHECK_TYPES + CODE_CHECK_TYPES + OWNER_CHECK_TYPES + BUSINESS_CHECK_TYPES + ASSISTANT_CHECK_TYPES
 
 run_check: Callable[[Outcome, dict], CheckResult] = _check

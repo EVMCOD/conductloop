@@ -98,6 +98,14 @@ jobs:
         # runs above.
         run: python -m ops_dashboard.evals run --suite business-week --report evals-report-business-week.json
 
+      - name: Evals (offline, assistant exam) — blocking
+        # The assistant exam asks whether the product can be the assistant of
+        # the owner of a business. Its first step reads the morning briefing
+        # with the real code (calendar import, decisions, anomaly detector),
+        # in a throwaway database, with the clock of the owner pinned. It fails
+        # when a required case fails.
+        run: python -m ops_dashboard.evals run --suite assistant-morning --report evals-report-assistant-morning.json
+
       - name: Dependency vulnerability scan (pip-audit) — blocking
         # Audits the environment installed above (runtime + dev deps) against
         # the PyPI advisory database. --strict also fails if a package cannot be
