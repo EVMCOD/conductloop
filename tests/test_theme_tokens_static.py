@@ -98,9 +98,12 @@ FILLS = ("var(--cl-accent)", "var(--cl-ok)", "var(--cl-warn)",
 # A coloured fill that is not on this list has to declare the ink of that
 # fill.
 DECORATIONS = {
-    # The bar of the budget of a session and the bar of the trace (task #306):
-    # pictures, not lines of text, so they have no ink to declare.
+    # The bar of the budget of a session, the bar of the trace (task #306) and
+    # the bars of the life of the rules (task #308): pictures, not lines of
+    # text, so they have no ink to declare.
     "sessions": (".fill", ".fill.warn", ".fill.over", ".trace-bar > i"),
+    "learning": (".history-cell", ".history-cell.good", ".history-cell.mixed",
+                 ".history-cell.bad"),
 }
 
 

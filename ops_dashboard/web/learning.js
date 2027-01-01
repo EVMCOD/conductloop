@@ -1086,9 +1086,12 @@
         var cell = el('span', 'history-cell');
         var good = b.helpful, bad = b.neutral;
         if (!b.total) { cell.className = 'history-cell empty'; row.appendChild(cell); return; }
-        cell.className = 'history-cell ' + (bad && !good ? 'bad' : (bad ? 'mixed' : 'good'));
+        // The size of the bar is a class, not a style the script writes: the
+        // policy of the page is that the script only says what it means.
+        var ratio = b.total / maxTotal(r);
+        cell.className = 'history-cell ' + (bad && !good ? 'bad' : (bad ? 'mixed' : 'good'))
+          + ' ' + (ratio > 0.66 ? 's3' : (ratio > 0.33 ? 's2' : 's1'));
         cell.title = b.label + ': ' + b.helpful + '/' + b.total;
-        cell.style.height = Math.max(8, Math.round(28 * b.total / maxTotal(r))) + 'px';
         row.appendChild(cell);
       });
       li.appendChild(row);

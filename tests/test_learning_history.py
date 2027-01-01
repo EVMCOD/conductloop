@@ -122,7 +122,7 @@ def test_a_failure_that_repeated_says_when_it_happened(env):
 
 def test_the_failures_never_carry_the_text_of_a_task(env):
     with db.db() as conn:
-        conn.execute("UPDATE learning_observations SET detail = 'the path /Users/x/secret.md'")
+        conn.execute("UPDATE learning_observations SET detail = 'the path /Users/alice/secret.md'")
     answer = history.failures(days=90)
 
     assert all("secret" not in str(k) for k in answer["kinds"]), answer

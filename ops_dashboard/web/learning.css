@@ -96,6 +96,9 @@ textarea.skill { width:100%; min-height:220px; background:var(--cl-bg); color:va
 .history-label { flex:1 1 auto; min-width:0; font-size:13px; overflow-wrap:anywhere; }
 .history-row { display:flex; align-items:flex-end; gap:3px; height:32px; }
 .history-cell { width:9px; border-radius:3px 3px 0 0; background:var(--cl-bg-3); }
+.history-cell.s1 { height:9px; }
+.history-cell.s2 { height:17px; }
+.history-cell.s3 { height:27px; }
 .history-cell.good { background:var(--cl-ok); }
 .history-cell.mixed { background:var(--cl-warn); }
 .history-cell.bad { background:var(--cl-danger); }
