@@ -9,8 +9,8 @@
     const t = (key, fallback, vars) => (window.BoardroomI18n ? window.BoardroomI18n.t(key, fallback, vars)
       : String(fallback == null ? key : fallback).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] !== undefined ? vars[k] : m)));
     function escapeHtml(s) { return (s || '').replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-    function statusIcon(s) { const m = { idle:'🟢', working:'🟢', waiting:'🟡', blocked:'🔴', paused:'⚪', active:'🟢' }; return m[(s||'').toLowerCase()] || '⚪'; }
-    function statusClass(s) { const x=(s||'').toLowerCase(); if (x==='blocked') return 'bad'; if (x==='waiting') return 'warn'; if (x==='paused') return ''; return 'ok'; }
+    function statusIcon(s) { const m = { idle:'🟢', working:'🟢', waiting:'🟡', blocked:'🔴', paused:'⚪', active:'🟢', dormant:'💤' }; return m[(s||'').toLowerCase()] || '⚪'; }
+    function statusClass(s) { const x=(s||'').toLowerCase(); if (x==='blocked') return 'bad'; if (x==='waiting') return 'warn'; if (x==='paused') return ''; if (x==='dormant') return ''; return 'ok'; }
     function ago(ts) {
       const diff = Math.max(0, Date.now() - ts * 1000);
       const m = Math.floor(diff / 60000);

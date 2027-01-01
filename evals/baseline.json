@@ -2,8 +2,8 @@
   "version": 1,
   "policy": "fail if any required case fails or any score drops > 5 points",
   "overall": {
-    "passed": 79,
-    "total": 79,
+    "passed": 81,
+    "total": 81,
     "score": 100.0
   },
   "suites": {
@@ -23,8 +23,8 @@
       "score": 100.0
     },
     "business-week": {
-      "passed": 4,
-      "total": 4,
+      "passed": 6,
+      "total": 6,
       "score": 100.0
     },
     "coding": {
@@ -99,6 +99,8 @@
     "business-week/the-money-reaches-the-boardroom": true,
     "business-week/a-business-nobody-runs-is-visible": true,
     "business-week/the-drop-reaches-the-recap": true,
+    "business-week/a-ceo-asleep-for-a-week-is-dormant": true,
+    "business-week/a-ceo-that-worked-today-is-working": true,
     "coding/claim-and-write": true,
     "coding/write-without-claim-refused": true,
     "coding/commit-on-own-branch": true,

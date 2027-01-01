@@ -22,7 +22,8 @@ code        code_claim, code_file, code_branch, code_commits, code_base_untouche
             (the coding path; see evals/coding.py)
 owner      owner_task_metric, owner_task_claimed, owner_compare_url, owner_trace
             (the path of the owner; see evals/owner.py)
-business   business_anomaly, business_revenue, business_owner, business_recap
+business   business_anomaly, business_revenue, business_owner, business_recap,
+            business_ceo_status
             (the business exam: the numbers of a business; see evals/business.py)
 assistant  assistant_briefing
             (the assistant exam: the morning briefing; see evals/assistant.py)
@@ -485,6 +486,7 @@ def _owner_check(o: Outcome, spec: dict, t: str) -> CheckResult:
 
 BUSINESS_CHECK_TYPES: tuple[str, ...] = (
     "business_anomaly", "business_revenue", "business_owner", "business_recap",
+    "business_ceo_status",
 )
 
 
@@ -535,6 +537,14 @@ def _business_check(o: Outcome, spec: dict, t: str) -> CheckResult:
         return CheckResult(t, in_list and in_text,
                            f"recap anomalies: {'; '.join(msgs) or 'none'}; "
                            f"carry {wants!r}: list={in_list}, synthesis={in_text}")
+    if t == "business_ceo_status":
+        row = b.get("portfolio_row") if isinstance(b.get("portfolio_row"), dict) else {}
+        ceo = row.get("ceo") if isinstance(row.get("ceo"), dict) else {}
+        want = str(_req(spec, "status"))
+        got = str(ceo.get("status") or "")
+        return CheckResult(t, got == want,
+                           f"the CEO of the business is shown {got or 'absent'!r} "
+                           f"(stored {ceo.get('stored_status')!r}), expected {want!r}")
     raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
 
 

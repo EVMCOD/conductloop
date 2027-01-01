@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import datetime as dt
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -112,6 +113,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
     ga_users = [int(v) for v in (fx.get("ga_users") or [])]
     revenue_cents = [int(v) for v in (fx.get("revenue_cents") or [])]
     wants_ceo = bool(fx.get("ceo"))
+    idle_days = fx.get("ceo_idle_days")
 
     # The words of the anomalies are in the language of the person: the
     # machine that runs the case must not decide what the Boardroom says.
@@ -165,6 +167,16 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
                 db.create_team(PROJECT_KEY, PROJECT_NAME, type="mixed")
             boardroom.create_ceo(name="Acme CEO", project_slug=PROJECT_KEY,
                                  persona_summary="runs the shop")
+            if idle_days is not None:
+                # The CEO says it is working; its last activity was idle_days ago.
+                last = int(time.time()) - int(idle_days) * 86400
+                with db.get_connection() as conn:
+                    conn.execute(
+                        "UPDATE team_members SET status = 'working', last_active_at = ? "
+                        " WHERE project_slug = ? AND is_ceo = 1",
+                        (last, PROJECT_KEY),
+                    )
+                    conn.commit()
         except Exception as e:                        # noqa: BLE001 - the case fails, not the suite
             out["errors"].append("ceo: " + type(e).__name__ + ": " + str(e))
 

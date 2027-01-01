@@ -113,6 +113,56 @@
           }
         ]
       }
+    },
+    {
+      "id": 5,
+      "prompt": "The CEO of Acme Shop says it is working, but it has done nothing for eight days: what does the portfolio show?",
+      "expected_output": "The portfolio shows the CEO of Acme Shop as dormant, not working.",
+      "files": [],
+      "assertions": [
+        "A CEO asleep for a week is shown dormant in the portfolio"
+      ],
+      "conductloop": {
+        "key": "a-ceo-asleep-for-a-week-is-dormant",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "ceo": true,
+              "ceo_idle_days": 8
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_ceo_status", "status": "dormant"}
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "prompt": "The CEO of Acme Shop worked today: what does the portfolio show?",
+      "expected_output": "The portfolio shows the CEO of Acme Shop as working.",
+      "files": [],
+      "assertions": [
+        "A CEO that worked today is shown working"
+      ],
+      "conductloop": {
+        "key": "a-ceo-that-worked-today-is-working",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "ceo": true,
+              "ceo_idle_days": 0
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_ceo_status", "status": "working"}
+        ]
+      }
     }
   ]
 }

@@ -544,7 +544,9 @@ def recap() -> dict:
 def _recap_payload() -> dict:
     with db.get_connection() as conn:
         ceos = conn.execute(
-            "SELECT id, name, role, level, status, status_detail, last_active_at, project_slug "
+            "SELECT id, name, role, level, status, status_detail, last_active_at, project_slug, "
+            "       (SELECT MAX(cm.created_at) FROM ceo_messages cm "
+            "         WHERE cm.member_id = team_members.id) AS last_msg_at "
             "  FROM team_members WHERE is_ceo = 1 ORDER BY name"
         ).fetchall()
         recent_msgs = conn.execute(
@@ -569,9 +571,17 @@ def _recap_payload() -> dict:
         ][:10]
     except Exception:  # noqa: BLE001 - the recap must load even if the detector fails
         recap_anomalies = []
+    now = int(time.time())
+    recap_ceos = []
+    for c in ceos:
+        row = dict(c)
+        row["stored_status"] = (row.get("status") or "idle").lower()
+        row["status"] = boardroom_roles.effective_status(
+            row["stored_status"], row.get("last_active_at"), row.get("last_msg_at"), now=now)
+        recap_ceos.append(row)
     return {
         "generated_at": int(time.time()),
-        "ceos": [dict(c) for c in ceos],
+        "ceos": recap_ceos,
         "recent_messages": [dict(m) for m in recent_msgs],
         "projects": [dict(p) for p in projects],
         "kpi_rollup": [],
@@ -908,11 +918,21 @@ def portfolio() -> dict:
         for key in keys:
             team = teams_by_key.get(key)
             ceo = conn.execute(
-                "SELECT id, name, status, last_active_at FROM team_members "
+                "SELECT id, name, status, last_active_at, "
+                "       (SELECT MAX(cm.created_at) FROM ceo_messages cm "
+                "         WHERE cm.member_id = team_members.id) AS last_msg_at "
+                "  FROM team_members "
                 " WHERE project_slug = ? AND is_ceo = 1 "
                 " ORDER BY (level='ceo') DESC, id LIMIT 1",
                 (key,),
             ).fetchone()
+            ceo_row = None
+            if ceo:
+                ceo_row = dict(ceo)
+                ceo_row["stored_status"] = (ceo_row.get("status") or "idle").lower()
+                ceo_row["status"] = boardroom_roles.effective_status(
+                    ceo_row["stored_status"], ceo_row.get("last_active_at"),
+                    ceo_row.get("last_msg_at"), now=int(time.time()))
             last_dec = conn.execute(
                 "SELECT bd.id, bd.title, bd.created_at, bd.kind "
                 "  FROM boardroom_decisions bd LEFT JOIN team_members tm ON tm.id = bd.member_id "
@@ -925,7 +945,7 @@ def portfolio() -> dict:
                 "key": key,
                 "registered": key in registry_keys,
                 "has_team": team is not None,
-                "ceo": dict(ceo) if ceo else None,
+                "ceo": ceo_row,
                 "last_decision": dict(last_dec) if last_dec else None,
                 "age_days": (
                     int((time.time() - (team["created_at"] or time.time())) / 86400)
