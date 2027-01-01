@@ -100,7 +100,6 @@ def inbox() -> dict:
         ).fetchall()
         for c in ceos:
             ceo_id = c["id"]
-            icon, label = _badge_for(c["status"])
             # Last message preview (may be empty)
             last_msg_row = conn.execute(
                 "SELECT role, content, created_at "
@@ -109,6 +108,11 @@ def inbox() -> dict:
                 (ceo_id,),
             ).fetchone()
             last_msg = dict(last_msg_row) if last_msg_row else None
+            stored = (c["status"] or "idle").lower()
+            shown = boardroom_roles.effective_status(
+                stored, c["last_active_at"], last_msg["created_at"] if last_msg else None,
+                now=int(time.time()))
+            icon, label = _badge_for(shown)
             # Last 24h activity count
             day_ago = int(time.time()) - 86400
             events = conn.execute(
@@ -123,7 +127,8 @@ def inbox() -> dict:
                 "level": c["level"],
                 "capabilities": c["capabilities"] or "",
                 "project_slug": c["project_slug"],
-                "status": (c["status"] or "idle").lower(),
+                "status": shown,
+                "stored_status": stored,
                 "status_label": label,
                 "status_icon": icon,
                 "status_detail": c["status_detail"],
@@ -837,6 +842,9 @@ def directory() -> dict:
     items = []
     for r in rows:
         d = dict(r)
+        d["stored_status"] = (d.get("status") or "idle").lower()
+        d["status"] = boardroom_roles.effective_status(
+            d["stored_status"], d.get("last_active_at"), d.get("last_msg_at"), now=int(time.time()))
         try:
             pa = json.loads(d.get("per_action") or "{}")
             d["tools_count"] = len([k for k, v in pa.items() if v])
