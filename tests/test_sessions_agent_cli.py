@@ -394,6 +394,9 @@ def test_a_cli_that_says_nothing_is_stopped_and_the_task_stays_in_flight(api, cl
     sid, tid = _session(api)
     api["call"]("POST", f"/api/sessions/{sid}/start")
     _until(lambda: _event(api, sid, "agent.idle"))
+    # The event is written just before the runner stops the session: wait
+    # for the stop too, or the check races the runner (it did in the CI).
+    _until(lambda: api["call"]("GET", f"/api/sessions/{sid}")[1]["session"]["status"] == "waiting_human")
     task = _task(api, tid)
     assert task["status"] == "running"                  # in flight: not blocked, not failed
     session = api["call"]("GET", f"/api/sessions/{sid}")[1]["session"]
