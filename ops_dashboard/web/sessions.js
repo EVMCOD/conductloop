@@ -69,6 +69,9 @@
       steer_sent: 'Correction queued.', steer_sent_toast: 'Session #{0} is being steered.',
       steer_empty: 'Write the correction first.',
       events: 'Events', no_events: 'No events.', you: 'you', session_n: 'session #{0}', task_n: 'task #{0}',
+      price_time: '{0}',
+      price_free: 'no cost',
+      price_turns: '{0} turns · {1} tools',
       preview_task: 'Preview',
       preview: 'Preview',
       preview_cap: 'cap {0} · left {1}',
@@ -203,6 +206,9 @@
       steer_sent: 'Corrección en cola.', steer_sent_toast: 'Se está dirigiendo la sesión #{0}.',
       steer_empty: 'Escribe primero la corrección.',
       events: 'Eventos', no_events: 'Sin eventos.', you: 'tú', session_n: 'sesión #{0}', task_n: 'tarea #{0}',
+      price_time: '{0}',
+      price_free: 'sin coste',
+      price_turns: '{0} turnos · {1} herramientas',
       preview_task: 'Vista previa',
       preview: 'Vista previa',
       preview_cap: 'tope {0} · queda {1}',
@@ -1089,6 +1095,13 @@
           h('span', { class: 'badge ' + safeClass(tk.status, TASK_STATUSES, 'ts-'), text: taskLabel(tk.status) })),
         tk.result_summary ? h('div', { class: 'summary', text: tk.result_summary }) : null,
         (tk.paths_hint || []).length ? h('div', { class: 'hint', text: (tk.paths_hint || []).join(', ') }) : null,
+        // The price of the task (task #309): what it cost in cents and in
+        // minutes. Two tasks that cost the same money are not the same task
+        // when one of them took forty minutes.
+        tk.price && tk.price.events ? h('div', { class: 'row task-price' },
+          h('span', { class: 'pill', text: tk.price.seconds ? t('price_time', duration(tk.price.seconds)) : '' }),
+          h('span', { class: 'pill', text: tk.price.cents ? eur(tk.price.cents) : t('price_free') }),
+          h('span', { class: 'hint', text: t('price_turns', tk.price.turns, tk.price.tools) })) : null,
         h('div', { class: 'row actions' },
           tk.status === 'needs_review' ? h('button', { type: 'button', class: 'small', text: t('review_btn'), dataset: { act: 'review' },
             on: { click: guarded(err, async function () { await openReview(tk); }) } }) : null,
