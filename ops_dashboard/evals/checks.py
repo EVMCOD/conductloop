@@ -23,7 +23,7 @@ code        code_claim, code_file, code_branch, code_commits, code_base_untouche
 owner      owner_task_metric, owner_task_claimed, owner_compare_url, owner_trace
             (the path of the owner; see evals/owner.py)
 business   business_anomaly, business_revenue, business_owner, business_recap,
-            business_ceo_status
+            business_ceo_status, business_goal
             (the business exam: the numbers of a business; see evals/business.py)
 assistant  assistant_briefing
             (the assistant exam: the morning briefing; see evals/assistant.py)
@@ -486,7 +486,7 @@ def _owner_check(o: Outcome, spec: dict, t: str) -> CheckResult:
 
 BUSINESS_CHECK_TYPES: tuple[str, ...] = (
     "business_anomaly", "business_revenue", "business_owner", "business_recap",
-    "business_ceo_status",
+    "business_ceo_status", "business_goal",
 )
 
 
@@ -547,6 +547,23 @@ def _business_check(o: Outcome, spec: dict, t: str) -> CheckResult:
         return CheckResult(t, got == want_status,
                            f"the CEO of the business is shown {got or 'absent'!r} "
                            f"(stored {seat.get('stored_status')!r}), expected {want_status!r}")
+    if t == "business_goal":
+        raw_row = b.get("portfolio_row")
+        grow: dict = raw_row if isinstance(raw_row, dict) else {}
+        want_metric = str(_req(spec, "metric"))
+        want_status = str(_req(spec, "status"))
+        goal = next((g for g in grow.get("goals") or []
+                     if isinstance(g, dict) and g.get("metric") == want_metric), None)
+        if goal is None:
+            return CheckResult(t, False, f"no goal for {want_metric!r} in the portfolio row")
+        ok = goal.get("status") == want_status
+        if ok and "share" in spec:
+            ok = goal.get("share") == int(spec["share"])
+        return CheckResult(t, ok,
+                           f"goal {want_metric!r}: {goal.get('current')} of {goal.get('target')}"
+                           f" ({goal.get('share')}%), status {goal.get('status')!r};"
+                           f" expected {want_status!r}"
+                           + (f" at {spec['share']}%" if "share" in spec else ""))
     raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
 
 

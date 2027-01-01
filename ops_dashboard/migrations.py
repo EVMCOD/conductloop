@@ -2599,3 +2599,25 @@ def _mig_74_embeddings_table(conn: sqlite3.Connection) -> None:
 MIGRATIONS.append((74, "embeddings: the table of the vectors of the documents (task #302)",
                    _mig_74_embeddings_table))
 
+
+
+def _mig_75_business_goals(conn: sqlite3.Connection) -> None:
+    """The goals of a business: one to three numbers for the week (plan step 5).
+
+    One goal per metric and business (``UNIQUE(project_key, metric)``); the
+    metrics are the ones of ``business_goals.METRICS``. Idempotent.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS business_goals ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " project_key TEXT NOT NULL,"
+        " metric TEXT NOT NULL,"
+        " target INTEGER NOT NULL,"
+        " created_at INTEGER NOT NULL,"
+        " updated_at INTEGER NOT NULL,"
+        " UNIQUE(project_key, metric))"
+    )
+
+
+MIGRATIONS.append((75, "business_goals: the goals of a business for the week (plan step 5)",
+                   _mig_75_business_goals))

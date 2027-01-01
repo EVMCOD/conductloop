@@ -47,7 +47,7 @@ def test_the_suite_is_registered_like_the_others():
     suite = _suite()
     assert suite.target == "business.week"
     assert suite.target in runner.TARGETS
-    assert len(suite.cases) == 6
+    assert len(suite.cases) == 9
     # The three numbers of the business block the CI.
     assert all(c.required for c in suite.cases)
 
@@ -58,7 +58,9 @@ def test_the_suite_covers_the_three_numbers_of_the_business():
     assert keys == {"a-drop-in-traffic-is-seen", "the-money-reaches-the-boardroom",
                     "a-business-nobody-runs-is-visible", "the-drop-reaches-the-recap",
                     "a-ceo-asleep-for-a-week-is-dormant",
-                    "a-ceo-that-worked-today-is-working"}
+                    "a-ceo-that-worked-today-is-working",
+                    "a-goal-says-how-far-the-week-is", "a-reached-goal-is-met",
+                    "a-goal-without-data-is-not-behind"}
 
 
 def test_the_business_of_the_case_is_fictional():
@@ -105,6 +107,16 @@ def test_a_business_that_is_not_in_the_portfolio_fails_the_case(monkeypatch):
     monkeypatch.setattr(boardroom, "portfolio", lambda: {"projects": []})
     rep = _run()
     assert "a-business-nobody-runs-is-visible" in _failed(rep)
+
+
+def test_a_portfolio_without_goals_fails_the_cases_of_the_goals(monkeypatch):
+    """Break the goals: the portfolio never says where a goal stands."""
+    from ops_dashboard import business_goals
+
+    monkeypatch.setattr(business_goals, "progress", lambda key, **kw: [])
+    rep = _run()
+    assert {"a-goal-says-how-far-the-week-is", "a-reached-goal-is-met",
+            "a-goal-without-data-is-not-behind"} <= _failed(rep)
 
 
 def test_a_shop_without_traffic_sees_no_anomaly(monkeypatch):
@@ -183,6 +195,12 @@ def test_the_checks_of_the_business():
                                  "ceo": {"id": 3, "name": "Acme CEO"}}
     assert run({"type": "business_owner", "listed": True, "has_ceo": True})
     assert not run({"type": "business_owner", "listed": True, "has_ceo": False})
+    business["portfolio_row"]["goals"] = [{"metric": "revenue_7d", "target": 50000, "current": 32000,
+                                           "share": 64, "status": "behind"}]
+    assert run({"type": "business_goal", "metric": "revenue_7d", "status": "behind", "share": 64})
+    assert not run({"type": "business_goal", "metric": "revenue_7d", "status": "behind", "share": 65})
+    assert not run({"type": "business_goal", "metric": "revenue_7d", "status": "met"})
+    assert not run({"type": "business_goal", "metric": "sessions_7d", "status": "behind"})
 
 
 def test_the_suite_file_is_valid_json():
@@ -190,4 +208,4 @@ def test_the_suite_file_is_valid_json():
     data = json.loads((EVALS / "business-week" / "evals.json").read_text(encoding="utf-8"))
     assert data["conductloop"]["suite"] == "business-week"
     assert data["conductloop"]["target"] == "business.week"
-    assert len(data["evals"]) == 6
+    assert len(data["evals"]) == 9

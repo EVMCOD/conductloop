@@ -14,6 +14,12 @@
     "could_not_load": "No se pudo cargar.",
     "no_projects": "No se han detectado proyectos.",
     "unassigned": "— sin asignar —",
-    "age_days": "{n} d"
+    "age_days": "{n} d",
+    "goal_met": "cumplido",
+    "goal_behind": "por detrás",
+    "goal_no_data": "sin datos",
+    "goal_line": "{label}: {current} de {target}",
+    "metric_revenue_7d": "Ingresos, últimos 7 días",
+    "metric_sessions_7d": "Sesiones, últimos 7 días"
   }
 }

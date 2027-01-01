@@ -163,6 +163,79 @@
           {"type": "business_ceo_status", "status": "working"}
         ]
       }
+    },
+    {
+      "id": 7,
+      "prompt": "Acme Shop wants 500 EUR a week and made 320 EUR in the last seven days: what does the portfolio say?",
+      "expected_output": "The portfolio says the revenue goal of Acme Shop is behind, at 64%.",
+      "files": [],
+      "assertions": [
+        "A goal that is not reached is behind, with its share"
+      ],
+      "conductloop": {
+        "key": "a-goal-says-how-far-the-week-is",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "revenue_cents": [8000, 8000, 8000, 8000],
+              "goals": [{"metric": "revenue_7d", "target": 50000}]
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal", "metric": "revenue_7d", "status": "behind", "share": 64}
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "prompt": "Acme Shop wants 1000 sessions a week and had 2100: what does the portfolio say?",
+      "expected_output": "The portfolio says the sessions goal of Acme Shop is met.",
+      "files": [],
+      "assertions": [
+        "A goal that is reached is met"
+      ],
+      "conductloop": {
+        "key": "a-reached-goal-is-met",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "goals": [{"metric": "sessions_7d", "target": 1000}]
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal", "metric": "sessions_7d", "status": "met", "share": 210}
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "prompt": "Acme Shop wants 500 EUR a week but no revenue source is connected: what does the portfolio say?",
+      "expected_output": "The portfolio says the revenue goal has no data, not that it is behind.",
+      "files": [],
+      "assertions": [
+        "A goal whose number cannot be read is no_data, not behind"
+      ],
+      "conductloop": {
+        "key": "a-goal-without-data-is-not-behind",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "goals": [{"metric": "revenue_7d", "target": 50000}]
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal", "metric": "revenue_7d", "status": "no_data"}
+        ]
+      }
     }
   ]
 }

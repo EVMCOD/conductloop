@@ -106,7 +106,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
     ``provider`` is accepted and ignored: the exam has no model, no network
     and no key.
     """
-    from .. import boardroom, brain, db, db_ga, db_revenue, projects
+    from .. import boardroom, brain, business_goals, db, db_ga, db_revenue, projects
     from ..indexers import anomalies
 
     fx = _business_fixtures(case)
@@ -114,6 +114,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
     revenue_cents = [int(v) for v in (fx.get("revenue_cents") or [])]
     wants_ceo = bool(fx.get("ceo"))
     idle_days = fx.get("ceo_idle_days")
+    goals = [g for g in (fx.get("goals") or []) if isinstance(g, dict)]
 
     # The words of the anomalies are in the language of the person: the
     # machine that runs the case must not decide what the Boardroom says.
@@ -158,6 +159,13 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
                     occurred_at=occurred_at)
     except Exception as e:                            # noqa: BLE001 - the case fails, not the suite
         out["errors"].append("revenue: " + type(e).__name__ + ": " + str(e))
+
+    # ── the goals of the week ─────────────────────────────────────────
+    try:
+        for goal in goals:
+            business_goals.set_goal(PROJECT_KEY, str(goal.get("metric")), int(goal.get("target") or 0))
+    except Exception as e:                            # noqa: BLE001 - the case fails, not the suite
+        out["errors"].append("goals: " + type(e).__name__ + ": " + str(e))
 
     # ── the CEO of the business (or the absence of one) ──────────────
     if wants_ceo:

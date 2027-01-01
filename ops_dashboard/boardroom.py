@@ -901,6 +901,7 @@ def portfolio() -> dict:
     """
     # Imported here, not at the top: projects imports the db helpers, and the
     # module cycle would break if the import were at the top.
+    from . import business_goals as _goals
     from . import projects as _projects
     registry = list(_projects.PROJECTS)
     registry_keys = {p.key for p in registry}
@@ -915,6 +916,7 @@ def portfolio() -> dict:
         keys = [p.key for p in registry]
         keys += [t["key"] for t in project_teams if t["key"] not in registry_keys]
         project_rows = []
+        behind_goal = 0
         for key in keys:
             team = teams_by_key.get(key)
             ceo = conn.execute(
@@ -939,6 +941,10 @@ def portfolio() -> dict:
                 " WHERE tm.project_slug = ? ORDER BY bd.created_at DESC LIMIT 1",
                 (key,),
             ).fetchone()
+            # The goals of the week and where each one stands (plan step 5).
+            goals = _goals.progress(key)
+            if any(g["status"] == "behind" for g in goals):
+                behind_goal += 1
             project_rows.append({
                 "team_id": team["id"] if team else None,
                 "name": team["name"] if team else names_by_key.get(key, key),
@@ -947,6 +953,7 @@ def portfolio() -> dict:
                 "has_team": team is not None,
                 "ceo": ceo_row,
                 "last_decision": dict(last_dec) if last_dec else None,
+                "goals": goals,
                 "age_days": (
                     int((time.time() - (team["created_at"] or time.time())) / 86400)
                     if team else None
@@ -959,6 +966,7 @@ def portfolio() -> dict:
             "projects_with_ceo": sum(1 for p in project_rows if p["ceo"]),
             "projects_with_decisions": sum(1 for p in project_rows if p["last_decision"]),
             "projects_without_ceo": sum(1 for p in project_rows if not p["ceo"]),
+            "projects_behind_goal": behind_goal,
         },
         "generated_at": int(time.time()),
     }
