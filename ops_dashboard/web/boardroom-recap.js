@@ -51,6 +51,18 @@
       } else {
         badge.style.display = 'none';
       }
+      // Anomalies of the businesses (high and medium, from the detector)
+      const anEl = $('anomalies');
+      if (!data.anomalies || !data.anomalies.length) {
+        anEl.innerHTML = `<div class="empty">${t('boardroom-recap.no_anomalies', 'No anomalies in the businesses.')}</div>`;
+      } else {
+        anEl.innerHTML = data.anomalies.map(a => `
+          <div class="ceo-row">
+            <span>${escapeHtml(a.message || a.kind || '')}</span>
+            <span class="badge ${a.severity === 'high' ? 'bad' : 'warn'}">${escapeHtml(a.severity || '')}</span>
+          </div>
+        `).join('');
+      }
       // CEOs
       const ceosEl = $('ceos');
       if (!data.ceos || !data.ceos.length) {
