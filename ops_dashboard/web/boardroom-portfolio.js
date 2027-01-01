@@ -39,7 +39,7 @@
           <td>${ceo.id ? `<a href="/boardroom/ceo/${ceo.id}">${esc(ceo.name)}</a>` : '<span style="color:var(--muted)">' + t('boardroom-portfolio.unassigned','— unassigned —') + '</span>'}</td>
           <td>${ceo.status ? `<span class="status">${statusIcon(ceo.status)} ${esc(ceo.status)}</span>` : '—'}</td>
           <td>${lastD.id ? `<span style="color:var(--muted);font-size:12px">[${esc(lastD.kind||'?')}] ${esc(lastD.title||'')}<br/>${t('boardroom.ago_suffix','{ts} ago',{ts:ago(lastD.created_at)})}</span>` : '<span style="color:var(--muted)">—</span>'}</td>
-          <td style="color:var(--muted);font-size:12px">${t('boardroom-portfolio.age_days','{n}d',{n:p.age_days})}</td>
+          <td style="color:var(--muted);font-size:12px">${p.age_days == null ? '—' : t('boardroom-portfolio.age_days','{n}d',{n:p.age_days})}</td>
         </tr>`;
       }).join('');
     }

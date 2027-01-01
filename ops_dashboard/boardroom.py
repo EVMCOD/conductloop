@@ -865,34 +865,55 @@ def _chairman_team_id(conn) -> int | None:
 
 
 def portfolio() -> dict:
-    """Cross-project summary: each project team with its assigned CEO + last decision."""
+    """Cross-project summary: every business of the registry, with its CEO + last decision.
+
+    A business of the registry exists even when it has no team yet: the
+    projects of ``projects.PROJECTS`` come first (in the order of the
+    registry), and the teams that are not in the registry follow (in the
+    order of the query).
+    """
+    # Imported here, not at the top: projects imports the db helpers, and the
+    # module cycle would break if the import were at the top.
+    from . import projects as _projects
+    registry = list(_projects.PROJECTS)
+    registry_keys = {p.key for p in registry}
+    names_by_key = {p.key: p.name for p in registry}
     with db.get_connection() as conn:
         project_teams = conn.execute(
             "SELECT id, name, key, created_at FROM teams "
             " WHERE id IS NOT ? AND key NOT IN ('brain-squad','frontend-team','backend-team','marketing-team')"
             " ORDER BY name", (_chairman_team_id(conn),)
         ).fetchall()
+        teams_by_key = {t["key"]: t for t in project_teams}
+        keys = [p.key for p in registry]
+        keys += [t["key"] for t in project_teams if t["key"] not in registry_keys]
         project_rows = []
-        for p in project_teams:
+        for key in keys:
+            team = teams_by_key.get(key)
             ceo = conn.execute(
                 "SELECT id, name, status, last_active_at FROM team_members "
                 " WHERE project_slug = ? AND is_ceo = 1 "
                 " ORDER BY (level='ceo') DESC, id LIMIT 1",
-                (p["key"],),
+                (key,),
             ).fetchone()
             last_dec = conn.execute(
                 "SELECT bd.id, bd.title, bd.created_at, bd.kind "
                 "  FROM boardroom_decisions bd LEFT JOIN team_members tm ON tm.id = bd.member_id "
                 " WHERE tm.project_slug = ? ORDER BY bd.created_at DESC LIMIT 1",
-                (p["key"],),
+                (key,),
             ).fetchone()
             project_rows.append({
-                "team_id": p["id"],
-                "name": p["name"],
-                "key": p["key"],
+                "team_id": team["id"] if team else None,
+                "name": team["name"] if team else names_by_key.get(key, key),
+                "key": key,
+                "registered": key in registry_keys,
+                "has_team": team is not None,
                 "ceo": dict(ceo) if ceo else None,
                 "last_decision": dict(last_dec) if last_dec else None,
-                "age_days": int((time.time() - (p["created_at"] or time.time())) / 86400),
+                "age_days": (
+                    int((time.time() - (team["created_at"] or time.time())) / 86400)
+                    if team else None
+                ),
             })
     return {
         "projects": project_rows,
@@ -900,6 +921,7 @@ def portfolio() -> dict:
             "projects_total": len(project_rows),
             "projects_with_ceo": sum(1 for p in project_rows if p["ceo"]),
             "projects_with_decisions": sum(1 for p in project_rows if p["last_decision"]),
+            "projects_without_ceo": sum(1 for p in project_rows if not p["ceo"]),
         },
         "generated_at": int(time.time()),
     }
