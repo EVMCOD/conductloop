@@ -17,6 +17,7 @@ What is checked here:
 from __future__ import annotations
 
 import pytest
+from test_sessions_api import api  # noqa: F401  (the fixture of the real HTTP server)
 
 from ops_dashboard.sessions import SessionStore, limits, price
 
@@ -109,3 +110,38 @@ def test_the_price_never_raises(env):
 
     assert price.prices_of_session(Broken(), 1) == {}
     assert price.price_of_task(Broken(), 1, session_id=1)["events"] == 0
+
+
+# ── the routes ─────────────────────────────────────────────────────────────
+
+def test_the_list_of_the_tasks_carries_the_price(api):  # noqa: F811
+    """The card of a task says its price: the list has to carry it."""
+    from test_sessions_api import _setup
+
+    call = api["call"]
+    sid = _setup(api)
+
+    st, r = call("GET", f"/api/sessions/tasks?session_id={sid}&limit=5")
+
+    assert st == 200, r
+    for item in r["items"]:
+        assert "price" in item, item
+        assert item["price"]["currency"] == limits.BUDGET_CURRENCY
+
+
+def test_the_route_answers_with_the_price_of_a_task(api):  # noqa: F811
+    from test_sessions_api import _setup
+
+    call = api["call"]
+    sid = _setup(api)
+    st, r = call("POST", "/api/sessions/tasks",
+                 {"session_id": sid, "title": "a task", "prompt": "do it"})
+    assert st == 201, r
+    tid = r["task"]["id"]
+
+    st, r = call("GET", f"/api/sessions/tasks/{tid}/price")
+
+    assert st == 200, r
+    assert r["task_id"] == tid
+    assert r["price"]["events"] == 0
+    assert r["price"]["cents"] == 0.0
