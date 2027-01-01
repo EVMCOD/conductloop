@@ -15,8 +15,7 @@
       "assertions": ["The call of the morning is in the briefing at its hour"],
       "conductloop": {
         "key": "the-call-of-the-morning-is-at-its-hour",
-        "required": false,
-        "known_gap": "the calendar ignores the zone of the event (TZID) and the agenda writes the hour in UTC: a call at 09:00 in Madrid is shown at 08:00",
+        "required": true,
         "params": {
           "fixtures": {
             "assistant": {
@@ -36,8 +35,7 @@
       "assertions": ["A call just after midnight stays on its day"],
       "conductloop": {
         "key": "a-late-call-stays-on-its-day",
-        "required": false,
-        "known_gap": "the agenda cuts the day in UTC: a call at 00:30 in Madrid falls on the day before",
+        "required": true,
         "params": {
           "fixtures": {
             "assistant": {
