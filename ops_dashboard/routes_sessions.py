@@ -46,7 +46,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import loop_budget, platform_caps
 from .routing import router
-from .sessions import checkpoints, commits, limits, livediff, objective, providers, trace, worktrees
+from .sessions import checkpoints, commits, limits, livediff, objective, providers, reconcile, trace, worktrees
 from .sessions.limits import SessionLimitError, SessionValidationError
 from .sessions.paths import PathConflictError
 from .sessions.store import SessionStore, empty_handover
@@ -948,6 +948,35 @@ def close_idle_sessions(handler):
             continue        # it did not stop in time: it stays as it was
         closed += 1
     return 200, {"ok": True, "closed": closed}
+
+
+@route("POST", "/api/sessions/reconcile")
+def reconcile_queue(handler):
+    """POST /api/sessions/reconcile — the truth of the queue (task #305).
+
+    The tasks that wait for a review are compared with the repository: the
+    work that is already in the base is closed as done (a hand integrated it,
+    not the loop), the work that is still ahead waits for a person, and the
+    work that is gone is blocked and learned from.
+
+    It changes the state of the loop, so it is for the owner at the machine
+    alone (loopback; 403 ``local_only`` otherwise), and a browser with a
+    session has to echo the CSRF token. The body may carry ``dry_run``: the
+    same question, answered and written nowhere.
+    """
+    if not _is_local(handler):
+        raise ApiError(403, "local_only",
+                       "only the owner at this machine can reconcile the queue")
+    if not _csrf_ok(handler):
+        raise ApiError(403, "csrf_token_missing", "csrf token missing or invalid")
+    data = _body(handler)
+    dry = data.get("dry_run")
+    if dry is not None and not isinstance(dry, bool):
+        raise ApiError(400, "validation_error", "dry_run: must be a boolean",
+                       field="dry_run")
+    report = reconcile.reconcile(_store(), dry_run=bool(dry))
+    return 200, {"ok": bool(report.get("ok")), "summary": reconcile.summary_line(report),
+                 **report}
 
 
 @route("GET", "/api/sessions/<sid>")

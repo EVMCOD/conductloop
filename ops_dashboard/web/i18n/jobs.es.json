@@ -36,6 +36,7 @@
     "run_manual": "pedido a mano",
     "job_backup": "Copia de seguridad",
     "job_learning_maintenance": "Mantenimiento del aprendizaje",
+    "job_reconcile": "Reconciliar la cola",
     "job_briefing": "Briefing de la mañana",
     "job_obsidian_export": "Exportación a la bóveda",
     "job_analytics_poll": "Consulta de analítica",

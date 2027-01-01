@@ -437,6 +437,23 @@ def _save(thread_id: int, role: str, content: str, provider: str | None = None,
     return int(message_id)
 
 
+def record_code_session(thread_id: int, card: dict) -> bool:
+    """Write the card of a code session in a conversation (task #304).
+
+    The handoff of the Canvas opens a code session outside of a turn of
+    the chat; the card of that session is written in the conversation, so
+    the history of the chat shows it like any other card. A conversation
+    that is not there takes no card, and the handoff still worked.
+    """
+    try:
+        if _thread_agent(int(thread_id)) is None:
+            return False
+        _save(int(thread_id), "code_session", json.dumps(card, ensure_ascii=False))
+    except Exception:
+        return False
+    return True
+
+
 def _reclassify(thread_id: int) -> None:
     """A thread that names a project belongs to it, even when the name came
     after the first message. A thread that already has a project keeps it."""
@@ -1226,6 +1243,19 @@ def skill_free_text(message: str) -> str:
     return prompt.strip() or text
 
 
+def thread_title(message: str) -> str:
+    """The words of the person, without the command they carry.
+
+    A conversation that starts with "/code fix the login bug" is named
+    after the bug, not after the command: the title says what the person
+    asked for.
+    """
+    text = skill_free_text(message)
+    from . import code_delegate
+
+    return code_delegate.code_command_task(text) or text
+
+
 class ChatTurn:
     """One user message to one agent. ``prepare`` resolves everything that can
     fail before the stream starts (unknown agent, provider unavailable), so the
@@ -1278,12 +1308,17 @@ class ChatTurn:
         self.last_id = _save(self.thread_id, role, content, provider=provider, citations=citations)
         return self.last_id
 
-    def _code_task(self) -> Iterator[dict]:
-        """Open a code session for the message and say so; the page follows it."""
+    def _code_task(self, task: str | None = None) -> Iterator[dict]:
+        """Open a code session for the message and say so; the page follows it.
+
+        ``task`` is the work of the session when the person wrote it as a
+        command ("/code fix the login bug"); without it the message of the
+        turn is the work.
+        """
         from . import code_delegate
 
         words = _code_words()
-        result = code_delegate.start(self.message)
+        result = code_delegate.start(task if task is not None else self.message)
         if result.get("ok"):
             card = {k: result.get(k) for k in ("session_id", "task_id", "repo_name", "branch",
                                                "base_ref", "provider", "model", "flat_rate",
@@ -1337,7 +1372,7 @@ class ChatTurn:
             chosen = ""
         if self.thread_id is None:
             self.thread_id = _new_thread(self.agent["key"], self.mode,
-                                         skill_free_text(self.asked),
+                                         thread_title(self.asked),
                                          chosen or None)
         elif chosen and not _thread_project(self.thread_id):
             # The person chose a project for a conversation that had none:
@@ -1361,6 +1396,15 @@ class ChatTurn:
         # team cannot see the repository, and answering it in words is how a
         # pasted task ended in "(max tool iterations reached)".
         from . import code_delegate
+        # The command of the person is deterministic (task #304): "/code
+        # <task>" opens a code session with that task, without asking the
+        # model what the message is. It comes before the classifier on
+        # purpose: the person wrote the command.
+        command = code_delegate.code_command_task(self.message)
+        if command:
+            yield from self._code_task(command)
+            yield {"type": "done", "thread_id": self.thread_id, "message_id": self.last_id}
+            return
         if code_delegate.is_code_task(self.provider, self.message):
             yield from self._code_task()
             yield {"type": "done", "thread_id": self.thread_id, "message_id": self.last_id}

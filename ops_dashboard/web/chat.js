@@ -495,6 +495,20 @@
   onCanvasButton('canvas-save', function () {
     saveToVault(canvasText(), $('canvas-save'));
   });
+  // The handoff to a code session (task #304): the text of the Canvas goes
+  // to a session of the app, and the Canvas says what happened.
+  onCanvasButton('canvas-delegate', async function () {
+    var btn = $('canvas-delegate');
+    var text = canvasText();
+    if (!String(text || '').trim()) { canvasStatus(t('chat.delegate_empty')); return; }
+    if (btn) btn.disabled = true;
+    canvasStatus(t('chat.delegate_working'));
+    var res = await delegateToSession(text, { thread_id: state.threadId });
+    if (btn) btn.disabled = false;
+    if (!res.ok) { canvasStatus(res.reason); return; }
+    canvasStatus(t('chat.delegate_started', { id: res.data.session_id }), '/sessions',
+                 t('chat.code_open_sessions'));
+  });
   onCanvasButton('canvas-close', function () { closeCanvas(); focusComposer(); });
 
   // ---------- theme ----------
@@ -876,10 +890,19 @@
     });
     // It appears with the answer, like the buttons of the Canvas.
     rememberBtn.hidden = true;
+    // The handoff to a code session (task #304): the plan of the team,
+    // approved, goes to a session that does the work. The text is read
+    // when the button is pressed: the answer is still being written.
+    var codeBtn = codeSessionButton(function () {
+      var answer = node.querySelector('.answer');
+      return answer ? (answer.rawAnswer || answer.textContent || '') : '';
+    });
+    codeBtn.hidden = true;
     var actions = node.querySelector('.msg-actions');
     actions.appendChild(openBtn);
     actions.appendChild(saveBtn);
     actions.appendChild(rememberBtn);
+    actions.appendChild(codeBtn);
     actions.appendChild(branch);
     $('messages').appendChild(node);
     return {
@@ -891,6 +914,7 @@
       canvasOpenBtn: openBtn,
       canvasSaveBtn: saveBtn,
       rememberBtn: rememberBtn,
+      codeSessionBtn: codeBtn,
       branch: branch,
       cards: {},
       started: Date.now()
@@ -907,6 +931,9 @@
     if (block.canvasOpenBtn) block.canvasOpenBtn.hidden = !has;
     if (block.canvasSaveBtn) block.canvasSaveBtn.hidden = !has;
     if (block.rememberBtn) block.rememberBtn.hidden = !has;
+    // And the pill that hands the answer to a code session (task #304):
+    // there is nothing to hand over before the answer is there.
+    if (block.codeSessionBtn) block.codeSessionBtn.hidden = !has;
   }
   function setStatus(card, cls, label) {
     card.status.className = 'status ' + cls;
@@ -1415,6 +1442,164 @@
         break;
     }
     scrollDown();
+  }
+
+  // ---------- the handoff to a code session (task #304) ----------
+  // The Canvas and the answers of the team hand their text to a code
+  // session (code_delegate.py) with one click, and the command "/code
+  // <task>" of the palette of the slash does the same. The door is
+  // POST /api/chat/delegate: it answers with the card of the session, or
+  // with the reason it did not open (no repository marked, no provider,
+  // the cap of the day spent), in the language of the person.
+  var DELEGATE_MS = 20000;
+  // The reason of a refusal, in the words of the person.
+  function delegateReason(code, message) {
+    var reasons = {
+      no_repo: 'chat.delegate_no_repo',
+      unknown_repo: 'chat.delegate_unknown_repo',
+      no_provider: 'chat.delegate_no_provider',
+      platform_unsupported: 'chat.delegate_unsupported',
+      session_refused: 'chat.delegate_refused',
+      budget_spent: 'chat.delegate_budget',
+      start_failed: 'chat.delegate_failed',
+      delegate_failed: 'chat.delegate_failed',
+      local_only: 'chat.delegate_local'
+    };
+    var key = reasons[String(code || '')];
+    if (key) return t(key);
+    return t('chat.delegate_error', { msg: String(message || code || '') });
+  }
+  // The door of the handoff. The answer is read as it is: a refusal says
+  // why it refused, and not a generic error.
+  async function delegateApi(prompt, extra) {
+    var body = { prompt: String(prompt == null ? '' : prompt) };
+    var with_ = extra || {};
+    if (with_.thread_id) body.thread_id = with_.thread_id;
+    if (with_.repo_path) body.repo_path = with_.repo_path;
+    var opt = { method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body) };
+    var c = csrfToken(); if (c) opt.headers['X-CSRF-Token'] = c;
+    var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var timer = null;
+    if (ctrl) {
+      opt.signal = ctrl.signal;
+      timer = setTimeout(function () { ctrl.abort(); }, DELEGATE_MS);
+    }
+    var r;
+    try {
+      r = await fetch('/api/chat/delegate', opt);
+    } catch (e) {
+      throw new Error(t(ctrl && e && e.name === 'AbortError' ? 'chat.err_timeout' : 'chat.err_network'));
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    var d = null;
+    try { d = await r.json(); } catch (e) { d = null; }
+    if (!d) throw new Error(t('chat.err_bad_response', { status: r.status }));
+    if (d.ok === false) throw new Error(delegateReason(d.error, d.message));
+    if (!r.ok) throw new Error(t('chat.err_http', { status: r.status }));
+    return d;
+  }
+  // The card of a session that no turn of the chat owns: the handoff of the
+  // Canvas and the command of the palette open a session outside of a turn,
+  // and its card goes into the column of the conversation.
+  function delegatedBlock() {
+    var node = document.createElement('div');
+    node.className = 'msg-agent';
+    var body = document.createElement('div');
+    body.className = 'msg-body';
+    var head = document.createElement('div');
+    head.className = 'msg-head';
+    var name = document.createElement('span');
+    name.className = 'msg-name';
+    name.textContent = t('chat.code_session');
+    head.appendChild(name);
+    body.appendChild(head);
+    node.appendChild(body);
+    var box = $('messages');
+    if (box) box.appendChild(node);
+    scrollDown(true);
+    return { node: node };
+  }
+  // The handoff: the text goes to a code session and the card of that
+  // session follows it in the column.
+  async function delegateToSession(prompt, opts) {
+    var text = String(prompt == null ? '' : prompt).trim();
+    if (!text) return { ok: false, reason: t('chat.delegate_empty') };
+    var data;
+    try {
+      data = await delegateApi(text, opts || {});
+    } catch (e) {
+      notice(e.message);
+      return { ok: false, reason: e.message };
+    }
+    var block = delegatedBlock();
+    showCodeSession(block, data);
+    return { ok: true, data: data };
+  }
+  // The command of the palette of the slash: with a task it opens the
+  // session at once, without one it writes the command in the box and the
+  // person writes the task.
+  function codeCommand(arg) {
+    var task = String(arg == null ? '' : arg).trim();
+    if (!task) { insertInComposer('/code '); return; }
+    delegateToSession(task, { thread_id: state.threadId });
+  }
+  // The pill of the answers: the plan of the team, approved, goes to a
+  // session that does the work.
+  function codeSessionButton(textOf) {
+    var label = t('chat.code_session');
+    var btn = document.createElement('button');
+    btn.className = 'code-session-btn';
+    btn.type = 'button';
+    btn.setAttribute('title', label);
+    btn.setAttribute('aria-label', label);
+    btn.textContent = label;
+    btn.addEventListener('click', async function (ev) {
+      if (ev && ev.preventDefault) ev.preventDefault();
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      var text = typeof textOf === 'function' ? textOf() : textOf;
+      if (!String(text || '').trim()) { notice(t('chat.delegate_empty')); return; }
+      btn.disabled = true;
+      var res = await delegateToSession(text, { thread_id: state.threadId });
+      btn.disabled = false;
+      if (!res.ok) return;
+      flash(btn, t('chat.delegate_started', { id: res.data.session_id }), 'done', codeSessionBack);
+    });
+    return btn;
+  }
+  function codeSessionBack() { return t('chat.code_session'); }
+  // The word of the pill is the one of the language of the person: when the
+  // language changes, the pills that are on the screen are told the new word.
+  function labelCodeSessionButtons(root) {
+    var nodes = (root || document).querySelectorAll('.code-session-btn');
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i]._flash) continue;      // it is saying "Session #7" just now
+      var label = t('chat.code_session');
+      nodes[i].textContent = label;
+      nodes[i].setAttribute('title', label);
+      nodes[i].setAttribute('aria-label', label);
+    }
+  }
+  // What the Canvas says about the handoff: the session that opened and the
+  // door to the sessions of the app.
+  function canvasStatus(text, href, label) {
+    var box = $('canvas-status');
+    if (!box) return;
+    box.textContent = '';
+    if (!text) { box.hidden = true; return; }
+    box.hidden = false;
+    var line = document.createElement('span');
+    line.textContent = text;
+    box.appendChild(line);
+    if (href) {
+      var link = document.createElement('a');
+      link.className = 'canvas-status-link';
+      link.setAttribute('href', href);
+      link.textContent = label || href;
+      box.appendChild(link);
+    }
   }
 
   // ---------- branching (a conversation branched from a message) ----------
@@ -2076,7 +2261,11 @@
     { cmd: '/branch', desc: 'chat.slash_branch', run: function () { forkFrom(null); } },
     { cmd: '/workspace', desc: 'chat.slash_workspace', run: function () { openWorkspace(); } },
     { cmd: '/export', desc: 'chat.slash_export', run: function () { exportThread(); } },
-    { cmd: '/templates', desc: 'chat.slash_templates', run: function () { openTemplates(); } }
+    { cmd: '/templates', desc: 'chat.slash_templates', run: function () { openTemplates(); } },
+    // The handoff to a code session (task #304): "/code <task>" opens a
+    // code session with that task, without asking the model what the
+    // message is.
+    { cmd: '/code', desc: 'chat.slash_code', run: function (arg) { codeCommand(arg); } }
   ];
 
   var slash = { open: false, items: [], index: 0 };
@@ -2307,6 +2496,16 @@
     if (!item) return;
     if (item.kind === 'skill') { insertInComposer(item.cmd + ' '); closeSlash(); return; }
     if (item.cmd === '/remember') { insertInComposer('/remember '); closeSlash(); return; }
+    // The command of the handoff (task #304): with a task it runs at once,
+    // without one the command waits in the box for the task.
+    if (item.cmd === '/code') {
+      var box = $('input');
+      var arg = slashArg(box ? box.value : '');
+      if (arg) { runSlash('/code', arg); return; }
+      insertInComposer('/code ');
+      closeSlash();
+      return;
+    }
     runSlash(item.cmd, '');
   }
   // Enter with the palette open: the command that was typed runs with its
@@ -3050,6 +3249,8 @@
     labelCanvasButtons(document);
     // And for the buttons of the Remember action (task #300).
     labelRememberButtons(document);
+    // And for the pill that hands an answer to a code session (task #304).
+    labelCodeSessionButtons(document);
     var sel = $('provider');
     if (sel) {
       var keep = sel.value;

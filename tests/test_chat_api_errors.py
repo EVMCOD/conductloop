@@ -23,6 +23,7 @@ the fixtures are fictional (``alex``, ``northwind``): no name of the team.
 from __future__ import annotations
 
 import json
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -49,6 +50,7 @@ CHAT_ROUTES = (
     "/api/chat/threads/<thread_id>/pin",
     "/api/chat/threads/<thread_id>/fork",
     "/api/chat/threads/<thread_id>/project",
+    "/api/chat/delegate",
     "/api/chat/send",
 )
 
@@ -187,6 +189,26 @@ SWEEP = (
      _b(agent="brain", message="hello", thread_id=NORTHWIND), 400, "bad_request"),
     ("send with a thread whose id is too big", "POST", "/api/chat/send",
      _b(agent="brain", message="hello", thread_id=int(HUGE)), 404, "not_found"),
+    # ---- the handoff to a code session (task #304) ----
+    ("the handoff with a broken body", "POST", "/api/chat/delegate", b"not json", 400, "bad_json"),
+    ("the handoff with a body that is not an object", "POST", "/api/chat/delegate", b"[1, 2]", 400,
+     "body must be a JSON object"),
+    ("the handoff with an empty body", "POST", "/api/chat/delegate", _b(), 400, "bad_request"),
+    ("the handoff without a prompt", "POST", "/api/chat/delegate", _b(prompt=None), 400, "bad_request"),
+    ("the handoff with a prompt of spaces", "POST", "/api/chat/delegate", _b(prompt="   "), 400,
+     "bad_request"),
+    ("the handoff with a prompt that is not text", "POST", "/api/chat/delegate", _b(prompt=42), 400,
+     "bad_request"),
+    ("the handoff with a prompt that is too long", "POST", "/api/chat/delegate",
+     _b(prompt="x" * 9000), 400, "bad_request"),
+    ("the handoff with a repository that is not text", "POST", "/api/chat/delegate",
+     _b(prompt="fix it", repo_path=42), 400, "bad_request"),
+    ("the handoff with a conversation that is not a number", "POST", "/api/chat/delegate",
+     _b(prompt="fix it", thread_id=NORTHWIND), 400, "bad_request"),
+    ("the handoff with a conversation whose id is too big", "POST", "/api/chat/delegate",
+     _b(prompt="fix it", thread_id=int(HUGE)), 404, "not_found"),
+    ("the handoff without a repository marked", "POST", "/api/chat/delegate",
+     _b(prompt="fix it"), 409, "no_repo"),
 )
 
 
@@ -196,6 +218,8 @@ def test_no_endpoint_of_the_chat_api_answers_with_a_server_error(server, label, 
     """Every answer of the chat API is a status of its own and never the
     traceback of the server: a 500 in the chat page is a broken page of the
     dashboard, and the dashboard asks these answers on every visit."""
+    if sys.platform == "win32" and path == "/api/chat/delegate":
+        pytest.skip("the handoff opens a code session; code sessions are turned off on Windows")
     st, body, ctype = _req(server, path, method, raw=raw)
     text = body.decode("utf-8", "replace")
     assert st < 500, f"{method} {path} ({label}) answered {st}: {text[:200]}"

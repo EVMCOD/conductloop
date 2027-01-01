@@ -845,11 +845,39 @@ class SessionRunner:
             # (how many times the same thing happened), never the path.
             self.store.observe_failure(task_status, reason, session_id=self.session_id,
                                        task_id=task["id"])
+        # The work of the session goes on the task (task #305): the card of
+        # the review has to say which commit it is, or the person opens a
+        # branch with nothing to see.
+        self._record_work(task, extra.get("commit"))
         # Did the rules that went into the prompt help? (task #19)
         self._record_lesson_outcome(task, task_status)
         self._event("session." + session_status, {"reason": reason, "task_status": task_status},
                     task_id=task["id"])
         return RunOutcome(task_status, session_status, reason, iterations, **extra)
+
+    def _record_work(self, task: dict, commit: Any) -> None:
+        """The commits of the session go on the task (task #305).
+
+        It used to happen only when the session could not go on: the branch
+        was left ready to be taken. A session that finished its work — the
+        normal case — left the task without a single commit on it, so the
+        tasks that waited for a review had nothing to review and no way to
+        know what had been done: on the live database of 31 December 2026,
+        none of the 114 tasks that waited carried the commits of its branch.
+
+        It never raises: a session must not die because the task could not
+        carry its own trace.
+        """
+        sha = str(commit or "").strip()
+        if not sha:
+            return
+        try:
+            branch = str(self._session().get("branch") or "")
+            self.store.set_task_commits(task["id"], [{"sha": sha, "branch": branch,
+                                                      "session_id": self.session_id}])
+        except Exception:
+            log.debug("the commits of the task %s could not be written", task.get("id"),
+                      exc_info=True)
 
     def _record_lesson_outcome(self, task: dict, task_status: str | None) -> None:
         """Did the injected rules help? (task #19)

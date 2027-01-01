@@ -2,6 +2,15 @@
 
 User-facing changes to ConductLoop (the desktop app and its local server), newest first.
 
+## Unreleased
+
+### The queue of the loop tells the truth
+
+- **The work that is already applied is not waiting for a review any more.** The tasks that wait are compared with the repository: the ones whose work is already in your base branch are closed as done — with a note that says a hand integrated them, not the app — the ones whose branch is still ahead keep waiting for you, and the ones whose work is gone are marked as blocked and learned from. On the live database of 31 December 2026 this was 109 of the 114 tasks that were waiting: the queue said "waiting for a person" for work that had landed weeks before, and the three branches that really waited were buried in the noise.
+- **A task now carries the commit of its branch.** A session that finishes its work leaves the commit on the task, so the card of the review has something to show. Before this, only a session that could not go on wrote it, and none of the 114 tasks that were waiting carried a single commit.
+- **One click in the sessions page** ("Reconcile the queue"), and the same at night (03:50 by default, `RECONCILE_CRON`). The button asks before it does anything, and `POST /api/sessions/reconcile` with `{"dry_run": true}` answers the same question without writing anything.
+- **The report of the night counts the reconciled tasks apart**, so a night of bookkeeping is not read as a night of work by the trend of the loop.
+
 
 ## 1.2.52 — 2026-12-28 — Branching, Canvas, Project Workspaces, Skill Workshop & Doctor, TaskFlows, Live Steering & Diff, Safety Guardrails & Signed Webhooks
 

@@ -16,6 +16,10 @@ from .routing import router
 # The biggest number SQLite can hold: an id above it is a bad id, not a row.
 _MAX_ID = 2 ** 63 - 1
 
+# The longest prompt of a delegation (task #304): the same size a message of
+# the chat accepts, so a long spec fits.
+_MAX_PROMPT = 8000
+
 
 def _local_only(fn):
     """403 unless the request comes from this Mac; passes route params through."""
@@ -262,6 +266,95 @@ def set_thread_project(handler, thread_id) -> None:
 
 
 @_local_only
+def delegate(handler) -> None:
+    """Open a code session for a prompt (task #304).
+
+    The handoff of the Canvas and of the answers of the team: the text
+    goes to a code session of the app and the answer of the route says
+    what happened.
+
+    The body is ``{"prompt": str, "repo_path"?: str, "thread_id"?: int}``.
+    The prompt is required and cannot be empty; the repository is the one
+    marked for code sessions when the caller does not name one; the
+    conversation is the one the card of the session is written in, so the
+    history of the chat shows it like any other.
+
+    The answer is:
+
+    * ``200`` with the card of the session (``session_id``, ``task_id``,
+      ``repo``, ``repo_name``, ``branch``, ``base_ref``, ``provider``,
+      ``model``, ``flat_rate``, ``metric``) when it opened;
+    * ``409`` with ``{"ok": false, "error": ..., "message": ...}`` when it
+      did not: no repository marked (``no_repo``), a repository that is
+      not marked (``unknown_repo``), no provider (``no_provider``), the
+      cap of the day spent (``budget_spent``), a session that could not
+      open (``session_refused``) or one that could not start
+      (``start_failed``);
+    * ``400`` when the body is not what it says it is, and ``403`` when
+      the caller is not this Mac.
+
+    It is never a 500 of the server: a failure of the delegation is a
+    clean answer.
+    """
+    if not _csrf_ok(handler):
+        _err(handler, 403, "csrf_token_missing", "csrf token missing or invalid")
+        return
+    data = _body(handler)
+    if data is None:
+        return
+    prompt = data.get("prompt")
+    if prompt is None:
+        _err(handler, 400, "bad_request", "prompt is required")
+        return
+    if not isinstance(prompt, str):
+        _err(handler, 400, "bad_request", "prompt must be text")
+        return
+    prompt = prompt.strip()
+    if not prompt:
+        _err(handler, 400, "bad_request", "prompt cannot be empty")
+        return
+    if len(prompt) > _MAX_PROMPT:
+        _err(handler, 400, "bad_request",
+             f"prompt is longer than {_MAX_PROMPT} characters")
+        return
+    repo_path = data.get("repo_path")
+    if repo_path is not None:
+        if not isinstance(repo_path, str):
+            _err(handler, 400, "bad_request", "repo_path must be text")
+            return
+        repo_path = repo_path.strip() or None
+    thread_id = data.get("thread_id")
+    if thread_id is not None:
+        if isinstance(thread_id, bool) or not isinstance(thread_id, int):
+            _err(handler, 400, "bad_request", "thread_id must be an integer")
+            return
+        if thread_id < -_MAX_ID or thread_id > _MAX_ID:
+            # An id no row of the database can ever have is a conversation
+            # that is not there, not a crash of the server.
+            _err(handler, 404, "not_found", "no such conversation")
+            return
+    from . import code_delegate
+
+    try:
+        result = code_delegate.start(prompt, repo_path=repo_path)
+    except Exception as e:
+        # The handoff must never take the server down: a failure of the
+        # delegation is a clean answer, not a 500.
+        _err(handler, 409, "delegate_failed", f"{type(e).__name__}: {e}")
+        return
+    if not result.get("ok"):
+        _err(handler, 409, str(result.get("error") or "delegate_refused"),
+             str(result.get("message") or "the code session did not open"))
+        return
+    card = {k: result.get(k) for k in ("session_id", "task_id", "repo", "repo_name",
+                                       "branch", "base_ref", "provider", "model",
+                                       "flat_rate", "metric")}
+    if thread_id is not None:
+        team_chat.record_code_session(int(thread_id), card)
+    _send_json(handler, 200, {"ok": True, **card})
+
+
+@_local_only
 def send(handler) -> None:
     data = _body(handler)
     if data is None:
@@ -332,4 +425,5 @@ router.add("POST", "/api/chat/threads/<thread_id>/delete", delete_thread)
 router.add("POST", "/api/chat/threads/<thread_id>/pin", pin_thread)
 router.add("POST", "/api/chat/threads/<thread_id>/fork", fork_thread)
 router.add("POST", "/api/chat/threads/<thread_id>/project", set_thread_project)
+router.add("POST", "/api/chat/delegate", delegate)
 router.add("POST", "/api/chat/send", send)

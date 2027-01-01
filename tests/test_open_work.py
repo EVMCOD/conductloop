@@ -10,6 +10,8 @@ the heading, and lands in the page where somebody will look for it.
 """
 from __future__ import annotations
 
+import datetime
+
 import pytest
 
 from ops_dashboard import projects
@@ -107,7 +109,10 @@ def test_the_date_of_the_section_is_understood(env):
         "- [ ] Probar a mano en el navegador\n"
     ))
     rows = open_work.scan()["globex"]
-    assert rows[0]["date"] == "2026-10-24"
+    # The year of a heading that does not carry one is the year of the note
+    # it lives in (the file was touched this year). The test froze the year
+    # in the text, and it broke the day the year turned.
+    assert rows[0]["date"] == f"{datetime.datetime.now().year}-10-24"
 
 
 def test_what_blocks_comes_first(env):

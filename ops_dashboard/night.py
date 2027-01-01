@@ -59,6 +59,7 @@ import json
 import logging
 import time
 
+from .sessions import reconcile
 from .sessions.store import SessionStore
 
 log = logging.getLogger("conductloop.night")
@@ -94,6 +95,8 @@ _WORDS: dict[str, dict[str, str]] = {
         "tasks_rescued": "{n} of them had to be carried by hand",
         "tasks_failed": "{n} failed",
         "tasks_waiting": "{n} wait for a person",
+        "tasks_already_applied": "{n} of them were already applied in the repository "
+                                 "when the queue was reconciled",
         "rules_title": "## Rules",
         "rules_retired": "{n} rule(s) retired",
         "rules_measured": "{n} verdict(s) written",
@@ -129,6 +132,8 @@ _WORDS: dict[str, dict[str, str]] = {
         "tasks_rescued": "{n} de ellas las tuvo que llevar una mano",
         "tasks_failed": "{n} fallidas",
         "tasks_waiting": "{n} esperan a una persona",
+        "tasks_already_applied": "{n} de ellas ya estaban aplicadas en el repositorio "
+                                 "cuando se reconcilió la cola",
         "rules_title": "## Reglas",
         "rules_retired": "{n} regla(s) retiradas",
         "rules_measured": "{n} veredicto(s) escritos",
@@ -280,7 +285,8 @@ def _empty_report(target: dt.date) -> dict:
         "errors": [],
         "empty": True,
         "sessions": {"ran": 0, "closed": 0, "failed": 0, "items": []},
-        "tasks": {"closed": 0, "rescued": 0, "failed": 0, "waiting": 0, "items": []},
+        "tasks": {"closed": 0, "rescued": 0, "failed": 0, "waiting": 0,
+                  "already_applied": 0, "items": []},
         "rules": {"retired": 0, "measured": 0, "items": []},
         "jobs": {"ran": 0, "failed": 0, "items": []},
         "cost_cents": 0.0,
@@ -329,19 +335,25 @@ def _sessions_of(store: SessionStore, start: int, end: int,
 
 
 def _tasks_of(store: SessionStore, start: int, end: int,
-              errors: list[str]) -> tuple[list[dict], int, int, int]:
+              errors: list[str]) -> tuple[list[dict], int, int, int, int]:
     """The tasks that ended during the night, and the rescues.
 
     Returns the tasks, how many closed, how many of those had to be carried
-    by a hand, and how many failed.
+    by a hand, how many failed and how many were already applied in the
+    repository when the queue was reconciled.
+
+    A task that the reconciliation closed is not a task the loop closed that
+    night: its work had landed days before, and the queue was only saying so
+    now. It is counted apart, so the trend of the loop does not read a night
+    of bookkeeping as a night of work.
     """
     items: list[dict] = []
-    closed = rescued = failed = 0
+    closed = rescued = failed = applied = 0
     try:
         tasks = _all_tasks(store)
     except Exception as e:
         errors.append(f"the tasks could not be read: {e}")
-        return items, closed, rescued, failed
+        return items, closed, rescued, failed, applied
     # The tasks a hand carried, as the learning says it.
     rescued_ids = _rescued_tasks(errors)
     # The events of the sessions, read once: they say how each task ended.
@@ -363,12 +375,20 @@ def _tasks_of(store: SessionStore, start: int, end: int,
         if status not in CLOSED_TASK_STATUSES + FAILED_TASK_STATUSES + WAITING_TASK_STATUSES:
             continue
         tid = int(task.get("id") or 0)
+        summary_text = str(task.get("result_summary") or "")
+        was_applied = reconcile.APPLIED_MARKER in summary_text
         hand = status in CLOSED_TASK_STATUSES and (
             _carried_by_hand(events_by_task.get(tid, []), task) or tid in rescued_ids)
         if status in CLOSED_TASK_STATUSES:
-            closed += 1
-            if hand:
-                rescued += 1
+            if was_applied:
+                # The work of the task was already in the repository: the
+                # queue was corrected, the loop did not close a task that
+                # night (task #305).
+                applied += 1
+            else:
+                closed += 1
+                if hand:
+                    rescued += 1
         elif status in FAILED_TASK_STATUSES:
             failed += 1
         items.append({
@@ -378,8 +398,9 @@ def _tasks_of(store: SessionStore, start: int, end: int,
             "session_id": task.get("owner_session_id"),
             "metric": str(task.get("metric") or "") or None,
             "rescued": hand,
+            "already_applied": was_applied,
         })
-    return items, closed, rescued, failed
+    return items, closed, rescued, failed, applied
 
 
 def _rescued_tasks(errors: list[str]) -> set[int]:
@@ -511,12 +532,13 @@ def build_report(target_date: dt.date | None = None, *,
         "items": sessions,
     }
 
-    tasks, closed, rescued, failed = _tasks_of(st, start, end, errors)
+    tasks, closed, rescued, failed, applied = _tasks_of(st, start, end, errors)
     report["tasks"] = {
         "closed": closed,
         "rescued": rescued,
         "failed": failed,
         "waiting": sum(1 for t in tasks if t["status"] in WAITING_TASK_STATUSES),
+        "already_applied": applied,
         "items": tasks,
     }
 
@@ -616,6 +638,8 @@ def render_markdown(report: dict, *, as_section: bool = False) -> str:
         lines.append(f"- {w['tasks_failed'].format(n=tasks.get('failed', 0))}")
     if tasks.get("waiting"):
         lines.append(f"- {w['tasks_waiting'].format(n=tasks.get('waiting', 0))}")
+    if tasks.get("already_applied"):
+        lines.append(f"- {w['tasks_already_applied'].format(n=tasks.get('already_applied', 0))}")
     lines.append("")
 
     rules = report.get("rules") or {}
