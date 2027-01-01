@@ -4,6 +4,22 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+## 1.2.53 — 2027-01-02 — A coding session stays in its folder, the Boardroom tells who is really at work, and two exams measure the business and the assistant
+
+### A coding session stays in its folder
+
+- **An agent that codes can no longer write outside the copy it works in.** A coding session runs in its own copy of the repository, but nothing stopped the agent from writing a file somewhere else with a path like `../../other-folder/file`: on 1 January 2027 a session left a file in the main clone of its repository that way. On macOS the command line of the agent now runs inside the system sandbox: it can write in its copy, its temporary folder and its own configuration, and nowhere else. The file tools of the agent only accept paths inside its copy.
+- **The folders that hold keys are closed to it too**: SSH, the clouds, the registries of packages, the keychains and the data of ConductLoop itself. What it still can do is read an ordinary file of your home; the change closes writing everywhere and reading where the secrets are. On Linux and Windows the rules of the paths apply, and the system sandbox for the command line of the agent comes next.
+
+### The Boardroom tells who is really at work
+
+- **A seat that has done nothing for a week is shown as dormant, not working.** The Boardroom showed a seat as working because its stored status said so, even when its last activity was months old. A seat with a busy status and no activity and no message in the last seven days is now shown as dormant, in the inbox, the directory and the summary; the stored status travels next to it.
+- **The Portfolio lists every business of the registry**, with its CEO and its last decision, and also the ones nobody runs yet: a business without a CEO is the first thing to see, not something that disappears.
+
+### Two exams: can the product run a business, and can it be an assistant?
+
+- **The business exam** seeds the week of a fictional shop in a throwaway database and reads it back with the real code of the product: a drop of traffic is seen as an anomaly of the business, the money of the week reaches the revenue summary and a business nobody runs is listed in the portfolio. **The assistant exam** does the same for the morning briefing. No model, no network, no keys; both run in the checks of every change, so "the product runs a business" becomes a number that goes up or down with each release.
+
 ### The queue of the loop tells the truth
 
 - **The work that is already applied is not waiting for a review any more.** The tasks that wait are compared with the repository: the ones whose work is already in your base branch are closed as done — with a note that says a hand integrated them, not the app — the ones whose branch is still ahead keep waiting for you, and the ones whose work is gone are marked as blocked and learned from. On the live database of 31 December 2026 this was 109 of the 114 tasks that were waiting: the queue said "waiting for a person" for work that had landed weeks before, and the three branches that really waited were buried in the noise.
