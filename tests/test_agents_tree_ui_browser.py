@@ -27,9 +27,11 @@ CHROME = (os.environ.get("CHROME_BIN") or shutil.which("google-chrome") or shuti
           or shutil.which("chromium") or shutil.which("chromium-browser")
           or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 try:
+    from playwright.sync_api import TimeoutError as PlaywrightTimeout
     from playwright.sync_api import sync_playwright
 except ImportError:  # pragma: no cover - depends on the environment
     sync_playwright = None  # type: ignore[assignment]
+    PlaywrightTimeout = TimeoutError  # type: ignore[assignment,misc]
 if not REQUIRED:
     pytestmark = pytest.mark.skipif(sync_playwright is None or not CHROME, reason="no Playwright/Chrome")
 
@@ -113,6 +115,30 @@ def _settled(page):
         " window.__lastRender = now; return false; }",
         timeout=20000,
     )
+
+
+# What the search showed, for the message of a failure. The search by name failed
+# on the CI about once in thirty runs (five times on 1 January 2027) and never on
+# a Mac, not even with the CPU of the browser eight times slower: a timeout said
+# nothing of what was on the page. This does, and asks it safely -- the panel is
+# rebuilt when the data arrives and any element can be missing for a moment.
+_SEARCH_STATE = (
+    "() => { const i = document.getElementById('agent-search');"
+    " const b = document.getElementById('agent-search-results');"
+    " const c = document.getElementById('org-canvas');"
+    " return { input: i ? i.value : null, focused: !!i && document.activeElement === i,"
+    " box: b ? { hidden: b.hidden, html: b.innerHTML.slice(0, 400) } : null,"
+    " nodes: Array.from(document.querySelectorAll('.org-node'))"
+    ".map(function(n) { return n.textContent.trim().slice(0, 40); }),"
+    " render: c ? c.getAttribute('data-render') : null }; }"
+)
+
+
+def _search_state(page):
+    try:
+        return page.evaluate(_SEARCH_STATE)
+    except Exception as exc:  # noqa: BLE001 - the page itself may be what broke
+        return f"(the page could not be read: {exc})"
 
 
 # Where is the keyboard? These are the questions the test asks the page, and
@@ -222,16 +248,26 @@ def test_an_agent_can_be_found_by_name(org, engine):
         try:
             pg = browser.new_context(locale="es-ES").new_page()
             pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+            # A request the server answered with an error is part of the story
+            # of a failure (the log of the CI shows "disk I/O error" next to it).
+            failed: list[str] = []
+            pg.on("response", lambda r: failed.append(f"{r.status} {r.url}") if r.status >= 400 else None)
             _open(pg, org)
 
             pg.fill("#agent-search", "Tidepool")
             # The names are read in one go: the panel is re-rendered when the
             # data arrives, and two queries can land on two different panels.
-            names = pg.wait_for_function(
-                "() => { const els = document.querySelectorAll('.org-search-item');"
-                " return els.length ? Array.from(els).map(function(e) { return e.textContent; }) : null; }",
-                timeout=20000,
-            ).json_value()
+            try:
+                names = pg.wait_for_function(
+                    "() => { const els = document.querySelectorAll('.org-search-item');"
+                    " return els.length ? Array.from(els).map(function(e) { return e.textContent; }) : null; }",
+                    timeout=20000,
+                ).json_value()
+            except PlaywrightTimeout:
+                raise AssertionError(
+                    f"no match for 'Tidepool' in 20 s; the page showed {_search_state(pg)};"
+                    f" failed requests: {failed or 'none'}; page errors: {errors or 'none'}"
+                ) from None
             assert any("Tidepool" in n for n in names), names
 
             # Choosing one does what pressing Enter on it does.
