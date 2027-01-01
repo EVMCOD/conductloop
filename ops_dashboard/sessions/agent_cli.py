@@ -148,8 +148,18 @@ MAX_THINKING_TOKENS = "4000"
 # The permissions of the session: the commands the agent may run without
 # asking, and the tools it may use. A permission is not a tool: the CLI
 # decides the set of tools it offers with ``--tools`` (TOOLS below).
+#
+# The tools of the files carry a path: ``./**`` is the current directory of
+# the CLI, the worktree. A bare "Edit" let the agent write anywhere the
+# person can: on 1 Jan 2027 the agent of a session wrote a file into the
+# repository its worktree was copied from, with ``../../…``; and a bare
+# "Read" let it read any file and send it to the model. With the path, a
+# read or a write outside the worktree asks for a permission nobody can give
+# in a run without a person, so it is refused. The commands of the tests
+# (python, npm…) still run as the person: on macOS the OS sandbox of the CLI
+# (``_jailed``) is what keeps them inside.
 ALLOWED_TOOLS = (
-    "Read", "Edit", "MultiEdit", "Write", "Glob", "Grep", "TodoWrite",
+    "Read(./**)", "Edit(./**)", "MultiEdit(./**)", "Write(./**)", "Glob", "Grep", "TodoWrite",
     "Bash(pytest:*)", "Bash(python:*)", "Bash(python3:*)", "Bash(ruff:*)", "Bash(mypy:*)",
     "Bash(npm test:*)", "Bash(npm run:*)",
     "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(ls:*)",
@@ -277,6 +287,35 @@ def _env(base_url: str | None, model: str, repo_path: str, config_dir: str) -> d
     if base_url:
         env["ANTHROPIC_BASE_URL"] = base_url
     return env
+
+
+def _jailed(cmd: list[str], *, cwd: str, env: dict) -> list[str]:
+    """The command of the CLI inside the OS sandbox of macOS, when there is one.
+
+    The CLI of a coding session runs as the person. Without a sandbox its agent
+    could change any file of the person: on 1 Jan 2027 it wrote one into the
+    repository its worktree was copied from (the one the jobs of the app run
+    from), and a command like ``python -c`` goes around the path rules of the
+    tools. Inside ``sandbox-exec`` it writes only in its worktree, the folders
+    of the CLI and the temp dir, and it cannot read the credential dirs of the
+    person nor the data of the app. The network stays: the CLI needs it to
+    reach the model. Without a working sandbox (Linux, or ``CONDUCTLOOP_SANDBOX
+    =none``) the command is unchanged and the path rules are the only limit.
+    """
+    from . import sandbox
+
+    if sandbox.detect_backend() != "sandbox-exec":
+        return cmd
+    writable = [Path(tempfile.gettempdir()).resolve()]
+    if env.get("CLAUDE_CONFIG_DIR"):
+        writable.append(Path(env["CLAUDE_CONFIG_DIR"]).resolve())
+    if env.get("TMPDIR"):
+        writable.append(Path(env["TMPDIR"]).resolve())
+    if "--settings" in cmd:
+        writable.append(Path(cmd[cmd.index("--settings") + 1]).resolve().parent)
+    writable.append(Path("/private/tmp"))
+    profile = sandbox.cli_seatbelt_profile(worktree=Path(cwd).resolve(), writable=writable)
+    return ["/usr/bin/sandbox-exec", "-p", profile, *cmd]
 
 
 def _rel(path: str, root: str) -> str:
@@ -863,6 +902,7 @@ class AgentCliRunner(SessionRunner):
         shares it.
         """
         tid = task["id"]
+        cmd = _jailed(cmd, cwd=cwd, env=env)
         try:
             proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,

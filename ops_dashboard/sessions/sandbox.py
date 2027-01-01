@@ -278,6 +278,38 @@ def seatbelt_profile(*, worktree: Path, tmp: Path) -> str:
     return "\n".join(lines)
 
 
+def cli_seatbelt_profile(*, worktree: Path, writable: list[Path]) -> str:
+    """The profile of the CLI of a coding session (``agent_cli``, macOS).
+
+    Unlike ``seatbelt_profile`` it keeps the network: the CLI reaches the model
+    through it, so it cannot be cut. What it takes away is the rest of the disk:
+
+    * writes only in the worktree, in ``writable`` (the folders of the CLI: its
+      config, the private folder of the run, the temp dir) and in ``/dev``;
+    * no reads of the credential dirs of the person nor of the data of
+      ConductLoop, except the worktree and ``writable``, which may live there
+      (the worktrees and the config of the CLI are under the data dir).
+
+    Reading the other files of the person stays possible, as with the built-in
+    runner: this profile keeps the agent from changing anything outside its
+    worktree and from reading the secrets, not from reading the disk.
+    """
+    home = _home()
+    allowed = " ".join(f"(subpath {_sb_quote(p)})" for p in (worktree, *writable))
+    secret = [home / rel for rel in SENSITIVE_HOME_PATHS]
+    data = _data_dir()
+    if data:
+        secret.append(data)
+    return "\n".join([
+        "(version 1)",
+        "(allow default)",
+        f'(deny file-write* (require-not (require-any {allowed} (subpath "/dev"))))',
+        "(deny file-read* (require-all (require-any "
+        + " ".join(f"(subpath {_sb_quote(p)})" for p in secret)
+        + f") (require-not (require-any {allowed}))))",
+    ])
+
+
 _PROBED: dict[str, bool] = {}
 
 

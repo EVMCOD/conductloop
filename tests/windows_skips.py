@@ -40,6 +40,7 @@ SKIPPED_ON_WINDOWS: dict[str, str] = {
     "test_session_checkpoints.py": "checkpoints belong to code sessions, which are turned off on Windows (platform_caps)",
     "test_safety_runtime_enforcement.py::test_the_session_agent_runs_when_the_policy_allows_it": "runs the agent of a code session; the sandbox of code sessions is turned off on Windows",
     "test_sessions_agent_cli.py": "runs a stand-in claude script (shebang, exec bit) in a code session; code sessions are turned off on Windows",
+    "test_sessions_cli_sandbox.py": "the OS sandbox of the CLI of a code session (seatbelt profile, POSIX paths); code sessions are turned off on Windows",
     "test_sessions_supervisor.py": "needs code sessions and git worktrees, which are turned off on Windows",
     "test_sessions_runner_budget.py": "needs code sessions and git worktrees, which are turned off on Windows",
     "test_sessions_runner_memory.py": "needs code sessions and git worktrees, which are turned off on Windows",

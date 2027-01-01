@@ -231,9 +231,11 @@ def test_the_cli_is_launched_with_the_tools_the_agent_needs_to_write(api, claude
     assert "Write" in tools and "Edit" in tools and "Read" in tools
     assert "Bash" in tools
     # The permissions do not widen: the same list of commands as before, and
-    # nothing that lets the agent out of its worktree.
+    # the tools of the files only inside the worktree (a bare "Edit" let the
+    # agent write outside it, 1 Jan 2027).
     allowed = args[args.index("--allowedTools") + 1:args.index("-p")]
-    assert allowed[0] == "Read" and "Write" in allowed
+    assert allowed[0] == "Read(./**)" and "Write(./**)" in allowed
+    assert not {"Read", "Edit", "MultiEdit", "Write"} & set(allowed)
     assert "Bash(pytest:*)" in allowed and "Bash(git log:*)" in allowed
     assert not any(a.startswith("--dangerously") for a in args)
     session = api["call"]("GET", f"/api/sessions/{sid}")[1]["session"]
