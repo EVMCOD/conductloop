@@ -53,6 +53,7 @@ from .sessions import (
     livediff,
     objective,
     preview,
+    price,
     providers,
     reconcile,
     spans,
@@ -740,7 +741,30 @@ def list_tasks(handler):
     if status is not None and status not in limits.TASK_STATUSES:
         raise ApiError(400, "validation_error", "status: unknown", field="status")
     items = _store().list_tasks(session_id=sid, status=status, after_id=after, limit=limit)
-    return 200, _paged([_public_task(t) for t in items], after)
+    # The price of every task (task #309): what it cost in cents and in
+    # minutes. The session is read once for the whole list.
+    prices = price.prices_of_session(_store(), sid) if sid else {}
+    out = []
+    for t in items:
+        card = _public_task(t)
+        card["price"] = prices.get(int(t.get("id") or 0), dict(price.EMPTY))
+        out.append(card)
+    return 200, _paged(out, after)
+
+
+@route("GET", "/api/sessions/tasks/<tid>/price")
+def task_price(handler, tid):
+    """GET /api/sessions/tasks/<tid>/price — what a task cost (task #309).
+
+    The cents it cost and the minutes it took, and the cents per minute:
+    two tasks that cost the same money are not the same task when one of
+    them took forty minutes.
+    """
+    t = _task_or_404(tid)
+    answer = price.price_of_task(_store(), int(t["id"]),
+                                  session_id=t.get("owner_session_id")
+                                  or t.get("assigned_session_id"))
+    return 200, {"ok": True, "task_id": int(t["id"]), "price": answer}
 
 
 @route("POST", "/api/sessions/tasks")
