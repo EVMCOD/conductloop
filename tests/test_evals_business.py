@@ -1,0 +1,164 @@
+"""The offline evals of the business exam (suite ``business-week``).
+
+The exam asks, week after week, whether the product can run a business. This
+is its first step: do the numbers of a business — its traffic and its money —
+reach the Boardroom? The suite runs the REAL code of the product (the registry
+of projects, the GA4 metrics, the revenue, the anomaly detector, the revenue
+summary and the portfolio of the Boardroom) against a throwaway database, with
+the network blocked and no keys.
+
+What is checked here is not only that the suite passes, but that it FAILS when
+the product breaks: a business whose money never reaches the Boardroom, or a
+business that is not in the portfolio, must turn the suite red. A suite that
+cannot fail is not a measurement.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import yaml
+
+from ops_dashboard.evals import runner
+
+ROOT = Path(__file__).resolve().parent.parent
+EVALS = ROOT / "evals"
+CI = ROOT / ".github" / "workflows" / "ci.yml"
+
+
+def _suite(name: str = "business-week"):
+    return runner.discover(runner.default_evals_dir(), [name])[0]
+
+
+def _run(suite=None):
+    return runner.run([suite] if suite else [_suite()])
+
+
+def _failed(rep) -> set[str]:
+    return {c["key"] for c in rep["cases"] if not c["passed"]}
+
+
+def test_the_suite_is_registered_like_the_others():
+    """It is a suite of the repo: same place, same format, same discovery."""
+    assert (EVALS / "business-week" / "evals.json").is_file()
+    suites = runner.discover(runner.default_evals_dir())
+    names = {s.name for s in suites}
+    assert "business-week" in names
+    suite = _suite()
+    assert suite.target == "business.week"
+    assert suite.target in runner.TARGETS
+    assert len(suite.cases) == 3
+    # The three numbers of the business block the CI.
+    assert all(c.required for c in suite.cases)
+
+
+def test_the_suite_covers_the_three_numbers_of_the_business():
+    """One case per number: the traffic, the money and the one who runs it."""
+    keys = {c.key for c in _suite().cases}
+    assert keys == {"a-drop-in-traffic-is-seen", "the-money-reaches-the-boardroom",
+                    "a-business-nobody-runs-is-visible"}
+
+
+def test_the_business_of_the_case_is_fictional():
+    """The exam never touches a real business: only Acme."""
+    from ops_dashboard.evals import business
+
+    assert business.PROJECT_KEY == "acme"
+    assert business.PROJECT_NAME == "Acme Shop"
+
+
+def test_the_suite_passes_offline():
+    """The suite is green: the numbers of the business reach the Boardroom."""
+    rep = _run()
+    broken = {c["key"] for c in rep["cases"] if c["required"] and not c["passed"]}
+    assert broken == set(), broken
+    ok, problems, _ = runner.compare(rep, None)
+    assert ok, problems
+
+
+def test_the_exam_asks_no_model_and_no_network():
+    """No provider, no key, no cassette: a provider that fails is never asked."""
+    def _boom(*a, **k):
+        raise AssertionError("the business exam must not call a provider")
+
+    rep = runner.run([_suite()], provider_factory=_boom)
+    broken = {c["key"] for c in rep["cases"] if c["required"] and not c["passed"]}
+    assert broken == set(), broken
+    assert not (EVALS / "business-week" / "cassettes").exists()
+
+
+def test_a_business_without_money_fails_the_case(monkeypatch):
+    """Break the money: the revenue of the shop never reaches the Boardroom."""
+    from ops_dashboard import db_revenue
+
+    monkeypatch.setattr(db_revenue, "insert_revenue_event", lambda **kw: None)
+    rep = _run()
+    assert "the-money-reaches-the-boardroom" in _failed(rep)
+
+
+def test_a_business_that_is_not_in_the_portfolio_fails_the_case(monkeypatch):
+    """Break the registry: the business nobody runs is not visible."""
+    from ops_dashboard import boardroom
+
+    monkeypatch.setattr(boardroom, "portfolio", lambda: {"projects": []})
+    rep = _run()
+    assert "a-business-nobody-runs-is-visible" in _failed(rep)
+
+
+def test_a_shop_without_traffic_sees_no_anomaly(monkeypatch):
+    """Break the traffic: the GA4 of the shop never arrives, so there is no
+    drop to see (and no anomaly either)."""
+    from ops_dashboard import db_ga
+
+    monkeypatch.setattr(db_ga, "upsert_ga_metrics_daily", lambda **kw: 0)
+    rep = _run()
+    assert "a-drop-in-traffic-is-seen" in _failed(rep)
+
+
+def test_the_ci_runs_the_suite_as_a_blocking_step():
+    """The suite is run by the CI, and a failure of it fails the CI."""
+    workflow = yaml.safe_load(CI.read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["test"]["steps"]
+    runs = [s for s in steps if "ops_dashboard.evals run" in str(s.get("run", ""))]
+    assert runs, "the CI does not run the offline evals"
+    business = [s for s in runs if "--suite business-week" in str(s.get("run", ""))]
+    assert business, "the CI does not run the suite of the business exam"
+    for step in business:
+        assert not step.get("continue-on-error"), "the suite must block the CI"
+
+
+def test_the_checks_of_the_business():
+    """The checks read the numbers of the business: they must fail when they
+    are wrong."""
+    from ops_dashboard.evals import checks
+
+    business = {
+        "anomalies": [{"project": "acme", "label": "Acme Shop GA users",
+                       "message": "Acme Shop GA users ↓ -60% vs 7d baseline (120 vs avg 300)"}],
+        "revenue_7d_cents": 35000,
+        "portfolio_row": {"key": "acme", "name": "Acme Shop", "ceo": None},
+    }
+    outcome = checks.Outcome(business=business)
+
+    def run(spec: dict) -> bool:
+        return checks.run_check(outcome, spec).passed
+
+    assert run({"type": "business_anomaly", "contains": ["users", "↓"]})
+    assert not run({"type": "business_anomaly", "contains": ["sessions"]})
+    assert run({"type": "business_revenue", "min_cents": 30000})
+    assert not run({"type": "business_revenue", "min_cents": 35001})
+    assert run({"type": "business_owner", "listed": True, "has_ceo": False})
+    assert not run({"type": "business_owner", "listed": True, "has_ceo": True})
+    assert not run({"type": "business_owner", "listed": False, "has_ceo": False})
+    business["portfolio_row"] = {"key": "acme", "name": "Acme Shop",
+                                 "ceo": {"id": 3, "name": "Acme CEO"}}
+    assert run({"type": "business_owner", "listed": True, "has_ceo": True})
+    assert not run({"type": "business_owner", "listed": True, "has_ceo": False})
+
+
+def test_the_suite_file_is_valid_json():
+    """The case file is what the runner reads: it must be valid JSON."""
+    data = json.loads((EVALS / "business-week" / "evals.json").read_text(encoding="utf-8"))
+    assert data["conductloop"]["suite"] == "business-week"
+    assert data["conductloop"]["target"] == "business.week"
+    assert len(data["evals"]) == 3

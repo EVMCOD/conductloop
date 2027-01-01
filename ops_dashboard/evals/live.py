@@ -544,8 +544,9 @@ def _finish_run(connect: Callable[[], sqlite3.Connection], run_id: int, report: 
 
 def live_suites(suites: list[_runner.Suite]) -> tuple[list[_runner.Suite], list[dict]]:
     keep = [s for s in suites if s.target in LIVE_TARGETS]
+    no_model = ("db.search", "business.week")
     skipped = [{"suite": s.name, "target": s.target,
-                "reason": "no model call" if s.target == "db.search" else "multi-turn scripted target"}
+                "reason": "no model call" if s.target in no_model else "multi-turn scripted target"}
                for s in suites if s.target not in LIVE_TARGETS]
     return keep, skipped
 

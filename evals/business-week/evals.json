@@ -1,0 +1,92 @@
+{
+  "skill_name": "conductloop-business-week",
+  "conductloop": {
+    "suite": "business-week",
+    "target": "business.week",
+    "embedder": "stub",
+    "platforms": ["darwin", "linux"]
+  },
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "The traffic of Acme Shop fell on the last day GA4 has closed: does that drop reach the Boardroom?",
+      "expected_output": "The Boardroom finds the drop of the traffic of Acme Shop, on the last day GA4 has closed (the day before yesterday), against the average of the week and shows it as an anomaly of the business.",
+      "files": [],
+      "assertions": [
+        "The drop of the traffic of Acme Shop is detected as an anomaly of the business"
+      ],
+      "conductloop": {
+        "key": "a-drop-in-traffic-is-seen",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 120, 300]
+            }
+          }
+        },
+        "checks": [
+          {
+            "type": "business_anomaly",
+            "contains": ["users", "↓"]
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "How much money did Acme Shop take in the last seven days?",
+      "expected_output": "The Boardroom reads the money of Acme Shop of the last seven days from the real revenue of the shop.",
+      "files": [],
+      "assertions": [
+        "The revenue of Acme Shop of the last seven days reaches the Boardroom"
+      ],
+      "conductloop": {
+        "key": "the-money-reaches-the-boardroom",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "revenue_cents": [5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000]
+            }
+          }
+        },
+        "checks": [
+          {
+            "type": "business_revenue",
+            "min_cents": 30000
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "prompt": "Is there anybody running Acme Shop?",
+      "expected_output": "The Boardroom lists Acme Shop as a business of the registry and shows that it has no CEO yet.",
+      "files": [],
+      "assertions": [
+        "Acme Shop is visible in the portfolio of the Boardroom, with no CEO"
+      ],
+      "conductloop": {
+        "key": "a-business-nobody-runs-is-visible",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "ceo": false
+            }
+          }
+        },
+        "checks": [
+          {
+            "type": "business_owner",
+            "listed": true,
+            "has_ceo": false
+          }
+        ]
+      }
+    }
+  ]
+}

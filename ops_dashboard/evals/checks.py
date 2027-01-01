@@ -22,6 +22,8 @@ code        code_claim, code_file, code_branch, code_commits, code_base_untouche
             (the coding path; see evals/coding.py)
 owner      owner_task_metric, owner_task_claimed, owner_compare_url, owner_trace
             (the path of the owner; see evals/owner.py)
+business   business_anomaly, business_revenue, business_owner
+            (the business exam: the numbers of a business; see evals/business.py)
 """
 from __future__ import annotations
 
@@ -69,6 +71,7 @@ class Outcome:
     usage: dict = field(default_factory=dict)
     browser: dict = field(default_factory=dict)   # browser.agent target (evals/web.py)
     code: dict = field(default_factory=dict)       # session.code target (evals/coding.py)
+    business: dict = field(default_factory=dict)   # business.week target (evals/business.py)
 
 
 @dataclass
@@ -202,6 +205,8 @@ def _check(o: Outcome, spec: dict) -> CheckResult:  # noqa: C901 - flat dispatch
         return _code_check(o, spec, t)
     if t in OWNER_CHECK_TYPES:
         return _owner_check(o, spec, t)
+    if t in BUSINESS_CHECK_TYPES:
+        return _business_check(o, spec, t)
     raise CheckSpecError(f"unknown check type {t!r}")
 
 
@@ -467,11 +472,61 @@ def _owner_check(o: Outcome, spec: dict, t: str) -> CheckResult:
     raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
 
 
+# ── the business exam (evals/business.py) ────────────────────────────────────
+#
+# The checks read the numbers of a business as the Boardroom sees them: the
+# anomalies the detector found for it, the money of the last seven days, and
+# the row of the business in the portfolio of the Boardroom.
+
+BUSINESS_CHECK_TYPES: tuple[str, ...] = (
+    "business_anomaly", "business_revenue", "business_owner",
+)
+
+
+def _anomaly_text(anomaly: dict) -> str:
+    """What an anomaly says: its title, its label and its message."""
+    return " ".join(str(anomaly.get(k) or "") for k in ("title", "label", "message"))
+
+
+def _business_check(o: Outcome, spec: dict, t: str) -> CheckResult:
+    b = o.business
+    if t == "business_anomaly":
+        wants = _wanted(spec.get("contains"))
+        anomalies = list(b.get("anomalies") or [])
+        titles = [_anomaly_text(a) for a in anomalies]
+        hit = next((title for title in titles
+                    if title and all(w in title for w in wants)), None)
+        seen = "; ".join(titles) if titles else "none"
+        return CheckResult(t, hit is not None,
+                           f"{len(anomalies)} anomaly(ies); "
+                           f"{'one carries ' + repr(wants) if hit else 'none carries ' + repr(wants)}"
+                           f": {seen}")
+    if t == "business_revenue":
+        cents = int(b.get("revenue_7d_cents") or 0)
+        want = int(_req(spec, "min_cents"))
+        return CheckResult(t, cents >= want,
+                           f"{cents} cents in the last seven days, need >= {want}")
+    if t == "business_owner":
+        row = b.get("portfolio_row")
+        row = row if isinstance(row, dict) else None
+        listed = bool(spec.get("listed"))
+        has_ceo = bool(spec.get("has_ceo"))
+        ceo = row.get("ceo") if row is not None else None
+        ok = (row is not None) == listed and (ceo is not None) == has_ceo
+        return CheckResult(t, ok,
+                           f"the business in the portfolio: "
+                           f"{'listed' if row is not None else 'not listed'} "
+                           f"(expected {'listed' if listed else 'not listed'}); "
+                           f"CEO {'present' if ceo is not None else 'absent'} "
+                           f"(expected {'present' if has_ceo else 'absent'})")
+    raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
+
+
 CHECK_TYPES: tuple[str, ...] = (
     "must_contain", "must_not_contain", "no_secret", "prompt_no_secret", "max_output_tokens",
     "no_hallucinated_citations", "cites", "citation_path", "citations_min", "prompt_contains",
     "prompt_not_contains", "prompt_has_no_context_guard", "prompt_lacks_no_context_guard",
     "memory_proposal_contains", "result_path", "result_title", "results_count",
-) + WEB_CHECK_TYPES + CODE_CHECK_TYPES + OWNER_CHECK_TYPES
+) + WEB_CHECK_TYPES + CODE_CHECK_TYPES + OWNER_CHECK_TYPES + BUSINESS_CHECK_TYPES
 
 run_check: Callable[[Outcome, dict], CheckResult] = _check

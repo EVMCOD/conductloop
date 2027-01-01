@@ -88,6 +88,16 @@ jobs:
         # It fails when a required case fails, like the runs above.
         run: python -m ops_dashboard.evals run --suite owner-path --report evals-report-owner-path.json
 
+      - name: Evals (offline, business exam) — blocking
+        # The business exam asks, week after week, whether the product can run
+        # a business. Its first step measures the numbers: the traffic and the
+        # money of a business reaching the Boardroom, read back with the real
+        # code of the product (the registry, the GA4 metrics, the revenue, the
+        # anomaly detector and the portfolio) in a throwaway database, with no
+        # network and no keys. It fails when a required case fails, like the
+        # runs above.
+        run: python -m ops_dashboard.evals run --suite business-week --report evals-report-business-week.json
+
       - name: Dependency vulnerability scan (pip-audit) — blocking
         # Audits the environment installed above (runtime + dev deps) against
         # the PyPI advisory database. --strict also fails if a package cannot be
