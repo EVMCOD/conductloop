@@ -215,6 +215,10 @@ def static_synthesis(payload: dict) -> str:
         lines.append(f"🟡 {len(waiting)} CEO(s) waiting on a decision: {', '.join(c['name'] for c in waiting[:5])}.")
     if not blocked and not waiting:
         lines.append("🟢 No CEO is currently blocked or waiting.")
+    anoms = payload.get("anomalies") or []
+    if anoms:
+        shown = "; ".join(str(a.get("message") or a.get("kind") or "?") for a in anoms[:3])
+        lines.append(f"⚠️ {len(anoms)} anomal{'y' if len(anoms) == 1 else 'ies'}: {shown}.")
     lines.append(f"Active C-Suite: {total} CEO{'s' if total != 1 else ''}.")
     if payload.get("recent_messages"):
         last = payload["recent_messages"][0]

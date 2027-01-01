@@ -557,13 +557,25 @@ def _recap_payload() -> dict:
             "SELECT id, name, key FROM teams WHERE id NOT IN (SELECT DISTINCT team_id FROM team_members WHERE is_ceo=1) "
             "ORDER BY name LIMIT 30"
         ).fetchall()
+    # The anomalies the detector found: the daily recap must carry them, or a
+    # drop of traffic never reaches the Boardroom.
+    try:
+        from .indexers import anomalies as _anom
+        found = _anom.detect_recent_anomalies().get("anomalies") or []
+        recap_anomalies = [
+            {"kind": a.get("kind"), "severity": a.get("severity"),
+             "project": a.get("project"), "message": a.get("message")}
+            for a in found if a.get("severity") in ("high", "medium")
+        ][:10]
+    except Exception:  # noqa: BLE001 - the recap must load even if the detector fails
+        recap_anomalies = []
     return {
         "generated_at": int(time.time()),
         "ceos": [dict(c) for c in ceos],
         "recent_messages": [dict(m) for m in recent_msgs],
         "projects": [dict(p) for p in projects],
         "kpi_rollup": [],
-        "anomalies": [],
+        "anomalies": recap_anomalies,
     }
 
 
@@ -602,6 +614,7 @@ def recap_synthesis(payload: dict | None = None, *, force: bool = False, ttl_sec
         "ceos": payload.get("ceos", [])[:50],
         "recent_messages": payload.get("recent_messages", [])[:12],
         "projects": payload.get("projects", [])[:30],
+        "anomalies": payload.get("anomalies", [])[:10],
     }
     payload_str = json.dumps(payload_compact, sort_keys=True, default=str)
     import hashlib
@@ -663,6 +676,10 @@ def recap_synthesis(payload: dict | None = None, *, force: bool = False, ttl_sec
             digest += f"\nProjects on file: {len(projects)}\n"
             for p in projects[:8]:
                 digest += f"  - {p.get('name')} ({p.get('key')})\n"
+            recap_anoms = payload.get("anomalies", [])[:10]
+            digest += f"\nAnomalies found by the detector: {len(recap_anoms)}\n"
+            for a in recap_anoms:
+                digest += f"  - [{a.get('severity')}] {a.get('message')}\n"
             # Live analytics from revenue + GA so the brief cites real numbers
             real_analytics = _gather_real_analytics()
             digest += "\n--- LIVE ANALYTICS (use these exact numbers, don't invent) ---\n"

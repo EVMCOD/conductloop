@@ -22,7 +22,7 @@ code        code_claim, code_file, code_branch, code_commits, code_base_untouche
             (the coding path; see evals/coding.py)
 owner      owner_task_metric, owner_task_claimed, owner_compare_url, owner_trace
             (the path of the owner; see evals/owner.py)
-business   business_anomaly, business_revenue, business_owner
+business   business_anomaly, business_revenue, business_owner, business_recap
             (the business exam: the numbers of a business; see evals/business.py)
 assistant  assistant_briefing
             (the assistant exam: the morning briefing; see evals/assistant.py)
@@ -484,7 +484,7 @@ def _owner_check(o: Outcome, spec: dict, t: str) -> CheckResult:
 # the row of the business in the portfolio of the Boardroom.
 
 BUSINESS_CHECK_TYPES: tuple[str, ...] = (
-    "business_anomaly", "business_revenue", "business_owner",
+    "business_anomaly", "business_revenue", "business_owner", "business_recap",
 )
 
 
@@ -524,6 +524,17 @@ def _business_check(o: Outcome, spec: dict, t: str) -> CheckResult:
                            f"(expected {'listed' if listed else 'not listed'}); "
                            f"CEO {'present' if ceo is not None else 'absent'} "
                            f"(expected {'present' if has_ceo else 'absent'})")
+    if t == "business_recap":
+        wants = _wanted(spec.get("contains"))
+        raw = b.get("recap")
+        recap: dict = raw if isinstance(raw, dict) else {}
+        msgs = [str(a.get("message") or "") for a in recap.get("anomalies") or []]
+        in_list = any(all(w in m for w in wants) for m in msgs)
+        text = str(recap.get("static_synthesis") or "")
+        in_text = all(w in text for w in wants)
+        return CheckResult(t, in_list and in_text,
+                           f"recap anomalies: {'; '.join(msgs) or 'none'}; "
+                           f"carry {wants!r}: list={in_list}, synthesis={in_text}")
     raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
 
 

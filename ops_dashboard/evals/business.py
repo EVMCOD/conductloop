@@ -127,6 +127,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
         "anomalies": [],
         "revenue_7d_cents": 0,
         "portfolio_row": None,
+        "recap": None,
         "errors": [],
     }
 
@@ -186,6 +187,15 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
         out["portfolio_row"] = next((r for r in rows if str(r.get("key")) == PROJECT_KEY), None)
     except Exception as e:                            # noqa: BLE001 - the case fails, not the suite
         out["errors"].append("portfolio: " + type(e).__name__ + ": " + str(e))
+
+    try:
+        payload = boardroom._recap_payload()
+        out["recap"] = {
+            "anomalies": list(payload.get("anomalies") or []),
+            "static_synthesis": boardroom._static_synthesis(payload),
+        }
+    except Exception as e:                            # noqa: BLE001 - the case fails, not the suite
+        out["errors"].append("recap: " + type(e).__name__ + ": " + str(e))
 
     return _checks.Outcome(business=out)
 

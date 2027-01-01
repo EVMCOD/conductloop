@@ -47,7 +47,7 @@ def test_the_suite_is_registered_like_the_others():
     suite = _suite()
     assert suite.target == "business.week"
     assert suite.target in runner.TARGETS
-    assert len(suite.cases) == 3
+    assert len(suite.cases) == 4
     # The three numbers of the business block the CI.
     assert all(c.required for c in suite.cases)
 
@@ -56,7 +56,7 @@ def test_the_suite_covers_the_three_numbers_of_the_business():
     """One case per number: the traffic, the money and the one who runs it."""
     keys = {c.key for c in _suite().cases}
     assert keys == {"a-drop-in-traffic-is-seen", "the-money-reaches-the-boardroom",
-                    "a-business-nobody-runs-is-visible"}
+                    "a-business-nobody-runs-is-visible", "the-drop-reaches-the-recap"}
 
 
 def test_the_business_of_the_case_is_fictional():
@@ -115,6 +115,23 @@ def test_a_shop_without_traffic_sees_no_anomaly(monkeypatch):
     assert "a-drop-in-traffic-is-seen" in _failed(rep)
 
 
+def test_a_recap_that_forgets_the_anomalies_fails_the_case(monkeypatch):
+    """Break the recap: it never carries the anomalies, as before step 2."""
+    from ops_dashboard import boardroom
+
+    real = boardroom._recap_payload
+
+    def _forgetful():
+        payload = real()
+        payload["anomalies"] = []
+        return payload
+
+    monkeypatch.setattr(boardroom, "_recap_payload", _forgetful)
+    rep = _run()
+    assert "the-drop-reaches-the-recap" in _failed(rep)
+    assert "a-drop-in-traffic-is-seen" not in _failed(rep)
+
+
 def test_the_ci_runs_the_suite_as_a_blocking_step():
     """The suite is run by the CI, and a failure of it fails the CI."""
     workflow = yaml.safe_load(CI.read_text(encoding="utf-8"))
@@ -161,4 +178,4 @@ def test_the_suite_file_is_valid_json():
     data = json.loads((EVALS / "business-week" / "evals.json").read_text(encoding="utf-8"))
     assert data["conductloop"]["suite"] == "business-week"
     assert data["conductloop"]["target"] == "business.week"
-    assert len(data["evals"]) == 3
+    assert len(data["evals"]) == 4

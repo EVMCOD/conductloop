@@ -87,6 +87,32 @@
           }
         ]
       }
+    },
+    {
+      "id": 4,
+      "prompt": "The traffic of Acme Shop fell on the last day GA4 has closed: does the daily recap of the Boardroom tell the owner?",
+      "expected_output": "The daily recap of the Boardroom lists the drop of the traffic of Acme Shop among its anomalies, and its synthesis mentions it.",
+      "files": [],
+      "assertions": [
+        "The drop of the traffic of Acme Shop is in the anomalies and in the synthesis of the daily recap"
+      ],
+      "conductloop": {
+        "key": "the-drop-reaches-the-recap",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 120, 300]
+            }
+          }
+        },
+        "checks": [
+          {
+            "type": "business_recap",
+            "contains": ["users", "↓"]
+          }
+        ]
+      }
     }
   ]
 }
