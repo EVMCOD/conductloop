@@ -152,9 +152,9 @@ repository, and the night counts the bookkeeping apart from the work.
    names and the lines that mention it, the claims in flight, the policy,
    the cap of the day and the gates). It answers what the task *names* and
    what the product would *allow*, not what the agent will do.
-3. **The memory of the loop as a temporal thing** — when a rule was retired,
-   why, and what the failures of the month have in common. The tables are
-   there (`learning_outcomes`, `learning_rule_events`); the reading is not.
+3. ~~**The memory of the loop as a temporal thing**~~ — **done in the batch
+   #308** (task #308): the life of every rule week by week and the failures
+   of the period grouped by kind.
 
 ## Sources
 

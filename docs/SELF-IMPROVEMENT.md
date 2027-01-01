@@ -46,68 +46,75 @@ A task that moves no number is not an improvement: it is a cost.
 
 ## The current objective
 
-**The preview of a task: what it would touch and what it would cost, before
-it is queued.**
+**The memory of the loop, read over time: the life of every rule and the
+failures of the period.**
 
-The field calls this a "behavior preview" and points at it as P2: **the
-action is shown before it is allowed to happen.** Only Dust answers it, and
-with the preview of its configuration. In ConductLoop the preview can be
-real: the files are the files of the repository, the claims are the claims in
-flight, the policy is the policy that will be applied and the cap is the cap
-of the day.
+The product keeps the verdicts of the rules one by one (660 rows on the live
+database of 1 January 2027) and the failures one by one (the kind, the
+signature, the first time, the last time, how many times it repeated).
+**Nobody read them as a history.** The report of the impact pools the whole
+life of a rule into one number: a rule that carried the tasks for a month
+and then stopped carrying them has the same number as a rule that always
+carried them. And the failures were a list, not a reading: 32 failures in 7
+kinds on the live database, of which 2 kinds became rules and 5 never did —
+and nothing said which.
 
-Today a task is queued blind. The agent finds the files, claims the paths
-and discovers the conflicts — the cost of a task is known only when it has
-been paid.
-
-**The number of this batch:** 0 tasks of the loop that die because a path was
-already held (today: the conflict is discovered when the session claims the
-path, after the work has started — the preview shows it before the task is
-queued) and 0 tasks queued without knowing what they would cost (today: the
-cost of a task is known only after it runs).
+**The number of this batch:** 0 rules whose story over time nobody can read
+(today: the rate of a rule is a single number over its whole life) and 0
+failures that repeat without anybody noticing (today: the observations keep
+their first time, their last time and how many times they repeated, and
+nothing reads them).
 
 Three things, in this order, because the order is the point:
 
 | Task | The number it moves |
 |---|---|
-| The preview names the files of the task, with the lines that mention it | 0 tasks queued without somebody knowing which files they name |
-| The preview names the conflicts and the forbidden paths | 0 tasks that die on a conflict that the owner could have seen (today: the conflict is found when the session claims the path) |
-| The preview names the cost and the gates | 0 tasks queued without knowing what they would cost at most |
+| The life of a rule is read bucket by bucket (a week by default) | 0 rules whose verdicts over time are hidden behind one number |
+| The failures of a period are grouped by kind | 0 groups of failures that nobody compared (today: 32 failures in 7 kinds, read one by one) |
+| The page says the life of the rules and the failures of the period | 0 stories of the loop that only the database knows |
 
-The files come first because they are what the task is about.
+The buckets come first because they are the story: a rule that helped and
+then stopped helping is a rule to retire, and a rule that never helped is a
+rule that was never worth having. The single number cannot tell them apart.
 
-The conflicts come second because they are the failure that costs the most:
-a session that finds a path held by another one stops, and its work is lost.
+The failures come second because they are the raw material of the rules: a
+kind that repeats and never became a rule is a rule that was never written.
 
-The cost comes last because it is the number the person sets the cap with.
+The page comes last because it is the reading, and a reading that nobody
+opens is a writing.
 
 Careful:
 
-- **the preview does not promise what the agent will do**: an agent writes
-  what it decides to write. The preview answers what the task *names* and
-  what the product would *allow* — the honest half of the question;
-- **the lines it names are the lines that mention the task**, the ones with
-  the most words of it first, and the text is scrubbed: no path of the
-  machine and no credential reach a card;
-- **it never raises**: a repository that cannot be read is a note in the
-  answer, not a failure of the page;
-- **it changes nothing**: the preview reads; it never writes and never
-  claims a path.
+- **the reading is about the rules, not about the tasks**: only ids, codes
+  and numbers cross it; no text of a task, no path and no secret;
+- **the failure that repeats is not a failure that is counted twice**: the
+  group says how many patterns it has and how many times each one happened;
+- **a rule that was never measured has no story**: it is not a rule with a
+  bad history, it is a rule without a history;
+- **it never raises**: a database that cannot be read is an empty history,
+  not a failure of the page.
 
 | Where | What |
 |---|---|
-| `ops_dashboard/sessions/preview.py` | the preview of a task: the files, the conflicts, the policy, the cost and the gates |
-| `POST /api/sessions/preview` | the preview of the task that is being written (loopback only; it reads the disk) |
-| `ops_dashboard/web/sessions.html` · `sessions.js` · `sessions.css` | the button and the card of the preview, next to the form of the task |
-| `tests/test_sessions_preview.py` | the checks of the batch |
+| `ops_dashboard/learning/history.py` | the life of the rules (bucket by bucket) and the failures of a period (grouped by kind) |
+| `GET /api/learning/history` | the history of the loop (`days`, `bucket`) |
+| `ops_dashboard/web/learning.html` · `learning.js` · `learning.css` | the card of the life of the rules and the card of the failures of the period |
+| `tests/test_learning_history.py` | the checks of the batch |
 
 ## The batch before this one
+
+It was *the preview of a task: what it would touch and what it would cost,
+before it is queued* (the files it names and the lines that mention them,
+the claims in flight, the policy and the cap of the day). It is closed with
+the batch that came before it.
+
+## Two batches before this one
 
 It was *the trace of a session: what it did, how long it took and what it
 cost* (the spans with their time, the totals and the card of the page). It
 is closed with the batch that came before it.
 
-## Two batches before this one
+## Three batches before this one
 
 It was *the queue of the loop tells the truth: the work that is already
 applied is not waiting for a review* (the work of a session that finishes
@@ -115,7 +122,7 @@ goes on its task, the queue is reconciled with the repository, and the night
 counts the reconciliation apart). It is closed with the batch that came
 before it.
 
-## Three batches before this one
+## Four batches before this one
 
 It was *the loop finishes its own work: the sessions that failed stop needing
 a hand* (the work left ready to be taken when the session cannot go on, the
@@ -123,7 +130,7 @@ quota that is spent is a wait and not a failure, and a task that is started
 again carries the context of the one that failed). It is closed with the
 batch that came before it.
 
-## Four batches before this one
+## Five batches before this one
 
 It was *the loop has a budget: it stops when the cap is reached*, and it is
 closed. What it moved, measured:
