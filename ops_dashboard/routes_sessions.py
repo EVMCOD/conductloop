@@ -46,7 +46,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import loop_budget, platform_caps
 from .routing import router
-from .sessions import checkpoints, commits, limits, livediff, objective, providers, reconcile, trace, worktrees
+from .sessions import checkpoints, commits, limits, livediff, objective, providers, reconcile, spans, trace, worktrees
 from .sessions.limits import SessionLimitError, SessionValidationError
 from .sessions.paths import PathConflictError
 from .sessions.store import SessionStore, empty_handover
@@ -977,6 +977,23 @@ def reconcile_queue(handler):
     report = reconcile.reconcile(_store(), dry_run=bool(dry))
     return 200, {"ok": bool(report.get("ok")), "summary": reconcile.summary_line(report),
                  **report}
+
+
+@route("GET", "/api/sessions/<sid>/spans")
+def session_spans(handler, sid):
+    """GET /api/sessions/<sid>/spans — the trace of the session (task #306).
+
+    What it did, how long it took and what it cost: the spans of the
+    timeline (a turn of the model, a tool) with the time between them, the
+    totals of the session and the spans that took the most time.
+
+    The times are derived: an event does not know how long it lasted, so
+    the time of a span is the time until the next thing happened. The answer
+    says so.
+    """
+    s = _session_or_404(sid)
+    trace = spans.of_session(_store(), int(s["id"]))
+    return 200, {"ok": True, "trace": trace}
 
 
 @route("GET", "/api/sessions/<sid>")

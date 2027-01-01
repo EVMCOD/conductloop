@@ -46,72 +46,68 @@ A task that moves no number is not an improvement: it is a cost.
 
 ## The current objective
 
-**The queue of the loop tells the truth: the work that is already applied is
-not waiting for a review.**
+**The trace of a session: what it did, how long it took and what it cost.**
 
-The loop leaves its work on a branch of the repository and waits for a person.
-But the work is integrated in many ways: the person merges the branch with
-one click (``apply-local``), the pull request is merged on GitHub, the branch
-is deleted by hand, the worktree is pruned. **The queue of the app did not
-know any of that.** On the live database of 31 December 2026, **109 of the
-114 tasks that were waiting for a review were already in ``main``**, the
-branch of 110 of them was gone, and not one of the 114 carried the commits of
-its branch: the card of the review had nothing to review, the report of the
-night said that 114 tasks waited for a person, and the decisions that were
-really waiting — three branches that were still ahead — were lost in the
-noise of 111 that could not be reviewed at all.
+The timeline of a session is already written down: every turn of the model
+and every tool is an event of ``session_events``, with its second, its tokens
+and its cost. **Nothing read it.** The page of the sessions showed the raw
+list of events, and the product knew what a session cost in cents but not
+where its minutes went: the session of the night of 30 December 2026 had
+**207 turns and 132 tools**, 800 seconds of accounted time, and its slowest
+thing was a ``pytest`` of 63 seconds — and there was no way to know any of
+that. The field answers this question with Langfuse and Braintrust, at the
+layer of a team; nobody answers it at the layer of a person.
 
-**The number of this batch:** 0 tasks of the loop that wait for a review
-whose work is already integrated in the repository (today: 109 of the 114
-tasks that wait — 95 % — are already in ``main``, and the queue cannot tell
-the difference).
+**The number of this batch:** 0 sessions whose time is not accounted for
+(today: the timeline of every session is written down and read by nobody —
+the page shows the raw events, and the product knows the cost of a session
+but not its time, its turns nor its tools).
 
 Three things, in this order, because the order is the point:
 
 | Task | The number it moves |
 |---|---|
-| The work of a session that finishes goes on its task | 0 tasks that wait without the commits of their branch (today: 114 of the 114 that wait carry no commit at all) |
-| The loop reconciles its queue with the repository | 0 tasks that wait for a review whose work is already applied (today: 109 of the 114 that wait) |
-| The night counts the reconciliation apart | 0 nights of bookkeeping read as a night of work (today: the trend of the loop would read the reconciliation as 109 tasks that closed) |
+| A span is a turn or a tool with the time it took | 0 spans without a time (today: 207 turns and 132 tools in one session, and not one of them said how long it was) |
+| The trace adds up: the turns, the tools, the time, the tokens, the cost | 0 sessions without the totals of their own work (today: the cost of a session is known; its minutes are not) |
+| The page says where the minutes went | 0 sessions whose time nobody can read (today: the raw list of events, which is the writing and not the reading) |
 
-The work goes first because it is the work: a task that carries no commit is
-a card with nothing to show, and no reconciliation can tell what was
-integrated without the trace of the work.
+The span comes first because it is the unit: without it there is no time to
+add up.
 
-The truth comes second because it is the difference between a queue of 114
-and a queue of 3 — and between a decision that is read and a decision that is
-buried.
+The totals come second because they are the answer to "what did this cost":
+a task of the loop has a price in cents, and now it has one in minutes too.
 
-The night comes last because it is the one that must not lie: a night of
-bookkeeping read as a night of work would make the trend of the loop say
-that the loop is better than it is.
+The page comes last because it is the reading, and a reading that nobody
+opens is a writing.
 
 Careful:
 
-- **the loop does not approve its own work**: a task whose work is already in
-  the base is closed as done because a *hand* integrated it, and the rules
-  that went into it are measured exactly as they are measured when a person
-  integrates a branch by hand (``apply-local``);
-- **the work that is gone is not applied**: a task whose branch is gone and
-  whose work the base does not have is ``blocked``, with the reason, and the
-  failure goes to the learning system — a work nobody can take is a lesson;
-- **the work that is still ahead keeps waiting**: the reconciliation never
-  decides for the person what to review;
-- **a task that never had a repository is left alone**: the reconciliation
-  speaks about the work of the git loop and about nothing else.
+- **the time of a span is derived**: an event does not know how long it
+  lasted, so the time of a span is the time until the next thing happened.
+  The card says so, and the last span of a session has no time yet;
+- **a label never carries a path of the machine or a credential**: the text
+  is scrubbed before it reaches a card;
+- **the trace never raises**: a timeline that cannot be read is an empty
+  trace with a note, not a failure of the page;
+- **the trace is a reading of what already exists**: nothing new is written
+  in the database for it.
 
 | Where | What |
 |---|---|
-| `ops_dashboard/sessions/reconcile.py` | the reconciliation: what the repository says about the work of each task that waits |
-| `ops_dashboard/sessions/worktrees.py` (`branch_state`, `task_commits_in_base`, `sha_in_base`) | the readers of the repository: the state of a branch, the trace of a task in the base and whether the base has a commit |
-| `ops_dashboard/sessions/runner.py` (`_record_work`) | the commit of the session goes on its task, on every verdict and not only when the session could not go on |
-| `POST /api/sessions/reconcile` | the one click of the person (`dry_run` answers the question and writes nothing) |
-| the tick `reconcile` (`ops_dashboard/scheduler.py`) | the same, at night (`RECONCILE_CRON`, 03:50 by default) |
-| the event `session.reconciled` | what the reconciliation found, in the timeline of the session |
-| `ops_dashboard/night.py` | the night counts the reconciled tasks apart, so the trend does not read bookkeeping as work |
-| `tests/test_sessions_reconcile.py` | the checks of the batch |
+| `ops_dashboard/sessions/spans.py` | the spans of a session, their totals and the slowest ones |
+| `GET /api/sessions/<sid>/spans` | the trace of a session |
+| `ops_dashboard/web/sessions.html` · `sessions.js` · `sessions.css` | the card of the trace: the totals and the slowest spans, with a bar |
+| `tests/test_sessions_spans.py` | the checks of the batch |
 
 ## The batch before this one
+
+It was *the queue of the loop tells the truth: the work that is already
+applied is not waiting for a review* (the work of a session that finishes
+goes on its task, the queue is reconciled with the repository, and the night
+counts the reconciliation apart). It is closed with the batch that came
+before it.
+
+## Two batches before this one
 
 It was *the loop finishes its own work: the sessions that failed stop needing
 a hand* (the work left ready to be taken when the session cannot go on, the
@@ -119,7 +115,7 @@ quota that is spent is a wait and not a failure, and a task that is started
 again carries the context of the one that failed). It is closed with the
 batch that came before it.
 
-## Two batches before this one
+## Three batches before this one
 
 It was *the loop has a budget: it stops when the cap is reached*, and it is
 closed. What it moved, measured:

@@ -11,6 +11,11 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - **One click in the sessions page** ("Reconcile the queue"), and the same at night (03:50 by default, `RECONCILE_CRON`). The button asks before it does anything, and `POST /api/sessions/reconcile` with `{"dry_run": true}` answers the same question without writing anything.
 - **The report of the night counts the reconciled tasks apart**, so a night of bookkeeping is not read as a night of work by the trend of the loop.
 
+### The trace of a session: what it did, how long it took and what it cost
+
+- **A new card in the panel of the session: the trace.** Every turn of the model and every tool of the session is a span with the time it took, the session adds up (turns, tools, time, tokens, cost) and the card names the spans that took the most time, with a bar. The time of a span is derived — an event does not know how long it lasted, so it is the time until the next thing happened — and the card says so.
+- **It is a reading, not a new writing**: the timeline of a session was already written down; nothing read it. The session of the night of 30 December 2026 had 207 turns, 132 tools and 800 seconds, and its slowest thing was a test run of 63 seconds — which nobody could know before.
+
 
 ## 1.2.52 — 2026-12-28 — Branching, Canvas, Project Workspaces, Skill Workshop & Doctor, TaskFlows, Live Steering & Diff, Safety Guardrails & Signed Webhooks
 

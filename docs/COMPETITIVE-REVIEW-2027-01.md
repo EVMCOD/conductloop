@@ -98,7 +98,7 @@ each):
 | Gap in ConductLoop | Who does it | Read |
 |---|---|---|
 | Memory as a first-class temporal layer (bi-temporal facts, consolidation, per-peer user models) | Zep/Graphiti, Letta, Mem0, Honcho | **Real gap, but not this batch.** The memory of the loop is already there (`brain_memory`, `lessons`, `learning_outcomes`); what is missing is the *temporal graph*. A big build, and it belongs to the `/brain`, not to the loop. |
-| Traces of the agents (spans, latencies, costs per step, replay) | Langfuse, Braintrust, LangSmith, AgentOps | **Partly covered.** The product keeps the timeline of every session, the cost and the evals; it does not keep spans. |
+| Traces of the agents (spans, latencies, costs per step, replay) | Langfuse, Braintrust, LangSmith, AgentOps | **Partly covered** (batch #306): the product keeps the timeline of every session and now reads it — the spans with their time, the totals and the card of the page; it does not keep spans per step of a provider. |
 | A preview of what an autonomous action *would* do before it is allowed | Dust (config preview) | **Partly covered** by the safety policy, the approval queue and the diff viewer; a dry-run of an agent's *plan* is missing. |
 | A curated, signed marketplace of skills | OpenClaw's ClawHub (moderated) | **Deliberately not built.** A marketplace is an operation, a moderation duty and a trust surface; ConductLoop ships a workshop with the skills of the person and packs of the house. |
 | Native mobile / voice / device surfaces | Vellum, Reminders apps, voice layers | **Deliberately not built.** The mobile companion view (`/mobile`) and the channels exist as thin surfaces; a native app is a company, not a batch. |
@@ -143,11 +143,10 @@ repository, and the night counts the bookkeeping apart from the work.
 
 ## 6. The shortlist for the next batch (for the one who reviews this)
 
-1. **The trace of a session as a trace** (span per turn, per tool, with the
-   cost and the latency) — the observability answer the field gives with
-   Langfuse, at the layer of the person instead of the layer of the team.
-   The data is already in `session_events`; what is missing is the reading
-   of it.
+1. ~~**The trace of a session as a trace**~~ — **done in the batch #306**
+   (task #306): the spans with their time, the totals and the card of the
+   page. The time of a span is derived (the time until the next thing
+   happened) and the card says so.
 2. **A dry-run of the plan of an agent** (what it would touch, what it would
    cost, before it is allowed to) — the "behavior preview" the field calls
    P2 and only Dust does.
