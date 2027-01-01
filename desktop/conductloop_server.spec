@@ -451,6 +451,7 @@ SUBPACKAGE_MODULES = [
     "ops_dashboard.sessions.paths",
     "ops_dashboard.sessions.plans",
     "ops_dashboard.sessions.preflight",
+    "ops_dashboard.sessions.preview",
     "ops_dashboard.sessions.providers",
     "ops_dashboard.sessions.reconcile",
     "ops_dashboard.sessions.runner",

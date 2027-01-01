@@ -46,60 +46,68 @@ A task that moves no number is not an improvement: it is a cost.
 
 ## The current objective
 
-**The trace of a session: what it did, how long it took and what it cost.**
+**The preview of a task: what it would touch and what it would cost, before
+it is queued.**
 
-The timeline of a session is already written down: every turn of the model
-and every tool is an event of ``session_events``, with its second, its tokens
-and its cost. **Nothing read it.** The page of the sessions showed the raw
-list of events, and the product knew what a session cost in cents but not
-where its minutes went: the session of the night of 30 December 2026 had
-**207 turns and 132 tools**, 800 seconds of accounted time, and its slowest
-thing was a ``pytest`` of 63 seconds — and there was no way to know any of
-that. The field answers this question with Langfuse and Braintrust, at the
-layer of a team; nobody answers it at the layer of a person.
+The field calls this a "behavior preview" and points at it as P2: **the
+action is shown before it is allowed to happen.** Only Dust answers it, and
+with the preview of its configuration. In ConductLoop the preview can be
+real: the files are the files of the repository, the claims are the claims in
+flight, the policy is the policy that will be applied and the cap is the cap
+of the day.
 
-**The number of this batch:** 0 sessions whose time is not accounted for
-(today: the timeline of every session is written down and read by nobody —
-the page shows the raw events, and the product knows the cost of a session
-but not its time, its turns nor its tools).
+Today a task is queued blind. The agent finds the files, claims the paths
+and discovers the conflicts — the cost of a task is known only when it has
+been paid.
+
+**The number of this batch:** 0 tasks of the loop that die because a path was
+already held (today: the conflict is discovered when the session claims the
+path, after the work has started — the preview shows it before the task is
+queued) and 0 tasks queued without knowing what they would cost (today: the
+cost of a task is known only after it runs).
 
 Three things, in this order, because the order is the point:
 
 | Task | The number it moves |
 |---|---|
-| A span is a turn or a tool with the time it took | 0 spans without a time (today: 207 turns and 132 tools in one session, and not one of them said how long it was) |
-| The trace adds up: the turns, the tools, the time, the tokens, the cost | 0 sessions without the totals of their own work (today: the cost of a session is known; its minutes are not) |
-| The page says where the minutes went | 0 sessions whose time nobody can read (today: the raw list of events, which is the writing and not the reading) |
+| The preview names the files of the task, with the lines that mention it | 0 tasks queued without somebody knowing which files they name |
+| The preview names the conflicts and the forbidden paths | 0 tasks that die on a conflict that the owner could have seen (today: the conflict is found when the session claims the path) |
+| The preview names the cost and the gates | 0 tasks queued without knowing what they would cost at most |
 
-The span comes first because it is the unit: without it there is no time to
-add up.
+The files come first because they are what the task is about.
 
-The totals come second because they are the answer to "what did this cost":
-a task of the loop has a price in cents, and now it has one in minutes too.
+The conflicts come second because they are the failure that costs the most:
+a session that finds a path held by another one stops, and its work is lost.
 
-The page comes last because it is the reading, and a reading that nobody
-opens is a writing.
+The cost comes last because it is the number the person sets the cap with.
 
 Careful:
 
-- **the time of a span is derived**: an event does not know how long it
-  lasted, so the time of a span is the time until the next thing happened.
-  The card says so, and the last span of a session has no time yet;
-- **a label never carries a path of the machine or a credential**: the text
-  is scrubbed before it reaches a card;
-- **the trace never raises**: a timeline that cannot be read is an empty
-  trace with a note, not a failure of the page;
-- **the trace is a reading of what already exists**: nothing new is written
-  in the database for it.
+- **the preview does not promise what the agent will do**: an agent writes
+  what it decides to write. The preview answers what the task *names* and
+  what the product would *allow* — the honest half of the question;
+- **the lines it names are the lines that mention the task**, the ones with
+  the most words of it first, and the text is scrubbed: no path of the
+  machine and no credential reach a card;
+- **it never raises**: a repository that cannot be read is a note in the
+  answer, not a failure of the page;
+- **it changes nothing**: the preview reads; it never writes and never
+  claims a path.
 
 | Where | What |
 |---|---|
-| `ops_dashboard/sessions/spans.py` | the spans of a session, their totals and the slowest ones |
-| `GET /api/sessions/<sid>/spans` | the trace of a session |
-| `ops_dashboard/web/sessions.html` · `sessions.js` · `sessions.css` | the card of the trace: the totals and the slowest spans, with a bar |
-| `tests/test_sessions_spans.py` | the checks of the batch |
+| `ops_dashboard/sessions/preview.py` | the preview of a task: the files, the conflicts, the policy, the cost and the gates |
+| `POST /api/sessions/preview` | the preview of the task that is being written (loopback only; it reads the disk) |
+| `ops_dashboard/web/sessions.html` · `sessions.js` · `sessions.css` | the button and the card of the preview, next to the form of the task |
+| `tests/test_sessions_preview.py` | the checks of the batch |
 
 ## The batch before this one
+
+It was *the trace of a session: what it did, how long it took and what it
+cost* (the spans with their time, the totals and the card of the page). It
+is closed with the batch that came before it.
+
+## Two batches before this one
 
 It was *the queue of the loop tells the truth: the work that is already
 applied is not waiting for a review* (the work of a session that finishes
@@ -107,7 +115,7 @@ goes on its task, the queue is reconciled with the repository, and the night
 counts the reconciliation apart). It is closed with the batch that came
 before it.
 
-## Two batches before this one
+## Three batches before this one
 
 It was *the loop finishes its own work: the sessions that failed stop needing
 a hand* (the work left ready to be taken when the session cannot go on, the
@@ -115,7 +123,7 @@ quota that is spent is a wait and not a failure, and a task that is started
 again carries the context of the one that failed). It is closed with the
 batch that came before it.
 
-## Three batches before this one
+## Four batches before this one
 
 It was *the loop has a budget: it stops when the cap is reached*, and it is
 closed. What it moved, measured:

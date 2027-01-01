@@ -46,7 +46,19 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import loop_budget, platform_caps
 from .routing import router
-from .sessions import checkpoints, commits, limits, livediff, objective, providers, reconcile, spans, trace, worktrees
+from .sessions import (
+    checkpoints,
+    commits,
+    limits,
+    livediff,
+    objective,
+    preview,
+    providers,
+    reconcile,
+    spans,
+    trace,
+    worktrees,
+)
 from .sessions.limits import SessionLimitError, SessionValidationError
 from .sessions.paths import PathConflictError
 from .sessions.store import SessionStore, empty_handover
@@ -977,6 +989,42 @@ def reconcile_queue(handler):
     report = reconcile.reconcile(_store(), dry_run=bool(dry))
     return 200, {"ok": bool(report.get("ok")), "summary": reconcile.summary_line(report),
                  **report}
+
+
+@route("POST", "/api/sessions/preview")
+def preview_task(handler):
+    """POST /api/sessions/preview — what a task would touch and cost (task #307).
+
+    The preview of a task before it is queued: the files it names (do they
+    exist, does another session hold them, does the policy forbid them),
+    the cap of the day and what is left of it, and the gates the session
+    would have to pass.
+
+    It reads the disk of the machine (the files of the repository), so it is
+    for the owner at the machine alone (loopback; 403 ``local_only``
+    otherwise). It changes nothing.
+    """
+    if not _is_local(handler):
+        raise ApiError(403, "local_only",
+                       "only the owner at this machine can preview a task")
+    data = _body(handler)
+    title = _str(data, "title", required=False, max_len=200) or ""
+    prompt = _str(data, "prompt", required=False, max_len=20_000) or ""
+    wanted = data.get("paths")
+    if wanted is None:
+        wanted = []
+    if not isinstance(wanted, list) or not all(isinstance(p, str) for p in wanted):
+        raise ApiError(400, "validation_error", "paths: list of strings", field="paths")
+    session = None
+    sid = data.get("session_id")
+    if sid not in (None, ""):
+        session = _session_or_404(str(sid))
+    repo = str((session or {}).get("repo_path") or "") or \
+        (_str(data, "repo_path", required=False, max_len=500) or "")
+    answer = preview.preview(_store(), title=title, prompt=prompt,
+                             path_list=[p for p in wanted if p.strip()][:50],
+                             repo_path=repo or None, session=session)
+    return 200, {"ok": True, "preview": answer}
 
 
 @route("GET", "/api/sessions/<sid>/spans")
