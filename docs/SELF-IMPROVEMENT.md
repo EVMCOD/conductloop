@@ -46,60 +46,81 @@ A task that moves no number is not an improvement: it is a cost.
 
 ## The current objective
 
-**The trace of a session: what it did, how long it took and what it cost.**
+**The history of the evals: the score of the product, run by run.**
 
-The timeline of a session is already written down: every turn of the model
-and every tool is an event of ``session_events``, with its second, its tokens
-and its cost. **Nothing read it.** The page of the sessions showed the raw
-list of events, and the product knew what a session cost in cents but not
-where its minutes went: the session of the night of 30 December 2026 had
-**207 turns and 132 tools**, 800 seconds of accounted time, and its slowest
-thing was a ``pytest`` of 63 seconds — and there was no way to know any of
-that. The field answers this question with Langfuse and Braintrust, at the
-layer of a team; nobody answers it at the layer of a person.
+The evals are the number the product keeps about itself: the offline suite is
+deterministic, it needs no keys and no network, and the CI fails when a
+required case fails or when a suite drops more than five points against the
+baseline. **But every run overwrote the same report**, so the product knew
+its score of today and nothing about yesterday.
 
-**The number of this batch:** 0 sessions whose time is not accounted for
-(today: the timeline of every session is written down and read by nobody —
-the page shows the raw events, and the product knows the cost of a session
-but not its time, its turns nor its tools).
+**The number of this batch:** 0 runs of the evals that the product forgets
+(today: the report of a run is written over the report of the one before, so
+the history of the quality of the product is empty).
 
 Three things, in this order, because the order is the point:
 
 | Task | The number it moves |
 |---|---|
-| A span is a turn or a tool with the time it took | 0 spans without a time (today: 207 turns and 132 tools in one session, and not one of them said how long it was) |
-| The trace adds up: the turns, the tools, the time, the tokens, the cost | 0 sessions without the totals of their own work (today: the cost of a session is known; its minutes are not) |
-| The page says where the minutes went | 0 sessions whose time nobody can read (today: the raw list of events, which is the writing and not the reading) |
+| Every run leaves a digest (the date, the suite, the score, what failed) | 0 runs of the evals without a trace (today: 100 % of the runs are forgotten) |
+| The history is read back, run by run and week by week | 0 weeks of the quality of the product without a number |
+| The page says the history | 0 scores of the product that only the CI knows |
 
-The span comes first because it is the unit: without it there is no time to
-add up.
+The digest comes first because it is the writing: without it there is no
+history to read.
 
-The totals come second because they are the answer to "what did this cost":
-a task of the loop has a price in cents, and now it has one in minutes too.
+The reading comes second because it is the number: a week is better than
+another week only when the score says so.
 
 The page comes last because it is the reading, and a reading that nobody
 opens is a writing.
 
 Careful:
 
-- **the time of a span is derived**: an event does not know how long it
-  lasted, so the time of a span is the time until the next thing happened.
-  The card says so, and the last span of a session has no time yet;
-- **a label never carries a path of the machine or a credential**: the text
-  is scrubbed before it reaches a card;
-- **the trace never raises**: a timeline that cannot be read is an empty
-  trace with a note, not a failure of the page;
-- **the trace is a reading of what already exists**: nothing new is written
-  in the database for it.
+- **the digest carries numbers and codes, not the cases**: the report of a
+  run has every case with its prompt, and that belongs to the run;
+- **the history is pruned**: it keeps the last runs and does not fill the
+  disk;
+- **a run of the evals never fails because of the history**: a digest that
+  cannot be written is a note, not a failure;
+- **the person can forget it**: the history of the product is not a record
+  that outlives the wish of the owner.
 
 | Where | What |
 |---|---|
-| `ops_dashboard/sessions/spans.py` | the spans of a session, their totals and the slowest ones |
-| `GET /api/sessions/<sid>/spans` | the trace of a session |
-| `ops_dashboard/web/sessions.html` · `sessions.js` · `sessions.css` | the card of the trace: the totals and the slowest spans, with a bar |
-| `tests/test_sessions_spans.py` | the checks of the batch |
+| `ops_dashboard/learning/evals_history.py` | the digest of a run, the history and the trend by week |
+| `ops_dashboard/evals/__main__.py` | every offline run leaves its digest |
+| `GET /api/learning/evals-history` | the history of the product |
+| `ops_dashboard/web/learning.html` · `learning.js` | the card of the history, in the tab of the evals |
+| `tests/test_learning_evals_history.py` | the checks of the batch |
 
 ## The batch before this one
+
+It was *the price of a task: what it cost in cents and in minutes* (the
+cents, the minutes, the turns and the tools of every task, and the cents per
+minute). It is closed with the batch that came before it.
+
+## Two batches before this one
+
+It was *the memory of the loop, read over time: the life of every rule and
+the failures of the period* (the verdicts week by week and the failures of
+the period grouped by kind). It is closed with the batch that came before
+it.
+
+## Three batches before this one
+
+It was *the preview of a task: what it would touch and what it would cost,
+before it is queued* (the files it names and the lines that mention them,
+the claims in flight, the policy and the cap of the day). It is closed with
+the batch that came before it.
+
+## Four batches before this one
+
+It was *the trace of a session: what it did, how long it took and what it
+cost* (the spans with their time, the totals and the card of the page). It
+is closed with the batch that came before it.
+
+## Five batches before this one
 
 It was *the queue of the loop tells the truth: the work that is already
 applied is not waiting for a review* (the work of a session that finishes
@@ -107,7 +128,7 @@ goes on its task, the queue is reconciled with the repository, and the night
 counts the reconciliation apart). It is closed with the batch that came
 before it.
 
-## Two batches before this one
+## Six batches before this one
 
 It was *the loop finishes its own work: the sessions that failed stop needing
 a hand* (the work left ready to be taken when the session cannot go on, the
@@ -115,7 +136,7 @@ quota that is spent is a wait and not a failure, and a task that is started
 again carries the context of the one that failed). It is closed with the
 batch that came before it.
 
-## Three batches before this one
+## Seven batches before this one
 
 It was *the loop has a budget: it stops when the cap is reached*, and it is
 closed. What it moved, measured:

@@ -147,12 +147,24 @@ repository, and the night counts the bookkeeping apart from the work.
    (task #306): the spans with their time, the totals and the card of the
    page. The time of a span is derived (the time until the next thing
    happened) and the card says so.
-2. **A dry-run of the plan of an agent** (what it would touch, what it would
-   cost, before it is allowed to) — the "behavior preview" the field calls
-   P2 and only Dust does.
-3. **The memory of the loop as a temporal thing** — when a rule was retired,
-   why, and what the failures of the month have in common. The tables are
-   there (`learning_outcomes`, `learning_rule_events`); the reading is not.
+2. ~~**A dry-run of the plan of an agent**~~ — **done in the batch #307**
+   (task #307): the preview of a task before it is queued (the files it
+   names and the lines that mention it, the claims in flight, the policy,
+   the cap of the day and the gates). It answers what the task *names* and
+   what the product would *allow*, not what the agent will do.
+3. ~~**The memory of the loop as a temporal thing**~~ — **done in the batch
+   #308** (task #308): the life of every rule week by week and the failures
+   of the period grouped by kind.
+
+4. ~~**The price of a task**~~ — **done in the batch #309** (task #309):
+   the cents, the minutes, the turns and the tools of every task, and the
+   cents per minute. It came out of the trace of task #306: once the time of
+   the work was known, the price of the unit of work was one step away.
+
+5. **The history of the evals** — **done in the batch #310** (task #310):
+   every run leaves a digest and the product reads its own quality over
+   time. It is the same question the loop asks about itself, asked about
+   the product instead of about the loop.
 
 ## Sources
 

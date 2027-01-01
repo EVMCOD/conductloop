@@ -11,6 +11,24 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - **One click in the sessions page** ("Reconcile the queue"), and the same at night (03:50 by default, `RECONCILE_CRON`). The button asks before it does anything, and `POST /api/sessions/reconcile` with `{"dry_run": true}` answers the same question without writing anything.
 - **The report of the night counts the reconciled tasks apart**, so a night of bookkeeping is not read as a night of work by the trend of the loop.
 
+### The history of the evals: the score of the product, run by run
+
+- **The product remembers its own quality.** Every run of the offline suite leaves a small digest in the data directory of the machine — the date, the suite, the score, how many cases passed and what failed — and the tab of the evals shows the history, run by run. Before this, every run wrote over the report of the one before: the product knew its score of today and nothing about yesterday. The history is pruned (it keeps the last runs) and can be forgotten with one click.
+
+### The price of a task: what it cost in cents and in minutes
+
+- **The card of a task says its price.** The product knew what a session cost and how long its turns took; it did not know what a **task** cost — and the task is the unit of work of the loop. The list of the tasks now carries the price of each one (the cents, the minutes, the turns and the tools) and the cents per minute, which is what makes two tasks that cost the same money readable: one of them took forty minutes.
+
+### The life of the rules and the failures of the period
+
+- **A new card in the page of the learning: the life of the rules.** The verdict of every rule, week by week — a bar per week, green when the rule carried the tasks and red when it did not. A rule that helped for a month and then stopped helping has the same pooled rate as a rule that always helped, and this is where the difference shows.
+- **The failures of the period, grouped by kind**: how many times each one repeated, the first time, the last time, and whether it became a rule or was dismissed. What repeats and never became a rule is a rule that was never written.
+
+### The preview of a task: what it would touch and what it would cost, before it is queued
+
+- **A new button next to the form of a task: "Preview".** It says which files the task names (do they exist, how big are they), the lines of those files that mention the task — the ones that name the most of it first — whether another session holds a path right now, whether the policy protects it, what the task would cost at most (the cap of the day, what is left of it, the budget the session would carry) and the gates it would have to pass.
+- **It is real, not a simulation**: the files are the files of the repository, the claims are the claims in flight and the policy is the policy that will be applied. It does not promise what the agent will do (an agent writes what it decides to write): it answers what the task names and what the product would allow. It reads nothing outside the repository, writes nothing and claims nothing.
+
 ### The trace of a session: what it did, how long it took and what it cost
 
 - **A new card in the panel of the session: the trace.** Every turn of the model and every tool of the session is a span with the time it took, the session adds up (turns, tools, time, tokens, cost) and the card names the spans that took the most time, with a bar. The time of a span is derived — an event does not know how long it lasted, so it is the time until the next thing happened — and the card says so.

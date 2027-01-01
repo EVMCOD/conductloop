@@ -218,6 +218,35 @@ def learning_impact(handler) -> None:
     _send_json(handler, 200, {"ok": True, **impact.report()})
 
 
+@router.get("/api/learning/history")
+@_local_only
+def learning_history(handler) -> None:
+    """The memory of the loop, read over time (task #308).
+
+    The life of the rules that were measured — their verdicts week by week,
+    so a rule that used to carry the tasks and stopped carrying them says so
+    (the report of the impact pools the whole life of a rule into one
+    number) — and the failures of the period, grouped by kind: how many
+    times each one repeated, the first time, the last time and the rule it
+    became.
+
+    Local only, like the rest of /api/learning: it says how the owner's own
+    sessions go, not what the repository contains.
+    """
+    from .learning import history
+    qs = _qs(handler)
+    bucket = str((qs.get("bucket") or ["week"])[0] or "week")
+    if bucket not in history.BUCKETS:
+        _err(handler, 400, "validation_error", "bucket: week or day")
+        return
+    _send_json(handler, 200, {"ok": True,
+                              "rules": history.rule_history(
+                                  days=_int_arg(qs, "days", history.DEFAULT_DAYS),
+                                  bucket=bucket),
+                              "failures": history.failures(
+                                  days=_int_arg(qs, "days", history.DEFAULT_DAYS))})
+
+
 @router.post("/api/learning/impact/retire")
 @_local_only
 def learning_impact_retire(handler) -> None:
@@ -537,6 +566,27 @@ def learning_evals(handler) -> None:
     _send_json(handler, 200, {"ok": True, **evals_view.overview()})
 
 
+@router.get("/api/learning/evals-history")
+@_local_only
+def learning_evals_history(handler) -> None:
+    """The history of the evals of the product (task #310).
+
+    Every run of the offline suite leaves a small digest in the data
+    directory of the machine: the date, the suite, the score and how many
+    cases passed. This is that history, run by run and week by week: the
+    product knows its score of yesterday and not only the one of today.
+
+    Local only, like the rest of /api/learning.
+    """
+    from .learning import evals_history
+    qs = _qs(handler)
+    _send_json(handler, 200, {"ok": True,
+                              "runs": evals_history.history(
+                                  limit=_int_arg(qs, "limit", evals_history.MAX_RUNS)),
+                              "trend": evals_history.trend(
+                                  weeks=_int_arg(qs, "weeks", evals_history.MAX_WEEKS))})
+
+
 @router.get("/api/learning/metrics")
 @_local_only
 def learning_metrics(handler) -> None:
@@ -632,6 +682,7 @@ for _path in (
     "/api/learning/ranker",
     "/api/learning/ranker/train",
     "/api/learning/evals",
+    "/api/learning/evals-history",
     "/api/learning/metrics",
     "/api/learning/metrics/settings",
     "/api/learning/trend",

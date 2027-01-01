@@ -36,6 +36,14 @@ def _cmd_run(a: argparse.Namespace) -> int:
     if a.report:
         Path(a.report).write_text(json.dumps({**report, "ok": ok, "problems": problems, "notes": notes},
                                              ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # The history of the evals (task #310): every run leaves a small digest
+    # in the data directory of the machine, so the product knows its score of
+    # yesterday and not only the one of today. It never fails the run.
+    try:
+        from ..learning import evals_history
+        evals_history.keep(report, suite=a.suite or "all", ok=ok, problems=problems)
+    except Exception:
+        pass
     summary = a.summary or os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as fh:

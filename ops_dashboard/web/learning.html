@@ -91,6 +91,21 @@
         <p class="hint" id="trend-empty" data-i18n="learning.trend_none" hidden>El bucle todavía no ha escrito ninguna noche: empieza a medirse a partir de hoy.</p>
         <p class="hint" id="trend-note" hidden></p>
       </div>
+      <!-- The memory of the loop read over time (task #308): the life of the
+           rules that were measured, week by week, and the failures of the
+           period grouped by kind. -->
+      <div class="card" id="history-card">
+        <div class="row between">
+          <h2 data-i18n="learning.history_title">La vida de las reglas</h2>
+          <span class="hint" id="history-status"></span>
+        </div>
+        <p class="hint" data-i18n="learning.history_hint">El veredicto de cada regla, semana a semana: una regla que ayudaba y ha dejado de ayudar se ve aquí, y el número único del informe no lo enseña. Debajo, los fallos del periodo agrupados: lo que se repite es lo que nunca se convirtió en regla.</p>
+        <ul id="history-rules" class="list history-rules"></ul>
+        <p class="hint" id="history-empty" data-i18n="learning.history_none" hidden>Ninguna regla ha sido medida todavía.</p>
+        <h3 data-i18n="learning.failures_title">Los fallos del periodo</h3>
+        <ul id="history-failures" class="list history-failures"></ul>
+        <p class="hint" id="history-failures-empty" data-i18n="learning.history_no_failures" hidden>No ha fallado nada en este periodo.</p>
+      </div>
       <div class="card" id="lessons-card" role="tabpanel" data-panel="lessons">
         <div class="row between">
           <h2 data-i18n="learning.lessons">Lo que he aprendido</h2>
@@ -270,6 +285,13 @@
         <ul id="evals-suites" class="feed"></ul>
         <h2 class="sub2" data-i18n="learning.evals_runs">Ejecuciones locales</h2>
         <ul id="evals-runs" class="list compact"></ul>
+        <!-- The history of the evals (task #310): the score of the product,
+             run by run. Every run leaves a small digest in the data
+             directory of the machine; before this, every run overwrote the
+             same report and the product knew only its score of today. -->
+        <h2 class="sub2" data-i18n="learning.evals_history">La historia de las evals</h2>
+        <p class="hint" id="evals-history-status"></p>
+        <ul id="evals-history" class="list compact"></ul>
       </div>
       <div class="card" id="metrics-card" role="tabpanel" data-panel="metrics">
         <div class="row between">

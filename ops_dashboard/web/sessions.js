@@ -69,6 +69,17 @@
       steer_sent: 'Correction queued.', steer_sent_toast: 'Session #{0} is being steered.',
       steer_empty: 'Write the correction first.',
       events: 'Events', no_events: 'No events.', you: 'you', session_n: 'session #{0}', task_n: 'task #{0}',
+      price_time: '{0}',
+      price_free: 'no cost',
+      price_turns: '{0} turns · {1} tools',
+      preview_task: 'Preview',
+      preview: 'Preview',
+      preview_cap: 'cap {0} · left {1}',
+      preview_preset: 'policy: {0}',
+      preview_exists: '{0} bytes',
+      preview_missing: 'not in the repository',
+      preview_blocked: 'forbidden by the policy',
+      preview_conflict: 'another session holds it',
       trace: 'Trace',
       trace_none: 'The session has no turns yet.',
       trace_turns: '{0} turns',
@@ -195,6 +206,17 @@
       steer_sent: 'Corrección en cola.', steer_sent_toast: 'Se está dirigiendo la sesión #{0}.',
       steer_empty: 'Escribe primero la corrección.',
       events: 'Eventos', no_events: 'Sin eventos.', you: 'tú', session_n: 'sesión #{0}', task_n: 'tarea #{0}',
+      price_time: '{0}',
+      price_free: 'sin coste',
+      price_turns: '{0} turnos · {1} herramientas',
+      preview_task: 'Vista previa',
+      preview: 'Vista previa',
+      preview_cap: 'tope {0} · queda {1}',
+      preview_preset: 'política: {0}',
+      preview_exists: '{0} bytes',
+      preview_missing: 'no está en el repositorio',
+      preview_blocked: 'prohibido por la política',
+      preview_conflict: 'otra sesión lo tiene',
       trace: 'Traza',
       trace_none: 'La sesión todavía no tiene turnos.',
       trace_turns: '{0} turnos',
@@ -975,6 +997,44 @@
     });
     show(box, true);
   }
+  // The preview of a task (task #307): what it would touch and what it
+  // would cost, before it is queued. It is the honest half of the question:
+  // the files it names, the claims in flight and the policy that applies.
+  async function previewTask() {
+    var body = { title: $('t-title').value.trim(), prompt: $('t-prompt').value.trim(),
+                 paths: $('t-paths').value.split(',').map(function (x) { return x.trim(); })
+                          .filter(Boolean) };
+    if (S.selected != null) body.session_id = S.selected;
+    var d = await api('POST', '/api/sessions/preview', body);
+    renderPreview(d.preview || {});
+  }
+  function renderPreview(pv) {
+    var box = $('preview'), head = $('preview-totals'), list = $('preview-paths');
+    clear(list);
+    var cost = pv.cost || {}, policy = pv.policy || {};
+    clear(head);
+    if (cost.cap_cents) head.appendChild(h('span', { class: 'pill',
+      text: t('preview_cap', eur(cost.cap_cents), eur(cost.left_cents || 0)) }));
+    if (policy.preset) head.appendChild(h('span', { class: 'pill', text: t('preview_preset', policy.preset) }));
+    (pv.notes || []).forEach(function (n) { head.appendChild(h('span', { class: 'hint', text: n })); });
+    (pv.paths || []).forEach(function (p) {
+      var li = h('li', { class: 'preview-row' });
+      li.appendChild(h('span', { class: 'preview-path', text: p.path }));
+      li.appendChild(h('span', { class: 'pill' + (p.exists ? '' : ' est'),
+        text: p.exists ? t('preview_exists', p.size) : t('preview_missing') }));
+      if (p.blocked) li.appendChild(h('span', { class: 'pill est', text: t('preview_blocked') }));
+      if (p.conflict) li.appendChild(h('span', { class: 'pill est', text: t('preview_conflict') }));
+      if (p.why) li.appendChild(h('span', { class: 'hint', text: p.why }));
+      list.appendChild(li);
+      (p.matches || []).forEach(function (m) {
+        var sub = h('li', { class: 'preview-match' });
+        sub.appendChild(h('span', { class: 'hint', text: '#' + m.line }));
+        sub.appendChild(h('span', { class: 'preview-text', text: m.text }));
+        list.appendChild(sub);
+      });
+    });
+    show(box, true);
+  }
   function fillResumeReason(s) {
     var why = s.status === 'stalled' ? t('reason_stalled')
       : s.status === 'paused' ? t('reason_paused', s.last_error || '') : t('reason_waiting', s.last_error || '');
@@ -1035,6 +1095,13 @@
           h('span', { class: 'badge ' + safeClass(tk.status, TASK_STATUSES, 'ts-'), text: taskLabel(tk.status) })),
         tk.result_summary ? h('div', { class: 'summary', text: tk.result_summary }) : null,
         (tk.paths_hint || []).length ? h('div', { class: 'hint', text: (tk.paths_hint || []).join(', ') }) : null,
+        // The price of the task (task #309): what it cost in cents and in
+        // minutes. Two tasks that cost the same money are not the same task
+        // when one of them took forty minutes.
+        tk.price && tk.price.events ? h('div', { class: 'row task-price' },
+          h('span', { class: 'pill', text: tk.price.seconds ? t('price_time', duration(tk.price.seconds)) : '' }),
+          h('span', { class: 'pill', text: tk.price.cents ? eur(tk.price.cents) : t('price_free') }),
+          h('span', { class: 'hint', text: t('price_turns', tk.price.turns, tk.price.tools) })) : null,
         h('div', { class: 'row actions' },
           tk.status === 'needs_review' ? h('button', { type: 'button', class: 'small', text: t('review_btn'), dataset: { act: 'review' },
             on: { click: guarded(err, async function () { await openReview(tk); }) } }) : null,
@@ -1527,6 +1594,7 @@
       $('t-title').value = ''; $('t-prompt').value = ''; $('t-paths').value = '';
       await refresh(true);
     }));
+    $('task-preview').addEventListener('click', guarded($('detail-error'), previewTask));
     $('tasks-more').addEventListener('click', guarded($('detail-error'), async function () { S.taskPages += 1; await loadTasks(); }));
     $('review-accept').addEventListener('click', guarded($('detail-error'), function () { return review('accept'); }));
     $('review-reject').addEventListener('click', guarded($('detail-error'), function () { return review('reject'); }));

@@ -178,8 +178,17 @@
           <input id="t-title" required maxlength="200" data-i18n-ph="sessions.task_title" placeholder="Task title" />
           <textarea id="t-prompt" rows="3" maxlength="20000" data-i18n-ph="sessions.task_prompt" placeholder="What should the session do?"></textarea>
           <input id="t-paths" data-i18n-ph="sessions.task_paths" placeholder="paths (comma separated globs)" />
-          <button type="submit" data-i18n="sessions.add_task">Add task</button>
+          <div class="row">
+            <button type="button" class="ghost" id="task-preview" data-i18n="sessions.preview_task">Preview</button>
+            <button type="submit" data-i18n="sessions.add_task">Add task</button>
+          </div>
         </form>
+
+        <div id="preview" class="preview" hidden>
+          <h3 data-i18n="sessions.preview">Preview</h3>
+          <p class="hint" id="preview-totals"></p>
+          <ul id="preview-paths" class="list preview-paths"></ul>
+        </div>
 
         <div id="review" class="review" hidden>
           <h3 data-i18n="sessions.review">Review</h3>
