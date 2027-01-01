@@ -2,15 +2,15 @@
   "version": 1,
   "policy": "fail if any required case fails or any score drops > 5 points",
   "overall": {
-    "passed": 65,
+    "passed": 67,
     "total": 67,
-    "score": 97.01
+    "score": 100.0
   },
   "suites": {
     "assistant-morning": {
-      "passed": 2,
+      "passed": 4,
       "total": 4,
-      "score": 50.0
+      "score": 100.0
     },
     "brain-rag": {
       "passed": 12,
@@ -54,8 +54,8 @@
     }
   },
   "cases": {
-    "assistant-morning/the-call-of-the-morning-is-at-its-hour": false,
-    "assistant-morning/a-late-call-stays-on-its-day": false,
+    "assistant-morning/the-call-of-the-morning-is-at-its-hour": true,
+    "assistant-morning/a-late-call-stays-on-its-day": true,
     "assistant-morning/the-drop-is-in-the-briefing": true,
     "assistant-morning/the-decision-is-in-the-briefing": true,
     "brain-rag/rag-pricing-cite": true,

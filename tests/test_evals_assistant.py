@@ -39,10 +39,12 @@ def test_the_required_cases_pass_offline():
     assert broken == set(), broken
 
 
-def test_the_known_gaps_are_the_hours_of_the_calendar():
-    gaps = {c.key for c in _suite().cases if c.known_gap}
-    assert gaps == {"the-call-of-the-morning-is-at-its-hour", "a-late-call-stays-on-its-day"}
-    assert all(not c.required for c in _suite().cases if c.known_gap)
+def test_the_hours_of_the_calendar_are_required():
+    """The two cases about the hour of the calendar were known gaps until the
+    agenda moved to the zone of the owner: now every case is required."""
+    cases = _suite().cases
+    assert all(c.required for c in cases)
+    assert not [c.key for c in cases if c.known_gap]
 
 
 def test_the_exam_asks_no_model():

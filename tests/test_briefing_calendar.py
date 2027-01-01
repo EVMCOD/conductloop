@@ -1,6 +1,8 @@
 """Guards the morning briefing (#3) + ICS calendar import/agenda (#10)."""
 from __future__ import annotations
 
+import os
+import time
 from datetime import date
 
 import pytest
@@ -31,7 +33,21 @@ def env(tmp_path, monkeypatch):
     return _db, tmp_path
 
 
-def test_calendar_import_and_agenda(env, tmp_path):
+@pytest.fixture()
+def utc():
+    """The agenda shows the hour of the owner: this owner lives in UTC."""
+    old = os.environ.get("TZ")
+    os.environ["TZ"] = "UTC"
+    time.tzset()
+    yield
+    if old is None:
+        os.environ.pop("TZ", None)
+    else:
+        os.environ["TZ"] = old
+    time.tzset()
+
+
+def test_calendar_import_and_agenda(env, tmp_path, utc):
     from ops_dashboard import calendar_sync
     ics = tmp_path / "cal.ics"
     ics.write_text(_ICS)

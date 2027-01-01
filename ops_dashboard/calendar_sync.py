@@ -10,7 +10,9 @@ from __future__ import annotations
 import logging
 import re
 import time
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from datetime import time as dtime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import db
 
@@ -19,14 +21,31 @@ log = logging.getLogger("conductloop.calendar")
 _UNFOLD = re.compile(r"\r?\n[ \t]")  # ICS line folding
 
 
-def _parse_dt(val: str) -> tuple[int, bool]:
-    """Return (epoch_seconds, all_day). Accepts YYYYMMDD or YYYYMMDDT HHMMSS[Z]."""
+def _zone(tzid: str | None) -> ZoneInfo | None:
+    """The zone of an event: its TZID when Python knows it; None means the
+    zone of the owner (the local zone of the machine)."""
+    if tzid:
+        try:
+            return ZoneInfo(tzid.strip().strip('"'))
+        except (ZoneInfoNotFoundError, ValueError):
+            pass
+    return None
+
+
+def _parse_dt(val: str, tzid: str | None = None) -> tuple[int, bool]:
+    """Return (epoch_seconds, all_day). Accepts YYYYMMDD or YYYYMMDDTHHMMSS[Z].
+
+    A time with Z is UTC; a time with a TZID is in that zone; a time with
+    neither ("floating") is in the zone of the owner. An all-day date is kept
+    as midnight UTC of that date, and the agenda matches it by its date."""
     val = val.strip()
     if "T" in val:
-        fmt = "%Y%m%dT%H%M%SZ" if val.endswith("Z") else "%Y%m%dT%H%M%S"
-        dt = datetime.strptime(val, fmt)
         if val.endswith("Z"):
-            dt = dt.replace(tzinfo=UTC)
+            dt = datetime.strptime(val, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+        else:
+            naive = datetime.strptime(val, "%Y%m%dT%H%M%S")
+            zone = _zone(tzid)
+            dt = naive.replace(tzinfo=zone) if zone else naive.astimezone()
         return int(dt.timestamp()), False
     dt = datetime.strptime(val, "%Y%m%d").replace(tzinfo=UTC)
     return int(dt.timestamp()), True
@@ -36,16 +55,21 @@ def parse_ics(text: str) -> list[dict]:
     text = _UNFOLD.sub("", text)  # unfold continued lines
     events = []
     for block in re.findall(r"BEGIN:VEVENT(.*?)END:VEVENT", text, re.S):
-        fields = {}
+        fields: dict[str, str] = {}
+        params: dict[str, dict[str, str]] = {}
         for line in block.splitlines():
             if ":" not in line:
                 continue
             key, val = line.split(":", 1)
-            fields[key.split(";")[0].strip().upper()] = val.strip()
+            name, *rest = key.split(";")
+            name = name.strip().upper()
+            fields[name] = val.strip()
+            params[name] = {p.split("=", 1)[0].strip().upper(): p.split("=", 1)[1].strip()
+                            for p in rest if "=" in p}
         if "DTSTART" not in fields or "SUMMARY" not in fields:
             continue
         try:
-            starts_at, all_day = _parse_dt(fields["DTSTART"])
+            starts_at, all_day = _parse_dt(fields["DTSTART"], params.get("DTSTART", {}).get("TZID"))
         except Exception:
             continue
         events.append({
@@ -82,18 +106,26 @@ def import_ics(source: str) -> dict:
 
 
 def agenda(day: date | None = None) -> list[dict]:
-    """Events for the given day (default today), ordered by start time."""
+    """Events of the given day (default today) in the zone of the owner.
+
+    A timed event falls on the local day it starts and shows its local hour;
+    an all-day event falls on its date, whatever the zone. All-day events
+    first, then by start time."""
     day = day or date.today()
-    start = int(datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp())
-    end = start + 86400
+    start = int(datetime.combine(day, dtime.min).astimezone().timestamp())
+    end = int(datetime.combine(day + timedelta(days=1), dtime.min).astimezone().timestamp())
+    midnight_utc = int(datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp())
     with db.get_connection() as conn:
         rows = conn.execute(
-            "SELECT * FROM calendar_events WHERE starts_at >= ? AND starts_at < ? ORDER BY starts_at",
-            (start, end),
+            "SELECT * FROM calendar_events "
+            " WHERE (all_day = 0 AND starts_at >= ? AND starts_at < ?) "
+            "    OR (all_day = 1 AND starts_at = ?) "
+            " ORDER BY all_day DESC, starts_at",
+            (start, end, midnight_utc),
         ).fetchall()
     out = []
     for r in rows:
         d = dict(r)
-        t = "" if d["all_day"] else datetime.fromtimestamp(d["starts_at"], tz=UTC).strftime("%H:%M")
+        t = "" if d["all_day"] else datetime.fromtimestamp(d["starts_at"]).strftime("%H:%M")
         out.append({"title": d["title"], "time": t, "all_day": bool(d["all_day"])})
     return out
