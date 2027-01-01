@@ -50,6 +50,7 @@ STEPS=(
   'blocking|Evals (offline, coding path) — blocking|python -m ops_dashboard.evals run --suite coding --report evals-report-coding.json'
   'blocking|Evals (offline, path of the owner) — blocking|python -m ops_dashboard.evals run --suite owner-path --report evals-report-owner-path.json'
   'blocking|Evals (offline, business exam) — blocking|python -m ops_dashboard.evals run --suite business-week --report evals-report-business-week.json'
+  'blocking|Evals (offline, assistant exam) — blocking|python -m ops_dashboard.evals run --suite assistant-morning --report evals-report-assistant-morning.json'
   'blocking|Dependency vulnerability scan (pip-audit) — blocking|pip-audit --strict'
   'blocking|Package builds (pip install .)|pip wheel . --no-deps --wheel-dir "$VERIFY_TMP/wheel"'
   'blocking|Test (pytest + coverage)|pytest -m "not live" --cov=ops_dashboard --cov-report=term-missing:skip-covered --cov-fail-under=60'
