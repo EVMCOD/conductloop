@@ -153,11 +153,18 @@ has a cron expression that can be overridden with an environment variable
 | Job | Default (local time) | Variable |
 |---|---|---|
 | `learning_maintenance` | `15 4 * * *` | `LEARNING_MAINTENANCE_CRON` |
+| `reconcile` | `50 3 * * *` | `RECONCILE_CRON` |
 | `briefing` | `0 8 * * *` | `BRIEFING_CRON` |
 | `obsidian_export` | `0 3 * * *` | `OBSIDIAN_EXPORT_CRON` |
 | `analytics_poll` | `30 7 * * *` | `ANALYTICS_POLL_CRON` |
 | `library_index` | `17 * * * *` | `LIBRARY_INDEX_CRON` |
 | `daily_note` | `40 8 * * *` | `DAILY_NOTE_CRON` |
+
+The `reconcile` job is the truth of the queue (task #305): the tasks that wait
+for a review are compared with the repository, the work that is already
+applied is closed, the work that is still ahead keeps waiting and the work
+that is gone is blocked. The same thing is one click away in the sessions
+page (`POST /api/sessions/reconcile`).
 
 ## Adding a trigger from CLI
 

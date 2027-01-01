@@ -158,6 +158,7 @@ ops_dashboard/sessions/limits.py
 ops_dashboard/sessions/paths.py
 ops_dashboard/sessions/preflight.py
 ops_dashboard/sessions/providers.py
+ops_dashboard/sessions/reconcile.py
 ops_dashboard/sessions/runner.py
 ops_dashboard/sessions/sandbox.py
 ops_dashboard/sessions/store.py

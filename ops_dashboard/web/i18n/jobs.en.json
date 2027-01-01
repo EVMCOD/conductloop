@@ -36,6 +36,7 @@
     "run_manual": "asked for by hand",
     "job_backup": "Backup",
     "job_learning_maintenance": "Learning maintenance",
+    "job_reconcile": "Reconcile the queue",
     "job_briefing": "Morning briefing",
     "job_obsidian_export": "Vault export",
     "job_analytics_poll": "Analytics poll",

@@ -28,6 +28,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from .. import relpaths
 
@@ -528,6 +529,119 @@ def dry_merge(repo_path: str | Path, base_ref: str, branch: str) -> DryMergeResu
     tree = lines[0] if lines else None
     conflicts = sorted(set(lines[1:])) if r.returncode == 1 else []
     return DryMergeResult(clean=r.returncode == 0, conflicts=conflicts, tree=tree)
+
+
+# ── the state of a branch, read from the repository (task #305) ─────────────
+# The worktree of a session is pruned when its work is integrated, so the
+# worktree is not where the truth about the work is: the repository is. These
+# two readers answer with the history of the repository and with nothing else.
+
+# The subject of a commit that carries the work of a task: "cl: task #305 …"
+# (the message of a session) or "task #305: …" (the title of its pull
+# request). The number of the task is what makes the commit traceable.
+_TASK_SUBJECT = re.compile(r"^(?:cl:\s*)?task #(\d+)\b")
+
+def branch_state(repo_path: str | Path, base_ref: str, branch: str) -> dict[str, Any]:
+    """What the branch of a session has, read from the repository itself.
+
+    Four facts, and none of them is an error: a repository that is gone, a
+    branch that does not exist and a base that is not there any more are
+    answers, not failures.
+
+    * ``exists`` — the branch is there;
+    * ``head`` — the commit it points at (empty when it is not there);
+    * ``ahead`` — how many commits it has that the base does not have;
+    * ``integrated`` — the base already has everything the branch has, so
+      the work of the branch is already in the base.
+
+    It never raises: a state of the machine is not a failure of the server.
+    """
+    out = {"exists": False, "head": "", "ahead": 0, "integrated": False,
+           "base_exists": False, "repo": ""}
+    if not base_ref or not branch:
+        return out
+    try:
+        repo = repo_toplevel(repo_path)
+    except (WorktreeError, OSError):
+        return out
+    out["repo"] = str(repo)
+    base = _git(repo, "rev-parse", "--verify", "--quiet", base_ref, check=False)
+    if base.returncode != 0:
+        return out
+    out["base_exists"] = True
+    ref = f"refs/heads/{branch.removeprefix('refs/heads/')}"
+    head = _git(repo, "rev-parse", "--verify", "--quiet", ref, check=False)
+    if head.returncode != 0:
+        return out
+    out["exists"] = True
+    out["head"] = head.stdout.strip()
+    count = _git(repo, "rev-list", "--count", f"{base_ref}..{ref}", check=False)
+    try:
+        out["ahead"] = int(count.stdout.strip() or 0)
+    except ValueError:
+        out["ahead"] = 0
+    # No commit of the branch that the base does not have: the base already
+    # has the work of the branch (it was merged, or it was pushed and the
+    # pull request was merged).
+    out["integrated"] = out["ahead"] == 0
+    return out
+
+
+def sha_in_base(repo_path: str | Path, base_ref: str, sha: str) -> bool:
+    """Whether the base branch already has a commit.
+
+    A commit that the base has is a commit that is already integrated, even
+    when the branch that carried it is gone. It never raises: a commit that
+    is not there (a rewritten history, a garbage-collected object) is not in
+    the base.
+    """
+    if not base_ref or not sha:
+        return False
+    try:
+        repo = repo_toplevel(repo_path)
+    except (WorktreeError, OSError):
+        return False
+    out = _git(repo, "rev-list", "--count", f"{base_ref}..{sha}", check=False)
+    if out.returncode != 0:
+        return False
+    try:
+        return int(out.stdout.strip() or 0) == 0
+    except ValueError:
+        return False
+
+
+def task_commits_in_base(repo_path: str | Path, base_ref: str) -> dict[int, list[str]]:
+    """The commits of the base that carry the work of each task.
+
+    A session commits its work with the message ``cl: task #<id> <title>``
+    (``sessions.commits``), and the pull request of the task carries
+    ``task #<id>: <what it is for>`` (``sessions.trace``). So the history of
+    the base says which tasks are already in it — even when the branch of the
+    session is gone, which is what happens when the branch is pruned or
+    deleted after the merge.
+
+    It is a trace, not a proof: a task that is not in the map may still be in
+    the base under a message this reader does not know. It never raises.
+    """
+    out: dict[int, list[str]] = {}
+    if not base_ref:
+        return out
+    try:
+        repo = repo_toplevel(repo_path)
+    except (WorktreeError, OSError):
+        return out
+    log = _git(repo, "log", "--format=%H%x1f%s", base_ref, check=False)
+    if log.returncode != 0:
+        return out
+    for line in log.stdout.splitlines():
+        sha, _, subject = line.partition("\x1f")
+        if not sha or not subject:
+            continue
+        match = _TASK_SUBJECT.match(subject)
+        if not match:
+            continue
+        out.setdefault(int(match.group(1)), []).append(sha.strip())
+    return out
 
 
 def list_session_worktrees(repo_path: str | Path, *,

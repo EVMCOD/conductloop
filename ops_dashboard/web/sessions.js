@@ -43,6 +43,9 @@
       no_sessions_search: 'No session matches your search.',
       close_idle: 'Close idle sessions',
       close_idle_confirm: 'Close every session that is waiting for you and has nothing running? Their worktrees are kept.',
+      reconcile_queue: 'Reconcile the queue',
+      reconcile_confirm: 'Compare the tasks that wait for a review with the repository? The ones whose work is already applied are closed, and the ones whose work is gone are blocked.',
+      reconciled_n: '{0} already applied, {1} still waiting for a person, {2} gone.',
       closed_n: '{0} sessions closed.',
       start: 'Start', stop: 'Stop', close: 'Close', resume: 'Resume', open: 'Open',
       spent: 'Spent', of: 'of', token_plan: 'Token Plan (no limit)',
@@ -159,6 +162,9 @@
       no_sessions_search: 'Ninguna sesión coincide con tu búsqueda.',
       close_idle: 'Cerrar sesiones inactivas',
       close_idle_confirm: '¿Cerrar todas las sesiones que te esperan y no tienen nada en marcha? Sus worktrees se conservan.',
+      reconcile_queue: 'Reconciliar la cola',
+      reconcile_confirm: '¿Comparar las tareas que esperan revisión con el repositorio? Las que ya están aplicadas se cierran, y las que perdieron su trabajo se bloquean.',
+      reconciled_n: '{0} ya aplicadas, {1} siguen esperando a una persona, {2} perdidas.',
       closed_n: 'Se han cerrado {0} sesiones.',
       start: 'Arrancar', stop: 'Parar', close: 'Cerrar', resume: 'Reanudar', open: 'Abrir',
       spent: 'Gastado', of: 'de', token_plan: 'Token Plan (sin límite)',
@@ -1438,6 +1444,19 @@
       if (!(await confirmBox(t('close_idle_confirm')))) return;
       var d = await api('POST', '/api/sessions/close-idle');
       showInfo($('action-error'), t('closed_n', d.closed));
+      await refresh(true);
+    }));
+    // The truth of the queue (task #305): the tasks that wait for a review
+    // are compared with the repository. The ones whose work is already
+    // applied are closed, the ones whose work is gone are blocked, and the
+    // ones that are really waiting keep waiting. The server refuses it from
+    // anywhere but this machine (and asks the browser for the CSRF token),
+    // so the button is a shortcut, not a new door.
+    $('reconcile-queue').addEventListener('click', guarded($('action-error'), async function () {
+      if (!(await confirmBox(t('reconcile_confirm')))) return;
+      var d = await api('POST', '/api/sessions/reconcile', {});
+      var n = (d.applied || []).length, r = (d.reviewable || []).length, g = (d.lost || []).length;
+      showInfo($('action-error'), t('reconciled_n', n, r, g));
       await refresh(true);
     }));
     $('resume-form').addEventListener('submit', guarded($('detail-error'), submitResume, { selector: 's-provider' }));

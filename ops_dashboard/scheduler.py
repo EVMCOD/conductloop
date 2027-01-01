@@ -241,6 +241,22 @@ def _system_jobs() -> list[tuple[str, str, object]]:
         from . import backups
         return backups.scheduled()
 
+    def _reconcile():
+        # The truth of the queue (task #305): the tasks that wait for a
+        # review are compared with the repository, so the queue says what is
+        # really waiting. It runs before the report of the night is written,
+        # so the night counts the work that was already applied apart from
+        # the work that closed that night.
+        from .sessions import reconcile
+        from .sessions.store import SessionStore
+        report = reconcile.reconcile(SessionStore())
+        return {"queue": reconcile.summary_line(report),
+                "checked": int(report.get("checked") or 0),
+                "applied": len(report.get("applied") or []),
+                "reviewable": len(report.get("reviewable") or []),
+                "lost": len(report.get("lost") or []),
+                "unknown": len(report.get("unknown") or [])}
+
     return [
         ("backup", os.environ.get("BACKUP_CRON", "35 * * * *"), _backup),
         ("learning_maintenance", os.environ.get("LEARNING_MAINTENANCE_CRON", "15 4 * * *"), _learning),
@@ -249,6 +265,7 @@ def _system_jobs() -> list[tuple[str, str, object]]:
         ("analytics_poll", os.environ.get("ANALYTICS_POLL_CRON", "30 7 * * *"), _analytics),
         ("library_index", os.environ.get("LIBRARY_INDEX_CRON", "17 * * * *"), _library_index),
         ("daily_note", os.environ.get("DAILY_NOTE_CRON", "40 8 * * *"), _daily_note),
+        ("reconcile", os.environ.get("RECONCILE_CRON", "50 3 * * *"), _reconcile),
     ]
 
 
