@@ -4,7 +4,7 @@
    "json": {"success": true, "errors": [], "messages": [],
             "result": {"id": "tok_9f8e7d6c5b4a", "status": "active",
                        "not_before": "2024-01-01T00:00:00.000Z",
-                       "expires_on": "2027-01-01T00:00:00.000Z"}}},
+                       "expires_on": "2099-01-01T00:00:00.000Z"}}},
   {"method": "GET", "url": "https://api.cloudflare.com/client/v4/user/tokens/verify",
    "match_auth": "Bearer cf_WRONG_token_test",
    "status": 401,
