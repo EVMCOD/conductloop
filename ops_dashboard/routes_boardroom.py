@@ -249,10 +249,12 @@ def boardroom_summary(handler) -> None:
     inbox_data = _boardroom.inbox()
     blocked = sum(1 for c in inbox_data["items"] if c["status"] == "blocked")
     waiting = sum(1 for c in inbox_data["items"] if c["status"] == "waiting")
+    dormant = sum(1 for c in inbox_data["items"] if c["status"] == "dormant")
     handler._send(200, json.dumps({
         "ceos_total": len(inbox_data["items"]),
         "blocked": blocked,
         "waiting": waiting,
+        "dormant": dormant,
     }).encode(), "application/json")
 
 

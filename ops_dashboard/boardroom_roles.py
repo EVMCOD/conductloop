@@ -181,12 +181,30 @@ STATUS_BADGES: dict[str, tuple[str, str]] = {
     "blocked":  ("🔴", "blocked"),
     "paused":   ("⚪", "paused"),
     "active":   ("🟢", "active"),
+    "dormant":  ("💤", "dormant"),
 }
 
 
 def badge_for(team_status: str | None) -> tuple[str, str]:
     """The (icon, label) the Inbox shows for a status."""
     return STATUS_BADGES.get((team_status or "").lower(), ("⚪", team_status or "unknown"))
+
+
+# A seat that says it works but has done nothing for this long is shown as
+# dormant: the stored status is kept, the panel tells the truth.
+DORMANT_AFTER_SECONDS = 7 * 86400
+_BUSY_STATUSES = frozenset({"working", "active", "thinking"})
+
+
+def effective_status(status: str | None, *activity: int | None, now: int) -> str:
+    """The status the panel shows. A busy status (working, active, thinking)
+    with no activity in the last DORMANT_AFTER_SECONDS, or never, is shown as
+    "dormant"; every other status is shown as it is stored."""
+    s = (status or "idle").lower()
+    if s not in _BUSY_STATUSES:
+        return s
+    last = max((int(a) for a in activity if a), default=0)
+    return "dormant" if now - last > DORMANT_AFTER_SECONDS else s
 
 
 # Status intent detection — parses chairman messages and infers status transitions
