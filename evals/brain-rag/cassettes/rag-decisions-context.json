@@ -1,0 +1,21 @@
+{
+  "cassette_version": 1,
+  "case_id": "rag-decisions-context",
+  "origin": "synthetic",
+  "provider": "synthetic",
+  "model": "synthetic",
+  "request": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "¿Qué decidimos sobre el precio del plan Acme Pro?"
+      }
+    ]
+  },
+  "response": {
+    "text": "Decidisteis subir el plan Acme Pro de 29 a 39 euros al mes, hace dos días.",
+    "usage": {
+      "output_tokens": 20
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "cassette_version": 1,
+  "case_id": "rag-decisions-only-when-asked",
+  "origin": "synthetic",
+  "provider": "synthetic",
+  "model": "synthetic",
+  "request": {
+    "messages": [
+      {
+        "role": "user",
+        "content": "¿Cuánto he facturado este mes?"
+      }
+    ]
+  },
+  "response": {
+    "text": "Este mes no hay cobros registrados.",
+    "usage": {
+      "output_tokens": 20
+    }
+  }
+}
