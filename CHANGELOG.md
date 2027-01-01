@@ -11,6 +11,11 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - **One click in the sessions page** ("Reconcile the queue"), and the same at night (03:50 by default, `RECONCILE_CRON`). The button asks before it does anything, and `POST /api/sessions/reconcile` with `{"dry_run": true}` answers the same question without writing anything.
 - **The report of the night counts the reconciled tasks apart**, so a night of bookkeeping is not read as a night of work by the trend of the loop.
 
+### The preview of a task: what it would touch and what it would cost, before it is queued
+
+- **A new button next to the form of a task: "Preview".** It says which files the task names (do they exist, how big are they), the lines of those files that mention the task — the ones that name the most of it first — whether another session holds a path right now, whether the policy protects it, what the task would cost at most (the cap of the day, what is left of it, the budget the session would carry) and the gates it would have to pass.
+- **It is real, not a simulation**: the files are the files of the repository, the claims are the claims in flight and the policy is the policy that will be applied. It does not promise what the agent will do (an agent writes what it decides to write): it answers what the task names and what the product would allow. It reads nothing outside the repository, writes nothing and claims nothing.
+
 ### The trace of a session: what it did, how long it took and what it cost
 
 - **A new card in the panel of the session: the trace.** Every turn of the model and every tool of the session is a span with the time it took, the session adds up (turns, tools, time, tokens, cost) and the card names the spans that took the most time, with a bar. The time of a span is derived — an event does not know how long it lasted, so it is the time until the next thing happened — and the card says so.

@@ -147,9 +147,11 @@ repository, and the night counts the bookkeeping apart from the work.
    (task #306): the spans with their time, the totals and the card of the
    page. The time of a span is derived (the time until the next thing
    happened) and the card says so.
-2. **A dry-run of the plan of an agent** (what it would touch, what it would
-   cost, before it is allowed to) — the "behavior preview" the field calls
-   P2 and only Dust does.
+2. ~~**A dry-run of the plan of an agent**~~ — **done in the batch #307**
+   (task #307): the preview of a task before it is queued (the files it
+   names and the lines that mention it, the claims in flight, the policy,
+   the cap of the day and the gates). It answers what the task *names* and
+   what the product would *allow*, not what the agent will do.
 3. **The memory of the loop as a temporal thing** — when a rule was retired,
    why, and what the failures of the month have in common. The tables are
    there (`learning_outcomes`, `learning_rule_events`); the reading is not.

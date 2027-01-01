@@ -154,6 +154,14 @@ pre.diff .meta { color:var(--cl-ink-muted); font-weight:600; }
 .checkpoints li { gap:8px; }
 .checkpoint-label { font-size:13px; font-weight:500; overflow-wrap:anywhere; }
 
+/* The preview of a task (task #307): the paths it names and the lines of
+   the files that mention it. */
+.preview { margin-top:10px; padding:10px; border:1px solid var(--cl-border); border-radius:12px; background:var(--cl-bg); }
+.preview-row { gap:8px; }
+.preview-path { flex:1 1 auto; min-width:0; font-size:12px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; overflow-wrap:anywhere; }
+.preview-match { gap:8px; border-bottom:0; padding:2px 0 2px 12px; }
+.preview-text { flex:1 1 auto; min-width:0; font-size:11px; color:var(--cl-ink-muted); overflow-wrap:anywhere; }
+
 /* The trace of a session (task #306): the spans that took the most time,
    the longest first. The bar is the share of the slowest one. */
 .trace-row { gap:8px; }
