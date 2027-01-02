@@ -2,7 +2,7 @@
   "boardroom-portfolio": {
     "title": "Portfolio",
     "subtitle": "Una fila por negocio: sus objetivos de la semana, su última actividad y su CEO.",
-    "kpi_projects": "Proyectos",
+    "kpi_projects": "Negocios",
     "kpi_with_ceo": "Con CEO",
     "kpi_behind": "Con objetivo en retraso",
     "col_project": "Negocio",
@@ -11,7 +11,6 @@
     "col_ceo": "CEO",
     "loading": "Cargando…",
     "could_not_load": "No se pudo cargar.",
-    "no_projects": "No se han detectado proyectos.",
     "goal_met": "cumplido",
     "goal_behind": "por detrás",
     "goal_no_data": "sin datos",
@@ -24,6 +23,14 @@
     "goal_result_unknown": "desde el trabajo: sin datos",
     "metric_revenue_7d": "Ingresos, últimos 7 días",
     "metric_sessions_7d": "Sesiones, últimos 7 días",
-    "assign": "Asignar un CEO"
+    "assign": "Asignar un CEO",
+    "add_business": "Añadir negocio",
+    "add_name_ph": "Nombre del negocio",
+    "add_site_ph": "Su web (opcional)",
+    "add_submit": "Añadir",
+    "add_cancel": "Cancelar",
+    "add_name_required": "Escribe el nombre del negocio.",
+    "add_failed": "No se pudo añadir el negocio: {msg}",
+    "no_business": "Todavía no hay ningún negocio. Añade el primero y luego dale un CEO que lo lleve."
   }
 }

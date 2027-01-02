@@ -300,6 +300,40 @@ def boardroom_goals_plan(handler) -> None:
                                    "goals": _goals.progress(key)}).encode(), "application/json")
 
 
+@router.post("/api/boardroom/businesses")
+def boardroom_add_business(handler) -> None:
+    """POST /api/boardroom/businesses — add a business to the portfolio.
+
+    Body: {name, site?}. The key comes from the name. The site, when there is
+    one, is watched like the other sites of the business and shows under its
+    name. From outside the machine only the chairman may add one.
+    """
+    from . import projects as _projects
+    user = handler._current_user()
+    ok, err = _boardroom.require_chairman(user if user else {"is_admin": 1, "is_chairman": 1})
+    if not ok and not handler._is_local():
+        handler._send(403, json.dumps({"error": err}).encode(), "application/json"); return
+    body = _object_body(handler)
+    if body is None:
+        handler._send(400, b'{"error":"the body must be an object"}', "application/json"); return
+    site = _text(body.get("site"))
+    if site and "://" not in site:
+        site = "https://" + site
+    if site and (len(site) > 300 or any(c.isspace() for c in site) or not urlparse(site).netloc
+                 or urlparse(site).scheme not in ("http", "https")):
+        handler._send(400, b'{"error":"the site must be a web address"}', "application/json"); return
+    try:
+        project = _projects.add_business(_text(body.get("name")))
+    except ValueError as e:
+        handler._send(400, json.dumps({"error": str(e)}).encode(), "application/json"); return
+    if site:
+        from .indexers import live_urls
+        live_urls.upsert_url(f"{project.key} site", site, project=project.key, kind="marketing")
+    handler._send(200, json.dumps({"ok": True, "business": {"key": project.key, "name": project.name,
+                                                             "site": site or None}}).encode(),
+                  "application/json")
+
+
 @router.get("/api/boardroom/tools")
 def boardroom_tools(handler) -> None:
     """GET /api/boardroom/tools — every tool a CEO may be given."""

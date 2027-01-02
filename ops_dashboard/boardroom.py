@@ -970,6 +970,15 @@ def portfolio() -> dict:
         teams_by_key = {t["key"]: t for t in project_teams}
         keys = [p.key for p in registry]
         keys += [t["key"] for t in project_teams if t["key"] not in registry_keys]
+        # A CEO made for a business that is in neither list still has one: it
+        # shows in the portfolio instead of disappearing.
+        for row in conn.execute(
+            "SELECT DISTINCT project_slug FROM team_members "
+            " WHERE is_ceo = 1 AND project_slug IS NOT NULL AND project_slug != '' "
+            " ORDER BY project_slug"
+        ).fetchall():
+            if row["project_slug"] not in keys:
+                keys.append(row["project_slug"])
         project_rows = []
         behind_goal = 0
         has_sites = conn.execute(

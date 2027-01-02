@@ -41,6 +41,19 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - The app keeps them and `GET /api/nudges` lists the last ones. Sending them to Telegram or Discord is the next step, once you choose the channel.
 - **The assistant exam measures it**: a drop is told once and not repeated, a quiet day is silence, a write waiting is told, a drop at 23:00 waits for the morning, and an event about to start is told.
 
+### A business starts with its name, not a slug
+
+- The Portfolio has an **Add business** button. An empty Portfolio no longer
+  says "no projects detected" and stops there: it opens the form, asks for a
+  name (and, if you want, its website) and then offers to give it a CEO.
+- Creating a CEO asks for the **business** by name, with the businesses you
+  already have to pick from. A new name creates the business first. Nobody
+  types a kebab-case slug any more: the key is made from the name.
+- A business that only exists because a CEO runs it now shows in the Portfolio.
+- `POST /api/boardroom/businesses` (`{name, site?}`): chairman only from
+  outside the machine, like goals and planning. It writes the business to the
+  projects file and, with a site, adds it to the monitored sites.
+
 ### The dashboard shows its page in a window up to 900 px wide
 
 - **In a window of 900 px or less (half of a laptop screen) the dashboard showed its sidebar and nothing else.** Below 900 px its files column is hidden, and the page slid into that column, which is 0 px wide there. Each column of the dashboard now says where it goes, so the page fills what the sidebar leaves at every width.

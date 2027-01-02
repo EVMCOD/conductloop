@@ -75,9 +75,10 @@
       <input id="name" type="text" placeholder="e.g. Example App CEO" autocomplete="off" data-i18n-ph="boardroom-create.name_ph" />
       <div class="hint" data-i18n="boardroom-create.name_hint">What you'll see in the Inbox.</div>
 
-      <label><span data-i18n="boardroom-create.slug_label">Project slug</span><span class="req">*</span></label>
-      <input id="slug" type="text" placeholder="e.g. example-app" autocomplete="off" data-i18n-ph="boardroom-create.slug_ph" />
-      <div class="hint" data-i18n="boardroom-create.slug_hint">Used for IDs and to auto-suggest tools. Kebab-case (example-app, example-team).</div>
+      <label><span data-i18n="boardroom-create.slug_label">Business</span><span class="req">*</span></label>
+      <input id="slug" type="text" list="businesses" maxlength="80" placeholder="e.g. Acme Store" autocomplete="off" data-i18n-ph="boardroom-create.slug_ph" />
+      <datalist id="businesses"></datalist>
+      <div class="hint" data-i18n="boardroom-create.slug_hint">The business this CEO runs: one of yours, or a new name (it is added to your portfolio).</div>
 
       <label><span data-i18n="boardroom-create.persona_label">Persona summary</span><span class="req">*</span></label>
       <textarea id="persona" placeholder="1-2 lines. Who is this CEO? What do they own?" data-i18n-ph="boardroom-create.persona_ph"></textarea>

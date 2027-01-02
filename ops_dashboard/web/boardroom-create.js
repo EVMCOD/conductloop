@@ -24,9 +24,46 @@
       $('step3').style.display = n === 3 ? '' : 'none';
     }
 
+    // The business of the CEO (first run, 24.3): the person picks one of the
+    // portfolio or types a new name; the key is never typed. A new name is
+    // added to the portfolio when the CEO is created.
+    const businesses = { byName: new Map(), keys: new Set() };
+    function keyFor(name) {
+      return name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48).replace(/-+$/g, '');
+    }
+    // The key of the business written in the field, or '' when it is a new one.
+    function knownKey(text) {
+      const v = text.trim();
+      if (businesses.keys.has(v)) return v;
+      return businesses.byName.get(v.toLowerCase()) || '';
+    }
+    async function loadBusinesses() {
+      try {
+        const d = await (await fetch('/api/boardroom/portfolio', { credentials: 'include' })).json();
+        const list = $('businesses');
+        list.innerHTML = '';
+        (d.projects || []).forEach(p => {
+          businesses.byName.set(String(p.name || p.key).toLowerCase(), p.key);
+          businesses.keys.add(p.key);
+          const opt = document.createElement('option');
+          opt.value = p.name || p.key;
+          list.appendChild(opt);
+        });
+        // Coming from "Assign a CEO" in the portfolio: the business is chosen.
+        const wanted = new URLSearchParams(location.search).get('project');
+        if (wanted && !$('slug').value) {
+          const found = (d.projects || []).find(p => p.key === wanted);
+          $('slug').value = found ? (found.name || found.key) : wanted;
+        }
+      } catch (e) { /* the field still takes a new name */ }
+    }
+    loadBusinesses();
+
     $('next1').onclick = async () => {
       const name = $('name').value.trim();
-      const slug = $('slug').value.trim();
+      const business = $('slug').value.trim();
+      const slug = knownKey(business) || keyFor(business);
       const persona = $('persona').value.trim();
       if (!name || !slug || !persona) {
         notifyError(t('boardroom-create.required_error', 'All three fields are required.'));
@@ -97,9 +134,25 @@
     $('create').onclick = async () => {
       $('create').disabled = true;
       try {
+        // A business that is not in the portfolio yet is added first, so the
+        // CEO and its business show up together.
+        const business = $('slug').value.trim();
+        let key = knownKey(business);
+        if (!key) {
+          const a = await fetch('/api/boardroom/businesses', {
+            method: 'POST', credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: business }),
+          });
+          const added = await a.json().catch(() => ({}));
+          if (!a.ok || !added.ok) throw new Error(added.error || String(a.status));
+          key = added.business.key;
+          businesses.keys.add(key);
+          businesses.byName.set(business.toLowerCase(), key);
+        }
         const body = {
           name: $('name').value.trim(),
-          project_slug: $('slug').value.trim(),
+          project_slug: key,
           persona_summary: $('persona').value.trim(),
           tier: state.tier,
           maturity: state.maturity,

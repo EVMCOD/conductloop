@@ -2,7 +2,7 @@
   "boardroom-portfolio": {
     "title": "Portfolio",
     "subtitle": "One row per business: its goals this week, its last activity and its CEO.",
-    "kpi_projects": "Projects",
+    "kpi_projects": "Businesses",
     "kpi_with_ceo": "With CEO",
     "kpi_behind": "Behind on a goal",
     "col_project": "Business",
@@ -11,7 +11,6 @@
     "col_ceo": "CEO",
     "loading": "Loading…",
     "could_not_load": "Could not load.",
-    "no_projects": "No projects discovered.",
     "goal_met": "met",
     "goal_behind": "behind",
     "goal_no_data": "no data",
@@ -24,6 +23,14 @@
     "goal_result_unknown": "since the work: unknown",
     "metric_revenue_7d": "Revenue, last 7 days",
     "metric_sessions_7d": "Sessions, last 7 days",
-    "assign": "Assign a CEO"
+    "assign": "Assign a CEO",
+    "add_business": "Add a business",
+    "add_name_ph": "Name of the business",
+    "add_site_ph": "Its website (optional)",
+    "add_submit": "Add",
+    "add_cancel": "Cancel",
+    "add_name_required": "Type the name of the business.",
+    "add_failed": "Could not add the business: {msg}",
+    "no_business": "No business yet. Add the first one, then give it a CEO to run it."
   }
 }
