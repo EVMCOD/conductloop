@@ -2,8 +2,8 @@
   "version": 1,
   "policy": "fail if any required case fails or any score drops > 5 points",
   "overall": {
-    "passed": 88,
-    "total": 88,
+    "passed": 91,
+    "total": 91,
     "score": 100.0
   },
   "suites": {
@@ -23,8 +23,8 @@
       "score": 100.0
     },
     "business-week": {
-      "passed": 13,
-      "total": 13,
+      "passed": 16,
+      "total": 16,
       "score": 100.0
     },
     "coding": {
@@ -108,6 +108,9 @@
     "business-week/a-met-goal-makes-no-work": true,
     "business-week/the-goal-says-the-number-moved": true,
     "business-week/work-that-moved-nothing-is-flat": true,
+    "business-week/a-trusted-write-of-the-writer-goes-alone": true,
+    "business-week/another-agent-still-asks": true,
+    "business-week/nothing-goes-alone-when-paused": true,
     "coding/claim-and-write": true,
     "coding/write-without-claim-refused": true,
     "coding/commit-on-own-branch": true,
