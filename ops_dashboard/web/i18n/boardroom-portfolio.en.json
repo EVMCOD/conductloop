@@ -1,20 +1,17 @@
 {
   "boardroom-portfolio": {
     "title": "Portfolio",
-    "subtitle": "Cross-project view — one row per project, its CEO, and recent decisions.",
+    "subtitle": "One row per business: its goals this week, its last activity and its CEO.",
     "kpi_projects": "Projects",
     "kpi_with_ceo": "With CEO",
     "kpi_decisions": "Audit log entries",
-    "col_project": "Project",
+    "col_project": "Business",
+    "col_goals": "Goals this week",
+    "col_last_activity": "Last activity",
     "col_ceo": "CEO",
-    "col_ceo_status": "CEO status",
-    "col_last_decision": "Last decision",
-    "col_age": "Age",
     "loading": "Loading…",
     "could_not_load": "Could not load.",
     "no_projects": "No projects discovered.",
-    "unassigned": "— unassigned —",
-    "age_days": "{n}d",
     "goal_met": "met",
     "goal_behind": "behind",
     "goal_no_data": "no data",
@@ -26,6 +23,7 @@
     "goal_result": "since the work: {delta}",
     "goal_result_unknown": "since the work: unknown",
     "metric_revenue_7d": "Revenue, last 7 days",
-    "metric_sessions_7d": "Sessions, last 7 days"
+    "metric_sessions_7d": "Sessions, last 7 days",
+    "assign": "Assign a CEO"
   }
 }

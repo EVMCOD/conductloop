@@ -4,6 +4,12 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The Boardroom tells the truth at a glance
+
+- **A CEO whose provider failed says so in one line** ("Could not answer: MiniMax has no credit left. Open to try again."), in the colour of an error. Before, the card showed the raw error of the provider as if the CEO had said it, cut in the middle of a word. The full text stays in the thread.
+- **A CEO that never did anything shows no time.** The card used to say "No recent activity" next to "just now".
+- **The portfolio says how each business is doing first.** The columns are now Business, Goals this week, Last activity and CEO; the businesses with goals come first; an empty cell stays blank instead of a dash; a business with no CEO shows one quiet "Assign a CEO" link instead of "— unassigned —". The CEO's state sits next to its name, and the Age column is gone.
+
 ### A narrow window keeps room for the page
 
 - **Below 720 px the sidebar shows its rail of icons, even when it is pinned.** On a 390 px screen (a phone, a window dragged thin) the pinned sidebar took 212 px and left the page 178: the Connectors page was a column of a few words. The rail takes 52 px and leaves 338. Your choice is not rewritten: the pinned sidebar comes back when the window is wide again, and the pin button still does what it shows.

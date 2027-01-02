@@ -19,11 +19,28 @@
           el.innerHTML = await renderStarterPackPrompt();
           return;
         }
+        // A last message that is a failure of the provider is a state of the
+        // agent, not words of the CEO: one line that says what failed and
+        // that the thread is where to try again (design critique, 2-jan).
+        const failed = (f) => {
+          const cause = ['no_credit', 'bad_key'].includes(f.cause) ? f.cause : 'error';
+          const fallback = {
+            no_credit: 'Could not answer: {provider} has no credit left. Open to try again.',
+            bad_key: 'Could not answer: {provider} refused the key. Open to try again.',
+            error: 'Could not answer: {provider} failed. Open to try again.',
+          }[cause];
+          return `<span class="failed">${escapeHtml(t('boardroom.failed_' + cause, fallback, {provider: f.provider || '?'}))}</span>`;
+        };
         const card = (c) => {
-          const preview = c.last_message
-            ? `<span class="prefix">${c.last_message.role === 'chairman' ? t('boardroom.you_prefix', '📤 You') : t('boardroom.ceo_prefix', '🧑 CEO')}:</span>${escapeHtml(c.last_message.content || '…')}`
-            : `<span class="prefix">${c.status_icon}</span> <em>${t('boardroom.no_activity', 'No recent activity')}</em>`;
-          const ago = c.last_message ? `${formatAgo(c.last_message.created_at * 1000)}` : (c.events_24h ? t('boardroom.events_24h', '{n} events · 24h', {n: c.events_24h}) : t('boardroom.just_now', 'just now'));
+          const m = c.last_message;
+          const preview = m && m.failure
+            ? failed(m.failure)
+            : m
+              ? `<span class="prefix">${m.role === 'chairman' ? t('boardroom.you_prefix', '📤 You') : t('boardroom.ceo_prefix', '🧑 CEO')}:</span>${escapeHtml(m.content || '…')}`
+              : `<span class="prefix">${c.status_icon}</span> <em>${t('boardroom.no_activity', 'No recent activity')}</em>`;
+          // A time only when there is one: an agent that never did anything
+          // shows none, never an invented "just now".
+          const ago = m ? `${formatAgo(m.created_at * 1000)}` : (c.events_24h ? t('boardroom.events_24h', '{n} events · 24h', {n: c.events_24h}) : '');
           return `
             <a class="ceo" href="/boardroom/ceo/${c.id}" style="text-decoration:none;color:inherit;display:block">
               <div class="head">
