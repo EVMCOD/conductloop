@@ -72,11 +72,8 @@ _DEMO_PROJECTS = [
 ]
 
 
-def _load_projects() -> list[Project]:
-    # Demo mode never reads the local (personal) registry — it would leak real
-    # project names + home paths. Use fictional projects matching the demo data.
-    if _os.environ.get("CONDUCTLOOP_DEMO") == "1":
-        return [_project_from_dict(d) for d in _DEMO_PROJECTS]
+def _registry_candidates() -> list[Path]:
+    """The files the registry may live in, in the order they are read."""
     candidates: list[Path] = []
     env = _os.environ.get("OPS_PROJECTS_FILE")
     if env:
@@ -86,7 +83,15 @@ def _load_projects() -> list[Project]:
     # (or ~/ops-dashboard, where an existing setup keeps it).
     from .app_paths import path as _app_path
     candidates.append(_app_path("projects.local.json"))
-    for path in candidates:
+    return candidates
+
+
+def _load_projects() -> list[Project]:
+    # Demo mode never reads the local (personal) registry — it would leak real
+    # project names + home paths. Use fictional projects matching the demo data.
+    if _os.environ.get("CONDUCTLOOP_DEMO") == "1":
+        return [_project_from_dict(d) for d in _DEMO_PROJECTS]
+    for path in _registry_candidates():
         try:
             if path.exists():
                 data = _json.loads(path.read_text(encoding="utf-8"))
@@ -98,6 +103,63 @@ def _load_projects() -> list[Project]:
 
 
 PROJECTS: list[Project] = _load_projects()
+
+
+def key_for(name: str) -> str:
+    """The key of a business, made from its name: "Acme Store" -> "acme-store".
+
+    Accents are dropped and every run of other characters becomes one dash,
+    so the person never has to type a key (the old "project slug").
+    """
+    import unicodedata
+
+    plain = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]+", "-", plain.lower()).strip("-")[:48].strip("-")
+
+
+def add_business(name: str) -> Project:
+    """Add a business to the registry and return it.
+
+    The business is written to the registry file the app reads (the one of
+    ``OPS_PROJECTS_FILE``, else the first one that exists, else
+    ``projects.local.json`` in the data dir), so it is there
+    after a restart, and it is added to ``PROJECTS`` at once. Its key comes
+    from its name; a name already taken gets ``-2``, ``-3``… The sample data
+    of the demo mode is never changed.
+    """
+    name = " ".join((name or "").split())
+    if not name:
+        raise ValueError("the name of the business is required")
+    if len(name) > 80:
+        raise ValueError("the name of the business is too long (80 characters at most)")
+    if _os.environ.get("CONDUCTLOOP_DEMO") == "1":
+        raise ValueError("the sample data cannot be changed")
+    base = key_for(name) or "business"
+    taken = {p.key for p in PROJECTS}
+    key, n = base, 2
+    while key in taken:
+        key, n = f"{base}-{n}", n + 1
+    # The file named by OPS_PROJECTS_FILE is the registry, even before it
+    # exists; otherwise the first file that exists, else the data dir.
+    env = _os.environ.get("OPS_PROJECTS_FILE")
+    candidates = _registry_candidates()
+    path = (Path(env).expanduser() if env
+            else next((c for c in candidates if c.exists()), candidates[-1]))
+    data: list = []
+    if path.exists():
+        loaded = _json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(loaded, list):
+            raise ValueError(f"{path.name} is not a list of projects")
+        data = loaded
+    entry = {"key": key, "name": name, "aliases": [name.lower()]}
+    data.append(entry)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(_json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    tmp.replace(path)
+    project = _project_from_dict(entry)
+    PROJECTS.append(project)
+    return project
 
 
 def _slug(q: str) -> str:

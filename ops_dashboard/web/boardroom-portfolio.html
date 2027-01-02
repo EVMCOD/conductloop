@@ -47,6 +47,18 @@
     a{color:var(--brand);text-decoration:none}
     a:hover{color:#fff;text-decoration:underline}
     .empty{padding:30px;color:var(--muted);text-align:center}
+    /* Adding a business: one quiet button, a small form when it is pressed. */
+    .add-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
+    .add-open,.add-form button{font:inherit;font-size:13px;padding:6px 12px;cursor:pointer;border-radius:8px}
+    .add-open,.add-form button[type=submit]{color:var(--cl-accent-ink);background:var(--cl-accent-soft);border:1px solid var(--brand)}
+    .add-open:hover,.add-form button[type=submit]:hover{background:var(--brand);color:#fff}
+    .add-form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .add-form[hidden],.add-open[hidden]{display:none}
+    .add-form input{font:inherit;font-size:13px;padding:6px 10px;min-width:200px;color:var(--ink);background:var(--card);border:1px solid var(--border);border-radius:8px}
+    .add-form input:focus{outline:2px solid var(--brand);outline-offset:1px}
+    .add-form button.ghost{color:var(--muted);background:transparent;border:1px solid var(--border)}
+    .add-form button:disabled{opacity:.6;cursor:default}
+    .add-error{color:var(--bad, #c62828);font-size:12px}
     /* A narrow window: one block per business instead of four columns. */
     @media (max-width:700px){
       thead{display:none}
@@ -56,6 +68,9 @@
       td{padding:2px 0;border:0}
       td:empty{display:none}
       td + td{margin-top:4px}
+      .add-form{display:grid;grid-template-columns:1fr auto;width:100%}
+      .add-form[hidden]{display:none}
+      .add-form input{min-width:0;grid-column:1 / -1}
     }
   </style>
 </head>
@@ -74,9 +89,19 @@
       <a href="/boardroom/create"><span data-i18n="boardroom.nav_create">+ New CEO</span></a>
     </div>
     <div class="kpi-row">
-      <div class="kpi"><div class="v" id="kpi-total">—</div><div class="label" data-i18n="boardroom-portfolio.kpi_projects">Projects</div></div>
+      <div class="kpi"><div class="v" id="kpi-total">—</div><div class="label" data-i18n="boardroom-portfolio.kpi_projects">Businesses</div></div>
       <div class="kpi"><div class="v" id="kpi-ceo">—</div><div class="label" data-i18n="boardroom-portfolio.kpi_with_ceo">With CEO</div></div>
       <div class="kpi"><div class="v" id="kpi-behind">—</div><div class="label" data-i18n="boardroom-portfolio.kpi_behind">Behind on a goal</div></div>
+    </div>
+    <div class="add-row">
+      <button type="button" id="add-open" class="add-open" data-i18n="boardroom-portfolio.add_business">Add a business</button>
+      <form id="add-form" class="add-form" hidden>
+        <input id="add-name" type="text" autocomplete="off" maxlength="80" placeholder="Name of the business" data-i18n-ph="boardroom-portfolio.add_name_ph" aria-label="Name of the business" />
+        <input id="add-site" type="text" autocomplete="off" maxlength="300" placeholder="Its website (optional)" data-i18n-ph="boardroom-portfolio.add_site_ph" aria-label="Its website (optional)" />
+        <button type="submit" id="add-submit" data-i18n="boardroom-portfolio.add_submit">Add</button>
+        <button type="button" id="add-cancel" class="ghost" data-i18n="boardroom-portfolio.add_cancel">Cancel</button>
+        <span id="add-error" class="add-error" role="alert"></span>
+      </form>
     </div>
     <table>
       <thead>

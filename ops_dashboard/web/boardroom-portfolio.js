@@ -65,7 +65,9 @@
       document.getElementById('kpi-behind').textContent = k.projects_behind_goal ?? '—';
       const items = data.projects || [];
       if (!items.length) {
-        document.getElementById('tbody').innerHTML = `<tr><td colspan="4" class="empty">${t('boardroom-portfolio.no_projects','No projects discovered.')}</td></tr>`;
+        // No business yet: say what to do, and open the form to do it.
+        document.getElementById('tbody').innerHTML = `<tr><td colspan="4" class="empty">${esc(t('boardroom-portfolio.no_business','No business yet. Add the first one, then give it a CEO to run it.'))}</td></tr>`;
+        openAdd(false);
         return;
       }
       // How each business is doing comes first (design critique, 2-jan): the
@@ -85,7 +87,7 @@
           <td>${lastD.id ? `<span class="last">${esc(lastD.title||'')}<br/>${esc(t('boardroom.ago_suffix','{ts} ago',{ts:ago(lastD.created_at)}))}</span>` : ''}</td>
           <td>${ceo.id
             ? `<a href="/boardroom/ceo/${ceo.id}">${esc(ceo.name)}</a>${ceo.status ? ` <span class="status">· ${esc(ceo.status)}</span>` : ''}`
-            : `<a class="assign" href="/boardroom/create">${esc(t('boardroom-portfolio.assign','Assign a CEO'))}</a>`}</td>
+            : `<a class="assign" href="/boardroom/create?project=${encodeURIComponent(p.key)}">${esc(t('boardroom-portfolio.assign','Assign a CEO'))}</a>`}</td>
         </tr>`;
       }).join('');
     }
@@ -108,10 +110,56 @@
       }
     }
 
+    // Adding a business (first run, 24.3): a name, and a site if it has one.
+    // The key is made from the name by the server; nobody types a key.
+    function openAdd(focus) {
+      document.getElementById('add-form').hidden = false;
+      document.getElementById('add-open').hidden = true;
+      if (focus) document.getElementById('add-name').focus();
+    }
+    function closeAdd() {
+      document.getElementById('add-form').hidden = true;
+      document.getElementById('add-open').hidden = false;
+      document.getElementById('add-error').textContent = '';
+    }
+    async function add(ev) {
+      ev.preventDefault();
+      const name = document.getElementById('add-name').value.trim();
+      const site = document.getElementById('add-site').value.trim();
+      const error = document.getElementById('add-error');
+      if (!name) {
+        error.textContent = t('boardroom-portfolio.add_name_required', 'Type the name of the business.');
+        return;
+      }
+      const submit = document.getElementById('add-submit');
+      submit.disabled = true;
+      error.textContent = '';
+      try {
+        const r = await fetch('/api/boardroom/businesses', {
+          method: 'POST', credentials: 'include',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({name: name, site: site}),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.ok) throw new Error(d.error || String(r.status));
+        document.getElementById('add-name').value = '';
+        document.getElementById('add-site').value = '';
+        closeAdd();
+        await load();
+      } catch (e) {
+        error.textContent = t('boardroom-portfolio.add_failed', 'Could not add the business: {msg}', {msg: e.message});
+      } finally {
+        submit.disabled = false;
+      }
+    }
+
     // The words arrive over the network: paint when they are here, and paint
     // again if the person changes the language.
     function start() {
       document.getElementById('tbody').addEventListener('click', plan);
+      document.getElementById('add-open').addEventListener('click', () => openAdd(true));
+      document.getElementById('add-cancel').addEventListener('click', closeAdd);
+      document.getElementById('add-form').addEventListener('submit', add);
       if (window.BoardroomI18n) {
         BoardroomI18n.ready(load);
         BoardroomI18n.onChange(load);

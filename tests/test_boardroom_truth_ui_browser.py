@@ -135,5 +135,6 @@ def test_the_portfolio_puts_the_goals_first_and_leaves_no_dashes(board, page):
     assert names[0] == "Northwind", "the business with a goal comes first"
     assert "—" not in cells
     assert not any("unassigned" in c for c in cells)
-    assert northwind.locator("a.assign").get_attribute("href") == "/boardroom/create"
+    # the CEO form opens with the business chosen
+    assert northwind.locator("a.assign").get_attribute("href") == "/boardroom/create?project=northwind"
     assert "Sessions, last 7 days" in northwind.inner_text()
