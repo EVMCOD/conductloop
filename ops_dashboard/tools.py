@@ -69,6 +69,12 @@ def _refuse(capability: str, path: str | None = None) -> str:
 
 # ---- Tool definitions ----
 
+# The flag a write tool refuses to write without. It was checked and never
+# offered, so a model learnt of it only from the refusal: an agent that wrote
+# its whole deliverable in its last round lost it (2027-01-02).
+_CONFIRM = ("Pass true to write: the owner asked for this write (a task you were given counts)."
+            " Without it nothing is written.")
+
 TOOLS: list[dict] = [
     {
         "name": "list_failing_urls",
@@ -179,6 +185,7 @@ TOOLS: list[dict] = [
                 "title":   {"type": "string", "description": "Artifact title. Used as filename and document title."},
                 "markdown": {"type": "string", "description": "Full markdown content of the artifact."},
                 "tags":    {"type": "array", "items": {"type": "string"}, "description": "Optional tags to apply."},
+                "confirm": {"type": "boolean", "description": _CONFIRM},
             },
             "required": ["project", "title", "markdown"],
         },
@@ -193,6 +200,7 @@ TOOLS: list[dict] = [
                 "text":    {"type": "string", "description": "TODO text. Concise, action-oriented."},
                 "priority": {"type": "integer", "description": "0 = normal, 1 = high."},
                 "due":     {"type": "string", "description": "Optional day it is due, YYYY-MM-DD, on the calendar of the user (e.g. 'remind me on Friday'). The morning briefing of that day lists it."},
+                "confirm": {"type": "boolean", "description": _CONFIRM},
             },
             "required": ["text"],
         },
@@ -227,7 +235,7 @@ def _impl_list_url_health(args: dict) -> dict:
         proj = projects.find_project(project)
         if not proj:
             return _err(f"unknown project: {project}")
-        names = {u["name"] for u in proj.urls}
+        names = set(proj.url_names)
         snap = [u for u in snap if u["name"] in names]
     return _ok(snap)
 
@@ -341,7 +349,7 @@ def _impl_business_numbers(args: dict) -> dict:
     date_windows = {"last": (since, "9999-12-31"), "previous": (before, since)}
     time_windows = {"last": (now - days * 86400, now + 1),
                     "previous": (now - 2 * days * 86400, now - days * 86400)}
-    channels = ", ".join(f"COALESCE(SUM(source_{c}), 0) AS {c}" for c in _CHANNELS)
+    channel_sums = ", ".join(f"COALESCE(SUM(source_{c}), 0) AS {c}" for c in _CHANNELS)
     missing = [_NO_PAGES]
     out: dict[str, Any] = {"project": proj.name, "key": key, "days": days,
                            "since": since, "previous_since": before,
@@ -357,14 +365,18 @@ def _impl_business_numbers(args: dict) -> dict:
                 row = conn.execute(
                     "SELECT COALESCE(SUM(sessions), 0) AS sessions, COALESCE(SUM(users), 0) AS users,"
                     " COALESCE(SUM(new_users), 0) AS new_users,"
-                    " COALESCE(SUM(page_views), 0) AS page_views, " + channels +
+                    " COALESCE(SUM(page_views), 0) AS page_views, " + channel_sums +
                     " FROM ga_metrics_daily WHERE project_key = ? AND date >= ? AND date < ?",
                     (key, start, end),
                 ).fetchone()
+                channels = {c: int(row[c]) for c in _CHANNELS}
+                # GA4 leaves some sessions in no channel: they are counted, so
+                # the channels add up to the sessions instead of looking like a gap.
+                channels["other"] = max(0, int(row["sessions"]) - sum(channels.values()))
                 traffic[name] = {
                     "sessions": int(row["sessions"]), "users": int(row["users"]),
                     "new_users": int(row["new_users"]), "page_views": int(row["page_views"]),
-                    "channels": {c: int(row[c]) for c in _CHANNELS},
+                    "channels": channels,
                 }
             out["traffic"] = traffic
         else:
@@ -618,18 +630,20 @@ IMPL: dict[str, Callable[[dict], dict]] = {
 # optional kwargs they ignore on purpose). This catches the silent-misuse case
 # (e.g. list_open_todos filters by status, model says status=open, but accidentally
 # passes status_open as a typo'd key). Bug fixed: 'silent ignore of bad_args'.
+# Every argument a tool's schema offers is known here too, or the model gets
+# warned for using the schema (tests/test_agent_tools_fit.py keeps them in step).
 _KNOWN_ARGS: dict[str, set[str]] = {
     "list_failing_urls":   {"limit"},
-    "list_url_health":     set(),
-    "list_open_todos":     {"project_key", "status", "limit", "since_days"},
-    "project_status":      {"project_key"},
+    "list_url_health":     {"project"},
+    "list_open_todos":     {"project", "project_key", "status", "limit", "since_days"},
+    "project_status":      {"project", "project_key"},
     "vault_search":        {"query", "limit", "since_days"},
     "diff_since_yesterday": {"project_key"},
-    "recent_documents":    {"limit", "since_days"},
+    "recent_documents":    {"source", "limit", "since_days"},
     "business_numbers":    {"project", "project_key", "days"},
-    "write_artifact":      {"project", "title", "body", "tags"},
-    "create_todo":         {"text", "project", "priority", "due"},
-    "append_to_daily":     {"text", "heading", "confirm"},
+    "write_artifact":      {"project", "title", "markdown", "tags", "confirm", "dry_run"},
+    "create_todo":         {"text", "project", "priority", "due", "confirm", "dry_run"},
+    "append_to_daily":     {"text", "heading", "confirm", "dry_run"},
 }
 
 # Fix #6: tools that mutate user data need an explicit confirm flag.

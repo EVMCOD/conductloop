@@ -249,6 +249,10 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
             patches.setenv("BRAIN_PROVIDER", "mock")
             if "runs_per_day" in fx:
                 patches.setenv("GOAL_RUNS_PER_DAY", str(int(fx["runs_per_day"])))
+            if "answer" in fx:
+                # What the agent of the case says at the end of its run.
+                last_word = str(fx["answer"])
+                patches.setattr(brain.MockProvider, "ask", lambda self, *a, **kw: last_word)
             real_run = orchestrator.run_task
             patches.setattr(orchestrator, "run_task",
                             lambda task_id, sync=True, **kw: real_run(task_id, sync=True, **kw))

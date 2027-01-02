@@ -2,8 +2,8 @@
   "version": 1,
   "policy": "fail if any required case fails or any score drops > 5 points",
   "overall": {
-    "passed": 101,
-    "total": 101,
+    "passed": 102,
+    "total": 102,
     "score": 100.0
   },
   "suites": {
@@ -23,8 +23,8 @@
       "score": 100.0
     },
     "business-week": {
-      "passed": 21,
-      "total": 21,
+      "passed": 22,
+      "total": 22,
       "score": 100.0
     },
     "coding": {
@@ -121,6 +121,7 @@
     "business-week/the-briefing-tells-what-the-goal-work-did": true,
     "business-week/work-that-waits-for-the-owner-is-told": true,
     "business-week/an-agent-reads-the-numbers-of-its-business": true,
+    "business-week/work-that-answered-nothing-is-not-done": true,
     "coding/claim-and-write": true,
     "coding/write-without-claim-refused": true,
     "coding/commit-on-own-branch": true,

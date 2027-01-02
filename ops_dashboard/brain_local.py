@@ -33,6 +33,24 @@ import urllib.request
 
 log = logging.getLogger(__name__)
 
+# The rounds of tools one answer may take. The model is told before its last
+# call that it is the last, so it answers with what it has read instead of
+# asking for one more tool: a goal task once spent all its rounds searching
+# the vault and answered nothing (2027-01-02).
+TOOL_ROUNDS = 8
+# What a tool loop returns when the model never stopped asking for tools.
+OUT_OF_ROUNDS = "(max tool iterations reached)"
+# Said to the model with the results of its next-to-last round. A tool it
+# calls in its last reply still runs, so a task told to deliver with
+# write_artifact can still do it; nothing it reads after that reaches it.
+LAST_ROUND_NOTE = (
+    "This was your last round of reading: nothing you read after this reply reaches you."
+    " Keep your reasoning short and deliver your result in this reply: if your instructions"
+    " say to deliver with write_artifact, call it once now with the full deliverable and"
+    " confirm: true;"
+    " otherwise write your answer as text. Call no other tool. Say what you could not check."
+)
+
 # Where Ollama listens, and the model it is asked for when the person has not
 # chosen one. Both are the defaults of the local provider; the brain keeps its
 # own table of default models per provider and reads these from here.
@@ -806,7 +824,7 @@ class OllamaProvider(Provider):
     def ask_with_tools(self, system: str, messages: list[dict], tools: list[dict], on_tool_call=None, **kwargs) -> str:
         from . import tools as brain_tools
         msgs = [{"role": "system", "content": system}] + messages
-        for _ in range(6):
+        for round_no in range(TOOL_ROUNDS):
             payload = {"model": self.model, "messages": msgs, "tools": tools, "stream": False}
             data = self._chat(payload)
             msg = _message_of(data)
@@ -841,7 +859,9 @@ class OllamaProvider(Provider):
                     "role": "tool",
                     "content": json.dumps(result, ensure_ascii=False),
                 })
-        return "(max tool iterations reached)"
+            if round_no == TOOL_ROUNDS - 2:
+                msgs.append({"role": "user", "content": LAST_ROUND_NOTE})
+        return OUT_OF_ROUNDS
 
 
 # ---------- the local model ----------
