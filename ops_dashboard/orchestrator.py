@@ -167,6 +167,15 @@ def _build_system_prompt(project_key: str | None, system_suffix: str) -> str:
     )
 
 
+# What a run says when the agent gave no answer and wrote nothing: the run is
+# an error, so the owner hears that the work failed instead of reading "done"
+# over an empty result (2027-01-02: a goal task spent all its rounds of tools
+# and was saved as done with "(max tool iterations reached)").
+NO_ANSWER = "the agent used all its rounds of tools and gave no answer"
+# The texts of a tool loop that are not an answer.
+_NOT_ANSWERS = ("", brain.OUT_OF_ROUNDS, "(empty response)")
+
+
 def run_task(task_id: int, *, sync: bool = True, on_event=None) -> dict:
     """Execute a task. Returns a dict with run_id and final status.
 
@@ -297,6 +306,9 @@ def run_task(task_id: int, *, sync: bool = True, on_event=None) -> dict:
                 status = "needs_approval"
             elif any(t["name"] == "write_artifact" and t["ok"] for t in tool_log):
                 status = "done"
+            elif (output_text or "").strip() in _NOT_ANSWERS:
+                status = "error"
+                error_msg = NO_ANSWER
             else:
                 status = "done"  # Agent produced text but no artifact
 

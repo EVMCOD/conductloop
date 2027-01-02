@@ -41,6 +41,16 @@ none of them is available.
 - **You can always take it back.** "Ask me again" turns one write off; "Nothing goes alone" pauses every one of them at once, without forgetting them. A rejection turns the write off and puts its count back to zero. A write that goes alone does not add to its own count: only your decisions do. Another agent, another action or a lost permission still asks, or fails, as before.
 - `POST /api/connectors/trust` (`{requested_by, connector_id, action, auto}`) turns one on or off (409 if it is not eligible); `POST /api/connectors/trust/pause` (`{paused}`) pauses all; `GET /api/connectors/trust` now says whether they are paused. Each change is in the audit.
 
+### An agent that runs out of tools still answers, and work with no answer is never "done"
+
+- **The model is told its last round of tools.** An answer may take up to 8 rounds of tools (it was 6), and with the results of the next-to-last round the model is told that the next call is the last one, so it answers with what it has read and says what it could not check. A rehearsal of a goal task spent all its rounds searching the vault and answered nothing.
+- **MiniMax's Coding Plan always gets room to reason.** M3 reasons before it answers, and its reasoning counts against the tokens of the answer: a task asked for 2000 tokens and the model spent all of them reasoning, with nothing left for the answer. The Coding Plan now always gets at least 8000.
+- **A task whose agent gave no answer and wrote nothing ends in error**, no longer in "done" with "(max tool iterations reached)" as its result. The heartbeat and the morning briefing then tell you that the task failed.
+- **An agent can save its work on the first try.** Saving an artifact or a todo needs `confirm: true`, and the tools never said so: an agent learnt it from the refusal, and one that wrote its whole deliverable in its last round lost it. The tools now offer it, and the arguments their schemas offer are no longer reported as mistakes.
+- **The channels of a business add up to its sessions.** GA4 leaves some sessions in no channel, and an agent showed a table of channels that did not add up to the total; those sessions are now the channel "other".
+- **The health of the sites of one business reaches the agents again**: asked for one project, the tool crashed on every call.
+- **The business exam measures it**: the work of a goal whose agent answered nothing is told as failed.
+
 ### An agent reads the numbers of its business instead of guessing them
 
 - **The agents have a new tool, `business_numbers`**: the traffic of a business (sessions, users, new users, page views, and the sessions of each channel), its Google search (clicks, impressions, average position) and its payments (how many, and the amount of each currency), for the last days and the same days before, so an agent compares two weeks instead of guessing a trend.

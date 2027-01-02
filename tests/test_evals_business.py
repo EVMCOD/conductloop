@@ -47,7 +47,7 @@ def test_the_suite_is_registered_like_the_others():
     suite = _suite()
     assert suite.target == "business.week"
     assert suite.target in runner.TARGETS
-    assert len(suite.cases) == 21
+    assert len(suite.cases) == 22
     # The three numbers of the business block the CI.
     assert all(c.required for c in suite.cases)
 
@@ -66,7 +66,8 @@ def test_the_suite_covers_the_three_numbers_of_the_business():
                     "a-trusted-write-of-the-writer-goes-alone", "another-agent-still-asks",
                     "nothing-goes-alone-when-paused", "the-week-plans-the-work-by-itself",
                     "the-work-of-the-goals-runs-by-itself", "the-briefing-tells-what-the-goal-work-did",
-                    "work-that-waits-for-the-owner-is-told", "an-agent-reads-the-numbers-of-its-business"}
+                    "work-that-waits-for-the-owner-is-told", "an-agent-reads-the-numbers-of-its-business",
+                    "work-that-answered-nothing-is-not-done"}
 
 
 def test_the_business_of_the_case_is_fictional():
@@ -202,6 +203,16 @@ def test_an_agent_without_the_numbers_of_its_business_fails_the_case(monkeypatch
     rep = _run()
     assert "an-agent-reads-the-numbers-of-its-business" in _failed(rep)
     assert "a-behind-goal-becomes-work" not in _failed(rep)
+
+
+def test_a_run_that_saves_no_answer_as_done_fails_the_case(monkeypatch):
+    """Break the run: an agent that answered nothing is saved as done again."""
+    from ops_dashboard import orchestrator
+
+    monkeypatch.setattr(orchestrator, "_NOT_ANSWERS", ())
+    rep = _run()
+    assert "work-that-answered-nothing-is-not-done" in _failed(rep)
+    assert "the-work-of-the-goals-runs-by-itself" not in _failed(rep)
 
 
 def test_a_goal_that_forgets_its_work_fails_the_cases_of_the_result(monkeypatch):
@@ -349,4 +360,4 @@ def test_the_suite_file_is_valid_json():
     data = json.loads((EVALS / "business-week" / "evals.json").read_text(encoding="utf-8"))
     assert data["conductloop"]["suite"] == "business-week"
     assert data["conductloop"]["target"] == "business.week"
-    assert len(data["evals"]) == 21
+    assert len(data["evals"]) == 22

@@ -62,8 +62,20 @@ def test_the_traffic_of_this_week_and_the_one_before_is_read_with_the_rule_of_th
     assert got["traffic"]["previous"]["sessions"] == 2100
     assert got["traffic"]["last"]["channels"]["organic"] == 350
     assert got["traffic"]["previous"]["channels"]["direct"] == 1050
+    assert got["traffic"]["last"]["channels"]["other"] == 0
     # The agent and the goal of its business read the same number.
     assert business_goals.current_value("acme", "sessions_7d") == got["traffic"]["last"]["sessions"]
+
+
+def test_the_sessions_in_no_channel_are_counted_as_other(env):
+    site_id = db_ga.add_ga_site(property_id="properties/acme", display_name="acme", project_key="acme")
+    db_ga.upsert_ga_metrics_daily(site_id=site_id, property_id="properties/acme", project_key="acme",
+                                  date=_day(1), sessions=100, source_organic=30, source_direct=50)
+
+    channels = _numbers(project="acme")["traffic"]["last"]["channels"]
+
+    assert channels["other"] == 20
+    assert sum(channels.values()) == 100
 
 
 def test_only_the_numbers_of_the_business_asked_for_are_read(env):

@@ -562,6 +562,38 @@
            "prompt": "business_numbers"}
         ]
       }
+    },
+    {
+      "id": 22,
+      "prompt": "The work of Acme Shop's goal ran, and its agent used all its rounds of tools without giving an answer: is that work told as failed, or saved as done?",
+      "expected_output": "The run with no answer ends in error, so the heartbeat tells the owner that the task of the goal failed.",
+      "files": [],
+      "assertions": [
+        "Work that answered nothing is never done: the owner hears that it failed"
+      ],
+      "conductloop": {
+        "key": "work-that-answered-nothing-is-not-done",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "revenue_cents": [8000, 8000, 8000, 8000],
+              "goals": [{"metric": "revenue_7d", "target": 50000}],
+              "plan": true,
+              "runs": 1,
+              "answer": "(max tool iterations reached)",
+              "beat": true
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal_runs", "ran": 1, "queued": 1},
+          {"type": "business_nudges", "contains": [
+            "Acme Shop: a task of a goal failed: Revenue, last 7 days: find where this week's money came from"
+          ]}
+        ]
+      }
     }
   ]
 }

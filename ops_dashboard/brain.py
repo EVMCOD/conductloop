@@ -96,6 +96,9 @@ from .brain_local import _STOPWORDS as _STOPWORDS
 from .brain_local import _SUFFIXES as _SUFFIXES
 from .brain_local import DEFAULT_OLLAMA_BASE_URL as DEFAULT_OLLAMA_BASE_URL
 from .brain_local import DEFAULT_OLLAMA_MODEL as DEFAULT_OLLAMA_MODEL
+from .brain_local import LAST_ROUND_NOTE as LAST_ROUND_NOTE
+from .brain_local import OUT_OF_ROUNDS as OUT_OF_ROUNDS
+from .brain_local import TOOL_ROUNDS as TOOL_ROUNDS
 from .brain_local import MockProvider as MockProvider
 from .brain_local import OllamaProvider as OllamaProvider
 from .brain_local import Provider as Provider
@@ -397,6 +400,16 @@ MINIMAX_CODING_PLAN_URL = "https://api.minimax.io/anthropic"
 # M3 reasons before answering, and the reasoning counts against max_tokens.
 CODING_PLAN_MAX_TOKENS = 8000
 
+
+def _room_to_reason(kwargs: dict) -> None:
+    """Give the Coding Plan at least CODING_PLAN_MAX_TOKENS, whatever the caller asked.
+
+    A cap sized for the answer alone starves the reasoning: a goal task asked
+    for 2000 tokens, and M3 spent all of them reasoning before its last answer
+    and returned nothing (2027-01-02). A caller that asks for more keeps it.
+    """
+    kwargs["max_tokens"] = max(int(kwargs.get("max_tokens") or 0), CODING_PLAN_MAX_TOKENS)
+
 # Which models an OpenAI-compatible server has, asked once and remembered.
 # The cache itself lives in brain_cache; these are the names it always had.
 _OPENAI_MODELS_CACHE = _brain_cache.MODELS_CACHE
@@ -660,7 +673,7 @@ class AnthropicProvider(Provider):
         for m in messages:
             out.append({"role": m["role"], "content": m["content"]})
         # Loop until the model stops calling tools
-        for _ in range(6):  # max iterations
+        for round_no in range(TOOL_ROUNDS):
             msg = self._send(
                 client,
                 model=self.model,
@@ -692,8 +705,10 @@ class AnthropicProvider(Provider):
                     "tool_use_id": tb.id,
                     "content": json.dumps(result, ensure_ascii=False),
                 })
+            if round_no == TOOL_ROUNDS - 2:
+                tool_results.append({"type": "text", "text": LAST_ROUND_NOTE})
             out.append({"role": "user", "content": tool_results})
-        return "(max tool iterations reached)"
+        return OUT_OF_ROUNDS
 
 
 class OpenAIProvider(Provider):
@@ -836,7 +851,7 @@ class OpenAIProvider(Provider):
 
         client = self._client()
         msgs = [{"role": "system", "content": system}] + messages
-        for _ in range(6):
+        for round_no in range(TOOL_ROUNDS):
             resp = client.chat.completions.create(
                 model=self.model,
                 messages=msgs,
@@ -869,7 +884,9 @@ class OpenAIProvider(Provider):
                     "tool_call_id": tc.id,
                     "content": json.dumps(result, ensure_ascii=False),
                 })
-        return "(max tool iterations reached)"
+            if round_no == TOOL_ROUNDS - 2:
+                msgs.append({"role": "user", "content": LAST_ROUND_NOTE})
+        return OUT_OF_ROUNDS
 
 
 class MiniMaxProvider(Provider):
@@ -913,7 +930,7 @@ class MiniMaxProvider(Provider):
     @_retry_transient
     def ask(self, system: str, messages: list[dict], **kwargs) -> str:
         if (a := self._anthropic()) is not None:
-            kwargs.setdefault("max_tokens", CODING_PLAN_MAX_TOKENS)
+            _room_to_reason(kwargs)
             out = a.ask(system, messages, **kwargs)
             self.last_usage = a.last_usage
             return out
@@ -931,7 +948,7 @@ class MiniMaxProvider(Provider):
 
     def stream(self, system: str, messages: list[dict], **kwargs):
         if (a := self._anthropic()) is not None:
-            kwargs.setdefault("max_tokens", CODING_PLAN_MAX_TOKENS)
+            _room_to_reason(kwargs)
             yield from a.stream(system, messages, **kwargs)
             return
         client = self._client()
@@ -958,7 +975,7 @@ class MiniMaxProvider(Provider):
         ``tool_calls`` on the pay-as-you-go one.
         """
         if (a := self._anthropic()) is not None:
-            kwargs.setdefault("max_tokens", CODING_PLAN_MAX_TOKENS)
+            _room_to_reason(kwargs)
             step = a.ask_step(system, messages, tools, **kwargs)
             # The tokens of this turn belong to this provider: without them
             # the runner budgets on estimates and the cache looks empty.
@@ -991,12 +1008,12 @@ class MiniMaxProvider(Provider):
 
     def ask_with_tools(self, system: str, messages: list[dict], tools: list[dict], on_tool_call=None, **kwargs) -> str:
         if (a := self._anthropic()) is not None:
-            kwargs.setdefault("max_tokens", CODING_PLAN_MAX_TOKENS)
+            _room_to_reason(kwargs)
             return a.ask_with_tools(system, messages, tools, on_tool_call, **kwargs)
         from . import tools as brain_tools
         client = self._client()
         msgs = [{"role": "system", "content": system}] + messages
-        for _ in range(6):
+        for round_no in range(TOOL_ROUNDS):
             resp = client.chat.completions.create(
                 model=self.model,
                 messages=msgs,
@@ -1025,7 +1042,9 @@ class MiniMaxProvider(Provider):
                     "tool_call_id": tc.id,
                     "content": json.dumps(result, ensure_ascii=False),
                 })
-        return "(max tool iterations reached)"
+            if round_no == TOOL_ROUNDS - 2:
+                msgs.append({"role": "user", "content": LAST_ROUND_NOTE})
+        return OUT_OF_ROUNDS
 
 
 class GatewayProvider(MiniMaxProvider):
