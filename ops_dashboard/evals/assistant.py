@@ -50,7 +50,7 @@ def _set_tz(value: str | None) -> None:
 def run_assistant_morning(suite: Any, case: Any, provider: Any, patches: Any) -> Any:
     """The morning of the owner: seed the business, the calendar and the
     decisions, then compose the briefing. ``provider`` is ignored."""
-    from .. import briefing, calendar_sync, db_decisions, db_usertodos
+    from .. import briefing, calendar_sync, db_decisions, db_usertodos, email_inbox
 
     fx = _assistant_fixtures(case)
     old_tz = os.environ.get("TZ")
@@ -91,10 +91,29 @@ def run_assistant_morning(suite: Any, case: Any, provider: Any, patches: Any) ->
             except Exception as e:                    # noqa: BLE001 - the case fails, not the suite
                 out["errors"].append("todo: " + type(e).__name__ + ": " + str(e))
 
+        # The mailbox of the owner, without a server: the fake answers what
+        # ``fetch_inbox`` would, and every message is sorted by the REAL
+        # classifier. A case without mail has no mailbox at all.
+        mail = [dict(m) for m in fx.get("mail") or []]
+        for m in mail:
+            m["category"] = email_inbox.classify_email(m.get("subject"), m.get("from"), m.get("snippet"))
+        mail_error = fx.get("mail_error")
+
+        def _fake_fetch(limit: object = email_inbox.DEFAULT_LIMIT) -> dict:
+            if mail_error:
+                return {"ok": False, "error": str(mail_error.get("error") or "imap_error"),
+                        "message": str(mail_error.get("message") or "")}
+            return {"ok": True, "messages": mail, "counts": email_inbox.count_by_category(mail)}
+
+        real_configured, real_fetch = email_inbox.is_configured, email_inbox.fetch_inbox
+        email_inbox.is_configured = lambda: bool(mail or mail_error)  # type: ignore[assignment]
+        email_inbox.fetch_inbox = _fake_fetch  # type: ignore[assignment]
         try:
             out["briefing"] = briefing.compose(today)
         except Exception as e:                        # noqa: BLE001 - the case fails, not the suite
             out["errors"].append("briefing: " + type(e).__name__ + ": " + str(e))
+        finally:
+            email_inbox.is_configured, email_inbox.fetch_inbox = real_configured, real_fetch  # type: ignore[method-assign]
     finally:
         _set_tz(old_tz)
     return _checks.Outcome(assistant=out)
