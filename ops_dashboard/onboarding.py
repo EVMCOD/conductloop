@@ -308,6 +308,13 @@ _CHECKS = [
 ]
 
 
+# The required checks the person does in the setup. The other required ones
+# (the database, the secret store, the logs) are the machine's own: they pass
+# by themselves on a healthy install, and counting them made a fresh app say
+# "50 %" before anybody had done anything.
+PERSON_STEPS = ("vault", "provider", "documents")
+
+
 def _percent(passed: int, total: int) -> int:
     """0-100, rounded. No steps means 0, never a division by zero."""
     if total <= 0:
@@ -329,8 +336,15 @@ def checklist() -> dict:
     passed = sum(1 for i in items if i["ok"])
     required = [i for i in items if not i["optional"]]
     required_passed = sum(1 for i in required if i["ok"])
-    return {"ready": required_passed == len(required),
-            "percent": _percent(required_passed, len(required)),
+    ready = required_passed == len(required)
+    # The bar counts what the person has done. A check of the machine that
+    # fails still keeps it below 100 %, and it is listed in what is missing.
+    steps = [i for i in required if i["id"] in PERSON_STEPS]
+    percent = _percent(sum(1 for i in steps if i["ok"]), len(steps))
+    if percent >= 100 and not ready:
+        percent = 99
+    return {"ready": ready,
+            "percent": percent,
             "passed": passed, "total": len(items),
             "required": len(required), "required_passed": required_passed, "checks": items}
 
@@ -338,9 +352,11 @@ def checklist() -> dict:
 def progress() -> dict:
     """How far the setup is: one percentage, and what is still missing.
 
-    The percentage counts the required checks only. The optional ones (the
-    embeddings, the projects, the Obsidian sync) are extras: counting them
-    would let the bar say "100 %" while something important is still missing.
+    The percentage counts the steps the person takes (``PERSON_STEPS``): a
+    fresh install starts at 0 %. The optional checks (the embeddings, the
+    projects, the Obsidian sync) are extras: counting them would let the bar
+    say "100 %" while something important is still missing. A required check
+    of the machine that fails keeps the bar at 99 % at most.
 
     ``missing`` names what is left, in the order of the tutorial, with the
     reason it is not done yet — the page shows it, so the person knows what

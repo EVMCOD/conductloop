@@ -29,6 +29,7 @@ from a message, and it needs to know which one it is.
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import queue
@@ -1577,7 +1578,10 @@ class ChatTurn:
 
         for card in cards:
             yield {"type": "agent_start", "agent": card["agent"]}
-            threading.Thread(target=work, args=(card,), name=f"team-chat-{card['agent']}", daemon=True).start()
+            # Each agent runs in its own copy of the request's context, so the
+            # language the person reads in reaches every answer.
+            threading.Thread(target=contextvars.copy_context().run, args=(work, card),
+                             name=f"team-chat-{card['agent']}", daemon=True).start()
 
         pending = {c["agent"] for c in cards}
         deadline = time.monotonic() + AGENT_DEADLINE_SECONDS

@@ -36,13 +36,16 @@ def _words(locale: str) -> dict[str, str]:
 
 def test_the_progress_counts_the_required_checks_only():
     """The optional ones are extras: counting them would let the bar say
-    "100 %" while something important is still missing."""
+    "100 %" while something important is still missing. The bar counts the
+    steps the person takes; the checks of the machine never fill it."""
     from ops_dashboard import onboarding
 
     c = onboarding.checklist()
     assert "percent" in c
     assert 0 <= c["percent"] <= 100
-    assert c["percent"] == round(c["required_passed"] * 100 / c["required"])
+    steps = [i for i in c["checks"] if i["id"] in onboarding.PERSON_STEPS]
+    expected = round(sum(1 for i in steps if i["ok"]) * 100 / len(steps))
+    assert c["percent"] == (99 if expected == 100 and not c["ready"] else expected)
 
     p = onboarding.progress()
     assert p["percent"] == c["percent"]
