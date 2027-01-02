@@ -91,7 +91,8 @@ def test_page_has_strict_csp_and_routes_registered(server):
     from ops_dashboard.routing import router
     reg = router.registered()
     for m, p in (("GET", "/connectors"), ("GET", "/api/connectors"), ("POST", "/api/connectors/<connector_id>/connect"),
-                 ("POST", "/api/connectors/actions/<action_id>/confirm"), ("GET", "/api/connectors/audit")):
+                 ("POST", "/api/connectors/actions/<action_id>/confirm"), ("GET", "/api/connectors/audit"),
+                 ("GET", "/api/connectors/trust")):
         assert (m, p) in reg
 
 
@@ -185,6 +186,10 @@ def test_end_to_end_connect_write_confirm(server):
     assert acc["permission"] == "read"
     acc = _json(_req(base + "/api/connectors/fakechat/disconnect", "POST", {}))["connector"]
     assert acc["status"] == "disconnected"
+    trust = _json(_req(base + "/api/connectors/trust"))
+    assert trust["trust_after"] == 3
+    assert [(t["connector_id"], t["action"], t["streak"], t["eligible"]) for t in trust["items"]] == [
+        ("fakechat", "post_message", 1, False)]
     events = [e["event"] for e in _json(_req(base + "/api/connectors/audit"))["events"]]
     for ev in ("connect_started", "connected", "write_requested", "write_confirmed", "write_done",
                "permission_changed", "disconnected", "client_saved"):
