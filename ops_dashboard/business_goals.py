@@ -21,6 +21,11 @@ A goal the business is behind on turns into work (``plan_work``): one task per
 role, each one saying first the number it moves, and the number at that moment
 is kept so a later pass can say whether it moved. The tasks are queued, never
 run here: running one is still the owner's call.
+
+Once a task of a goal is done, the goal says what its number did since that
+work started (``work_result``): the number now against the number kept when
+the oldest done task was planned -- up, flat or down, and by how much. It is
+what the number did while the work happened, not proof that the work did it.
 """
 from __future__ import annotations
 
@@ -176,8 +181,32 @@ def progress(project_key: str, *, now: int | None = None) -> list[dict]:
             "share": share,
             "status": status,
             "tasks": open_tasks(project_key, metric),
+            "result": work_result(project_key, metric, current),
         })
     return out
+
+
+def work_result(project_key: str, metric: str, current: int | None) -> dict | None:
+    """What the number of a goal did since its work started, or None before any task is done.
+
+    The start is the number kept when the oldest done task of the goal was
+    planned. ``moved`` is up, flat or down; it is ``unknown`` when the number
+    could not be read then or cannot be read now.
+    """
+    with db.get_connection() as conn:
+        rows = conn.execute(
+            "SELECT g.start_value FROM goal_tasks g JOIN tasks t ON t.id = g.task_id"
+            " WHERE g.project_key = ? AND g.metric = ? AND t.status = 'done' ORDER BY g.id",
+            (project_key, metric),
+        ).fetchall()
+    if not rows:
+        return None
+    start = rows[0]["start_value"]
+    if start is None or current is None:
+        return {"done": len(rows), "start": start, "delta": None, "moved": "unknown"}
+    delta = int(current) - int(start)
+    moved = "up" if delta > 0 else ("down" if delta < 0 else "flat")
+    return {"done": len(rows), "start": int(start), "delta": delta, "moved": moved}
 
 
 def shown(metric: str, value: int | None) -> str:

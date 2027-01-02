@@ -221,3 +221,43 @@ def test_the_task_goes_to_the_seat_of_its_role(goals_db):
 def test_planning_work_needs_a_business(goals_db):
     with pytest.raises(ValueError):
         business_goals.plan_work("  ")
+
+
+# --- 10.3: the goal says what its number did since the work started ---------
+
+def _finish(created: list[dict]) -> None:
+    for c in created:
+        dbmod.update_task(c["task_id"], status="done")
+
+
+def test_a_goal_without_done_work_has_no_result(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 32000)
+    business_goals.plan_work("acme")
+    assert _goal("acme", "revenue_7d")["result"] is None
+
+
+def test_the_number_that_grew_since_the_work_is_up(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 32000)
+    _finish(business_goals.plan_work("acme"))
+    _money("acme", 12000, days_ago=0.1)
+    assert _goal("acme", "revenue_7d")["result"] == {"done": 2, "start": 32000, "delta": 12000, "moved": "up"}
+
+
+def test_a_number_that_did_not_change_is_flat(goals_db):
+    business_goals.set_goal("acme", "sessions_7d", 1000)
+    _sessions("acme", 30, 7)
+    created = business_goals.plan_work("acme")
+    _finish(created[:1])
+    assert _goal("acme", "sessions_7d")["result"] == {"done": 1, "start": 210, "delta": 0, "moved": "flat"}
+
+
+def test_a_number_that_cannot_be_read_any_more_is_unknown(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 32000)
+    _finish(business_goals.plan_work("acme"))
+    with dbmod.db() as conn:
+        conn.execute("DELETE FROM revenue_sources WHERE project_key = 'acme'")
+    result = _goal("acme", "revenue_7d")["result"]
+    assert (result["moved"], result["delta"]) == ("unknown", None)
