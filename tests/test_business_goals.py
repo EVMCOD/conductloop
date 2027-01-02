@@ -16,7 +16,7 @@ import time
 
 import pytest
 
-from ops_dashboard import boardroom, business_goals, db_ga, db_revenue
+from ops_dashboard import boardroom, business_goals, db_ga, db_revenue, db_teams
 from ops_dashboard import db as dbmod
 from ops_dashboard import projects as projects_mod
 from ops_dashboard.projects import Project
@@ -153,3 +153,111 @@ def test_the_portfolio_says_where_each_goal_stands(goals_db):
     assert [(g["metric"], g["status"], g["share"]) for g in rows["acme"]["goals"]] == [("revenue_7d", "behind", 64)]
     assert rows["northwind"]["goals"] == []
     assert data["kpis"]["projects_behind_goal"] == 1
+
+
+# --- 10.2: a goal the business is behind on turns into work -----------------
+
+def _seat(key: str, role: str) -> int:
+    """A member of the business (``project_slug``) whose role is ``role``."""
+    team_id = db_teams.create_team(key + "-team", key.title() + " team")
+    member_id = db_teams.add_member(team_id, key.title() + " " + role, type="ai_agent", role=role)
+    with dbmod.db() as conn:
+        conn.execute("UPDATE team_members SET project_slug = ? WHERE id = ?", (key, member_id))
+    return int(member_id)
+
+
+def test_a_behind_goal_turns_into_one_task_per_role(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 32000)
+    created = business_goals.plan_work("acme")
+    assert [(c["metric"], c["role"]) for c in created] == [("revenue_7d", "researcher"), ("revenue_7d", "writer")]
+    task = dbmod.get_task(created[0]["task_id"])
+    assert task["status"] == "queued"
+    assert task["project_key"] == "acme"
+    assert task["created_by"] == "goal"
+    assert task["prompt"].startswith("The number this task moves: Revenue, last 7 days (320 of 500).")
+    assert [(t["role"], t["status"]) for t in _goal("acme", "revenue_7d")["tasks"]] == [
+        ("researcher", "queued"), ("writer", "queued")]
+
+
+def test_the_number_at_the_start_is_kept(goals_db):
+    business_goals.set_goal("acme", "sessions_7d", 1000)
+    _sessions("acme", 30, 7)
+    business_goals.plan_work("acme")
+    with dbmod.db() as conn:
+        rows = conn.execute("SELECT role, start_value FROM goal_tasks ORDER BY id").fetchall()
+    assert [tuple(r) for r in rows] == [("researcher", 210), ("writer", 210)]
+
+
+def test_a_goal_with_open_work_gets_no_second_task(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 32000)
+    first = business_goals.plan_work("acme")
+    assert business_goals.plan_work("acme") == []
+    dbmod.update_task(first[0]["task_id"], status="done")
+    again = business_goals.plan_work("acme")
+    assert [c["role"] for c in again] == ["researcher"]
+
+
+def test_a_met_goal_or_one_without_data_gets_no_work(goals_db):
+    business_goals.set_goal("acme", "sessions_7d", 100)
+    _sessions("acme", 30, 7)
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    assert business_goals.plan_work("acme") == []
+    with dbmod.db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0] == 0
+
+
+def test_the_task_goes_to_the_seat_of_its_role(goals_db):
+    writer = _seat("acme", "writer")
+    _seat("northwind", "researcher")
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 32000)
+    created = {c["role"]: dbmod.get_task(c["task_id"]) for c in business_goals.plan_work("acme")}
+    assert created["writer"]["agent_member_id"] == writer
+    assert created["researcher"]["agent_member_id"] is None
+
+
+def test_planning_work_needs_a_business(goals_db):
+    with pytest.raises(ValueError):
+        business_goals.plan_work("  ")
+
+
+# --- 10.3: the goal says what its number did since the work started ---------
+
+def _finish(created: list[dict]) -> None:
+    for c in created:
+        dbmod.update_task(c["task_id"], status="done")
+
+
+def test_a_goal_without_done_work_has_no_result(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 32000)
+    business_goals.plan_work("acme")
+    assert _goal("acme", "revenue_7d")["result"] is None
+
+
+def test_the_number_that_grew_since_the_work_is_up(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 32000)
+    _finish(business_goals.plan_work("acme"))
+    _money("acme", 12000, days_ago=0.1)
+    assert _goal("acme", "revenue_7d")["result"] == {"done": 2, "start": 32000, "delta": 12000, "moved": "up"}
+
+
+def test_a_number_that_did_not_change_is_flat(goals_db):
+    business_goals.set_goal("acme", "sessions_7d", 1000)
+    _sessions("acme", 30, 7)
+    created = business_goals.plan_work("acme")
+    _finish(created[:1])
+    assert _goal("acme", "sessions_7d")["result"] == {"done": 1, "start": 210, "delta": 0, "moved": "flat"}
+
+
+def test_a_number_that_cannot_be_read_any_more_is_unknown(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 32000)
+    _finish(business_goals.plan_work("acme"))
+    with dbmod.db() as conn:
+        conn.execute("DELETE FROM revenue_sources WHERE project_key = 'acme'")
+    result = _goal("acme", "revenue_7d")["result"]
+    assert (result["moved"], result["delta"]) == ("unknown", None)

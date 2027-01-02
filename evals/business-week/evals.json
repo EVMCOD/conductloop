@@ -236,6 +236,112 @@
           {"type": "business_goal", "metric": "revenue_7d", "status": "no_data"}
         ]
       }
+    },
+    {
+      "id": 10,
+      "prompt": "Acme Shop wants 500 EUR a week and made 320 EUR: what work does the business plan for it?",
+      "expected_output": "The goal that is behind turns into one queued task per role (a researcher and a writer), each one saying first the number it moves.",
+      "files": [],
+      "assertions": [
+        "A goal that is behind turns into one queued task per role, each naming the number it moves"
+      ],
+      "conductloop": {
+        "key": "a-behind-goal-becomes-work",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "revenue_cents": [8000, 8000, 8000, 8000],
+              "goals": [{"metric": "revenue_7d", "target": 50000}],
+              "plan": true
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal_work", "metric": "revenue_7d", "roles": ["researcher", "writer"]}
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "prompt": "Acme Shop wanted 1000 sessions this week and had 2100: does the business plan work for it?",
+      "expected_output": "A goal that is met turns into no work: no task is queued for it.",
+      "files": [],
+      "assertions": [
+        "A goal that is met turns into no task"
+      ],
+      "conductloop": {
+        "key": "a-met-goal-makes-no-work",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "goals": [{"metric": "sessions_7d", "target": 1000}],
+              "plan": true
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal_work", "metric": "sessions_7d", "roles": []}
+        ]
+      }
+    },
+    {
+      "id": 12,
+      "prompt": "Acme Shop planned work for its revenue goal at 320 EUR, the work is done and 120 EUR more came in: what does the goal say?",
+      "expected_output": "The goal says its number is up by 120 EUR since the work started.",
+      "files": [],
+      "assertions": [
+        "A goal whose work is done says what its number did since the work started"
+      ],
+      "conductloop": {
+        "key": "the-goal-says-the-number-moved",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "revenue_cents": [8000, 8000, 8000, 8000],
+              "goals": [{"metric": "revenue_7d", "target": 50000}],
+              "plan": true,
+              "finish_work": true,
+              "revenue_after_cents": [12000]
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal_result", "metric": "revenue_7d", "moved": "up", "delta": 12000}
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "prompt": "Acme Shop finished the work for its revenue goal and no more money came in: does the goal say it moved?",
+      "expected_output": "The goal says its number is flat since the work started: nothing moved.",
+      "files": [],
+      "assertions": [
+        "A goal whose number did not change after the work says it is flat"
+      ],
+      "conductloop": {
+        "key": "work-that-moved-nothing-is-flat",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "revenue_cents": [8000, 8000, 8000, 8000],
+              "goals": [{"metric": "revenue_7d", "target": 50000}],
+              "plan": true,
+              "finish_work": true
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal_result", "metric": "revenue_7d", "moved": "flat", "delta": 0}
+        ]
+      }
     }
   ]
 }

@@ -14,7 +14,9 @@
     // The goals of the week of a business, one line each (plan step 5):
     // "🎯 Revenue, last 7 days: 320 of 500 · 64% · behind". Money is in cents.
     function goalNumber(metric, n){return metric === 'revenue_7d' ? String(Math.round(n/100)) : String(n);}
-    function goals(list){
+    // A goal that is behind and has no open work gets a button that turns it
+    // into one queued task per role (plan step 5, 10.2); nothing is run.
+    function goals(list, key){
       if (!list || !list.length) return '';
       return list.map(g => {
         const label = t('boardroom-portfolio.metric_' + g.metric, g.label || g.metric);
@@ -25,8 +27,28 @@
             + (g.share == null ? '' : ' · ' + g.share + '%');
         const word = t('boardroom-portfolio.goal_' + g.status, g.status);
         const known = ['met', 'behind', 'no_data'].includes(g.status) ? g.status : 'no_data';
-        return `<div class="goal" data-goal-status="${esc(g.status)}">🎯 ${line} · <span class="goal-${known}">${esc(word)}</span></div>`;
+        const open = (g.tasks || []).length;
+        const work = open
+          ? ` · <span class="goal-tasks">${esc(open === 1
+              ? t('boardroom-portfolio.goal_tasks_one', '1 open task')
+              : t('boardroom-portfolio.goal_tasks', '{n} open tasks', {n: open}))}</span>`
+          : (g.status === 'behind'
+            ? ` <button type="button" class="goal-plan" data-plan="${esc(key)}">${esc(t('boardroom-portfolio.goal_plan', 'Plan the work'))}</button>`
+            : '');
+        return `<div class="goal" data-goal-status="${esc(g.status)}">🎯 ${line} · <span class="goal-${known}">${esc(word)}</span>${result(g)}${work}</div>`;
       }).join('');
+    }
+    // What the number did since the work of the goal started (10.3):
+    // "since the work: +120", coloured by whether it went up, down or nowhere.
+    function result(g){
+      const r = g.result;
+      if (!r) return '';
+      const moved = ['up', 'down', 'flat'].includes(r.moved) ? r.moved : 'unknown';
+      const text = r.delta == null
+        ? t('boardroom-portfolio.goal_result_unknown', 'since the work: unknown')
+        : t('boardroom-portfolio.goal_result', 'since the work: {delta}',
+            {delta: (r.delta > 0 ? '+' : '') + goalNumber(g.metric, r.delta)});
+      return ` · <span class="goal-moved-${moved}">${esc(text)}</span>`;
     }
     async function load() {
       try {
@@ -52,7 +74,7 @@
         const lastD = p.last_decision || {};
         return `
         <tr>
-          <td><strong>${esc(p.name)}</strong><br/><span style="color:var(--muted);font-size:11px">${esc(p.key)}</span>${goals(p.goals)}</td>
+          <td><strong>${esc(p.name)}</strong><br/><span style="color:var(--muted);font-size:11px">${esc(p.key)}</span>${goals(p.goals, p.key)}</td>
           <td>${ceo.id ? `<a href="/boardroom/ceo/${ceo.id}">${esc(ceo.name)}</a>` : '<span style="color:var(--muted)">' + t('boardroom-portfolio.unassigned','— unassigned —') + '</span>'}</td>
           <td>${ceo.status ? `<span class="status">${statusIcon(ceo.status)} ${esc(ceo.status)}</span>` : '—'}</td>
           <td>${lastD.id ? `<span style="color:var(--muted);font-size:12px">[${esc(lastD.kind||'?')}] ${esc(lastD.title||'')}<br/>${t('boardroom.ago_suffix','{ts} ago',{ts:ago(lastD.created_at)})}</span>` : '<span style="color:var(--muted)">—</span>'}</td>
@@ -61,9 +83,28 @@
       }).join('');
     }
 
+    async function plan(ev) {
+      const btn = ev.target.closest('.goal-plan');
+      if (!btn) return;
+      btn.disabled = true;
+      try {
+        const r = await fetch('/api/boardroom/goals/plan', {
+          method: 'POST', credentials: 'include',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({project: btn.dataset.plan}),
+        });
+        if (!r.ok) throw new Error(String(r.status));
+        await load();
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = t('boardroom-portfolio.goal_plan_failed', 'Could not plan the work');
+      }
+    }
+
     // The words arrive over the network: paint when they are here, and paint
     // again if the person changes the language.
     function start() {
+      document.getElementById('tbody').addEventListener('click', plan);
       if (window.BoardroomI18n) {
         BoardroomI18n.ready(load);
         BoardroomI18n.onChange(load);

@@ -2621,3 +2621,30 @@ def _mig_75_business_goals(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((75, "business_goals: the goals of a business for the week (plan step 5)",
                    _mig_75_business_goals))
+
+
+def _mig_76_goal_tasks(conn: sqlite3.Connection) -> None:
+    """The work a business does about a goal it is behind on (plan step 5, 10.2).
+
+    One row per task the plan created: the business, the metric of the goal,
+    the role the task is for, the task, and the number of the metric at that
+    moment (``start_value``, NULL when it could not be read), so a later pass
+    can say whether the number moved. Idempotent.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS goal_tasks ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " project_key TEXT NOT NULL,"
+        " metric TEXT NOT NULL,"
+        " role TEXT NOT NULL,"
+        " task_id INTEGER NOT NULL,"
+        " start_value INTEGER,"
+        " created_at INTEGER NOT NULL)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_goal_tasks_goal ON goal_tasks(project_key, metric, role)"
+    )
+
+
+MIGRATIONS.append((76, "goal_tasks: the tasks a behind goal turned into (plan step 5)",
+                   _mig_76_goal_tasks))

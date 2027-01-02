@@ -276,6 +276,30 @@ def boardroom_goals_set(handler) -> None:
     handler._send(200, json.dumps(result).encode(), "application/json")
 
 
+@router.post("/api/boardroom/goals/plan")
+def boardroom_goals_plan(handler) -> None:
+    """POST /api/boardroom/goals/plan — turn the goals a business is behind on into tasks.
+
+    Body: {project}. One queued task per role for each goal that is behind
+    and has no open task for that role yet; nothing is run. From outside the
+    machine only the chairman may ask for it.
+    """
+    from . import business_goals as _goals
+    user = handler._current_user()
+    ok, err = _boardroom.require_chairman(user if user else {"is_admin": 1, "is_chairman": 1})
+    if not ok and not handler._is_local():
+        handler._send(403, json.dumps({"error": err}).encode(), "application/json"); return
+    body = _object_body(handler)
+    if body is None:
+        handler._send(400, b'{"error":"the body must be an object"}', "application/json"); return
+    key = str(body.get("project") or "").strip()
+    if not key:
+        handler._send(400, b'{"error":"project is required"}', "application/json"); return
+    created = _goals.plan_work(key)
+    handler._send(200, json.dumps({"project": key, "created": created,
+                                   "goals": _goals.progress(key)}).encode(), "application/json")
+
+
 @router.get("/api/boardroom/tools")
 def boardroom_tools(handler) -> None:
     """GET /api/boardroom/tools — every tool a CEO may be given."""
