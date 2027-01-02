@@ -115,7 +115,11 @@ def test_a_week_without_a_run_is_not_in_the_trend(env):
     assert len(trend["buckets"]) == 1
 
 
-def test_keeping_a_digest_never_raises(env, monkeypatch):
-    monkeypatch.setenv("OPS_DATA_DIR", "/proc/conductloop-cannot-write")
+def test_keeping_a_digest_never_raises(env, tmp_path, monkeypatch):
+    # A folder inside a file cannot be made on any system (a path under
+    # /proc could be made on Windows, where the test wrote its digest).
+    blocker = tmp_path / "a-file"
+    blocker.write_text("not a folder", encoding="utf-8")
+    monkeypatch.setenv("OPS_DATA_DIR", str(blocker / "data"))
 
     assert evals_history.keep(_report(), suite="all") is None
