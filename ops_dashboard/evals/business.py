@@ -128,6 +128,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
     wants_plan = bool(fx.get("plan"))
     finish_work = bool(fx.get("finish_work"))
     run_ticks = int(fx.get("runs") or 0)
+    wants_briefing = bool(fx.get("briefing"))
     revenue_after = [int(v) for v in (fx.get("revenue_after_cents") or [])]
     trust = fx.get("trust") if isinstance(fx.get("trust"), dict) else None
 
@@ -148,6 +149,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
         "recap": None,
         "planned": [],
         "ran": 0,
+        "briefing": "",
         "trust": None,
         "errors": [],
     }
@@ -258,6 +260,17 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
                 made["status"] = str((db.get_task(int(made["task_id"])) or {}).get("status") or "")
         except Exception as e:                        # noqa: BLE001 - the case fails, not the suite
             out["errors"].append("runs: " + type(e).__name__ + ": " + str(e))
+
+    # ── the owner is told the next morning ───────────────────────────
+    if wants_briefing:
+        try:
+            from .. import briefing, i18n
+            # The words of the case are English: the machine that runs it
+            # must not decide the language of the briefing.
+            patches.setattr(i18n, "current_locale", lambda: "en")
+            out["briefing"] = briefing.compose()
+        except Exception as e:                        # noqa: BLE001 - the case fails, not the suite
+            out["errors"].append("briefing: " + type(e).__name__ + ": " + str(e))
 
     # ── the work is done, and the money that came after it ───────────
     try:

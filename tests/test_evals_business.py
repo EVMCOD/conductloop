@@ -47,7 +47,7 @@ def test_the_suite_is_registered_like_the_others():
     suite = _suite()
     assert suite.target == "business.week"
     assert suite.target in runner.TARGETS
-    assert len(suite.cases) == 18
+    assert len(suite.cases) == 19
     # The three numbers of the business block the CI.
     assert all(c.required for c in suite.cases)
 
@@ -65,7 +65,7 @@ def test_the_suite_covers_the_three_numbers_of_the_business():
                     "the-goal-says-the-number-moved", "work-that-moved-nothing-is-flat",
                     "a-trusted-write-of-the-writer-goes-alone", "another-agent-still-asks",
                     "nothing-goes-alone-when-paused", "the-week-plans-the-work-by-itself",
-                    "the-work-of-the-goals-runs-by-itself"}
+                    "the-work-of-the-goals-runs-by-itself", "the-briefing-tells-what-the-goal-work-did"}
 
 
 def test_the_business_of_the_case_is_fictional():
@@ -171,6 +171,16 @@ def test_work_that_ignores_the_cap_of_the_day_fails_the_case(monkeypatch):
     monkeypatch.setattr(business_goals, "runs_per_day", lambda: 99)
     rep = _run()
     assert "the-work-of-the-goals-runs-by-itself" in _failed(rep)
+
+
+def test_a_briefing_that_forgets_the_work_fails_the_case(monkeypatch):
+    """Break the morning: the work of the goal ran and nobody tells the owner."""
+    from ops_dashboard import business_goals
+
+    monkeypatch.setattr(business_goals, "finished_since", lambda since: [])
+    rep = _run()
+    assert "the-briefing-tells-what-the-goal-work-did" in _failed(rep)
+    assert "the-work-of-the-goals-runs-by-itself" not in _failed(rep)
 
 
 def test_a_goal_that_forgets_its_work_fails_the_cases_of_the_result(monkeypatch):
@@ -318,4 +328,4 @@ def test_the_suite_file_is_valid_json():
     data = json.loads((EVALS / "business-week" / "evals.json").read_text(encoding="utf-8"))
     assert data["conductloop"]["suite"] == "business-week"
     assert data["conductloop"]["target"] == "business.week"
-    assert len(data["evals"]) == 18
+    assert len(data["evals"]) == 19

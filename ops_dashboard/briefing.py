@@ -3,7 +3,8 @@
 Two things live here, and they do not cost a single call to a model:
 
 * ``compose()`` / ``deliver()`` — the written brief: open TODOs, recent
-  decisions, anomalies, open captures and today's agenda, delivered to the
+  decisions, anomalies, the goals of each business and what their work came
+  to, open captures and today's agenda, delivered to the
   Obsidian daily note (and, if configured, chat channels). Wire it to a
   schedule (launchd / cron / the app scheduler) to get it every morning.
 * ``build_daily_briefing()`` — the numbers of the day, read from the local
@@ -59,6 +60,16 @@ _WORDS: dict[str, dict[str, str]] = {
         "decisions": "Recent decisions",
         "anomalies": "⚠️ Anomalies ({n})",
         "agenda": "Today's agenda",
+        "goals": "Your goals",
+        "goal": "{business} — {label}: {current} of {target} ({status})",
+        "goal_met": "met",
+        "goal_behind": "behind",
+        "goal_no_data": "no data",
+        "goal_done": "Done since yesterday: {title}",
+        "goal_needs_approval": "Waiting for you: {title}",
+        "goal_error": "Failed: {title}",
+        "metric_revenue_7d": "Revenue, last 7 days",
+        "metric_sessions_7d": "Sessions, last 7 days",
         "generated": "Generated {ts}",
     },
     "es": {
@@ -77,6 +88,16 @@ _WORDS: dict[str, dict[str, str]] = {
         "decisions": "Decisiones recientes",
         "anomalies": "⚠️ Anomalías ({n})",
         "agenda": "Agenda de hoy",
+        "goals": "Tus objetivos",
+        "goal": "{business} — {label}: {current} de {target} ({status})",
+        "goal_met": "cumplido",
+        "goal_behind": "por detrás",
+        "goal_no_data": "sin datos",
+        "goal_done": "Hecho desde ayer: {title}",
+        "goal_needs_approval": "Te espera: {title}",
+        "goal_error": "Falló: {title}",
+        "metric_revenue_7d": "Ingresos, últimos 7 días",
+        "metric_sessions_7d": "Sesiones, últimos 7 días",
         "generated": "Generado {ts}",
     },
 }
@@ -184,6 +205,27 @@ def compose(today: date | None = None) -> str:
         out += [f"  - {x.get('message', x.get('kind'))}" for x in hi[:5]]
         return "\n".join(out)
 
+    def _goals():
+        # Where each goal of each business stands, and what its work came to
+        # since yesterday: done, waiting for the owner, or failed (plan step 5).
+        from . import business_goals, projects
+        keys = sorted({str(g["project_key"]) for g in business_goals.list_goals()})
+        if not keys:
+            return ""
+        out = [f"- **{w['goals']}:**"]
+        for key in keys:
+            found = projects.find_project(key)
+            name = found.name if found else key
+            for g in business_goals.progress(key):
+                metric = g["metric"]
+                current = "—" if g["current"] is None else business_goals.shown(metric, g["current"])
+                out.append("  - " + w["goal"].format(
+                    business=name, label=w.get("metric_" + metric, g["label"]), current=current,
+                    target=business_goals.shown(metric, g["target"]), status=w["goal_" + g["status"]]))
+        for t in business_goals.finished_since(start_of_today - 86400)[:5]:
+            out.append("  - " + w["goal_" + t["status"]].format(title=t["title"]))
+        return "\n".join(out)
+
     def _agenda():
         from . import calendar_sync
         items = calendar_sync.agenda(today)
@@ -195,7 +237,7 @@ def compose(today: date | None = None) -> str:
 
     for title, fn in [("due_today", _due_today), ("overdue", _overdue), ("mail", _mail), ("tasks", _tasks),
                       ("todos", _todos), ("agenda", _agenda), ("anomalies", _anomalies),
-                      ("decisions", _decisions), ("captures", _captures)]:
+                      ("goals", _goals), ("decisions", _decisions), ("captures", _captures)]:
         s = _section(title, fn)
         if s:
             lines.append(s)
