@@ -304,20 +304,12 @@ def reset_cache() -> None:
 
 # ── the daily note ────────────────────────────────────────────────────────
 
-# Where the product wrote the daily note before it was configurable. It is
-# still used when it already exists on this machine, so an upgrade does not
-# move anybody's daily notes; a new install gets <vault>/daily.
-_LEGACY_DAILY = Path.home() / "Documents" / "Obsidian" / "OC" / "daily"
-
-
 def daily_dir() -> Path:
-    """Folder of the daily notes: $OPS_DAILY_DIR, the config, the old
-    location when it exists, else ``<vault root>/daily``."""
+    """Folder of the daily notes: $OPS_DAILY_DIR, the config, else
+    ``<vault root>/daily``. No folder of anybody's own setup is built in."""
     explicit = os.environ.get("OPS_DAILY_DIR", "").strip() or get().daily_dir
     if explicit:
         return Path(explicit).expanduser()
-    if _LEGACY_DAILY.is_dir():
-        return _LEGACY_DAILY
     return db.vault_root() / "daily"
 
 

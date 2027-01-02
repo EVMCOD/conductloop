@@ -32,12 +32,12 @@ def test_the_search_console_failure_names_the_property():
     """The property, and what a person can do about it."""
     from ops_dashboard.indexers import gsc
 
-    src = gsc.GSCSource({"site_url": "sc-domain:calnautic.com",
-                         "display_name": "calnautic",
+    src = gsc.GSCSource({"site_url": "sc-domain:northwind.test",
+                         "display_name": "northwind",
                          "credentials_json": "{}"})
     reason = src._failure(_Boom(403, "https://searchconsole.googleapis.com/webmasters/v3/"
-                                     "sites/sc-domain%3Acalnautic.com/searchAnalytics/query"))
-    assert reason.startswith("calnautic:")
+                                     "sites/sc-domain%3Anorthwind.test/searchAnalytics/query"))
+    assert reason.startswith("northwind:")
     assert "403" in reason
     # The address of the endpoint is not what the panel needs.
     assert "searchconsole.googleapis.com" not in reason
@@ -62,11 +62,11 @@ def test_the_ga_failure_names_the_property():
     """The same for GA4."""
     from ops_dashboard.indexers import ga
 
-    src = ga.GA4Source({"id": 1, "property_id": "123", "display_name": "calnautic",
+    src = ga.GA4Source({"id": 1, "property_id": "123", "display_name": "northwind",
                         "service_account_json": "{}"}, {})
     reason = src._failure(RuntimeError(
         "HTTP 403: PERMISSION_DENIED User does not have sufficient permissions"))
-    assert reason.startswith("calnautic:")
+    assert reason.startswith("northwind:")
     assert "cannot read" in reason
 
 
@@ -79,20 +79,20 @@ def test_the_job_of_the_app_names_the_property_that_failed(monkeypatch):
 
     monkeypatch.setattr(ga_idx, "run", lambda days=3: {
         "sites": 2, "fetched": 4, "upserted": 4,
-        "results": [{"site": "EVTL", "ok": True},
-                    {"site": "calnautic", "ok": False,
-                     "error": "calnautic: the credentials cannot read this property"}]})
+        "results": [{"site": "ACME", "ok": True},
+                    {"site": "northwind", "ok": False,
+                     "error": "northwind: the credentials cannot read this property"}]})
     monkeypatch.setattr(gsc_idx, "poll_all", lambda days=7: [
-        {"site": "EVTL", "ok": True, "fetched": 3, "upserted": 3},
-        {"site": "calnautic", "ok": False, "fetched": 0, "upserted": 0,
-         "error": "calnautic: HTTP 403 — these credentials cannot read this property"}])
+        {"site": "ACME", "ok": True, "fetched": 3, "upserted": 3},
+        {"site": "northwind", "ok": False, "fetched": 0, "upserted": 0,
+         "error": "northwind: HTTP 403 — these credentials cannot read this property"}])
 
     fn = next(fn for _name, _cron, fn in scheduler._system_jobs()
               if _name == "analytics_poll")
     result = fn()
     # The failed property is named, and so is the reason.
-    assert any("calnautic" in e for e in result["ga"]["errors"])
-    assert any("calnautic" in e for e in result["gsc"]["errors"])
+    assert any("northwind" in e for e in result["ga"]["errors"])
+    assert any("northwind" in e for e in result["gsc"]["errors"])
     # The other properties were polled.
     assert result["gsc"]["sites"] == 2
     assert result["gsc"]["fetched"] == 3

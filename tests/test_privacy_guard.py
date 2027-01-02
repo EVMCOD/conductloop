@@ -6,10 +6,11 @@ A commit that carries the home directory of the person who wrote it
 it and into a history that cannot be deleted. Neither is ever needed: a path
 is read from the environment and a key from the keyring.
 
-What is checked here: every source file of ``ops_dashboard/`` and ``tests/``
-(Python, JavaScript, HTML, CSS and JSON) is read and looked for — the files
-that are committed and the ones that are not, so a leak is caught before it
-becomes a commit
+What is checked here: every source file of the repository — the app
+(``ops_dashboard/``), its tests, the docs, the scripts, the desktop shell,
+the evals and the files at the root, in every text format they use — is read
+and looked for (the files that are committed and the ones that are not, so a
+leak is caught before it becomes a commit)
 
 * the three key prefixes that work on a real account: an Anthropic key, a
   GitHub token and an AWS access key id;
@@ -29,10 +30,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SELF = Path(__file__).resolve()
 
-ROOTS = ("ops_dashboard", "tests")
-SUFFIXES = frozenset((".py", ".js", ".html", ".css", ".json"))
+ROOTS = ("ops_dashboard", "tests", "docs", "scripts", "desktop", "desktop-demo", "evals",
+         "plugins", "bin")
+SUFFIXES = frozenset((".py", ".js", ".html", ".css", ".json", ".md", ".sh", ".ps1", ".spec",
+                      ".toml", ".yml", ".yaml", ".rs", ".txt", ".ini"))
 SKIP_DIRS = frozenset(("__pycache__", ".git", ".mypy_cache", ".node_modules", ".pytest_cache",
-                        ".ruff_cache", ".venv", "build", "dist"))
+                        ".ruff_cache", ".venv", "build", "dist", "node_modules", "target", "gen"))
 SKIP_TREES = ("tests/fixtures",)
 
 # The key prefixes, in two pieces, so that this file does not carry them.
@@ -55,7 +58,8 @@ GENERIC_NAMES = frozenset(("alex", "alice", "bob", "dev", "example", "me",
 
 def _sources() -> list[Path]:
     """Every source file the guard reads, in a fixed order."""
-    found: list[Path] = []
+    found: list[Path] = [path for path in ROOT.iterdir()
+                         if path.is_file() and path.suffix in SUFFIXES]
     for name in ROOTS:
         base = ROOT / name
         if not base.is_dir():

@@ -49,9 +49,9 @@ so a typo never stops indexing. The file is re-read when it changes.
   config once, before the first run.
 * **Owners**: no personal name is built in. The desktop app has no `.env`, so
   put your own name in `owners`.
-* **Daily folder**: if `~/Documents/Obsidian/OC/daily` already exists it is
-  still used, so an upgrade never moves your daily notes. Otherwise the folder
-  is `<vault root>/daily`. Set `daily_dir` to be explicit.
+* **Daily folder**: `<vault root>/daily`, unless `daily_dir` (or
+  `$OPS_DAILY_DIR`) says otherwise. If your daily notes live in another
+  folder, set `daily_dir` once.
 
 ## Example (Spanish vault)
 
