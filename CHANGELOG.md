@@ -41,6 +41,15 @@ none of them is available.
 - **You can always take it back.** "Ask me again" turns one write off; "Nothing goes alone" pauses every one of them at once, without forgetting them. A rejection turns the write off and puts its count back to zero. A write that goes alone does not add to its own count: only your decisions do. Another agent, another action or a lost permission still asks, or fails, as before.
 - `POST /api/connectors/trust` (`{requested_by, connector_id, action, auto}`) turns one on or off (409 if it is not eligible); `POST /api/connectors/trust/pause` (`{paused}`) pauses all; `GET /api/connectors/trust` now says whether they are paused. Each change is in the audit.
 
+### The assistant tells you when the work of a goal needs you
+
+The work of a goal runs by itself. When one of its tasks ends waiting for your
+approval, or fails, the heartbeat now tells you once, in your language
+("Acme Shop: the work of a goal waits for your approval: …"), instead of
+leaving it for the next morning. Work that was simply done is not a nudge:
+the morning briefing tells it. At night it waits for 08:00, like every nudge
+that is not urgent.
+
 ### A task that says which number it moves is read right
 
 - **"The number this task moves:" is now read as the number of the task**, like "METRIC:" already was, and so is "El número que mueve esta tarea:". It is the sentence the app writes itself: the tasks a goal that is behind creates open with it, and so do the prompt of a coding session and the trace a branch carries (`.conductloop/task-N.md`). Until now a task that opened with it got no number, or a line of code of its prompt that happened to carry a percentage, and the trace of its branch showed that line.

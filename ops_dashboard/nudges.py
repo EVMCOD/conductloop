@@ -17,6 +17,10 @@ clock) what is not urgent is kept and told at the first beat after 08:00. A
 write waiting for the owner and an event about to start are urgent: they do
 not wait.
 
+**Unattended work that needs the owner is told.** A task of a goal that ran by
+itself and now waits for the owner's approval, or failed, is told once; work
+that was simply done is left to the morning briefing.
+
 **It decides, it does not send.** ``beat`` returns what is to be told now and
 marks it told; the app shows it. Sending it to a chat channel is a separate
 step (12.2) that waits for the owner's choice of channel.
@@ -40,6 +44,10 @@ QUIET_FROM = 22
 QUIET_TO = 8
 # The kinds that do not wait for the morning.
 URGENT_KINDS = ("write", "event")
+# What the work of a goal came to that the owner must hear before the next
+# morning, and how far back it is looked for. Done work is the briefing's.
+GOAL_WORK_STATUSES = ("needs_approval", "error")
+GOAL_WORK_SINCE = 2 * 86400
 # The anomalies that are not about a business: checks that failed, and the
 # total of every business together (each business has its own).
 _SKIPPED_PROJECTS = ("", "all", "—")
@@ -52,6 +60,8 @@ _WORDS = {
         "write_waits": "A write waits for your confirmation since {time}: {summary}",
         "write_waits_by": "A write of {who} waits for your confirmation since {time}: {summary}",
         "event_soon": "In {minutes} min: {title}",
+        "goal_work_needs_approval": "{business}: the work of a goal waits for your approval: {title}",
+        "goal_work_error": "{business}: a task of a goal failed: {title}",
     },
     "es": {
         "goal_behind": "{business}: {label} va por {current} de {target}, por detrás, y nadie trabaja en ello.",
@@ -60,6 +70,8 @@ _WORDS = {
         "write_waits": "Una escritura espera tu confirmación desde las {time}: {summary}",
         "write_waits_by": "Una escritura de {who} espera tu confirmación desde las {time}: {summary}",
         "event_soon": "En {minutes} min: {title}",
+        "goal_work_needs_approval": "{business}: un trabajo de un objetivo espera tu aprobación: {title}",
+        "goal_work_error": "{business}: falló una tarea de un objetivo: {title}",
     },
 }
 
@@ -174,6 +186,25 @@ def _events(ts: int) -> list[dict]:
                                             title=r["title"] or "")} for r in rows]
 
 
+def _goal_work(ts: int) -> list[dict]:
+    """The tasks of the goals that wait for the owner's approval or failed, each status once."""
+    from . import business_goals, projects
+
+    w = _words()
+    out = []
+    for t in business_goals.finished_since(ts - GOAL_WORK_SINCE):
+        status = str(t.get("status") or "")
+        if status not in GOAL_WORK_STATUSES:
+            continue
+        key = str(t.get("project_key") or "")
+        found = projects.find_project(key)
+        out.append({"key": f"goal_task:{t['task_id']}:{status}", "kind": "goal_work",
+                    "project_key": key or None,
+                    "text": w["goal_work_" + status].format(business=found.name if found else key,
+                                                            title=t.get("title") or "")})
+    return out
+
+
 def collect(now: float | None = None) -> list[dict]:
     """Everything worth telling the owner at ``now``, new or not.
 
@@ -183,7 +214,8 @@ def collect(now: float | None = None) -> list[dict]:
     ts = int(time.time() if now is None else now)
     out: list[dict] = []
     for name, source in (("anomalies", lambda: _anomalies(ts)), ("portfolio", lambda: _portfolio(ts)),
-                         ("writes", lambda: _writes(ts)), ("events", lambda: _events(ts))):
+                         ("writes", lambda: _writes(ts)), ("events", lambda: _events(ts)),
+                         ("goal work", lambda: _goal_work(ts))):
         try:
             out.extend(source())
         except Exception:

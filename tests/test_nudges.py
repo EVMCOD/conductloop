@@ -42,6 +42,7 @@ def _only(monkeypatch, items: list[dict]) -> None:
     monkeypatch.setattr(nudges, "_portfolio", lambda ts: [i for i in items if i["kind"] in ("goal", "dormant")])
     monkeypatch.setattr(nudges, "_writes", lambda ts: [i for i in items if i["kind"] == "write"])
     monkeypatch.setattr(nudges, "_events", lambda ts: [i for i in items if i["kind"] == "event"])
+    monkeypatch.setattr(nudges, "_goal_work", lambda ts: [i for i in items if i["kind"] == "goal_work"])
 
 
 DROP = {"key": "anomaly:acme:ga_users:2027-01-01", "kind": "anomaly", "project_key": "acme",
@@ -164,6 +165,35 @@ def test_a_ceo_named_after_its_business_is_not_read_twice(env, monkeypatch):
                      "Tide: its CEO has done nothing for 9 days."]
     # Told once: the same quiet spell is not told again the next morning.
     assert nudges.beat(now + 86400) == []
+
+
+def test_goal_work_that_waits_for_the_owner_or_failed_is_told_once(env, monkeypatch):
+    import time
+
+    from ops_dashboard import business_goals, db_revenue
+    from ops_dashboard import projects as projects_mod
+    from ops_dashboard.projects import Project
+
+    monkeypatch.setattr(projects_mod, "PROJECTS", [Project(key="acme", name="Acme Shop", aliases=[])])
+    for source in ("_anomalies", "_portfolio", "_writes", "_events"):
+        monkeypatch.setattr(nudges, source, lambda ts: [])
+    monkeypatch.setattr(nudges, "quiet", lambda ts: False)
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    source_id = db_revenue.add_revenue_source("acme stripe", "stripe", "acme")
+    db_revenue.insert_revenue_event(
+        source_id=source_id, source_type="stripe", project_key="acme", external_id="acme-1",
+        event_type="payment_succeeded", amount_cents=32000, currency="eur", status="succeeded",
+        occurred_at=int(time.time()) - 86400)
+    research, offer = business_goals.plan_work("acme")
+    dbmod.update_task(offer["task_id"], status="needs_approval")
+    dbmod.update_task(research["task_id"], status="done")       # done work is the briefing's
+    now = int(time.time())
+    assert [n["text"] for n in nudges.beat(now)] == [
+        "Acme Shop: the work of a goal waits for your approval: " + offer["title"]]
+    assert nudges.beat(now + 60) == []                           # told once
+    dbmod.update_task(research["task_id"], status="error")      # a run of it failed later
+    assert [n["text"] for n in nudges.beat(now + 120)] == [
+        "Acme Shop: a task of a goal failed: " + research["title"]]
 
 
 def test_the_words_follow_the_language(env, monkeypatch):
