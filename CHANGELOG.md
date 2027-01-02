@@ -4,6 +4,14 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The assistant speaks first: what is new, once, and not at night
+
+- **Every 15 minutes the app now looks at your businesses and your agenda, and keeps what is worth telling you**: a drop or a spike of a business, a goal that is behind and that nobody is working on, a write that has waited more than 10 minutes for your confirmation, a CEO that has done nothing for a week, an event that starts in the next 30 minutes. Until now nothing looked between one morning briefing and the next.
+- **Each thing is told once.** A second heartbeat with nothing new says nothing; a quiet day is silence.
+- **The night waits for the morning.** Between 22:00 and 08:00 only what is urgent is told (a write waiting for you, an event about to start); the rest comes with the first heartbeat after 08:00.
+- The app keeps them and `GET /api/nudges` lists the last ones. Sending them to Telegram or Discord is the next step, once you choose the channel.
+- **The assistant exam measures it**: a drop is told once and not repeated, a quiet day is silence, a write waiting is told, a drop at 23:00 waits for the morning, and an event about to start is told.
+
 ### The trust is counted for the agent that asked
 
 - **A write of a connector now says which agent asked for it.** The trust of the owner is counted per agent, but the agents asked through the connector tools without saying who they were, so every write was counted for "you or no agent" and the trust of the writer of a business was nobody's. Now a task of the orchestrator asks as its agent, an agent woken by a trigger asks as itself, and a CEO answering you asks as the CEO; the Brain and the Holding CEO still ask as you.

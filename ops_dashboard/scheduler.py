@@ -257,6 +257,14 @@ def _system_jobs() -> list[tuple[str, str, object]]:
                 "lost": len(report.get("lost") or []),
                 "unknown": len(report.get("unknown") or [])}
 
+    def _heartbeat():
+        # The assistant speaks first (plan step 7): what is new in the
+        # businesses and the agenda, each thing once; at night only what is
+        # urgent. It decides and keeps; sending it to a channel is 12.2.
+        from . import nudges
+        told = nudges.beat()
+        return {"told": len(told), "kinds": sorted({n["kind"] for n in told})}
+
     return [
         ("backup", os.environ.get("BACKUP_CRON", "35 * * * *"), _backup),
         ("learning_maintenance", os.environ.get("LEARNING_MAINTENANCE_CRON", "15 4 * * *"), _learning),
@@ -266,6 +274,7 @@ def _system_jobs() -> list[tuple[str, str, object]]:
         ("library_index", os.environ.get("LIBRARY_INDEX_CRON", "17 * * * *"), _library_index),
         ("daily_note", os.environ.get("DAILY_NOTE_CRON", "40 8 * * *"), _daily_note),
         ("reconcile", os.environ.get("RECONCILE_CRON", "50 3 * * *"), _reconcile),
+        ("heartbeat", os.environ.get("HEARTBEAT_CRON", "*/15 * * * *"), _heartbeat),
     ]
 
 

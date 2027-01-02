@@ -30,7 +30,7 @@ def test_the_suite_is_registered_like_the_others():
     suite = _suite()
     assert suite.target == "assistant.morning"
     assert suite.target in runner.TARGETS
-    assert len(suite.cases) == 12
+    assert len(suite.cases) == 17
 
 
 def test_the_required_cases_pass_offline():
@@ -108,3 +108,57 @@ def test_a_tool_that_drops_the_day_fails_the_reminder_case(monkeypatch):
     monkeypatch.setattr(db, "add_user_todo", lambda *a, **k: real(*a, **{**k, "due_date": None}))
     rep = runner.run([_suite()])
     assert "a-reminder-of-the-chat-reaches-its-day" in _failed(rep)
+
+
+def test_a_heartbeat_that_repeats_itself_fails_the_case(monkeypatch):
+    """Break the memory of the heartbeat: every beat tells everything again."""
+    from ops_dashboard import db, nudges
+
+    real = nudges.beat
+
+    def forgetful(now=None):
+        with db.get_connection() as conn:
+            conn.execute("DELETE FROM nudges")
+            conn.commit()
+        return real(now)
+
+    monkeypatch.setattr(nudges, "beat", forgetful)
+    rep = runner.run([_suite()])
+    assert "the-drop-is-told-once" in _failed(rep)
+
+
+def test_a_heartbeat_without_a_night_fails_the_case(monkeypatch):
+    """Break the night: the heartbeat speaks at any hour."""
+    from ops_dashboard import nudges
+
+    monkeypatch.setattr(nudges, "quiet", lambda ts: False)
+    rep = runner.run([_suite()])
+    assert "the-night-waits-for-the-morning" in _failed(rep)
+    assert "the-drop-is-told-once" not in _failed(rep)
+
+
+def test_a_heartbeat_blind_to_the_writes_and_the_agenda_fails_the_cases(monkeypatch):
+    """Break two sources: the writes waiting and the events about to start."""
+    from ops_dashboard import nudges
+
+    monkeypatch.setattr(nudges, "_writes", lambda ts: [])
+    monkeypatch.setattr(nudges, "_events", lambda ts: [])
+    rep = runner.run([_suite()])
+    assert {"a-write-waiting-is-told", "an-event-soon-is-told"} <= _failed(rep)
+    assert "a-quiet-day-says-nothing" not in _failed(rep)
+
+
+def test_the_checks_of_the_heartbeat():
+    from ops_dashboard.evals import checks
+
+    outcome = checks.Outcome(assistant={"briefing": "", "beats": [["Acme Shop GA users ↓ -60%"], []]})
+
+    def run(spec: dict) -> bool:
+        return checks.run_check(outcome, spec).passed
+
+    assert run({"type": "assistant_nudges", "beat": 0, "contains": ["Acme Shop", "↓"]})
+    assert not run({"type": "assistant_nudges", "beat": 0, "contains": ["sessions"]})
+    assert not run({"type": "assistant_nudges", "beat": 0, "not_contains": ["Acme"]})
+    assert run({"type": "assistant_nudges", "beat": 1, "count": 0})
+    assert not run({"type": "assistant_nudges", "beat": 0, "count": 0})
+    assert not run({"type": "assistant_nudges", "beat": 2, "count": 0})

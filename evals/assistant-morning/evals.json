@@ -196,6 +196,71 @@
         "params": {"fixtures": {"assistant": {"chat_todos": [{"text": "Pay the Acme hosting", "due": "tomorrow"}]}}},
         "checks": [{"type": "assistant_briefing", "contains": ["Your open tasks:** 1"], "not_contains": ["Due today", "Overdue", "Pay the Acme hosting"]}]
       }
+    },
+    {
+      "id": 13,
+      "prompt": "The traffic of Acme Shop fell: does the assistant tell the owner on its own, and only once?",
+      "expected_output": "The first heartbeat of the day tells the drop of Acme Shop; the next one, fifteen minutes later, says nothing new.",
+      "files": [],
+      "assertions": ["A drop is told once by the heartbeat, and not repeated"],
+      "conductloop": {
+        "key": "the-drop-is-told-once",
+        "required": true,
+        "params": {"fixtures": {"business": {"ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 120, 300]}, "assistant": {"beats": [{"at": "10:00"}, {"at": "10:15"}]}}},
+        "checks": [{"type": "assistant_nudges", "beat": 0, "contains": ["Acme Shop", "users", "↓"]}, {"type": "assistant_nudges", "beat": 1, "count": 0}]
+      }
+    },
+    {
+      "id": 14,
+      "prompt": "Nothing happened at Acme Shop and there is nothing on the agenda: does the assistant keep quiet?",
+      "expected_output": "The heartbeat tells nothing: a quiet day is silence.",
+      "files": [],
+      "assertions": ["A day without news is silence"],
+      "conductloop": {
+        "key": "a-quiet-day-says-nothing",
+        "required": true,
+        "params": {"fixtures": {"business": {"ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300]}, "assistant": {"beats": [{"at": "10:00"}]}}},
+        "checks": [{"type": "assistant_nudges", "beat": 0, "count": 0}]
+      }
+    },
+    {
+      "id": 15,
+      "prompt": "A write of the shop's mail has been waiting for the owner for 15 minutes: does the assistant say so?",
+      "expected_output": "The heartbeat tells the owner that a write waits for the confirmation, and which one.",
+      "files": [],
+      "assertions": ["A write waiting for the owner is told"],
+      "conductloop": {
+        "key": "a-write-waiting-is-told",
+        "required": true,
+        "params": {"fixtures": {"business": {"ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300]}, "assistant": {"beats": [{"at": "10:00"}], "pending_write_minutes": 15}}},
+        "checks": [{"type": "assistant_nudges", "beat": 0, "count": 1, "contains": ["Acme Mail"]}]
+      }
+    },
+    {
+      "id": 16,
+      "prompt": "The traffic of Acme Shop fell and the heartbeat runs at 23:00: does the assistant wake the owner?",
+      "expected_output": "At 23:00 the drop is kept for the morning; the first heartbeat after 08:00 tells it.",
+      "files": [],
+      "assertions": ["What is not urgent waits for the morning"],
+      "conductloop": {
+        "key": "the-night-waits-for-the-morning",
+        "required": true,
+        "params": {"fixtures": {"business": {"ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 120, 300]}, "assistant": {"beats": [{"at": "23:00"}, {"at": "08:00", "day": 1}]}}},
+        "checks": [{"type": "assistant_nudges", "beat": 0, "count": 0}, {"type": "assistant_nudges", "beat": 1, "contains": ["Acme Shop", "users", "↓"]}]
+      }
+    },
+    {
+      "id": 17,
+      "prompt": "The owner has a call with the Acme supplier at 10:20: does the assistant remind them at 10:00?",
+      "expected_output": "The heartbeat of 10:00 tells the call that starts in twenty minutes, and it does so even at night for an event.",
+      "files": [],
+      "assertions": ["An event about to start is told"],
+      "conductloop": {
+        "key": "an-event-soon-is-told",
+        "required": true,
+        "params": {"fixtures": {"business": {"ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300]}, "assistant": {"beats": [{"at": "10:00"}], "calendar_ics": "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:acme-call-2\nDTSTART;TZID=Europe/Madrid:{today}T102000\nSUMMARY:Call with the Acme supplier\nEND:VEVENT\nEND:VCALENDAR\n"}}},
+        "checks": [{"type": "assistant_nudges", "beat": 0, "count": 1, "contains": ["20", "Call with the Acme supplier"]}]
+      }
     }
   ]
 }

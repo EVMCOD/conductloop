@@ -631,7 +631,7 @@ def _business_check(o: Outcome, spec: dict, t: str) -> CheckResult:
 #
 # The checks read the morning briefing of the owner, as the product composed it.
 
-ASSISTANT_CHECK_TYPES: tuple[str, ...] = ("assistant_briefing",)
+ASSISTANT_CHECK_TYPES: tuple[str, ...] = ("assistant_briefing", "assistant_nudges")
 
 
 def _assistant_check(o: Outcome, spec: dict, t: str) -> CheckResult:
@@ -646,6 +646,21 @@ def _assistant_check(o: Outcome, spec: dict, t: str) -> CheckResult:
             return CheckResult(t, False,
                                f"missing {missing!r}, unwanted {present!r} in the briefing: {shown[:400]}")
         return CheckResult(t, True, f"the briefing carries {wants!r} and not {unwanted!r}")
+    if t == "assistant_nudges":
+        # What one heartbeat told the owner (plan step 7): what it must say,
+        # what it must not, and how many things (0 = it kept quiet).
+        beats = o.assistant.get("beats") or []
+        index = int(_req(spec, "beat"))
+        told = [str(x) for x in (beats[index] if index < len(beats) else [])]
+        joined = " / ".join(told)
+        missing = [x for x in _wanted(spec.get("contains")) if x not in joined]
+        present = [x for x in _wanted(spec.get("not_contains")) if x in joined]
+        count_ok = "count" not in spec or len(told) == int(spec["count"])
+        ok = index < len(beats) and not missing and not present and count_ok
+        return CheckResult(t, ok,
+                           f"beat {index} told {len(told)} thing(s): {joined[:400] or '(nothing)'};"
+                           f" missing {missing!r}, unwanted {present!r}"
+                           + (f", expected {spec['count']} thing(s)" if "count" in spec else ""))
     raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
 
 

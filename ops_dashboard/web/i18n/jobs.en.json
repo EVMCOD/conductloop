@@ -38,6 +38,7 @@
     "job_learning_maintenance": "Learning maintenance",
     "job_reconcile": "Reconcile the queue",
     "job_briefing": "Morning briefing",
+    "job_heartbeat": "Assistant heartbeat",
     "job_obsidian_export": "Vault export",
     "job_analytics_poll": "Analytics poll",
     "job_library_index": "Library index",
