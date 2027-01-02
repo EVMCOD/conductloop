@@ -24,7 +24,7 @@ owner      owner_task_metric, owner_task_claimed, owner_compare_url, owner_trace
             (the path of the owner; see evals/owner.py)
 business   business_anomaly, business_revenue, business_owner, business_recap,
             business_ceo_status, business_goal, business_goal_work, business_goal_result,
-            business_goal_runs, business_briefing
+            business_goal_runs, business_briefing, business_nudges
             (the business exam: the numbers of a business; see evals/business.py)
 assistant  assistant_briefing
             (the assistant exam: the morning briefing; see evals/assistant.py)
@@ -488,7 +488,7 @@ def _owner_check(o: Outcome, spec: dict, t: str) -> CheckResult:
 BUSINESS_CHECK_TYPES: tuple[str, ...] = (
     "business_anomaly", "business_revenue", "business_owner", "business_recap",
     "business_ceo_status", "business_goal", "business_goal_work", "business_goal_result",
-    "business_trust", "business_goal_runs", "business_briefing",
+    "business_trust", "business_goal_runs", "business_briefing", "business_nudges",
 )
 
 
@@ -596,6 +596,13 @@ def _business_check(o: Outcome, spec: dict, t: str) -> CheckResult:
         return CheckResult(t, ok,
                            f"{ran} task(s) of the goals ran and {queued_now} still queued"
                            f" (statuses {statuses}); expected {want_ran} ran and {want_queued} queued")
+    if t == "business_nudges":
+        told = [str(x) for x in b.get("nudges") or []]
+        wanted_nudges = [str(x) for x in _req(spec, "contains")]
+        absent = [x for x in wanted_nudges if x not in told]
+        return CheckResult(t, not absent,
+                           f"the heartbeat told {len(told)} thing(s); {len(wanted_nudges) - len(absent)}"
+                           f" of {len(wanted_nudges)} expected" + (f"; missing {absent}" if absent else ""))
     if t == "business_briefing":
         text = str(b.get("briefing") or "")
         wanted = [str(x) for x in _req(spec, "contains")]

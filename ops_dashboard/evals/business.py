@@ -127,6 +127,8 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
     goals = [g for g in (fx.get("goals") or []) if isinstance(g, dict)]
     wants_plan = bool(fx.get("plan"))
     finish_work = bool(fx.get("finish_work"))
+    finish_as = str(fx.get("finish_as") or "done")
+    wants_beat = bool(fx.get("beat"))
     run_ticks = int(fx.get("runs") or 0)
     wants_briefing = bool(fx.get("briefing"))
     revenue_after = [int(v) for v in (fx.get("revenue_after_cents") or [])]
@@ -150,6 +152,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
         "planned": [],
         "ran": 0,
         "briefing": "",
+        "nudges": [],
         "trust": None,
         "errors": [],
     }
@@ -276,7 +279,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
     try:
         if finish_work:
             for made in out["planned"]:
-                db.update_task(int(made["task_id"]), status="done")
+                db.update_task(int(made["task_id"]), status=finish_as)
         if revenue_after:
             sources = db_revenue.list_revenue_sources(project_key=PROJECT_KEY)
             source_id = (sources[0]["id"] if sources
@@ -289,6 +292,18 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
                     occurred_at=int(time.time()) - 3600)
     except Exception as e:                            # noqa: BLE001 - the case fails, not the suite
         out["errors"].append("after: " + type(e).__name__ + ": " + str(e))
+
+    # ── the heartbeat tells the owner what cannot wait for the morning ─
+    if wants_beat:
+        try:
+            from .. import i18n, nudges
+            # The words of the case are English, and the beat is at noon: the
+            # machine that runs it decides neither the language nor the night.
+            patches.setattr(i18n, "current_locale", lambda: "en")
+            noon = dt.datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
+            out["nudges"] = [str(n.get("text") or "") for n in nudges.beat(noon.timestamp())]
+        except Exception as e:                        # noqa: BLE001 - the case fails, not the suite
+            out["errors"].append("beat: " + type(e).__name__ + ": " + str(e))
 
     # ── the trust of the owner in the writes of an agent ─────────────
     if trust is not None:

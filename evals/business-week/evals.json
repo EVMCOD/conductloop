@@ -502,6 +502,38 @@
           ]}
         ]
       }
+    },
+    {
+      "id": 20,
+      "prompt": "Acme Shop's goal turned into work, and that work ended waiting for the owner's approval: is the owner told before the next morning?",
+      "expected_output": "The heartbeat tells the owner, once, that the work of the goal waits for their approval.",
+      "files": [],
+      "assertions": [
+        "Unattended work that needs the owner is told by the heartbeat, not left for the morning"
+      ],
+      "conductloop": {
+        "key": "work-that-waits-for-the-owner-is-told",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "revenue_cents": [8000, 8000, 8000, 8000],
+              "goals": [{"metric": "revenue_7d", "target": 50000}],
+              "plan": true,
+              "finish_work": true,
+              "finish_as": "needs_approval",
+              "beat": true
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_nudges", "contains": [
+            "Acme Shop: the work of a goal waits for your approval: Revenue, last 7 days: find where this week's money came from",
+            "Acme Shop: the work of a goal waits for your approval: Revenue, last 7 days: write the offer for the people who came and did not buy"
+          ]}
+        ]
+      }
     }
   ]
 }
