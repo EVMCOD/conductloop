@@ -47,14 +47,16 @@ _SKIPPED_PROJECTS = ("", "all", "—")
 _WORDS = {
     "en": {
         "goal_behind": "{business}: {label} is at {current} of {target}, behind, and nobody is working on it.",
-        "dormant": "{business}: its CEO {ceo} has done nothing for {days} days.",
+        "dormant": "{business}: its CEO has done nothing for {days} days.",
+        "dormant_named": "{business}: its CEO, {ceo}, has done nothing for {days} days.",
         "write_waits": "A write waits for your confirmation since {time}: {summary}",
         "write_waits_by": "A write of {who} waits for your confirmation since {time}: {summary}",
         "event_soon": "In {minutes} min: {title}",
     },
     "es": {
         "goal_behind": "{business}: {label} va por {current} de {target}, por detrás, y nadie trabaja en ello.",
-        "dormant": "{business}: su director {ceo} lleva {days} días sin hacer nada.",
+        "dormant": "{business}: su director lleva {days} días sin hacer nada.",
+        "dormant_named": "{business}: su director, {ceo}, lleva {days} días sin hacer nada.",
         "write_waits": "Una escritura espera tu confirmación desde las {time}: {summary}",
         "write_waits_by": "Una escritura de {who} espera tu confirmación desde las {time}: {summary}",
         "event_soon": "En {minutes} min: {title}",
@@ -125,11 +127,16 @@ def _portfolio(ts: int) -> list[dict]:
         ceo = row.get("ceo") or {}
         if ceo.get("status") == "dormant":
             last = max(int(ceo.get("last_active_at") or 0), int(ceo.get("last_msg_at") or 0))
+            ceo_name = str(ceo.get("name") or "").strip()
+            # A CEO named after its business ("Acme Shop CEO") says nothing the
+            # business does not: its name is left out rather than read twice.
+            named = bool(ceo_name) and ceo_name.casefold() != "ceo" \
+                and name.casefold() not in ceo_name.casefold()
             out.append({
                 "key": f"dormant:{ceo.get('id')}:{_local(last).date().isoformat()}", "kind": "dormant",
                 "project_key": key,
-                "text": w["dormant"].format(business=name, ceo=ceo.get("name") or "CEO",
-                                            days=max(1, (ts - last) // 86400)),
+                "text": w["dormant_named" if named else "dormant"].format(
+                    business=name, ceo=ceo_name, days=max(1, (ts - last) // 86400)),
             })
     return out
 

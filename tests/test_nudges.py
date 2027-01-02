@@ -143,7 +143,27 @@ def test_a_goal_behind_that_nobody_works_on_and_a_sleeping_ceo_are_told(env, mon
                 "last_msg_at": None}}]})
     texts = [n["text"] for n in nudges.beat(now)]
     assert texts == ["Acme Shop: Revenue, last 7 days is at 320 of 500, behind, and nobody is working on it.",
-                     "Acme Shop: its CEO Atlas has done nothing for 8 days."]
+                     "Acme Shop: its CEO, Atlas, has done nothing for 8 days."]
+
+
+def test_a_ceo_named_after_its_business_is_not_read_twice(env, monkeypatch):
+    from ops_dashboard import boardroom
+
+    monkeypatch.setattr(nudges, "_anomalies", lambda ts: [])
+    monkeypatch.setattr(nudges, "_writes", lambda ts: [])
+    monkeypatch.setattr(nudges, "_events", lambda ts: [])
+    now = _at(10)
+    monkeypatch.setattr(boardroom, "portfolio", lambda: {"projects": [
+        {"key": "acme", "name": "Acme Shop", "goals": [],
+         "ceo": {"id": 3, "name": "Acme Shop CEO", "status": "dormant", "last_active_at": now - 183 * 86400}},
+        {"key": "tide", "name": "Tide", "goals": [],
+         "ceo": {"id": 4, "name": "", "status": "dormant", "last_active_at": now - 9 * 86400}},
+    ]})
+    texts = [n["text"] for n in nudges.beat(now)]
+    assert texts == ["Acme Shop: its CEO has done nothing for 183 days.",
+                     "Tide: its CEO has done nothing for 9 days."]
+    # Told once: the same quiet spell is not told again the next morning.
+    assert nudges.beat(now + 86400) == []
 
 
 def test_the_words_follow_the_language(env, monkeypatch):
