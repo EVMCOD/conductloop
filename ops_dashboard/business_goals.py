@@ -16,6 +16,11 @@ same rules the Boardroom uses, so a goal and the Boardroom can never disagree:
 
 A goal whose number cannot be read (no revenue source, no GA4 property for the
 business) is ``no_data``: it is not "behind", because nothing was measured.
+
+A goal the business is behind on turns into work (``plan_work``): one task per
+role, each one saying first the number it moves, and the number at that moment
+is kept so a later pass can say whether it moved. The tasks are queued, never
+run here: running one is still the owner's call.
 """
 from __future__ import annotations
 
@@ -31,6 +36,34 @@ METRICS: dict[str, str] = {
 }
 MAX_GOALS_PER_BUSINESS = 3
 WEEK_SECONDS = 7 * 86400
+
+# What a business does about a goal it is behind on: one task per role. The
+# role picks the seat of the business that gets the task (a member whose role
+# names it); with no such seat the task is still queued, for any agent.
+PLAYS: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "revenue_7d": (
+        ("researcher", "find where this week's money came from",
+         "Read the payments of the last 7 days and the traffic of the same days. Say which"
+         " page, channel or offer brought the customers who paid, and which one brought"
+         " visitors who did not. End with the one change most likely to bring the next payment."),
+        ("writer", "write the offer for the people who came and did not buy",
+         "Write one short offer for the people who visited or signed up this week and did not"
+         " pay: a subject line, three sentences and one link. Do not send it: it waits for the"
+         " owner's approval."),
+    ),
+    "sessions_7d": (
+        ("researcher", "find the pages that lost visits",
+         "Compare the sessions of the last 7 days with the 7 days before, page by page. List"
+         " the five pages that lost the most visits and, for each one, the most likely reason."),
+        ("writer", "write one page people search for and do not find",
+         "Pick one question people search for that the site does not answer yet and write that"
+         " page: a title, a first paragraph that answers it, and an outline. Do not publish it:"
+         " it waits for the owner's approval."),
+    ),
+}
+# A task in one of these states is still being worked on: the goal gets no
+# second task for the same role while it is.
+OPEN_TASK_STATUSES = ("queued", "running", "needs_approval")
 
 
 def set_goal(project_key: str, metric: str, target: int) -> dict:
@@ -142,5 +175,77 @@ def progress(project_key: str, *, now: int | None = None) -> list[dict]:
             "current": current,
             "share": share,
             "status": status,
+            "tasks": open_tasks(project_key, metric),
         })
     return out
+
+
+def shown(metric: str, value: int | None) -> str:
+    """A number of a metric as a person reads it: revenue in whole units, not cents."""
+    if value is None:
+        return "no data"
+    return str(round(value / 100)) if metric == "revenue_7d" else str(value)
+
+
+def open_tasks(project_key: str, metric: str) -> list[dict]:
+    """The tasks a goal turned into that are still being worked on, oldest first."""
+    marks = ", ".join("?" for _ in OPEN_TASK_STATUSES)
+    with db.get_connection() as conn:
+        rows = conn.execute(
+            "SELECT g.task_id, g.role, t.status FROM goal_tasks g JOIN tasks t ON t.id = g.task_id"
+            " WHERE g.project_key = ? AND g.metric = ? AND t.status IN (" + marks + ")"
+            " ORDER BY g.id",
+            (project_key, metric, *OPEN_TASK_STATUSES),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _seat_for(project_key: str, role: str) -> int | None:
+    """The member of the business whose role names ``role``, or None when there is none."""
+    with db.get_connection() as conn:
+        row = conn.execute(
+            "SELECT id FROM team_members WHERE project_slug = ? AND status != 'retired'"
+            " AND LOWER(COALESCE(role, '')) LIKE ? ORDER BY id LIMIT 1",
+            (project_key, "%" + role + "%"),
+        ).fetchone()
+    return int(row["id"]) if row else None
+
+
+def plan_work(project_key: str, *, now: int | None = None) -> list[dict]:
+    """Turn every goal the business is behind on into one task per role.
+
+    A goal that is met, or has no data, gets no task; a goal that already has
+    an open task for a role gets no second one. Each prompt starts with the
+    number the task moves, and the number at that moment is kept in
+    ``goal_tasks``. The tasks are queued, not run.
+    """
+    key = (project_key or "").strip()
+    if not key:
+        raise ValueError("project_key is required")
+    now = int(time.time()) if now is None else now
+    created: list[dict] = []
+    for goal in progress(key, now=now):
+        if goal["status"] != "behind":
+            continue
+        metric = goal["metric"]
+        busy = {t["role"] for t in goal["tasks"]}
+        for role, title, ask in PLAYS.get(metric, ()):
+            if role in busy:
+                continue
+            prompt = (
+                "The number this task moves: " + goal["label"] + " ("
+                + shown(metric, goal["current"]) + " of " + shown(metric, goal["target"]) + ").\n\n"
+                + ask + "\n\nBusiness: " + key + "."
+            )
+            full_title = goal["label"] + ": " + title
+            task_id = db.create_task(key, full_title, prompt,
+                                     agent_member_id=_seat_for(key, role), created_by="goal")
+            with db.get_connection() as conn:
+                conn.execute(
+                    "INSERT INTO goal_tasks (project_key, metric, role, task_id, start_value, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (key, metric, role, task_id, goal["current"], now),
+                )
+                conn.commit()
+            created.append({"task_id": task_id, "metric": metric, "role": role, "title": full_title})
+    return created
