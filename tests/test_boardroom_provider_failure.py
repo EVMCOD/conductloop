@@ -85,3 +85,13 @@ def test_the_inbox_keeps_the_words_of_the_ceo(inbox_db):
 
     assert last["failure"] is None
     assert last["content"] == "Bookings are up this week."
+
+
+@pytest.mark.parametrize(("url", "expected"), [
+    ("https://www.acme.test/tools", "acme.test"),
+    ("https://northwind.test", "northwind.test"),
+    ("", None),
+    (None, None),
+])
+def test_the_site_of_a_business_is_its_host_without_www(url, expected):
+    assert boardroom._site_name(url) == expected

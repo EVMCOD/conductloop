@@ -21,6 +21,7 @@ import os
 import re
 import time
 from typing import Any
+from urllib.parse import urlparse
 
 from . import boardroom_context, boardroom_roles, db
 
@@ -936,6 +937,15 @@ def _chairman_team_id(conn) -> int | None:
     return int(row["id"]) if row else None
 
 
+def _site_name(url: str | None) -> str | None:
+    """The host of a site as a person reads it: ``https://www.acme.test/x``
+    gives ``acme.test``."""
+    host = urlparse(url or "").hostname or ""
+    if host.startswith("www."):
+        host = host[4:]
+    return host or None
+
+
 def portfolio() -> dict:
     """Cross-project summary: every business of the registry, with its CEO + last decision.
 
@@ -962,6 +972,9 @@ def portfolio() -> dict:
         keys += [t["key"] for t in project_teams if t["key"] not in registry_keys]
         project_rows = []
         behind_goal = 0
+        has_sites = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'live_urls'"
+        ).fetchone() is not None
         for key in keys:
             team = teams_by_key.get(key)
             ceo = conn.execute(
@@ -990,6 +1003,14 @@ def portfolio() -> dict:
             goals = _goals.progress(key)
             if any(g["status"] == "behind" for g in goals):
                 behind_goal += 1
+            # The site of the business, so two businesses with close names
+            # can be told apart at a glance (design critique, 2-jan). The
+            # table of sites exists once the sites were first checked.
+            site = conn.execute(
+                "SELECT url FROM live_urls WHERE project = ? "
+                " ORDER BY (kind = 'marketing') DESC, id LIMIT 1",
+                (key,),
+            ).fetchone() if has_sites else None
             project_rows.append({
                 "team_id": team["id"] if team else None,
                 "name": team["name"] if team else names_by_key.get(key, key),
@@ -999,6 +1020,7 @@ def portfolio() -> dict:
                 "ceo": ceo_row,
                 "last_decision": dict(last_dec) if last_dec else None,
                 "goals": goals,
+                "site": _site_name(site["url"]) if site else None,
                 "age_days": (
                     int((time.time() - (team["created_at"] or time.time())) / 86400)
                     if team else None

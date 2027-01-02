@@ -37,7 +37,7 @@
             ? failed(m.failure)
             : m
               ? `<span class="prefix">${m.role === 'chairman' ? t('boardroom.you_prefix', '📤 You') : t('boardroom.ceo_prefix', '🧑 CEO')}:</span>${escapeHtml(m.content || '…')}`
-              : `<span class="prefix">${c.status_icon}</span> <em>${t('boardroom.no_activity', 'No recent activity')}</em>`;
+              : `<em>${t('boardroom.no_activity', 'No recent activity')}</em>`;
           // A time only when there is one: an agent that never did anything
           // shows none, never an invented "just now".
           const ago = m ? `${formatAgo(m.created_at * 1000)}` : (c.events_24h ? t('boardroom.events_24h', '{n} events · 24h', {n: c.events_24h}) : '');
@@ -45,7 +45,7 @@
             <a class="ceo" href="/boardroom/ceo/${c.id}" style="text-decoration:none;color:inherit;display:block">
               <div class="head">
                 <span class="name">${escapeHtml(c.name)}</span>
-                <span class="status">${c.status_icon} ${c.status_label}</span>
+                <span class="status"><span class="dot s-${escapeHtml(stateOf(c))}" aria-hidden="true"></span>${escapeHtml(m && m.failure ? t('boardroom.state_failed', 'failed') : c.status_label)}</span>
               </div>
               <div class="preview">${preview}</div>
               <div class="meta">
@@ -54,7 +54,23 @@
               </div>
             </a>`;
         };
-        el.innerHTML = data.items.map(card).join('');
+        // The cards in groups, the ones that need the owner first; the
+        // dormant ones folded away (design critique, 2-jan).
+        const groups = [
+          ['needs', t('boardroom.group_needs', 'Needs you')],
+          ['working', t('boardroom.group_working', 'Working')],
+          ['idle', t('boardroom.group_idle', 'Waiting for work')],
+          ['dormant', null],
+        ];
+        el.innerHTML = groups.map(([key, title]) => {
+          const cards = data.items.filter(c => groupOf(c) === key);
+          if (!cards.length) return '';
+          const body = `<div class="cards">${cards.map(card).join('')}</div>`;
+          if (key === 'dormant') {
+            return `<details class="group" data-group="dormant"><summary>${escapeHtml(t('boardroom.group_dormant', 'Dormant ({n})', {n: cards.length}))}</summary>${body}</details>`;
+          }
+          return `<section class="group" data-group="${key}"><h2>${escapeHtml(title)} <span class="count">${cards.length}</span></h2>${body}</section>`;
+        }).join('');
       } catch (e) {
         el.innerHTML = `<div class="empty">${t('boardroom.could_not_load', 'Could not load. Retry?')}</div>`;
       }
@@ -110,6 +126,24 @@
         }
       }
     });
+    // The state of a card, one word the styles know: a failure of the
+    // provider and a blocked agent are "blocked", a busy agent is "working".
+    function stateOf(c) {
+      const m = c.last_message;
+      if (m && m.failure) return 'blocked';
+      const s = String(c.status || '').toLowerCase();
+      if (s === 'active' || s === 'thinking') return 'working';
+      return ['working', 'waiting', 'blocked', 'paused', 'dormant', 'idle'].includes(s) ? s : 'idle';
+    }
+    // The group of a card: what needs the owner, what works, what waits,
+    // and what has been asleep for a week.
+    function groupOf(c) {
+      const s = stateOf(c);
+      if (s === 'blocked' || s === 'waiting') return 'needs';
+      if (s === 'working') return 'working';
+      if (s === 'dormant') return 'dormant';
+      return 'idle';
+    }
     function escapeHtml(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
     function formatAgo(ms) {
       const m = Math.floor(Math.max(0, Date.now() - ms) / 60000);

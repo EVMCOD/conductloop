@@ -62,7 +62,7 @@
       const k = data.kpis || {};
       document.getElementById('kpi-total').textContent = k.projects_total ?? '—';
       document.getElementById('kpi-ceo').textContent = k.projects_with_ceo ?? '—';
-      document.getElementById('kpi-decisions').textContent = k.projects_with_decisions ?? '—';
+      document.getElementById('kpi-behind').textContent = k.projects_behind_goal ?? '—';
       const items = data.projects || [];
       if (!items.length) {
         document.getElementById('tbody').innerHTML = `<tr><td colspan="4" class="empty">${t('boardroom-portfolio.no_projects','No projects discovered.')}</td></tr>`;
@@ -80,7 +80,7 @@
         const lastD = p.last_decision || {};
         return `
         <tr>
-          <td><strong>${esc(p.name)}</strong><br/><span class="key">${esc(p.key)}</span></td>
+          <td><strong>${esc(p.name)}</strong><br/><span class="key">${esc(p.site || p.key)}</span></td>
           <td class="goals">${goals(p.goals, p.key)}</td>
           <td>${lastD.id ? `<span class="last">${esc(lastD.title||'')}<br/>${esc(t('boardroom.ago_suffix','{ts} ago',{ts:ago(lastD.created_at)}))}</span>` : ''}</td>
           <td>${ceo.id

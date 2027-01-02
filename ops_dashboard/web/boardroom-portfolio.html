@@ -21,7 +21,7 @@
     .kpi-row{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:18px}
     @media (max-width:700px){.kpi-row{grid-template-columns:1fr}}
     .kpi{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px}
-    .kpi .v{font-size:28px;font-weight:700;color:var(--brand);line-height:1}
+    .kpi .v{font-size:28px;font-weight:700;color:var(--ink);line-height:1;font-variant-numeric:tabular-nums}
     .kpi .label{color:var(--muted);font-size:12px;margin-top:6px;text-transform:uppercase;letter-spacing:.05em}
     table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden;font-size:13px}
     th,td{padding:12px 14px;text-align:left;border-bottom:1px solid var(--border)}
@@ -38,13 +38,25 @@
     .goal-behind{color:var(--warn, #c77700)}
     .goal-no_data{color:var(--muted)}
     .goal-tasks{color:var(--muted)}
-    .goal-plan{font-size:11px;margin-left:6px;padding:1px 6px;cursor:pointer}
+    .goal-plan{font:inherit;font-size:11px;margin-left:6px;padding:2px 8px;cursor:pointer;color:var(--cl-accent-ink);background:var(--cl-accent-soft);border:1px solid var(--brand);border-radius:6px}
+    .goal-plan:hover{background:var(--brand);color:#fff}
+    .goal-plan:disabled{opacity:.6;cursor:default}
     .goal-moved-up{color:var(--ok, #2e7d32)}
     .goal-moved-down{color:var(--warn, #c77700)}
     .goal-moved-flat,.goal-moved-unknown{color:var(--muted)}
     a{color:var(--brand);text-decoration:none}
     a:hover{color:#fff;text-decoration:underline}
     .empty{padding:30px;color:var(--muted);text-align:center}
+    /* A narrow window: one block per business instead of four columns. */
+    @media (max-width:700px){
+      thead{display:none}
+      table,tbody,tr,td{display:block;width:100%}
+      tr{padding:12px 14px;border-bottom:1px solid var(--border)}
+      tr:last-child{border-bottom:0}
+      td{padding:2px 0;border:0}
+      td:empty{display:none}
+      td + td{margin-top:4px}
+    }
   </style>
 </head>
 <body>
@@ -64,7 +76,7 @@
     <div class="kpi-row">
       <div class="kpi"><div class="v" id="kpi-total">—</div><div class="label" data-i18n="boardroom-portfolio.kpi_projects">Projects</div></div>
       <div class="kpi"><div class="v" id="kpi-ceo">—</div><div class="label" data-i18n="boardroom-portfolio.kpi_with_ceo">With CEO</div></div>
-      <div class="kpi"><div class="v" id="kpi-decisions">—</div><div class="label" data-i18n="boardroom-portfolio.kpi_decisions">Audit log entries</div></div>
+      <div class="kpi"><div class="v" id="kpi-behind">—</div><div class="label" data-i18n="boardroom-portfolio.kpi_behind">Behind on a goal</div></div>
     </div>
     <table>
       <thead>
