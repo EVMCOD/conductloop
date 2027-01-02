@@ -4,6 +4,14 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The Boardroom reads at a glance, wide and narrow
+
+- **The CEOs are grouped by state**: the ones that need you first (a failed provider, waiting, blocked), then the ones at work, then the ones waiting for work, in a grid that uses the width of the window. The ones asleep for a week are folded under "Dormant".
+- **The state is one coloured dot and one word**, instead of an emoji told twice. A CEO whose provider failed says "failed".
+- **The accent marks what you can press.** The counters of the portfolio are in ink; "Plan the work" carries the accent; the third counter is the businesses behind on a goal instead of the entries of the audit log.
+- **Under the name of a business, its site** (acme.test instead of its key), so two businesses with close names are told apart.
+- **A narrow window keeps everything on screen.** The buttons of the Boardroom wrap under the title, and below 700 px each business of the portfolio is one block instead of a table that ran off the side.
+
 ### The Boardroom tells the truth at a glance
 
 - **A CEO whose provider failed says so in one line** ("Could not answer: MiniMax has no credit left. Open to try again."), in the colour of an error. Before, the card showed the raw error of the provider as if the CEO had said it, cut in the middle of a word. The full text stays in the thread.
