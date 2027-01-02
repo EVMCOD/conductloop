@@ -36,7 +36,7 @@
           const preview = m && m.failure
             ? failed(m.failure)
             : m
-              ? `<span class="prefix">${m.role === 'chairman' ? t('boardroom.you_prefix', '📤 You') : t('boardroom.ceo_prefix', '🧑 CEO')}:</span>${escapeHtml(m.content || '…')}`
+              ? `<span class="prefix">${m.role === 'chairman' ? t('boardroom.you_prefix', 'You') : t('boardroom.ceo_prefix', 'CEO')}:</span>${escapeHtml(m.content || '…')}`
               : `<em>${t('boardroom.no_activity', 'No recent activity')}</em>`;
           // A time only when there is one: an agent that never did anything
           // shows none, never an invented "just now".
@@ -94,11 +94,11 @@
         </div>`).join('');
       return `
         <div class="empty pack-empty">
-          <div class="pack-headline">${t('boardroom.pack_headline', '🏛️ Your Boardroom is empty')}</div>
+          <div class="pack-headline">${t('boardroom.pack_headline', 'Your Boardroom is empty')}</div>
           <p class="pack-lead">${t('boardroom.pack_lead', 'Spin up a curated C-Suite of 12 AI CEOs — each one a specialist in their domain (strategy, finance, engineering, design, marketing, sales, legal, customer success…). They join your inbox in seconds.')}</p>
           <div class="pack-grid">${tiles}</div>
           <div class="pack-actions">
-            <button class="btn primary" id="seedPackBtn">${t('boardroom.pack_add', '🚀 Add the full C-Suite')}</button>
+            <button class="btn primary" id="seedPackBtn">${t('boardroom.pack_add', 'Add the full C-Suite')}</button>
             <a class="btn ghost" href="/boardroom/create">${t('boardroom.pack_create_manual', '+ Create one manually')}</a>
           </div>
           <p class="pack-foot">${t('boardroom.pack_foot', 'Idempotent: you can re-run this anytime without duplicates.')}</p>
@@ -118,10 +118,10 @@
           const data = await r.json();
           const n = (data.created || []).length;
           const s = (data.skipped_existing || []).length;
-          btn.textContent = n > 0 ? t('boardroom.added', '✅ Added {n} CEOs', {n}) : t('boardroom.up_to_date', '✅ Already up to date ({n} present)', {n: s});
+          btn.textContent = n > 0 ? t('boardroom.added', 'Added {n} CEOs', {n}) : t('boardroom.up_to_date', 'Already up to date ({n} present)', {n: s});
           setTimeout(() => load(), 800);
         } catch (err) {
-          btn.textContent = t('boardroom.reach_error', '❌ Could not reach server');
+          btn.textContent = t('boardroom.reach_error', 'Could not reach server');
           btn.disabled = false;
         }
       }

@@ -4,6 +4,11 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The Boardroom speaks in words and picks its language in Settings
+
+- **No emoji in the tabs, buttons and labels of the Boardroom** (Inbox, Directory, Vault, Portfolio, Daily Recap, Holding CEO and the rest), in English and Spanish, like the rest of the app.
+- **The language is chosen in Settings.** The Boardroom pages no longer carry their own "EN" picker floating in a corner; they follow the language of the app, and a change made in Settings reaches them.
+
 ### The Boardroom reads at a glance, wide and narrow
 
 - **The CEOs are grouped by state**: the ones that need you first (a failed provider, waiting, blocked), then the ones at work, then the ones waiting for work, in a grid that uses the width of the window. The ones asleep for a week are folded under "Dormant".

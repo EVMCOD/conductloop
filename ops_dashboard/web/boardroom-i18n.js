@@ -5,8 +5,11 @@
 //   <script src="/boardroom-i18n.js" data-i18n-pages="boardroom boardroom-thread" defer></script>
 //
 // This shim loads /i18n.js with those dictionaries (the "boardroom" one holds
-// the navigation every page shares), waits for the words — they travel over
-// the network — and mounts the language picker.
+// the navigation every page shares) and waits for the words — they travel
+// over the network. The language is chosen in Settings, where the rest of
+// the app chooses it; the Boardroom pages no longer carry a picker of their
+// own, floating in a corner (design critique, 2-jan). A change made there
+// reaches an open Boardroom page through onChange.
 //
 // The page uses it like this:
 //
@@ -65,49 +68,9 @@
       if (typeof i18n.onLocaleChange === 'function') {
         i18n.onLocaleChange(function () {
           changeFns.forEach(function (fn) { try { fn(); } catch (e) { /* keep going */ } });
-          if (picker) picker.update();
         });
       }
-      if (picker) picker.update();
     });
-  }
-
-  // The language picker: the same control the rest of the app has. It changes
-  // the language of the app (the server is told too) and the page repaints.
-  var picker = null;
-  function mountPicker() {
-    if (document.getElementById('localePicker')) return;
-    var host = document.querySelector('.topbar .actions') || document.querySelector('.topbar')
-             || document.querySelector('.head') || document.body;
-    var sel = document.createElement('select');
-    sel.id = 'localePicker';
-    sel.className = 'locale-picker';
-    sel.style.cssText = 'background:var(--cl-bg-2,#ececf0);border:0;color:var(--cl-ink,#1d1d1f);border-radius:7px;padding:4px 8px;font:inherit;font-size:12px;margin-left:8px';
-    sel.innerHTML = '<option value="en">EN</option><option value="es">ES</option>';
-    if (host === document.body) {
-      sel.style.cssText += ';position:fixed;top:8px;right:8px;z-index:9999;';
-    }
-    function label() {
-      var text = t('common.language', 'Language');
-      sel.setAttribute('aria-label', text);
-      sel.title = text;
-    }
-    function current() {
-      var i18n = window._i18n;
-      var l = i18n && typeof i18n.getLocale === 'function' ? i18n.getLocale() : null;
-      if (l !== 'en' && l !== 'es') {
-        try { l = localStorage.getItem('ops-dashboard.locale'); } catch (e) { l = null; }
-      }
-      sel.value = l === 'es' ? 'es' : 'en';
-    }
-    sel.addEventListener('change', function () {
-      if (!window._i18n || typeof window._i18n.setLocale !== 'function') return;
-      window._i18n.setLocale(sel.value);
-    });
-    current();
-    label();
-    host.appendChild(sel);
-    picker = { update: function () { current(); label(); } };
   }
 
   window.BoardroomI18n = {
@@ -122,10 +85,5 @@
     onChange: function (fn) { changeFns.push(fn); }
   };
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { mountPicker(); });
-  } else {
-    mountPicker();
-  }
   loadI18n();
 })();
