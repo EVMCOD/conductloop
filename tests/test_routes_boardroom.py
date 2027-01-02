@@ -30,6 +30,7 @@ from __future__ import annotations
 import json
 import socket
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -48,6 +49,7 @@ BOARDROOM_ROUTES = (
     ("GET", "/api/boardroom/portfolio"),
     ("GET", "/api/boardroom/goals"),
     ("POST", "/api/boardroom/goals"),
+    ("POST", "/api/boardroom/goals/plan"),
     ("GET", "/api/boardroom/tools"),
     ("GET", "/api/boardroom/tools/suggest"),
     ("GET", "/api/boardroom/summary"),
@@ -310,6 +312,34 @@ def test_a_goal_is_set_read_and_removed(server, db):
     st, body, _ = _req(server(), "/api/boardroom/goals", method="POST", body=goal | {"target": None})
     assert st == 200
     assert json.loads(body) == {"removed": True, "goals": []}
+
+
+def test_a_behind_goal_is_planned_into_queued_tasks(server, db):
+    """POST /api/boardroom/goals/plan turns a goal the business is behind on
+    into one queued task per role, and asking again adds none (plan step 5)."""
+    from ops_dashboard import db_revenue
+    source = db_revenue.add_revenue_source("northwind stripe", "stripe", "northwind")
+    db_revenue.insert_revenue_event(
+        source_id=source, source_type="stripe", project_key="northwind", external_id="nw-1",
+        event_type="payment_succeeded", amount_cents=32000, currency="eur", status="succeeded",
+        occurred_at=int(time.time()) - 86400)
+    goal = {"project": "northwind", "metric": "revenue_7d", "target": 50000}
+    st, body, _ = _req(server(), "/api/boardroom/goals", method="POST", body=goal)
+    assert st == 200, body
+    st, body, _ = _req(server(), "/api/boardroom/goals/plan", method="POST", body={"project": "northwind"})
+    assert st == 200, body
+    data = json.loads(body)
+    assert [c["role"] for c in data["created"]] == ["researcher", "writer"]
+    assert [t["status"] for t in data["goals"][0]["tasks"]] == ["queued", "queued"]
+    st, body, _ = _req(server(), "/api/boardroom/goals/plan", method="POST", body={"project": "northwind"})
+    assert st == 200
+    assert json.loads(body)["created"] == []
+
+
+def test_planning_without_a_business_is_a_400(server, db):
+    st, body, ctype = _req(server(), "/api/boardroom/goals/plan", method="POST", body={})
+    assert st == 400, body
+    assert ctype == "application/json"
 
 
 @pytest.mark.parametrize("bad", [
@@ -914,6 +944,8 @@ SWEEP = (
      b'{"project": "northwind", "metric": "revenue_7d", "target": "northwind"}'),
     ("a goal without a project", "POST", "/api/boardroom/goals", b"{}"),
     ("the goals with a delete", "DELETE", "/api/boardroom/goals", None),
+    ("the work of a business is planned", "POST", "/api/boardroom/goals/plan", b'{"project": "northwind"}'),
+    ("the work of no business is planned", "POST", "/api/boardroom/goals/plan", b"{}"),
     ("the tools", "GET", "/api/boardroom/tools", None),
     ("the tools with a post", "POST", "/api/boardroom/tools", b"{}"),
     ("the tools of a project", "GET", "/api/boardroom/tools/suggest?slug=northwind", None),
@@ -1030,6 +1062,7 @@ BODY_ROUTES = (
     ("the chairman writes", "POST", "/api/boardroom/ceo/{ceo}/chat"),
     ("the autonomy is saved", "PUT", "/api/boardroom/autonomy/{ceo}"),
     ("a goal is set", "POST", "/api/boardroom/goals"),
+    ("the work is planned", "POST", "/api/boardroom/goals/plan"),
 )
 
 
