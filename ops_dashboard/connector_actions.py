@@ -12,6 +12,10 @@
 
 Every step is written to the local audit log (``connector_store.audit``) with a
 redacted detail; nothing is sent anywhere else.
+
+Every decision of the user (a confirmation, a rejection) is also counted in
+``action_trust``, per seat that asked, connector and action: that count only
+*offers* to let a write go alone; it never runs one (plan step 6).
 """
 from __future__ import annotations
 
@@ -22,6 +26,7 @@ from typing import Any
 
 import httpx
 
+from . import action_trust
 from . import connector_oauth as oauth
 from . import connector_registry as registry
 from . import connector_store as store
@@ -102,7 +107,7 @@ def _check_payload(payload: Any) -> dict[str, Any]:
 
 
 def invoke(connector_id: str, action: str, payload: dict[str, Any] | None = None, *,
-           now: float | None = None) -> dict[str, Any]:
+           now: float | None = None, requested_by: int | None = None) -> dict[str, Any]:
     spec, a = _resolve(connector_id, action)
     payload = _check_payload(payload or {})
     if a.kind == "read":
@@ -115,11 +120,11 @@ def invoke(connector_id: str, action: str, payload: dict[str, Any] | None = None
             raise ActionError("action_failed", code, 502) from e
         store.audit(connector_id, "read", {"action": action})
         return {"ok": True, "status": "done", "result": result}
-    return request_write(connector_id, action, payload, now=now)
+    return request_write(connector_id, action, payload, now=now, requested_by=requested_by)
 
 
 def request_write(connector_id: str, action: str, payload: dict[str, Any], *,
-                  now: float | None = None) -> dict[str, Any]:
+                  now: float | None = None, requested_by: int | None = None) -> dict[str, Any]:
     spec, a = _resolve(connector_id, action)
     if a.kind != "write":
         raise ActionError("not_a_write", action)
@@ -136,8 +141,9 @@ def request_write(connector_id: str, action: str, payload: dict[str, Any], *,
     with _dbmod.db() as conn:
         cur = conn.execute(
             "INSERT INTO connector_actions (connector_id, action, payload, payload_hash, summary, status, "
-            "created_at, expires_at) VALUES (?,?,?,?,?,'pending',?,?)",
-            (connector_id, action, canonical(payload), h, summary, int(now), int(now + CONFIRM_TTL)))
+            "created_at, expires_at, requested_by) VALUES (?,?,?,?,?,'pending',?,?,?)",
+            (connector_id, action, canonical(payload), h, summary, int(now), int(now + CONFIRM_TTL),
+             requested_by))
         action_id = int(cur.lastrowid or 0)
     store.audit(connector_id, "write_requested", {"action_id": action_id, "action": action, "payload_hash": h})
     return {"ok": True, "status": "confirmation_required", "action_id": action_id, "payload_hash": h,
@@ -147,12 +153,12 @@ def request_write(connector_id: str, action: str, payload: dict[str, Any], *,
 def _row(action_id: int) -> dict[str, Any] | None:
     with _dbmod.db() as conn:
         r = conn.execute("SELECT id, connector_id, action, payload, payload_hash, summary, status, result, "
-                         "created_at, expires_at, decided_at FROM connector_actions WHERE id = ?",
+                         "created_at, expires_at, decided_at, requested_by FROM connector_actions WHERE id = ?",
                          (int(action_id),)).fetchone()
     if not r:
         return None
     keys = ("id", "connector_id", "action", "payload", "payload_hash", "summary", "status", "result",
-            "created_at", "expires_at", "decided_at")
+            "created_at", "expires_at", "decided_at", "requested_by")
     return dict(zip(keys, r))
 
 
@@ -190,6 +196,8 @@ def confirm(action_id: int, confirm_hash: str, *, now: float | None = None) -> d
     if not _set_status(action_id, "done", {"running": True}, now=now):
         raise ActionError("not_pending", "already decided", 409)
     store.audit(cid, "write_confirmed", {"action_id": action_id, "action": row["action"]})
+    # The owner said yes: that decision counts, whatever the provider answers.
+    action_trust.record(row["requested_by"], cid, row["action"], "confirmed", now=now)
     payload = json.loads(row["payload"])
     try:
         client = _client_for(spec)
@@ -212,6 +220,7 @@ def reject(action_id: int, *, now: float | None = None) -> dict[str, Any]:
     if not _set_status(action_id, "rejected", now=now):
         raise ActionError("not_pending", row["status"], 409)
     store.audit(row["connector_id"], "write_rejected", {"action_id": action_id})
+    action_trust.record(row["requested_by"], row["connector_id"], row["action"], "rejected", now=now)
     return {"ok": True, "status": "rejected", "action_id": action_id}
 
 

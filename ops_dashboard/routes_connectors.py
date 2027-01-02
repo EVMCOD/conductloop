@@ -34,8 +34,8 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from . import action_trust, connector_health, connector_schedule, mcp_catalog, mcp_install
 from . import connector_actions as actions
-from . import connector_health, connector_schedule, mcp_catalog, mcp_install
 from . import connector_oauth as oauth
 from . import connector_registry as registry
 from . import connector_store as store
@@ -530,6 +530,19 @@ def connector_actions_list(handler: Any) -> None:
         log.warning("the actions could not be listed: %s", e)
         rows = []
     _send_json(handler, 200, {"ok": True, "actions": rows})
+
+
+@router.get("/api/connectors/trust")
+@_guarded
+def connector_trust(handler: Any) -> None:
+    """GET /api/connectors/trust — the writes the owner confirmed in a row.
+
+    One entry per seat, connector and action the owner decided on, with its
+    streak and whether it is ``eligible`` (``TRUST_AFTER`` confirmations in a
+    row): only an offer, nothing goes alone from here (plan step 6).
+    """
+    _send_json(handler, 200, {"ok": True, "trust_after": action_trust.TRUST_AFTER,
+                              "items": action_trust.standing()})
 
 
 @router.post("/api/connectors/actions/<action_id>/confirm")

@@ -2648,3 +2648,33 @@ def _mig_76_goal_tasks(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((76, "goal_tasks: the tasks a behind goal turned into (plan step 5)",
                    _mig_76_goal_tasks))
+
+
+def _mig_77_action_trust(conn: sqlite3.Connection) -> None:
+    """How far the owner trusts a write of an agent (plan step 6, 11.1).
+
+    ``connector_actions.requested_by`` says which seat asked for a write (NULL
+    = nobody in particular). ``action_trust`` counts, per seat, connector and
+    action, the writes the owner confirmed in a row (``streak``); a rejection
+    puts it back to 0. ``auto`` is the owner's own switch, off until the owner
+    turns it on (11.2). Idempotent.
+    """
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(connector_actions)").fetchall()}
+    if "requested_by" not in cols:
+        conn.execute("ALTER TABLE connector_actions ADD COLUMN requested_by INTEGER")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS action_trust ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " requested_by INTEGER NOT NULL DEFAULT 0,"
+        " connector_id TEXT NOT NULL,"
+        " action TEXT NOT NULL,"
+        " streak INTEGER NOT NULL DEFAULT 0,"
+        " auto INTEGER NOT NULL DEFAULT 0,"
+        " last_decision TEXT,"
+        " updated_at INTEGER NOT NULL,"
+        " UNIQUE(requested_by, connector_id, action))"
+    )
+
+
+MIGRATIONS.append((77, "action_trust: the writes the owner confirmed in a row (plan step 6)",
+                   _mig_77_action_trust))
