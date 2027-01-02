@@ -10,6 +10,13 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - **The numbers are read with the rules of the Boardroom** (only a payment is money), so a goal and the Boardroom never disagree. A goal whose number cannot be read (no revenue source, no GA4 property) says "no data", not "behind": nothing was measured. `GET /api/boardroom/goals?project=KEY` reads them; `POST /api/boardroom/goals` sets one (`{project, metric, target}`; a target of null removes it).
 - **The business exam measures it**: a goal that is not reached, one that is, and one without data.
 
+### A goal that is behind turns into work
+
+- **A goal the business is behind on becomes one task per role**: a researcher finds what moved the number (where this week's money came from, which pages lost visits) and a writer prepares the thing that may move it (an offer for the people who came and did not buy, a page people search for and do not find). "Plan the work" in the Portfolio, or `POST /api/boardroom/goals/plan` (`{project}`), queues them.
+- **Every task says first the number it moves** ("The number this task moves: Revenue, last 7 days (320 of 500)"), and the number at that moment is kept, so the next step can say whether the work moved it. A task goes to the seat of the business whose role names it, when there is one.
+- **Nothing runs on its own**: the tasks are queued, and an offer or a page waits for your approval. A goal that is met, or has no data, gets no task, and a goal with open work gets no second task for the same role. The Portfolio shows how many tasks each goal has open.
+- **The business exam measures it**: a goal that is behind becomes work, and one that is met does not.
+
 ## 1.2.53 — 2027-01-02 — A coding session stays in its folder, the Boardroom tells who is really at work, and two exams measure the business and the assistant
 
 ### A coding session stays in its folder

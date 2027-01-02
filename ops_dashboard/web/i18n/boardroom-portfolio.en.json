@@ -19,6 +19,9 @@
     "goal_behind": "behind",
     "goal_no_data": "no data",
     "goal_line": "{label}: {current} of {target}",
+    "goal_tasks": "{n} open tasks",
+    "goal_plan": "Plan the work",
+    "goal_plan_failed": "Could not plan the work",
     "metric_revenue_7d": "Revenue, last 7 days",
     "metric_sessions_7d": "Sessions, last 7 days"
   }
