@@ -16,7 +16,6 @@
     function goalNumber(metric, n){return metric === 'revenue_7d' ? String(Math.round(n/100)) : String(n);}
     function goals(list){
       if (!list || !list.length) return '';
-      const colour = {met:'var(--ok, #2e7d32)', behind:'var(--warn, #c77700)', no_data:'var(--muted)'};
       return list.map(g => {
         const label = t('boardroom-portfolio.metric_' + g.metric, g.label || g.metric);
         const line = g.current == null
@@ -25,7 +24,8 @@
                   {label: label, current: goalNumber(g.metric, g.current), target: goalNumber(g.metric, g.target)}))
             + (g.share == null ? '' : ' · ' + g.share + '%');
         const word = t('boardroom-portfolio.goal_' + g.status, g.status);
-        return `<div class="goal" data-goal-status="${esc(g.status)}" style="font-size:12px;margin-top:3px">🎯 ${line} · <span style="color:${colour[g.status] || 'var(--muted)'}">${esc(word)}</span></div>`;
+        const known = ['met', 'behind', 'no_data'].includes(g.status) ? g.status : 'no_data';
+        return `<div class="goal" data-goal-status="${esc(g.status)}">🎯 ${line} · <span class="goal-${known}">${esc(word)}</span></div>`;
       }).join('');
     }
     async function load() {
