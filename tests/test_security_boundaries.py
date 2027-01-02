@@ -74,6 +74,7 @@ NEW_SURFACES = (
     ("GET", "/api/leads/export.csv"),
     ("GET", "/api/workflows"),
     ("GET", "/api/briefing/daily"),
+    ("GET", "/api/nudges"),
     ("GET", "/api/email/config"),
     ("GET", "/api/email/inbox"),
 )

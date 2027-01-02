@@ -154,6 +154,20 @@ def workflows_daily_briefing(handler) -> None:
     _send_json(handler, 200, {"ok": True, **briefing.build_daily_briefing()})
 
 
+@router.get("/api/nudges")
+@_local_only
+def nudges_recent(handler) -> None:
+    """GET /api/nudges — what the assistant told the owner on its own.
+
+    The last things the heartbeat found worth telling (plan step 7, 12.1),
+    newest first: an anomaly of a business, a goal behind that nobody works
+    on, a write waiting for the owner, a CEO gone quiet, an event about to
+    start. Each one was told once.
+    """
+    from . import nudges
+    _send_json(handler, 200, {"ok": True, "items": nudges.recent()})
+
+
 @router.post("/api/workflows/<workflow_id>/render")
 @_local_only
 def workflows_render(handler, workflow_id: str) -> None:
@@ -303,5 +317,6 @@ for _path in (
     "/api/workflows/invoices-csv",
     "/api/workflows/<workflow_id>/render",
     "/api/briefing/daily",
+    "/api/nudges",
 ):
     _answer_every_method(_path, _local_only)

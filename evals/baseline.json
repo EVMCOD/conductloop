@@ -2,14 +2,14 @@
   "version": 1,
   "policy": "fail if any required case fails or any score drops > 5 points",
   "overall": {
-    "passed": 91,
-    "total": 91,
+    "passed": 96,
+    "total": 96,
     "score": 100.0
   },
   "suites": {
     "assistant-morning": {
-      "passed": 12,
-      "total": 12,
+      "passed": 17,
+      "total": 17,
       "score": 100.0
     },
     "brain-rag": {
@@ -66,6 +66,11 @@
     "assistant-morning/a-mailbox-that-cannot-be-read-is-said": true,
     "assistant-morning/a-reminder-of-the-chat-reaches-its-day": true,
     "assistant-morning/a-reminder-for-tomorrow-waits": true,
+    "assistant-morning/the-drop-is-told-once": true,
+    "assistant-morning/a-quiet-day-says-nothing": true,
+    "assistant-morning/a-write-waiting-is-told": true,
+    "assistant-morning/the-night-waits-for-the-morning": true,
+    "assistant-morning/an-event-soon-is-told": true,
     "brain-rag/rag-pricing-cite": true,
     "brain-rag/rag-architecture-cite": true,
     "brain-rag/rag-no-context-guard": true,

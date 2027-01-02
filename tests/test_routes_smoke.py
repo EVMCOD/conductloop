@@ -74,6 +74,7 @@ API_ENDPOINTS = (
     "/api/email/config",
     "/api/workflows",
     "/api/briefing/daily",
+    "/api/nudges",
     "/api/night-report",
 )
 

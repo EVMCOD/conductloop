@@ -2699,3 +2699,29 @@ def _mig_78_action_trust_switch(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((78, "action_trust_switch: nothing goes alone, the owner's switch for all (plan step 6)",
                    _mig_78_action_trust_switch))
+
+
+def _mig_79_nudges(conn: sqlite3.Connection) -> None:
+    """What the assistant told the owner on its own (plan step 7, 12.1).
+
+    One row per thing worth telling, by a stable ``key`` (the anomaly of a
+    business on its day, a goal in its week, a write by its id, an event by
+    its start): a key already kept is never told twice. ``told_at`` is NULL
+    while the thing waits for the morning (the owner's night). Idempotent.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS nudges ("
+        " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " key TEXT NOT NULL UNIQUE,"
+        " kind TEXT NOT NULL,"
+        " project_key TEXT,"
+        " text TEXT NOT NULL,"
+        " urgent INTEGER NOT NULL DEFAULT 0,"
+        " created_at INTEGER NOT NULL,"
+        " told_at INTEGER)"
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_nudges_told ON nudges(told_at)")
+
+
+MIGRATIONS.append((79, "nudges: what the assistant told the owner on its own (plan step 7)",
+                   _mig_79_nudges))

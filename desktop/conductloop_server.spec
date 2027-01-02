@@ -179,6 +179,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.notes_parser",
     "ops_dashboard.notes_structure",
     "ops_dashboard.now",
+    "ops_dashboard.nudges",
     "ops_dashboard.obsidian_sync",
     "ops_dashboard.onboarding",
     "ops_dashboard.open_work",
