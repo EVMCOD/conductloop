@@ -128,6 +128,14 @@
         <p class="hint" id="pending-empty" data-i18n="connectors.no_pending">No hay escrituras pendientes.</p>
         <ul class="list" id="pending-list"></ul>
       </div>
+
+      <div class="card" id="trust-card" data-testid="trust-card">
+        <h2 data-i18n="connectors.trust_title">Lo que va solo</h2>
+        <p class="hint" data-i18n="connectors.trust_hint">Cuando apruebas la misma escritura 3 veces seguidas, puedes dejar que vaya sola. Un rechazo la devuelve a pedir permiso.</p>
+        <label class="trust-pause"><input type="checkbox" id="trust-paused" data-testid="trust-paused"> <span data-i18n="connectors.trust_paused">Nada va solo: todo pide confirmación</span></label>
+        <p class="hint" id="trust-empty" data-i18n="connectors.trust_empty">Aún no hay ninguna escritura aprobada 3 veces seguidas.</p>
+        <ul class="list" id="trust-list"></ul>
+      </div>
     </section>
 
     <section class="col-main">

@@ -2680,3 +2680,22 @@ def _mig_77_action_trust(conn: sqlite3.Connection) -> None:
 
 MIGRATIONS.append((77, "action_trust: the writes the owner confirmed in a row (plan step 6)",
                    _mig_77_action_trust))
+
+
+def _mig_78_action_trust_switch(conn: sqlite3.Connection) -> None:
+    """The owner's switch for all of it: "nothing goes alone" (plan step 6, 11.2).
+
+    One row (``id = 1``): while ``paused`` is 1, every write waits for the
+    owner's confirmation again, whatever the switch of each key says; the
+    streaks and the switches are kept. Idempotent.
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS action_trust_switch ("
+        " id INTEGER PRIMARY KEY CHECK (id = 1),"
+        " paused INTEGER NOT NULL DEFAULT 0,"
+        " updated_at INTEGER NOT NULL)"
+    )
+
+
+MIGRATIONS.append((78, "action_trust_switch: nothing goes alone, the owner's switch for all (plan step 6)",
+                   _mig_78_action_trust_switch))

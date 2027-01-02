@@ -175,7 +175,7 @@ def _fake_brain(monkeypatch, seen):
         def available(self):
             return True
 
-    def fake_ask(_prov, system, _messages):
+    def fake_ask(_prov, system, _messages, **kw):
         seen["system"] = system
         return ("the answer",)
 

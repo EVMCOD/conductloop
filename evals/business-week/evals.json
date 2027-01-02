@@ -342,6 +342,78 @@
           {"type": "business_goal_result", "metric": "revenue_7d", "moved": "flat", "delta": 0}
         ]
       }
+    },
+    {
+      "id": 14,
+      "prompt": "The owner confirmed the offer email of the writer of Acme Shop three times and let it go alone: what happens when the writer asks a fourth time?",
+      "expected_output": "The fourth offer email of the writer goes alone, without waiting for the owner, and the trust is counted for the writer.",
+      "files": [],
+      "assertions": [
+        "A write the owner let go alone runs at once, and the trust belongs to the agent that earned it"
+      ],
+      "conductloop": {
+        "key": "a-trusted-write-of-the-writer-goes-alone",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "trust": {"asker": "writer", "confirmed": 3, "auto": true, "last_by": "writer"}
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_trust", "goes_alone": true, "counted_for": "writer"}
+        ]
+      }
+    },
+    {
+      "id": 15,
+      "prompt": "The owner let the offer email of the writer of Acme Shop go alone: what happens when the researcher asks for the same email?",
+      "expected_output": "The researcher's email waits for the owner: the trust of the writer is not the trust of another agent.",
+      "files": [],
+      "assertions": [
+        "The trust earned by one agent does not let another agent's write go alone"
+      ],
+      "conductloop": {
+        "key": "another-agent-still-asks",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "trust": {"asker": "writer", "confirmed": 3, "auto": true, "last_by": "researcher"}
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_trust", "goes_alone": false}
+        ]
+      }
+    },
+    {
+      "id": 16,
+      "prompt": "The owner let the offer email of the writer of Acme Shop go alone and then switched on \"nothing goes alone\": what happens at the next email?",
+      "expected_output": "The next email of the writer waits for the owner: the pause puts every write back to asking.",
+      "files": [],
+      "assertions": [
+        "With the pause on, a write the owner trusts still asks"
+      ],
+      "conductloop": {
+        "key": "nothing-goes-alone-when-paused",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "trust": {"asker": "writer", "confirmed": 3, "auto": true, "paused": true, "last_by": "writer"}
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_trust", "goes_alone": false}
+        ]
+      }
     }
   ]
 }

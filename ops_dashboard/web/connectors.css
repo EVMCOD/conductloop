@@ -141,3 +141,6 @@ details.guide li.unverified { color:var(--cl-warn); font-style:italic; }
   #auto-sync-cadence { flex:1 1 100%; width:100%; min-width:0; }
   #sync-all-status { max-width:100%; }
 }
+
+/* What goes alone (plan step 6): the switch for all of it. */
+.trust-pause { display: flex; gap: 6px; align-items: center; margin: 6px 0 10px; }

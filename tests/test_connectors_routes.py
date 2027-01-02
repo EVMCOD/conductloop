@@ -17,6 +17,7 @@ from connectors_fake import FakeProvider, fake_spec
 
 from ops_dashboard import connector_oauth as oauth
 from ops_dashboard import connector_registry as registry
+from ops_dashboard import connector_store as store
 from ops_dashboard import connector_tokens as tokens
 
 WEB = Path(__file__).resolve().parent.parent / "ops_dashboard" / "web"
@@ -92,7 +93,8 @@ def test_page_has_strict_csp_and_routes_registered(server):
     reg = router.registered()
     for m, p in (("GET", "/connectors"), ("GET", "/api/connectors"), ("POST", "/api/connectors/<connector_id>/connect"),
                  ("POST", "/api/connectors/actions/<action_id>/confirm"), ("GET", "/api/connectors/audit"),
-                 ("GET", "/api/connectors/trust")):
+                 ("GET", "/api/connectors/trust"), ("POST", "/api/connectors/trust"),
+                 ("POST", "/api/connectors/trust/pause")):
         assert (m, p) in reg
 
 
@@ -195,6 +197,46 @@ def test_end_to_end_connect_write_confirm(server):
                "permission_changed", "disconnected", "client_saved"):
         assert ev in events
     assert "deploy ok" not in json.dumps(_json(_req(base + "/api/connectors/audit")))
+
+
+def test_the_owner_lets_a_trusted_write_go_alone_and_pauses_it(server):
+    """POST /api/connectors/trust turns the switch of an eligible write on, a
+    write that is not eligible is a 409, and POST /api/connectors/trust/pause
+    puts every write back to asking (plan step 6, 11.2)."""
+    base, provider = server
+    store.upsert_account("fakechat", client_id="my-client-id")
+    flow = oauth.start("fakechat", "write", listen=False)
+    cb = provider.authorize(flow["authorize_url"])
+    oauth.complete(cb["state"], cb.get("code"), cb.get("error"))
+    from ops_dashboard import connector_actions as actions
+    key = {"requested_by": 7, "connector_id": "fakechat", "action": "post_message"}
+    q = actions.invoke("fakechat", "post_message", {"channel": "ops", "text": "0"}, requested_by=7)
+    actions.confirm(q["action_id"], q["payload_hash"])
+    st, _h, body = _req(base + "/api/connectors/trust", "POST", key | {"auto": True})
+    assert st == 409 and json.loads(body)["error"] == "not_eligible"
+    for i in (1, 2):
+        q = actions.invoke("fakechat", "post_message", {"channel": "ops", "text": str(i)}, requested_by=7)
+        actions.confirm(q["action_id"], q["payload_hash"])
+    on = _json(_req(base + "/api/connectors/trust", "POST", key | {"auto": True}))
+    assert on["trust"]["auto"] is True
+    alone = actions.invoke("fakechat", "post_message", {"channel": "ops", "text": "alone"}, requested_by=7)
+    assert alone["status"] == "done" and alone["auto"] is True
+    assert _json(_req(base + "/api/connectors/trust/pause", "POST", {"paused": True}))["paused"] is True
+    assert _json(_req(base + "/api/connectors/trust"))["paused"] is True
+    asks = actions.invoke("fakechat", "post_message", {"channel": "ops", "text": "asks"}, requested_by=7)
+    assert asks["status"] == "confirmation_required"
+    assert _json(_req(base + "/api/connectors/trust/pause", "POST", {"paused": False}))["paused"] is False
+    off = _json(_req(base + "/api/connectors/trust", "POST", key | {"auto": False}))
+    assert (off["trust"]["auto"], off["trust"]["streak"]) == (False, 3)
+    events = [e["event"] for e in _json(_req(base + "/api/connectors/audit"))["events"]]
+    for ev in ("trust_auto_on", "write_auto_confirmed", "trust_paused", "trust_resumed", "trust_auto_off"):
+        assert ev in events
+    assert _req(base + "/api/connectors/trust", "POST", key | {"auto": "yes"})[0] == 400
+    assert _req(base + "/api/connectors/trust", "POST", {"connector_id": "fakechat", "action": "nope",
+                                                         "auto": False})[0] == 404
+    assert _req(base + "/api/connectors/trust/pause", "POST", {"paused": 1})[0] == 400
+    cross = _req(base + "/api/connectors/trust/pause", "POST", {"paused": False}, {"Origin": "https://evil.example"})
+    assert cross[0] == 403
 
 
 def test_unknown_connector_and_bad_ids(server):

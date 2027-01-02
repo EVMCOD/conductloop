@@ -340,7 +340,7 @@ def test_the_ceo_reply_carries_what_the_other_ceos_answered(csuite, monkeypatch)
         def ask(self, system, messages):
             return "Noted."
 
-    def _ask(provider, system, messages):
+    def _ask(provider, system, messages, **kw):
         captured["system"] = system
         captured["messages"] = messages
         return "Noted.", []

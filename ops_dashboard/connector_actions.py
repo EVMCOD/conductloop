@@ -15,7 +15,11 @@ redacted detail; nothing is sent anywhere else.
 
 Every decision of the user (a confirmation, a rejection) is also counted in
 ``action_trust``, per seat that asked, connector and action: that count only
-*offers* to let a write go alone; it never runs one (plan step 6).
+*offers* to let a write go alone (plan step 6). A write runs without asking
+only when the user turned its switch on (``action_trust.set_auto``) and has not
+paused everything; it then runs through the same path as a confirmation, once,
+and the audit says ``write_auto_confirmed``. A write that ran alone is not a
+decision of the user: it does not add to the streak.
 """
 from __future__ import annotations
 
@@ -146,6 +150,10 @@ def request_write(connector_id: str, action: str, payload: dict[str, Any], *,
              requested_by))
         action_id = int(cur.lastrowid or 0)
     store.audit(connector_id, "write_requested", {"action_id": action_id, "action": action, "payload_hash": h})
+    if action_trust.goes_alone(requested_by, connector_id, action):
+        row = _row(action_id)
+        assert row is not None
+        return _execute(action_id, row, now=now, auto=True)
     return {"ok": True, "status": "confirmation_required", "action_id": action_id, "payload_hash": h,
             "summary": summary, "expires_at": int(now + CONFIRM_TTL)}
 
@@ -186,6 +194,12 @@ def confirm(action_id: int, confirm_hash: str, *, now: float | None = None) -> d
         raise ActionError("expired", "confirmation window elapsed; ask again", 410)
     if not isinstance(confirm_hash, str) or confirm_hash != row["payload_hash"]:
         raise ActionError("hash_mismatch", "the confirmed payload is not the queued one", 409)
+    return _execute(action_id, row, now=now, auto=False)
+
+
+def _execute(action_id: int, row: dict[str, Any], *, now: float, auto: bool) -> dict[str, Any]:
+    """Run a pending write once: confirmed by the user, or alone by the user's switch."""
+    cid = row["connector_id"]
     spec, a = _resolve(cid, row["action"])
     acc = store.get_account(cid)
     if acc["status"] != "connected" or acc["permission"] != "write":
@@ -195,9 +209,14 @@ def confirm(action_id: int, confirm_hash: str, *, now: float | None = None) -> d
     # Claim the row first (pending -> done) so a double click can't run it twice.
     if not _set_status(action_id, "done", {"running": True}, now=now):
         raise ActionError("not_pending", "already decided", 409)
-    store.audit(cid, "write_confirmed", {"action_id": action_id, "action": row["action"]})
-    # The owner said yes: that decision counts, whatever the provider answers.
-    action_trust.record(row["requested_by"], cid, row["action"], "confirmed", now=now)
+    if auto:
+        trust = action_trust.get(row["requested_by"], cid, row["action"]) or {}
+        store.audit(cid, "write_auto_confirmed", {"action_id": action_id, "action": row["action"],
+                                                  "streak": trust.get("streak")})
+    else:
+        store.audit(cid, "write_confirmed", {"action_id": action_id, "action": row["action"]})
+        # The owner said yes: that decision counts, whatever the provider answers.
+        action_trust.record(row["requested_by"], cid, row["action"], "confirmed", now=now)
     payload = json.loads(row["payload"])
     try:
         client = _client_for(spec)
@@ -209,7 +228,7 @@ def confirm(action_id: int, confirm_hash: str, *, now: float | None = None) -> d
         raise ActionError("action_failed", code, 502) from e
     _set_status(action_id, "done", result, now=now, only_if="done")
     store.audit(cid, "write_done", {"action_id": action_id})
-    return {"ok": True, "status": "done", "action_id": action_id, "result": store.redact(result)}
+    return {"ok": True, "status": "done", "action_id": action_id, "result": store.redact(result), "auto": auto}
 
 
 def reject(action_id: int, *, now: float | None = None) -> dict[str, Any]:
@@ -228,7 +247,7 @@ def list_actions(status: str | None = "pending", limit: int = 50, *, now: float 
     now = time.time() if now is None else now
     _expire_due(now)
     sql = ("SELECT id, connector_id, action, payload, payload_hash, summary, status, created_at, expires_at, "
-           "decided_at FROM connector_actions")
+           "decided_at, requested_by FROM connector_actions")
     args: list[Any] = []
     if status:
         sql += " WHERE status = ?"
@@ -241,8 +260,11 @@ def list_actions(status: str | None = "pending", limit: int = 50, *, now: float 
     for r in rows:
         out.append({"id": r[0], "connector_id": r[1], "action": r[2], "payload": json.loads(r[3]),
                     "payload_hash": r[4], "summary": r[5], "status": r[6], "created_at": r[7],
-                    "expires_at": r[8], "decided_at": r[9]})
-    return out
+                    "expires_at": r[8], "decided_at": r[9], "requested_by": r[10]})
+    # Who asked for each one: the owner confirms knowing which agent it is,
+    # because the trust is counted per agent.
+    known = action_trust.seats(a["requested_by"] for a in out)
+    return [action_trust.with_seat(a, known) for a in out]
 
 
 def _expire_due(now: float) -> int:

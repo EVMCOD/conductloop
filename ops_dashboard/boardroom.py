@@ -319,7 +319,8 @@ def generate_ceo_reply(member_id: int, trigger_msg_id: int | None = None) -> dic
                     # (L8b). The prompt says what it has; the tool results
                     # come back as data, and a write waits for the user.
                     reply_text, _used = brain.ask_with_connector_tools(
-                        configured, system_prompt, [{"role": "user", "content": user_prompt}])
+                        configured, system_prompt, [{"role": "user", "content": user_prompt}],
+                        requested_by=member_id)
                     provider_name = configured.name
             except Exception as e_first:
                 # Try ollama as a graceful fallback so the CEO doesn't go silent.

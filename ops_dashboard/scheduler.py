@@ -498,7 +498,8 @@ def _wake_agent(agent_id: int, prompt: str, trigger_id: int | None = None) -> di
             import concurrent.futures as _cf
             ex = _cf.ThreadPoolExecutor(max_workers=1)
             fut = ex.submit(
-                lambda: brain.ask_with_connector_tools(prov, system_prompt, messages)[0])
+                lambda: brain.ask_with_connector_tools(prov, system_prompt, messages,
+                                                       requested_by=agent_id)[0])
             try:
                 text = fut.result(timeout=limit)
             except _cf.TimeoutError:
