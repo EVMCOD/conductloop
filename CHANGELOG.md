@@ -41,6 +41,14 @@ none of them is available.
 - **You can always take it back.** "Ask me again" turns one write off; "Nothing goes alone" pauses every one of them at once, without forgetting them. A rejection turns the write off and puts its count back to zero. A write that goes alone does not add to its own count: only your decisions do. Another agent, another action or a lost permission still asks, or fails, as before.
 - `POST /api/connectors/trust` (`{requested_by, connector_id, action, auto}`) turns one on or off (409 if it is not eligible); `POST /api/connectors/trust/pause` (`{paused}`) pauses all; `GET /api/connectors/trust` now says whether they are paused. Each change is in the audit.
 
+### An agent reads the numbers of its business instead of guessing them
+
+- **The agents have a new tool, `business_numbers`**: the traffic of a business (sessions, users, new users, page views, and the sessions of each channel), its Google search (clicks, impressions, average position) and its payments (how many, and the amount of each currency), for the last days and the same days before, so an agent compares two weeks instead of guessing a trend.
+- **It reads the same numbers as the goals**, with the same windows, so what an agent says about a goal and what the goal says never disagree.
+- **What is not there is said, not made up**: a business with no GA4 property, no Search Console site or no payment source is told so, and the app keeps no traffic page by page, so the tool says that too.
+- **The tasks of a goal now use it.** The researcher of a goal of sessions compares the channels (it used to be asked for the pages, which the app does not keep), and the researcher of a goal of money reads the payments and the traffic of both weeks.
+- **The business exam measures it**: an agent of a business behind on its sessions reads both weeks with the rule of the goal and is told what is missing.
+
 ### The assistant tells you when the work of a goal needs you
 
 The work of a goal runs by itself. When one of its tasks ends waiting for your

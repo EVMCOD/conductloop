@@ -57,6 +57,7 @@ _READ_TOOLS = (
     "vault_search",
     "diff_since_yesterday",
     "recent_documents",
+    "business_numbers",
 )
 
 
@@ -139,6 +140,24 @@ TOOLS: list[dict] = [
                 "limit": {"type": "integer", "description": "Max results. Default 10."},
             },
             "required": [],
+        },
+    },
+    {
+        "name": "business_numbers",
+        "description": (
+            "Returns the numbers of one business for the last N days and for the N days before:"
+            " GA4 traffic (sessions, users, new users, page views, and sessions by channel),"
+            " Google search (clicks, impressions, average position) and payments (how many, and"
+            " the amount in cents by currency). Says what is not connected and what the app does"
+            " not keep (there is no traffic page by page): never guess those."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "project": {"type": "string", "description": "Project key (e.g. 'my-project')."},
+                "days": {"type": "integer", "description": "Days in each window, 1 to 28. Default 7."},
+            },
+            "required": ["project"],
         },
     },
     # ---- WRITE tools (the loop) ----
@@ -277,6 +296,113 @@ def _impl_recent_documents(args: dict) -> dict:
     limit = int(args.get("limit") or 10)
     rows = db.recent(source=source, limit=limit)
     return _ok([dict(r) for r in rows if r["source"] != "web"])  # browser PR 7: see vault_search
+
+
+# The longest window business_numbers reads: four weeks, and as many before.
+_NUMBERS_MAX_DAYS = 28
+# The channels GA4 splits the sessions of a day into, as the app keeps them.
+_CHANNELS = ("organic", "direct", "referral", "social", "email", "paid")
+# What the app does not keep, said to the agent so it does not make it up.
+_NO_PAGES = "pages: the app keeps no traffic page by page, only the totals of each day and their channels"
+
+
+def _impl_business_numbers(args: dict) -> dict:
+    """The numbers of one business: its traffic, its Google search and its payments.
+
+    Two windows of ``days`` days: the last one and the one before it, so the
+    agent compares them instead of guessing a trend. The windows follow the
+    rules of the goals (``business_goals.current_value``), so an agent and the
+    goal of its business read the same number: the traffic counts from the UTC
+    date ``days`` days ago, the payments from ``days`` times 86400 seconds ago.
+
+    What cannot be read is said in ``missing`` and its block is ``None``: a
+    business with no GA4 property, no Search Console site or no payment
+    source, and the traffic page by page, which the app never keeps.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    project = args.get("project") or args.get("project_key")
+    if not project:
+        return _err("project is required")
+    proj = projects.find_project(str(project))
+    if not proj:
+        return _err(f"unknown project: {project}")
+    try:
+        days = int(args.get("days") or 7)
+    except (TypeError, ValueError):
+        return _err("days must be a whole number")
+    days = max(1, min(_NUMBERS_MAX_DAYS, days))
+    key = proj.key
+    now = _now()
+    today = datetime.fromtimestamp(now, UTC).date()
+    since = (today - timedelta(days=days)).isoformat()
+    before = (today - timedelta(days=2 * days)).isoformat()
+    # The two windows, as (from, until) with ``until`` left out of the window.
+    date_windows = {"last": (since, "9999-12-31"), "previous": (before, since)}
+    time_windows = {"last": (now - days * 86400, now + 1),
+                    "previous": (now - 2 * days * 86400, now - days * 86400)}
+    channels = ", ".join(f"COALESCE(SUM(source_{c}), 0) AS {c}" for c in _CHANNELS)
+    missing = [_NO_PAGES]
+    out: dict[str, Any] = {"project": proj.name, "key": key, "days": days,
+                           "since": since, "previous_since": before,
+                           "traffic": None, "search": None, "payments": None}
+    with db.get_connection() as conn:
+        def connected(table: str) -> bool:
+            return conn.execute(f"SELECT 1 FROM {table} WHERE project_key = ? LIMIT 1",
+                                (key,)).fetchone() is not None
+
+        if connected("ga_sites"):
+            traffic = {}
+            for name, (start, end) in date_windows.items():
+                row = conn.execute(
+                    "SELECT COALESCE(SUM(sessions), 0) AS sessions, COALESCE(SUM(users), 0) AS users,"
+                    " COALESCE(SUM(new_users), 0) AS new_users,"
+                    " COALESCE(SUM(page_views), 0) AS page_views, " + channels +
+                    " FROM ga_metrics_daily WHERE project_key = ? AND date >= ? AND date < ?",
+                    (key, start, end),
+                ).fetchone()
+                traffic[name] = {
+                    "sessions": int(row["sessions"]), "users": int(row["users"]),
+                    "new_users": int(row["new_users"]), "page_views": int(row["page_views"]),
+                    "channels": {c: int(row[c]) for c in _CHANNELS},
+                }
+            out["traffic"] = traffic
+        else:
+            missing.append("traffic: no GA4 property is connected to this business")
+
+        if connected("gsc_sites"):
+            search = {}
+            for name, (start, end) in date_windows.items():
+                row = conn.execute(
+                    "SELECT COALESCE(SUM(clicks), 0) AS clicks, COALESCE(SUM(impressions), 0) AS impressions,"
+                    " AVG(position) AS position"
+                    " FROM gsc_metrics_daily WHERE project_key = ? AND date >= ? AND date < ?",
+                    (key, start, end),
+                ).fetchone()
+                position = row["position"]
+                search[name] = {"clicks": int(row["clicks"]), "impressions": int(row["impressions"]),
+                                "position": round(float(position), 1) if position is not None else None}
+            out["search"] = search
+        else:
+            missing.append("search: no Search Console site is connected to this business")
+
+        if connected("revenue_sources"):
+            payments = {}
+            for name, (start_ts, end_ts) in time_windows.items():
+                rows = conn.execute(
+                    "SELECT LOWER(COALESCE(currency, '')) AS currency, COUNT(*) AS n,"
+                    " COALESCE(SUM(amount_cents), 0) AS cents FROM revenue_events"
+                    " WHERE project_key = ? AND event_type = 'payment_succeeded'"
+                    " AND occurred_at >= ? AND occurred_at < ? GROUP BY 1 ORDER BY 1",
+                    (key, start_ts, end_ts),
+                ).fetchall()
+                payments[name] = {"count": sum(int(r["n"]) for r in rows),
+                                  "cents_by_currency": {str(r["currency"]): int(r["cents"]) for r in rows}}
+            out["payments"] = payments
+        else:
+            missing.append("payments: no payment source is connected to this business")
+    out["missing"] = missing
+    return _ok(out)
 
 
 # ---- WRITE tool implementations (the loop) ----
@@ -481,6 +607,7 @@ IMPL: dict[str, Callable[[dict], dict]] = {
     "vault_search":       _impl_vault_search,
     "diff_since_yesterday": _impl_diff_since_yesterday,
     "recent_documents":   _impl_recent_documents,
+    "business_numbers":   _impl_business_numbers,
     "write_artifact":     _impl_write_artifact,
     "create_todo":        _impl_create_todo,
     "append_to_daily":    _impl_append_to_daily,
@@ -499,6 +626,7 @@ _KNOWN_ARGS: dict[str, set[str]] = {
     "vault_search":        {"query", "limit", "since_days"},
     "diff_since_yesterday": {"project_key"},
     "recent_documents":    {"limit", "since_days"},
+    "business_numbers":    {"project", "project_key", "days"},
     "write_artifact":      {"project", "title", "body", "tags"},
     "create_todo":         {"text", "project", "priority", "due"},
     "append_to_daily":     {"text", "heading", "confirm"},

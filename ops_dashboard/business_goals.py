@@ -55,18 +55,23 @@ WEEK_SECONDS = 7 * 86400
 PLAYS: dict[str, tuple[tuple[str, str, str], ...]] = {
     "revenue_7d": (
         ("researcher", "find where this week's money came from",
-         "Read the payments of the last 7 days and the traffic of the same days. Say which"
-         " page, channel or offer brought the customers who paid, and which one brought"
-         " visitors who did not. End with the one change most likely to bring the next payment."),
+         "Call business_numbers for this business and read the payments and the traffic of the"
+         " last 7 days and of the 7 days before. Say whether the money moved with the traffic,"
+         " and which channel grew or shrank the most. End with the one change most likely to"
+         " bring the next payment. Use only the numbers the tool returns: where it says a number"
+         " is missing, say so and do not guess it."),
         ("writer", "write the offer for the people who came and did not buy",
          "Write one short offer for the people who visited or signed up this week and did not"
          " pay: a subject line, three sentences and one link. Do not send it: it waits for the"
          " owner's approval."),
     ),
     "sessions_7d": (
-        ("researcher", "find the pages that lost visits",
-         "Compare the sessions of the last 7 days with the 7 days before, page by page. List"
-         " the five pages that lost the most visits and, for each one, the most likely reason."),
+        ("researcher", "find the channels that lost visits",
+         "Call business_numbers for this business and compare the sessions of the last 7 days"
+         " with the 7 days before, channel by channel, and the Google search clicks and"
+         " impressions of the same days. Say which channel lost the most visits and the most"
+         " likely reason. Use only the numbers the tool returns: the app keeps no traffic page by"
+         " page, so name no page you did not read."),
         ("writer", "write one page people search for and do not find",
          "Pick one question people search for that the site does not answer yet and write that"
          " page: a title, a first paragraph that answers it, and an outline. Do not publish it:"
