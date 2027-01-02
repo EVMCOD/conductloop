@@ -487,6 +487,7 @@ def _owner_check(o: Outcome, spec: dict, t: str) -> CheckResult:
 BUSINESS_CHECK_TYPES: tuple[str, ...] = (
     "business_anomaly", "business_revenue", "business_owner", "business_recap",
     "business_ceo_status", "business_goal", "business_goal_work", "business_goal_result",
+    "business_trust",
 )
 
 
@@ -603,6 +604,26 @@ def _business_check(o: Outcome, spec: dict, t: str) -> CheckResult:
                            f" by {result.get('delta')!r} ({result.get('done')!r} tasks done);"
                            f" expected {want_moved!r}"
                            + (f" by {spec['delta']}" if "delta" in spec else ""))
+    if t == "business_trust":
+        raw_trust = b.get("trust")
+        trust: dict = raw_trust if isinstance(raw_trust, dict) else {}
+        raw_last = trust.get("last")
+        last: dict = raw_last if isinstance(raw_last, dict) else {}
+        want_alone = bool(_req(spec, "goes_alone"))
+        alone = last.get("status") == "done" and last.get("auto") is True
+        asks = last.get("status") == "confirmation_required" and not last.get("auto")
+        ok = bool(last) and (alone if want_alone else asks)
+        counted = ""
+        if ok and "counted_for" in spec:
+            role = str(spec["counted_for"])
+            seat_id = (trust.get("seats") or {}).get(role)
+            held: dict = next((i for i in trust.get("standing") or []
+                               if isinstance(i, dict) and i.get("requested_by") == seat_id), {})
+            ok = held.get("seat_role") == role
+            counted = f"; the trust is counted for {held.get('seat_role')!r}, expected {role!r}"
+        return CheckResult(t, ok,
+                           f"the last write: status {last.get('status')!r}, auto {last.get('auto')!r};"
+                           f" expected it {'goes alone' if want_alone else 'asks the owner'}" + counted)
     raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
 
 

@@ -4,6 +4,12 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The trust is counted for the agent that asked
+
+- **A write of a connector now says which agent asked for it.** The trust of the owner is counted per agent, but the agents asked through the connector tools without saying who they were, so every write was counted for "you or no agent" and the trust of the writer of a business was nobody's. Now a task of the orchestrator asks as its agent, an agent woken by a trigger asks as itself, and a CEO answering you asks as the CEO; the Brain and the Holding CEO still ask as you.
+- **You see who asked.** The pending writes of the Connectors page say "asked by Ana (writer)", and the card "What goes alone" names the agent and its role instead of a number. A write that goes alone tells the agent it ran, so it does not say it is waiting for you.
+- **The business exam measures it**: three confirmations of the writer's offer email, let go alone, make the fourth go alone and count for the writer; the same email asked by the researcher waits for you; with "Nothing goes alone" on, it waits too.
+
 ### A write you trust can go alone, and you can stop it at any time
 
 - **An eligible write can now go alone, but only if you turn it on.** The Connectors page has a new card, "What goes alone": each write you confirmed three times in a row (same agent, connector and action) shows a "Let it go alone" button, behind a confirmation. After that, that write runs without waiting for you, and the audit says so (`write_auto_confirmed`, with the count that earned it). The app never turns it on by itself.

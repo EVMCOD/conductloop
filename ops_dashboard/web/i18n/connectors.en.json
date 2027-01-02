@@ -19,6 +19,8 @@
     "trust_streak": "{0} approvals in a row",
     "trust_owner": "you or no agent",
     "trust_seat": "agent #{0}",
+    "trust_seat_named": "{0} ({1})",
+    "asked_by": "asked by {0}",
     "trust_alone": "goes alone",
     "trust_alone_paused": "goes alone (paused)",
     "trust_go_alone": "Let it go alone",

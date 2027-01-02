@@ -25,7 +25,7 @@
       p_telemetry: 'Sin telemetría: el registro de auditoría se queda en este ordenador.',
       legacy: 'Tienes {0} conexión(es) con token en la vista «Conexiones».',
       pending: 'Pendiente de confirmar', no_pending: 'No hay escrituras pendientes.',
-      trust_title: 'Lo que va solo', trust_hint: 'Cuando apruebas la misma escritura 3 veces seguidas, puedes dejar que vaya sola. Un rechazo la devuelve a pedir permiso.', trust_paused: 'Nada va solo: todo pide confirmación', trust_empty: 'Aún no hay ninguna escritura aprobada 3 veces seguidas.', trust_streak: '{0} aprobaciones seguidas', trust_owner: 'tú o sin agente', trust_seat: 'agente #{0}', trust_alone: 'va sola', trust_alone_paused: 'va sola (en pausa)', trust_go_alone: 'Dejar que vaya sola', trust_ask_again: 'Pedir confirmación otra vez', trust_confirm: '¿Dejar que «{0}» vaya sola? Se hará sin preguntarte hasta que lo apagues aquí o actives «Nada va solo».',
+      trust_title: 'Lo que va solo', trust_hint: 'Cuando apruebas la misma escritura 3 veces seguidas, puedes dejar que vaya sola. Un rechazo la devuelve a pedir permiso.', trust_paused: 'Nada va solo: todo pide confirmación', trust_empty: 'Aún no hay ninguna escritura aprobada 3 veces seguidas.', trust_streak: '{0} aprobaciones seguidas', trust_owner: 'tú o sin agente', trust_seat: 'agente #{0}', trust_seat_named: '{0} ({1})', asked_by: 'pedida por {0}', trust_alone: 'va sola', trust_alone_paused: 'va sola (en pausa)', trust_go_alone: 'Dejar que vaya sola', trust_ask_again: 'Pedir confirmación otra vez', trust_confirm: '¿Dejar que «{0}» vaya sola? Se hará sin preguntarte hasta que lo apagues aquí o actives «Nada va solo».',
       connectors: 'Conectores',
       catalog_title: 'Tus apps',
       catalog_search: 'Buscar apps…',
@@ -150,7 +150,7 @@
       p_telemetry: 'No telemetry: the audit log stays on this computer.',
       legacy: 'You have {0} token connection(s) in the \u201cConnections\u201d view.',
       pending: 'Waiting for confirmation', no_pending: 'No pending writes.',
-      trust_title: 'What goes alone', trust_hint: 'When you approve the same write 3 times in a row, you can let it go alone. A rejection puts it back to asking.', trust_paused: 'Nothing goes alone: everything asks for confirmation', trust_empty: 'No write has been approved 3 times in a row yet.', trust_streak: '{0} approvals in a row', trust_owner: 'you or no agent', trust_seat: 'agent #{0}', trust_alone: 'goes alone', trust_alone_paused: 'goes alone (paused)', trust_go_alone: 'Let it go alone', trust_ask_again: 'Ask me again', trust_confirm: 'Let “{0}” go alone? It will run without asking you until you turn it off here or switch on “Nothing goes alone”.',
+      trust_title: 'What goes alone', trust_hint: 'When you approve the same write 3 times in a row, you can let it go alone. A rejection puts it back to asking.', trust_paused: 'Nothing goes alone: everything asks for confirmation', trust_empty: 'No write has been approved 3 times in a row yet.', trust_streak: '{0} approvals in a row', trust_owner: 'you or no agent', trust_seat: 'agent #{0}', trust_seat_named: '{0} ({1})', asked_by: 'asked by {0}', trust_alone: 'goes alone', trust_alone_paused: 'goes alone (paused)', trust_go_alone: 'Let it go alone', trust_ask_again: 'Ask me again', trust_confirm: 'Let “{0}” go alone? It will run without asking you until you turn it off here or switch on “Nothing goes alone”.',
       connectors: 'Connectors',
       catalog_title: 'Your apps',
       catalog_search: 'Search apps…',
@@ -787,7 +787,7 @@
       var li = el('li');
       li.setAttribute('data-action-id', String(a.id));
       li.appendChild(el('div', null, a.summary));
-      li.appendChild(el('div', 'hint mono', a.connector_id + ' · ' + a.action + ' · ' + t('expires', fmtTime(a.expires_at))));
+      li.appendChild(el('div', 'hint mono', a.connector_id + ' · ' + a.action + ' · ' + t('asked_by', trustWho(a)) + ' · ' + t('expires', fmtTime(a.expires_at))));
       li.appendChild(el('pre', 'payload mono', JSON.stringify(a.payload, null, 2)));
       li.appendChild(el('div', 'hint mono', 'sha256 ' + String(a.payload_hash).slice(0, 16) + '…'));
       var row = el('div', 'row');
@@ -804,7 +804,11 @@
 
   // What goes alone (plan step 6): the writes approved three times in a row,
   // the ones the person let go alone, and the switch for all of it.
-  function trustWho(r) { return r.requested_by ? t('trust_seat', r.requested_by) : t('trust_owner'); }
+  function trustWho(r) {
+    if (!r.requested_by) return t('trust_owner');
+    if (r.seat_name) return r.seat_role ? t('trust_seat_named', r.seat_name, r.seat_role) : r.seat_name;
+    return t('trust_seat', r.requested_by);
+  }
   function renderTrust(data) {
     var ul = $('trust-list'); clear(ul);
     var box = $('trust-paused');
