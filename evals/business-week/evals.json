@@ -236,6 +236,57 @@
           {"type": "business_goal", "metric": "revenue_7d", "status": "no_data"}
         ]
       }
+    },
+    {
+      "id": 10,
+      "prompt": "Acme Shop wants 500 EUR a week and made 320 EUR: what work does the business plan for it?",
+      "expected_output": "The goal that is behind turns into one queued task per role (a researcher and a writer), each one saying first the number it moves.",
+      "files": [],
+      "assertions": [
+        "A goal that is behind turns into one queued task per role, each naming the number it moves"
+      ],
+      "conductloop": {
+        "key": "a-behind-goal-becomes-work",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "revenue_cents": [8000, 8000, 8000, 8000],
+              "goals": [{"metric": "revenue_7d", "target": 50000}],
+              "plan": true
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal_work", "metric": "revenue_7d", "roles": ["researcher", "writer"]}
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "prompt": "Acme Shop wanted 1000 sessions this week and had 2100: does the business plan work for it?",
+      "expected_output": "A goal that is met turns into no work: no task is queued for it.",
+      "files": [],
+      "assertions": [
+        "A goal that is met turns into no task"
+      ],
+      "conductloop": {
+        "key": "a-met-goal-makes-no-work",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "goals": [{"metric": "sessions_7d", "target": 1000}],
+              "plan": true
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal_work", "metric": "sessions_7d", "roles": []}
+        ]
+      }
     }
   ]
 }

@@ -115,6 +115,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
     wants_ceo = bool(fx.get("ceo"))
     idle_days = fx.get("ceo_idle_days")
     goals = [g for g in (fx.get("goals") or []) if isinstance(g, dict)]
+    wants_plan = bool(fx.get("plan"))
 
     # The words of the anomalies are in the language of the person: the
     # machine that runs the case must not decide what the Boardroom says.
@@ -131,6 +132,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
         "revenue_7d_cents": 0,
         "portfolio_row": None,
         "recap": None,
+        "planned": [],
         "errors": [],
     }
 
@@ -187,6 +189,16 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
                     conn.commit()
         except Exception as e:                        # noqa: BLE001 - the case fails, not the suite
             out["errors"].append("ceo: " + type(e).__name__ + ": " + str(e))
+
+    # ── the work the goals turn into ─────────────────────────────────
+    if wants_plan:
+        try:
+            for made in business_goals.plan_work(PROJECT_KEY):
+                task = db.get_task(int(made["task_id"])) or {}
+                out["planned"].append(made | {"prompt": str(task.get("prompt") or ""),
+                                              "status": str(task.get("status") or "")})
+        except Exception as e:                        # noqa: BLE001 - the case fails, not the suite
+            out["errors"].append("plan: " + type(e).__name__ + ": " + str(e))
 
     # ── read it back with the code of the product ────────────────────
     try:

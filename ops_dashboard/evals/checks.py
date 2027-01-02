@@ -23,7 +23,7 @@ code        code_claim, code_file, code_branch, code_commits, code_base_untouche
 owner      owner_task_metric, owner_task_claimed, owner_compare_url, owner_trace
             (the path of the owner; see evals/owner.py)
 business   business_anomaly, business_revenue, business_owner, business_recap,
-            business_ceo_status, business_goal
+            business_ceo_status, business_goal, business_goal_work
             (the business exam: the numbers of a business; see evals/business.py)
 assistant  assistant_briefing
             (the assistant exam: the morning briefing; see evals/assistant.py)
@@ -486,7 +486,7 @@ def _owner_check(o: Outcome, spec: dict, t: str) -> CheckResult:
 
 BUSINESS_CHECK_TYPES: tuple[str, ...] = (
     "business_anomaly", "business_revenue", "business_owner", "business_recap",
-    "business_ceo_status", "business_goal",
+    "business_ceo_status", "business_goal", "business_goal_work",
 )
 
 
@@ -564,6 +564,26 @@ def _business_check(o: Outcome, spec: dict, t: str) -> CheckResult:
                            f" ({goal.get('share')}%), status {goal.get('status')!r};"
                            f" expected {want_status!r}"
                            + (f" at {spec['share']}%" if "share" in spec else ""))
+    if t == "business_goal_work":
+        raw_row = b.get("portfolio_row")
+        wrow: dict = raw_row if isinstance(raw_row, dict) else {}
+        want_metric = str(_req(spec, "metric"))
+        want_roles = [str(r) for r in _req(spec, "roles")]
+        wgoal = next((g for g in wrow.get("goals") or []
+                      if isinstance(g, dict) and g.get("metric") == want_metric), None)
+        if wgoal is None:
+            return CheckResult(t, False, f"no goal for {want_metric!r} in the portfolio row")
+        roles = [str(x.get("role")) for x in wgoal.get("tasks") or [] if isinstance(x, dict)]
+        planned = [p for p in b.get("planned") or []
+                   if isinstance(p, dict) and p.get("metric") == want_metric]
+        says_number = all(str(p.get("prompt") or "").startswith("The number this task moves: ")
+                          for p in planned)
+        queued = all(p.get("status") == "queued" for p in planned)
+        ok = roles == want_roles and says_number and queued
+        return CheckResult(t, ok,
+                           f"goal {want_metric!r} ({wgoal.get('status')!r}) has open tasks for {roles};"
+                           f" expected {want_roles}; every prompt names its number: {says_number};"
+                           f" every task queued: {queued}")
     raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
 
 
