@@ -939,6 +939,17 @@
     try { return localStorage.getItem('ops-bar-pinned') !== '0'; } catch (e) { return true; }
   }
 
+  // A narrow window (a phone, a window dragged thin) shows the rail even when
+  // the sidebar is pinned: a pinned sidebar of 212 px left the page 178 px of
+  // a 390 px screen. The choice is kept, and it comes back when the window is
+  // wide again.
+  var NARROW = '(max-width: 720px)';
+  function shownPinned() {
+    var narrow = false;
+    try { narrow = window.matchMedia(NARROW).matches; } catch (e) { /* no media queries: wide */ }
+    return pinned() && !narrow;
+  }
+
   function markActivePage(aside) {
     var path = window.location.pathname.replace(/\/+$/, '') || '/';
     // The name the person arrived with is the door it opens: "/settings"
@@ -984,13 +995,18 @@
       document.body.insertBefore(aside, document.body.firstChild);
     }
     render(aside, onDashboard);
-    aside.classList.toggle('pinned', pinned());
+    aside.classList.toggle('pinned', shownPinned());
     initUpdatePill();   // the "Actualizar ahora" pill, on every page
     initCommandPalette();   // the ⌘K palette, on every page
     initTheme();   // the light / dark / system switch, on every page
     if (onDashboard) return;  // app.js wires the dashboard's own sidebar
 
     document.body.classList.add('has-app-nav');
+    try {
+      window.matchMedia(NARROW).addEventListener('change', function () {
+        aside.classList.toggle('pinned', shownPinned());
+      });
+    } catch (e) { /* no media queries: the sidebar stays as it is */ }
     markActivePage(aside);
     showBrowserEntry();
     document.getElementById('activity-bar-pin').addEventListener('click', function () {
