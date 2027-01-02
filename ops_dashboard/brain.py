@@ -161,8 +161,13 @@ LLM_TIMEOUT = float(os.environ.get("BRAIN_LLM_TIMEOUT", "90"))
 
 
 def ask_with_connector_tools(provider, system: str, messages: list[dict], *,
-                             on_tool_call: Callable[..., None] | None = None) -> tuple[str, bool]:
+                             on_tool_call: Callable[..., None] | None = None,
+                             requested_by: int | None = None) -> tuple[str, bool]:
     """Ask a provider, offering connectors and the ``browse`` tool.
+
+    ``requested_by`` is the seat of the agent whose turn it is: every write
+    of a connector it asks for is counted for that seat (plan step 6). None
+    is the owner.
 
     Returns ``(answer, used_tools)``. When the provider cannot do tool
     calling, the question is asked the plain way and the answer is the same
@@ -199,13 +204,14 @@ def ask_with_connector_tools(provider, system: str, messages: list[dict], *,
         return provider.ask(system, messages), False
 
     from . import browse_tools
-    from .connector_tools import prompt_block
+    from .connector_tools import acting_as, prompt_block
     block = prompt_block()
     if block:
         system = system + block
     if has_browse:
         system = system + browse_tools.prompt_block()
-    answer = provider.ask_with_tools(system, messages, prov_tools, on_tool_call=on_tool_call)
+    with acting_as(requested_by):
+        answer = provider.ask_with_tools(system, messages, prov_tools, on_tool_call=on_tool_call)
     return answer, True
 
 

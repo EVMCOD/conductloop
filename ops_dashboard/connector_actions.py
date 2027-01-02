@@ -247,7 +247,7 @@ def list_actions(status: str | None = "pending", limit: int = 50, *, now: float 
     now = time.time() if now is None else now
     _expire_due(now)
     sql = ("SELECT id, connector_id, action, payload, payload_hash, summary, status, created_at, expires_at, "
-           "decided_at FROM connector_actions")
+           "decided_at, requested_by FROM connector_actions")
     args: list[Any] = []
     if status:
         sql += " WHERE status = ?"
@@ -260,8 +260,11 @@ def list_actions(status: str | None = "pending", limit: int = 50, *, now: float 
     for r in rows:
         out.append({"id": r[0], "connector_id": r[1], "action": r[2], "payload": json.loads(r[3]),
                     "payload_hash": r[4], "summary": r[5], "status": r[6], "created_at": r[7],
-                    "expires_at": r[8], "decided_at": r[9]})
-    return out
+                    "expires_at": r[8], "decided_at": r[9], "requested_by": r[10]})
+    # Who asked for each one: the owner confirms knowing which agent it is,
+    # because the trust is counted per agent.
+    known = action_trust.seats(a["requested_by"] for a in out)
+    return [action_trust.with_seat(a, known) for a in out]
 
 
 def _expire_due(now: float) -> int:

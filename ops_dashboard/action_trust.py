@@ -12,10 +12,17 @@ This module counts and offers. It never lets anything go alone by itself:
 for an eligible write, a rejection turns it off, and the owner's switch for
 all of it (``set_paused``: "nothing goes alone") puts every write back to
 asking, without losing the streaks.
+
+The seat is the agent whose turn asked for the write: a task of the
+orchestrator runs as its ``agent_member_id``, an agent woken by a trigger as
+itself, a CEO answering the chairman as the CEO (``connector_tools.acting_as``).
+The owner, or a turn of nobody in particular, is seat 0. ``seats`` gives the
+name and the role of a seat, so the owner reads "Ana (writer)" and not a number.
 """
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 
 from . import db
 
@@ -142,10 +149,36 @@ def get(requested_by: int | None, connector_id: str, action: str) -> dict | None
     return _view(dict(row)) if row else None
 
 
+def seats(ids: Iterable[int | None]) -> dict[int, dict]:
+    """The name and the role of the seats that asked, by id.
+
+    Seat 0 (the owner, or nobody in particular) is not a member. A seat that
+    was deleted is missing: the caller shows its number.
+    """
+    wanted = sorted({int(i) for i in ids if i})
+    if not wanted:
+        return {}
+    marks = ",".join("?" for _ in wanted)
+    with db.get_connection() as conn:
+        rows = conn.execute(
+            f"SELECT id, name, role FROM team_members WHERE id IN ({marks})",  # noqa: S608 - fixed placeholders
+            wanted,
+        ).fetchall()
+    return {int(r["id"]): {"name": str(r["name"] or ""), "role": str(r["role"] or "")} for r in rows}
+
+
+def with_seat(item: dict, known: dict[int, dict]) -> dict:
+    """An item with ``requested_by``, plus the name and the role of that seat."""
+    seat = known.get(int(item.get("requested_by") or 0)) or {}
+    return item | {"seat_name": seat.get("name") or None, "seat_role": seat.get("role") or None}
+
+
 def standing() -> list[dict]:
-    """Every key the owner decided on, the longest streaks first."""
+    """Every key the owner decided on, the longest streaks first, with who asked."""
     with db.get_connection() as conn:
         rows = conn.execute(
             "SELECT * FROM action_trust ORDER BY streak DESC, updated_at DESC, id"
         ).fetchall()
-    return [_view(dict(r)) for r in rows]
+    views = [_view(dict(r)) for r in rows]
+    known = seats(v["requested_by"] for v in views)
+    return [with_seat(v, known) for v in views]

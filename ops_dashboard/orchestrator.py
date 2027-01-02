@@ -273,12 +273,16 @@ def run_task(task_id: int, *, sync: bool = True, on_event=None) -> dict:
                 # The tools are in the API call; the prompt is what tells the
                 # model what they are and when a question needs one.
                 from . import browse_tools as _browse_tools
+                from .connector_tools import acting_as as _acting_as
                 from .connector_tools import prompt_block as _connector_prompt
-                output_text = prov.ask_with_tools(
-                    system_prompt + _connector_prompt() + _browse_tools.prompt_block(),
-                    messages, prov_tools,
-                    on_tool_call=_on_call, max_tokens=2000, temperature=0.3,
-                )
+                # The task runs as its seat: a write it asks for is counted
+                # for that agent (plan step 6), not for the owner.
+                with _acting_as(task.get("agent_member_id")):
+                    output_text = prov.ask_with_tools(
+                        system_prompt + _connector_prompt() + _browse_tools.prompt_block(),
+                        messages, prov_tools,
+                        on_tool_call=_on_call, max_tokens=2000, temperature=0.3,
+                    )
             else:
                 output_text = prov.ask(
                     system_prompt, messages, max_tokens=2000, temperature=0.3,
