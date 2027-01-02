@@ -5798,6 +5798,8 @@ var _agentTreeFocusCanvas = false;
 // What was typed in "Go to an agent…": it lives outside the DOM because the
 // panel is re-rendered when the data arrives (P1-4).
 var _agentSearchQuery = '';
+// Whether the search had the keyboard when the panel started to be rebuilt.
+var _agentSearchRefocus = false;
 // How many times the diagram has been drawn. The panel is rebuilt when the
 // data arrives, and the element that had the focus is replaced with it, so
 // anything that drives the tree (a test, a script) can wait for the drawing
@@ -5833,6 +5835,14 @@ async function loadProviders() {
 
 async function renderAgentsView() {
   var main = document.getElementById('main-content');
+  // The panel is replaced below, first by "loading" and then by the new
+  // panel, and the person may be typing in the search: what the field holds
+  // and whether it has the keyboard are kept, so the next key lands in it.
+  var liveSearch = document.getElementById('agent-search');
+  if (liveSearch) {
+    _agentSearchQuery = liveSearch.value.trim();
+    _agentSearchRefocus = document.activeElement === liveSearch;
+  }
   document.getElementById('breadcrumb').innerHTML = '<span>' + esc(tr('dashboard.agents_breadcrumb')) + '</span>';
   main.innerHTML = '<div class="empty-state">' + esc(tr('dashboard.loading_agents')) + '</div>';
   await loadProviders();
@@ -6389,6 +6399,7 @@ function renderAgentsMount(mount, data) {
           e.preventDefault();
           selectNode(parseInt(first.dataset.searchMemberId));
           _agentSearchQuery = '';
+          _agentSearchRefocus = false;
           searchInput.value = '';
           closeSearch();
         }
@@ -6407,6 +6418,7 @@ function renderAgentsMount(mount, data) {
         if (!item) return;
         selectNode(parseInt(item.dataset.searchMemberId));
         _agentSearchQuery = '';
+        _agentSearchRefocus = false;
         var input = document.getElementById('agent-search');
         if (input) input.value = '';
         closeSearch();
@@ -6415,6 +6427,14 @@ function renderAgentsMount(mount, data) {
     // The panel is re-rendered when the data arrives: the query lives outside
     // the DOM, so what was typed is not lost with it.
     if (_agentSearchQuery) showMatches(plain(_agentSearchQuery));
+    // Nor is the keyboard: the field that was being typed in has it again,
+    // with the caret at the end.
+    if (_agentSearchRefocus) {
+      _agentSearchRefocus = false;
+      searchInput.focus();
+      var end = searchInput.value.length;
+      try { searchInput.setSelectionRange(end, end); } catch (err) {}
+    }
   }
 
   // In edit mode, dropping a member on "No reporting line" removes its manager.

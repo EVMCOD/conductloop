@@ -254,25 +254,71 @@ def test_an_agent_can_be_found_by_name(org, engine):
             pg.on("response", lambda r: failed.append(f"{r.status} {r.url}") if r.status >= 400 else None)
             _open(pg, org)
 
-            pg.fill("#agent-search", "Tidepool")
             # The names are read in one go: the panel is re-rendered when the
             # data arrives, and two queries can land on two different panels.
-            try:
-                names = pg.wait_for_function(
-                    "() => { const els = document.querySelectorAll('.org-search-item');"
-                    " return els.length ? Array.from(els).map(function(e) { return e.textContent; }) : null; }",
-                    timeout=20000,
-                ).json_value()
-            except PlaywrightTimeout:
+            # A fill that lands while the panel is being rebuilt can land on
+            # the field that is going away (on the CI, once in thirty runs:
+            # the field empty, without the keyboard): then it is typed again,
+            # the way a person would.
+            names = None
+            for _attempt in range(3):
+                pg.fill("#agent-search", "Tidepool")
+                try:
+                    names = pg.wait_for_function(
+                        "() => { const els = document.querySelectorAll('.org-search-item');"
+                        " return els.length ? Array.from(els).map(function(e) { return e.textContent; }) : null; }",
+                        timeout=7000,
+                    ).json_value()
+                    break
+                except PlaywrightTimeout:
+                    continue
+            if names is None:
                 raise AssertionError(
-                    f"no match for 'Tidepool' in 20 s; the page showed {_search_state(pg)};"
+                    f"no match for 'Tidepool' after 3 tries; the page showed {_search_state(pg)};"
                     f" failed requests: {failed or 'none'}; page errors: {errors or 'none'}"
-                ) from None
+                )
             assert any("Tidepool" in n for n in names), names
 
             # Choosing one does what pressing Enter on it does.
             pg.click(".org-search-item")
             pg.wait_for_selector("#agent-detail-panel", timeout=20000)
+            assert not errors, errors
+        finally:
+            browser.close()
+
+
+@pytest.mark.parametrize("engine", _engine("chromium"))
+def test_the_search_keeps_the_text_and_the_keyboard_when_the_panel_is_rebuilt(org, engine):
+    """The panel is rebuilt when the data arrives: first "loading", then the
+    new panel. Somebody typing in the search kept the text but lost the
+    keyboard, so the next keys went nowhere (the search failed on the CI like
+    that: the field empty and without the focus)."""
+    errors: list[str] = []
+    with sync_playwright() as p:
+        browser = _launch(p, engine)
+        try:
+            pg = browser.new_context(locale="es-ES").new_page()
+            pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
+            _open(pg, org)
+            pg.click("#agent-search")
+            pg.keyboard.type("Tide")
+            before = pg.evaluate("() => { const c = document.getElementById('org-canvas');"
+                                 " return c ? c.getAttribute('data-render') : null; }")
+            pg.evaluate("renderAgentsView()")
+            pg.wait_for_function(
+                "(b) => { const c = document.getElementById('org-canvas');"
+                " return !!c && c.getAttribute('data-render') !== b; }",
+                arg=before, timeout=20000,
+            )
+            pg.keyboard.type("pool")
+            state = pg.evaluate(_SEARCH_STATE)
+            assert (state["input"], state["focused"]) == ("Tidepool", True), state
+            names = pg.wait_for_function(
+                "() => { const els = document.querySelectorAll('.org-search-item');"
+                " return els.length ? Array.from(els).map(function(e) { return e.textContent; }) : null; }",
+                timeout=20000,
+            ).json_value()
+            assert any("Tidepool" in n for n in names), names
             assert not errors, errors
         finally:
             browser.close()
