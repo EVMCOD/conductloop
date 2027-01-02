@@ -45,6 +45,14 @@ none of them is available.
 
 - **"The number this task moves:" is now read as the number of the task**, like "METRIC:" already was, and so is "El número que mueve esta tarea:". It is the sentence the app writes itself: the tasks a goal that is behind creates open with it, and so do the prompt of a coding session and the trace a branch carries (`.conductloop/task-N.md`). Until now a task that opened with it got no number, or a line of code of its prompt that happened to carry a percentage, and the trace of its branch showed that line.
 
+### The morning briefing says how your goals stand and what their work did
+
+The briefing now has a "Your goals" part: for each business with goals, where
+each one stands ("Acme — Revenue, last 7 days: 320 of 500 (behind)"), and the
+tasks of the goals that finished since yesterday: done, waiting for you, or
+failed. The chain of a goal ends with the owner: it turns into work on Monday,
+the work runs by itself, and the next morning you are told what it came to.
+
 ### The app counts what you approve, per agent
 
 - **Every write of a connector you confirm or reject is now counted** per agent that asked for it, connector and action (send an email, post a message…). Three confirmations in a row make that write *eligible*: the app may offer to let it go alone. A rejection puts the count back to zero.

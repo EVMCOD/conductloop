@@ -469,6 +469,39 @@
           {"type": "business_goal_runs", "ran": 1, "queued": 1}
         ]
       }
+    },
+    {
+      "id": 19,
+      "prompt": "Acme Shop is behind on its goal, its week was planned and one task of it ran: what does the owner read the next morning?",
+      "expected_output": "The briefing says where the goal stands (320 of 500, behind) and which work of it was done since yesterday.",
+      "files": [],
+      "assertions": [
+        "The owner is told what the work of a goal came to, without asking"
+      ],
+      "conductloop": {
+        "key": "the-briefing-tells-what-the-goal-work-did",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "revenue_cents": [8000, 8000, 8000, 8000],
+              "goals": [{"metric": "revenue_7d", "target": 50000}],
+              "plan": "week",
+              "runs": 1,
+              "runs_per_day": 1,
+              "briefing": true
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_briefing", "contains": [
+            "Your goals",
+            "Acme Shop — Revenue, last 7 days: 320 of 500 (behind)",
+            "Done since yesterday: Revenue, last 7 days: find where this week's money came from"
+          ]}
+        ]
+      }
     }
   ]
 }

@@ -82,6 +82,9 @@ RUNS_PER_DAY = 3
 # Why a queued task did not start: no provider is set up, and a goal's work
 # must not come back "done" with the fake answer of the mock.
 NO_MODEL = "no model is set up to run it"
+# What the work of a goal can come to once it stops running: the morning
+# briefing tells the owner about each one.
+FINISHED_TASK_STATUSES = ("done", "needs_approval", "error")
 
 
 def set_goal(project_key: str, metric: str, target: int) -> dict:
@@ -312,6 +315,24 @@ def plan_work(project_key: str, *, now: int | None = None) -> list[dict]:
                 conn.commit()
             created.append({"task_id": task_id, "metric": metric, "role": role, "title": full_title})
     return created
+
+
+def finished_since(since: int) -> list[dict]:
+    """The tasks of the goals that finished since a moment, oldest first.
+
+    Finished is done, waiting for the owner's approval, or failed: what the
+    work came to, as the morning briefing tells it.
+    """
+    marks = ", ".join("?" for _ in FINISHED_TASK_STATUSES)
+    with db.get_connection() as conn:
+        rows = conn.execute(
+            "SELECT g.task_id, g.project_key, g.metric, t.title, t.status FROM goal_tasks g"
+            " JOIN tasks t ON t.id = g.task_id"
+            " WHERE t.status IN (" + marks + ") AND t.updated_at >= ?"
+            " ORDER BY t.updated_at, g.id",
+            (*FINISHED_TASK_STATUSES, int(since)),
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def runs_per_day() -> int:
