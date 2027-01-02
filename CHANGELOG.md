@@ -40,6 +40,10 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - It is what the number did while the work happened, not proof that the work did it; a number that cannot be read any more says "unknown". `GET /api/boardroom/goals` carries it as `result` (`{done, start, delta, moved}`).
 - **The business exam measures it**: work followed by 120 EUR more says "up by 120", and work followed by nothing says "flat".
 
+### Typing in "Go to an agent…" survives a refresh of the panel
+
+- **The search of the Agents panel keeps the keyboard when the panel is rebuilt.** The panel is rebuilt when the data of the organisation arrives (first "loading", then the new panel). The text you had typed was kept, but the field lost the focus, so the next keys went nowhere. Now the field gets the focus back, with the caret at the end. The browser test of the search failed on the CI like that about once in thirty runs (the field empty and without the focus); it now types again if a rebuild took its text, and a new test proves the keyboard survives a rebuild.
+
 ## 1.2.53 — 2027-01-02 — A coding session stays in its folder, the Boardroom tells who is really at work, and two exams measure the business and the assistant
 
 ### A coding session stays in its folder
