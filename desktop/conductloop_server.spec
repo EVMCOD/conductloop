@@ -8,6 +8,7 @@ Build from the repo root:
 Output: dist/conductloop-server/  (onedir) with the launcher binary +
 the ops_dashboard package and its web/ assets bundled.
 """
+import re
 import sys
 from pathlib import Path
 
@@ -553,6 +554,18 @@ a = Analysis(
     ],
     noarchive=False,
 )
+
+# The install record of the app's own package stays out of the bundle.
+# PyInstaller collects it by itself (routes_health asks importlib.metadata for
+# the version of "conductloop", and collect_all copies it too), from the
+# checkout the build ran from: its direct_url.json names the folder of that
+# checkout (the home directory of whoever built it) and its version is the
+# one of the last `pip install -e`, not the app's. Nothing at runtime needs
+# it: the server reads its version from CONDUCTLOOP_APP_VERSION. It is dropped
+# here, after the analysis, because that is where PyInstaller has added it.
+OWN_METADATA = re.compile(r"^conductloop-[^/]*\.dist-info(/|$)")
+a.datas = [entry for entry in a.datas
+           if not OWN_METADATA.match(str(entry[0]).replace("\\", "/"))]
 
 pyz = PYZ(a.pure)
 

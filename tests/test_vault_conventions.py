@@ -218,7 +218,6 @@ def test_the_language_can_come_from_the_environment(config, monkeypatch):
 
 def test_the_daily_folder(config, tmp_path, monkeypatch):
     monkeypatch.setenv("OPS_VAULT_ROOT", str(tmp_path / "myvault"))
-    monkeypatch.setattr(vc, "_LEGACY_DAILY", tmp_path / "does-not-exist")
     config(None)
     assert vc.daily_dir() == tmp_path / "myvault" / "daily"
     config({"daily_dir": str(tmp_path / "journal")})
@@ -227,13 +226,17 @@ def test_the_daily_folder(config, tmp_path, monkeypatch):
     assert vc.daily_dir() == tmp_path / "env-journal"
 
 
-def test_the_old_daily_folder_is_kept_when_it_exists(config, tmp_path, monkeypatch):
-    legacy = tmp_path / "old" / "daily"
-    legacy.mkdir(parents=True)
-    monkeypatch.setattr(vc, "_LEGACY_DAILY", legacy)
+def test_no_folder_of_a_personal_setup_is_built_in(config, tmp_path, monkeypatch):
+    """A new install writes the daily note in its own vault, whatever other
+    Obsidian folders exist in the home directory."""
+    home = tmp_path / "home"
+    for name in ("OC", "Notes", "MyVault"):
+        (home / "Documents" / "Obsidian" / name / "daily").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("OPS_VAULT_ROOT", str(tmp_path / "myvault"))
     config(None)
-    assert vc.daily_dir() == legacy
+    assert vc.daily_dir() == tmp_path / "myvault" / "daily"
+    assert not hasattr(vc, "_LEGACY_DAILY")
 
 
 # ── the index sections and the counts line ────────────────────────────────

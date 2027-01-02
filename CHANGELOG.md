@@ -12,6 +12,12 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - **Under the name of a business, its site** (acme.test instead of its key), so two businesses with close names are told apart.
 - **A narrow window keeps everything on screen.** The buttons of the Boardroom wrap under the title, and below 700 px each business of the portfolio is one block instead of a table that ran off the side.
 
+### Nothing of the machine that built the app ships with it
+
+- **The installed app no longer carries the install record of the checkout it was built from.** That record named the folder the release was built in (and so the home directory of whoever built it) and an old version number. The server reads its version from the app, as before.
+- **The daily note no longer looks for a fixed folder of the original setup.** It goes where `daily_dir` (or `$OPS_DAILY_DIR`) says, else to `<vault>/daily`. If your daily notes live in another folder, set `daily_dir` once.
+- **The privacy guard reads the whole repository**: the docs, the scripts, the desktop shell, the evals and the files at the root, not only the app and its tests. A test fixture that used the name of a real site now uses an invented one.
+
 ### The Boardroom tells the truth at a glance
 
 - **A CEO whose provider failed says so in one line** ("Could not answer: MiniMax has no credit left. Open to try again."), in the colour of an error. Before, the card showed the raw error of the provider as if the CEO had said it, cut in the middle of a word. The full text stays in the thread.
