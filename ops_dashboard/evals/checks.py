@@ -23,7 +23,8 @@ code        code_claim, code_file, code_branch, code_commits, code_base_untouche
 owner      owner_task_metric, owner_task_claimed, owner_compare_url, owner_trace
             (the path of the owner; see evals/owner.py)
 business   business_anomaly, business_revenue, business_owner, business_recap,
-            business_ceo_status, business_goal, business_goal_work, business_goal_result
+            business_ceo_status, business_goal, business_goal_work, business_goal_result,
+            business_goal_runs
             (the business exam: the numbers of a business; see evals/business.py)
 assistant  assistant_briefing
             (the assistant exam: the morning briefing; see evals/assistant.py)
@@ -487,7 +488,7 @@ def _owner_check(o: Outcome, spec: dict, t: str) -> CheckResult:
 BUSINESS_CHECK_TYPES: tuple[str, ...] = (
     "business_anomaly", "business_revenue", "business_owner", "business_recap",
     "business_ceo_status", "business_goal", "business_goal_work", "business_goal_result",
-    "business_trust",
+    "business_trust", "business_goal_runs",
 )
 
 
@@ -585,6 +586,16 @@ def _business_check(o: Outcome, spec: dict, t: str) -> CheckResult:
                            f"goal {want_metric!r} ({wgoal.get('status')!r}) has open tasks for {roles};"
                            f" expected {want_roles}; every prompt names its number: {says_number};"
                            f" every task queued: {queued}")
+    if t == "business_goal_runs":
+        want_ran = int(_req(spec, "ran"))
+        want_queued = int(_req(spec, "queued"))
+        ran = int(b.get("ran") or 0)
+        statuses = [str(p.get("status")) for p in b.get("planned") or [] if isinstance(p, dict)]
+        queued_now = statuses.count("queued")
+        ok = ran == want_ran and queued_now == want_queued
+        return CheckResult(t, ok,
+                           f"{ran} task(s) of the goals ran and {queued_now} still queued"
+                           f" (statuses {statuses}); expected {want_ran} ran and {want_queued} queued")
     if t == "business_goal_result":
         raw_row = b.get("portfolio_row")
         rrow: dict = raw_row if isinstance(raw_row, dict) else {}

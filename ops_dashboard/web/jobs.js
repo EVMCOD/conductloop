@@ -44,6 +44,7 @@
     briefing: 'jobs.job_briefing',
     heartbeat: 'jobs.job_heartbeat',
     goal_work: 'jobs.job_goal_work',
+    goal_runs: 'jobs.job_goal_runs',
     obsidian_export: 'jobs.job_obsidian_export',
     analytics_poll: 'jobs.job_analytics_poll',
     library_index: 'jobs.job_library_index',

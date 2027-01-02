@@ -261,6 +261,110 @@ def test_the_week_starts_on_monday_morning():
     assert not scheduler.cron_matches(jobs["goal_work"], _dt.datetime(2027, 1, 5, 9, 0))  # a Tuesday
 
 
+# ── 17.2: the queued work runs by itself, a few tasks a day ────────────────
+
+def _providers(monkeypatch, *up: str) -> None:
+    """Only the named providers are available; nothing is probed."""
+    from ops_dashboard import brain
+
+    monkeypatch.delenv("BRAIN_PROVIDER", raising=False)
+    monkeypatch.setattr(brain, "list_providers_status", lambda: [
+        {"name": name, "available": name in up or name == "mock", "model": None}
+        for name in ("ollama", "anthropic", "openai", "gateway", "minimax", "mock")])
+
+
+def _started(monkeypatch) -> list[int]:
+    """Start a run the way the orchestrator claims it, without any agent."""
+    from ops_dashboard import orchestrator
+
+    started: list[int] = []
+
+    def run(task_id, *, sync=True, **kw):
+        assert sync is False                  # the scheduler is never held
+        started.append(task_id)
+        return {"ok": True, "run_id": dbmod.start_run(task_id, "anthropic", "a-model")}
+    monkeypatch.setattr(orchestrator, "run_task", run)
+    return started
+
+
+def _planned() -> list[int]:
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 32000)
+    return [t["task_id"] for t in business_goals.plan_work("acme")]
+
+
+def test_the_work_runs_one_task_at_a_time_within_the_day(goals_db, monkeypatch):
+    _providers(monkeypatch, "anthropic")
+    started = _started(monkeypatch)
+    monkeypatch.setenv("GOAL_RUNS_PER_DAY", "1")
+    first, second = _planned()
+    assert business_goals.run_next()["started"] == first
+    again = business_goals.run_next()
+    assert again["started"] is None and again["reason"] == "the runs of the day are used"
+    # The next day the one run of that day goes to the task behind it.
+    tomorrow = int(time.time()) + 86400
+    assert business_goals.run_next(now=tomorrow)["started"] == second
+    assert started == [first, second]
+
+
+def test_the_work_never_runs_on_the_mock(goals_db, monkeypatch):
+    _providers(monkeypatch)                   # only the mock is there
+    started = _started(monkeypatch)
+    first, _second = _planned()
+    out = business_goals.run_next()
+    assert out["started"] is None and out["reason"] == business_goals.NO_MODEL
+    assert started == [] and dbmod.get_task(first)["status"] == "queued"
+
+
+def test_a_task_that_cannot_start_does_not_block_the_next(goals_db, monkeypatch):
+    from ops_dashboard import orchestrator
+
+    _providers(monkeypatch, "anthropic")
+    first, second = _planned()
+    monkeypatch.setattr(orchestrator, "run_task",
+                        lambda task_id, **kw: {"ok": False, "error": "the seat names no provider"})
+    out = business_goals.run_next()
+    assert out["started"] is None and out["reason"] == "the seat names no provider"
+    assert dbmod.get_task(first)["status"] == "error"
+    started = _started(monkeypatch)
+    assert business_goals.run_next()["started"] == second and started == [second]
+
+
+def test_a_task_another_process_started_is_left_running(goals_db, monkeypatch):
+    from ops_dashboard import orchestrator
+
+    _providers(monkeypatch, "anthropic")
+    first, _second = _planned()
+
+    def claimed_elsewhere(task_id, **kw):
+        dbmod.start_run(task_id, "anthropic", "a-model")      # the other ticker won the claim
+        return {"ok": False, "error": "task is already running"}
+    monkeypatch.setattr(orchestrator, "run_task", claimed_elsewhere)
+    assert business_goals.run_next()["started"] is None
+    assert dbmod.get_task(first)["status"] == "running"
+
+
+def test_the_runs_can_be_turned_off(goals_db, monkeypatch):
+    _providers(monkeypatch, "anthropic")
+    started = _started(monkeypatch)
+    monkeypatch.setenv("GOAL_RUNS_PER_DAY", "0")
+    _planned()
+    assert business_goals.run_next()["reason"] == "the runs are off"
+    assert started == []
+
+
+def test_the_runs_happen_every_hour():
+    import datetime as _dt
+
+    from ops_dashboard import scheduler
+
+    jobs = {name: spec for name, spec, _fn in scheduler._system_jobs()}
+    assert jobs["goal_runs"] == "23 * * * *"
+    assert scheduler.cron_matches(jobs["goal_runs"], _dt.datetime(2027, 1, 4, 9, 23))
+    assert scheduler.cron_matches(jobs["goal_runs"], _dt.datetime(2027, 1, 5, 15, 23))
+    assert not scheduler.cron_matches(jobs["goal_runs"], _dt.datetime(2027, 1, 4, 9, 24))
+
+
 # --- 10.3: the goal says what its number did since the work started ---------
 
 def _finish(created: list[dict]) -> None:

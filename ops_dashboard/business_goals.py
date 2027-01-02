@@ -19,8 +19,14 @@ business) is ``no_data``: it is not "behind", because nothing was measured.
 
 A goal the business is behind on turns into work (``plan_work``): one task per
 role, each one saying first the number it moves, and the number at that moment
-is kept so a later pass can say whether it moved. The tasks are queued, never
-run here: running one is still the owner's call.
+is kept so a later pass can say whether it moved.
+
+The queued work then runs by itself, a few tasks a day (``run_next``, called
+every hour by the scheduler): one task per call, in the background, with the
+agent of its seat. The tasks are analyses and drafts, and whatever would
+leave the machine still waits for the owner. ``GOAL_RUNS_PER_DAY`` caps how
+many start in one day (zero turns the runs off), and a task never runs on the
+mock: with no model set up it stays queued.
 
 Once a task of a goal is done, the goal says what its number did since that
 work started (``work_result``): the number now against the number kept when
@@ -30,6 +36,7 @@ what the number did while the work happened, not proof that the work did it.
 from __future__ import annotations
 
 import datetime as dt
+import os
 import time
 
 from . import db
@@ -69,6 +76,12 @@ PLAYS: dict[str, tuple[tuple[str, str, str], ...]] = {
 # A task in one of these states is still being worked on: the goal gets no
 # second task for the same role while it is.
 OPEN_TASK_STATUSES = ("queued", "running", "needs_approval")
+# How many tasks of the goals may start by themselves in one day, unless
+# GOAL_RUNS_PER_DAY says otherwise. Zero turns the runs off.
+RUNS_PER_DAY = 3
+# Why a queued task did not start: no provider is set up, and a goal's work
+# must not come back "done" with the fake answer of the mock.
+NO_MODEL = "no model is set up to run it"
 
 
 def set_goal(project_key: str, metric: str, target: int) -> dict:
@@ -299,3 +312,73 @@ def plan_work(project_key: str, *, now: int | None = None) -> list[dict]:
                 conn.commit()
             created.append({"task_id": task_id, "metric": metric, "role": role, "title": full_title})
     return created
+
+
+def runs_per_day() -> int:
+    """How many tasks of the goals may start by themselves in one day."""
+    raw = (os.environ.get("GOAL_RUNS_PER_DAY") or "").strip()
+    if not raw:
+        return RUNS_PER_DAY
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return RUNS_PER_DAY
+
+
+def runs_today(*, now: int | None = None) -> int:
+    """How many runs of the tasks of the goals started since midnight, failed ones included."""
+    stamp = int(time.time()) if now is None else now
+    midnight = dt.datetime.fromtimestamp(stamp).replace(hour=0, minute=0, second=0, microsecond=0)
+    with db.get_connection() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS n FROM runs r JOIN goal_tasks g ON g.task_id = r.task_id"
+            " WHERE r.started_at >= ?",
+            (int(midnight.timestamp()),),
+        ).fetchone()
+    return int(row["n"])
+
+
+def run_next(*, now: int | None = None) -> dict:
+    """Start the oldest queued task of a goal, if the day still allows one.
+
+    One task per call, and the run goes on in the background, so the
+    scheduler is never held while an agent works. A task that cannot start at
+    all is marked ``error``, so it does not block the ones behind it; a task
+    whose provider would be the mock stays queued until a model is set up.
+    """
+    from . import orchestrator
+
+    cap = runs_per_day()
+    used = runs_today(now=now)
+    out: dict = {"cap": cap, "used": used, "started": None, "reason": ""}
+    if used >= cap:
+        out["reason"] = "the runs of the day are used" if cap else "the runs are off"
+        return out
+    with db.get_connection() as conn:
+        row = conn.execute(
+            "SELECT g.task_id FROM goal_tasks g JOIN tasks t ON t.id = g.task_id"
+            " WHERE t.status = 'queued' ORDER BY g.id LIMIT 1"
+        ).fetchone()
+    if row is None:
+        out["reason"] = "no task is queued"
+        return out
+    task_id = int(row["task_id"])
+    task = db.get_task(task_id) or {}
+    try:
+        provider = orchestrator._resolve_agent_ex(task)[0]
+    except ValueError:
+        provider = ""                                 # run_task says why, below
+    if provider == "mock" and (os.environ.get("BRAIN_PROVIDER") or "").strip().lower() != "mock":
+        out["reason"] = NO_MODEL
+        return out
+    result = orchestrator.run_task(task_id, sync=False)
+    if not result.get("ok"):
+        # Never over a run that another process claimed in the meantime.
+        still = str((db.get_task(task_id) or {}).get("status") or "")
+        if not result.get("run_id") and still == "queued":
+            db.update_task(task_id, status="error")
+        out["reason"] = str(result.get("error") or "the task did not start")[:200]
+        return out
+    out["started"] = task_id
+    out["used"] = used + 1
+    return out

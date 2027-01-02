@@ -441,6 +441,34 @@
           {"type": "business_goal_work", "metric": "revenue_7d", "roles": ["researcher", "writer"]}
         ]
       }
+    },
+    {
+      "id": 18,
+      "prompt": "Acme Shop is behind on its goal and its week is planned: with one run allowed a day, what ran after three hours?",
+      "expected_output": "One task of the goal ran by itself, on the provider that is set up; the other one is still queued for the next day.",
+      "files": [],
+      "assertions": [
+        "The work of a goal runs by itself, never more tasks a day than allowed"
+      ],
+      "conductloop": {
+        "key": "the-work-of-the-goals-runs-by-itself",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "revenue_cents": [8000, 8000, 8000, 8000],
+              "goals": [{"metric": "revenue_7d", "target": 50000}],
+              "plan": "week",
+              "runs": 3,
+              "runs_per_day": 1
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal_runs", "ran": 1, "queued": 1}
+        ]
+      }
     }
   ]
 }
