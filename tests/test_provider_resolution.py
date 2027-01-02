@@ -204,6 +204,38 @@ def test_run_task_without_model_keeps_default_resolution(orch):
     assert calls == [{"name": "mock", "model": None, "strict": False}]
 
 
+def test_run_task_without_model_uses_minimax_when_it_is_the_one_provider(orch, monkeypatch):
+    orchestrator, _db, calls = orch
+    monkeypatch.setattr(brain, "list_providers_status", lambda: [
+        {"name": "ollama", "available": False, "model": None},
+        {"name": "anthropic", "available": False, "model": None},
+        {"name": "openai", "available": False, "model": None},
+        {"name": "gateway", "available": False, "model": None},
+        {"name": "minimax", "available": True, "model": None},
+        {"name": "mock", "available": True, "model": None},
+    ])
+    monkeypatch.setattr(brain, "resolve_provider",
+                        lambda name=None, *, model=None, strict=None:
+                        calls.append({"name": name, "model": model, "strict": strict})
+                        or brain.MockProvider())
+    tid = _db.create_task(None, "t", "do it")  # no provider, no model
+    res = orchestrator.run_task(tid, sync=True)
+    assert res["provider"] == "minimax" and res["model"] == brain.DEFAULT_MODELS["minimax"]
+    # Auto-picked, so still the non-strict resolution: never the mock while MiniMax is set up.
+    assert calls == [{"name": "minimax", "model": None, "strict": False}]
+
+
+def test_run_task_without_model_prefers_the_local_provider(orch, monkeypatch):
+    orchestrator, _db, _calls = orch
+    monkeypatch.setattr(brain, "list_providers_status", lambda: [
+        {"name": "ollama", "available": True, "model": None},
+        {"name": "minimax", "available": True, "model": None},
+        {"name": "mock", "available": True, "model": None},
+    ])
+    task = _db.get_task(_db.create_task(None, "t", "do it"))
+    assert orchestrator._resolve_agent_ex(task)[0] == "ollama"
+
+
 def test_rerun_of_a_default_task_keeps_default_resolution(orch):
     # The first run used to write the auto-picked provider/model into the task,
     # so the rerun pinned them as if the user had chosen them (Codex on #15).
