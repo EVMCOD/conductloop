@@ -29,12 +29,26 @@
         const known = ['met', 'behind', 'no_data'].includes(g.status) ? g.status : 'no_data';
         const open = (g.tasks || []).length;
         const work = open
-          ? ` · <span class="goal-tasks">${esc(t('boardroom-portfolio.goal_tasks', '{n} open tasks', {n: open}))}</span>`
+          ? ` · <span class="goal-tasks">${esc(open === 1
+              ? t('boardroom-portfolio.goal_tasks_one', '1 open task')
+              : t('boardroom-portfolio.goal_tasks', '{n} open tasks', {n: open}))}</span>`
           : (g.status === 'behind'
             ? ` <button type="button" class="goal-plan" data-plan="${esc(key)}">${esc(t('boardroom-portfolio.goal_plan', 'Plan the work'))}</button>`
             : '');
-        return `<div class="goal" data-goal-status="${esc(g.status)}">🎯 ${line} · <span class="goal-${known}">${esc(word)}</span>${work}</div>`;
+        return `<div class="goal" data-goal-status="${esc(g.status)}">🎯 ${line} · <span class="goal-${known}">${esc(word)}</span>${result(g)}${work}</div>`;
       }).join('');
+    }
+    // What the number did since the work of the goal started (10.3):
+    // "since the work: +120", coloured by whether it went up, down or nowhere.
+    function result(g){
+      const r = g.result;
+      if (!r) return '';
+      const moved = ['up', 'down', 'flat'].includes(r.moved) ? r.moved : 'unknown';
+      const text = r.delta == null
+        ? t('boardroom-portfolio.goal_result_unknown', 'since the work: unknown')
+        : t('boardroom-portfolio.goal_result', 'since the work: {delta}',
+            {delta: (r.delta > 0 ? '+' : '') + goalNumber(g.metric, r.delta)});
+      return ` · <span class="goal-moved-${moved}">${esc(text)}</span>`;
     }
     async function load() {
       try {

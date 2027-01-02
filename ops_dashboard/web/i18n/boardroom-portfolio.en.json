@@ -20,8 +20,11 @@
     "goal_no_data": "no data",
     "goal_line": "{label}: {current} of {target}",
     "goal_tasks": "{n} open tasks",
+    "goal_tasks_one": "1 open task",
     "goal_plan": "Plan the work",
     "goal_plan_failed": "Could not plan the work",
+    "goal_result": "since the work: {delta}",
+    "goal_result_unknown": "since the work: unknown",
     "metric_revenue_7d": "Revenue, last 7 days",
     "metric_sessions_7d": "Sessions, last 7 days"
   }

@@ -209,7 +209,7 @@ como las demás.
 
 | Suite | Target | Qué se ejecuta de verdad | Qué se comprueba |
 |---|---|---|---|
-| `business-week` | `business.week` | El registro de proyectos de verdad (`projects.PROJECTS`, con un solo negocio ficticio, "Acme Shop"), el registro y las métricas de GA4 de verdad (`db_ga`), las fuentes y los eventos de ingresos de verdad (`db_revenue`), el detector de anomalías de verdad (`indexers.anomalies`), el resumen de ingresos de la semana de verdad (`db_revenue.revenue_summary`) y el portafolio de verdad del Boardroom (`boardroom.portfolio`) | La caída de tráfico del negocio llega al Boardroom como una anomalía del negocio. El dinero de los últimos siete días llega al Boardroom. Un negocio que nadie dirige es visible en el portafolio, y se ve que no tiene CEO. La caída también llega al recap diario de la junta (sus anomalías y su síntesis). Un director que dice «working» y lleva ocho días sin hacer nada sale «dormant» en la cartera; uno que trabajó hoy sale «working». Un objetivo de la semana que no se alcanza sale «behind» con su porcentaje (320 de 500 € = 64 %), uno alcanzado sale «met» y uno cuyo número no se puede leer (sin fuente de ingresos) sale «no_data», no «behind». Un objetivo «behind» se convierte en una tarea en cola por rol (investigador y redactor), cada una con el número que mueve en la primera frase (`business_goals.plan_work`); uno «met» no genera ninguna. |
+| `business-week` | `business.week` | El registro de proyectos de verdad (`projects.PROJECTS`, con un solo negocio ficticio, "Acme Shop"), el registro y las métricas de GA4 de verdad (`db_ga`), las fuentes y los eventos de ingresos de verdad (`db_revenue`), el detector de anomalías de verdad (`indexers.anomalies`), el resumen de ingresos de la semana de verdad (`db_revenue.revenue_summary`) y el portafolio de verdad del Boardroom (`boardroom.portfolio`) | La caída de tráfico del negocio llega al Boardroom como una anomalía del negocio. El dinero de los últimos siete días llega al Boardroom. Un negocio que nadie dirige es visible en el portafolio, y se ve que no tiene CEO. La caída también llega al recap diario de la junta (sus anomalías y su síntesis). Un director que dice «working» y lleva ocho días sin hacer nada sale «dormant» en la cartera; uno que trabajó hoy sale «working». Un objetivo de la semana que no se alcanza sale «behind» con su porcentaje (320 de 500 € = 64 %), uno alcanzado sale «met» y uno cuyo número no se puede leer (sin fuente de ingresos) sale «no_data», no «behind». Un objetivo «behind» se convierte en una tarea en cola por rol (investigador y redactor), cada una con el número que mueve en la primera frase (`business_goals.plan_work`); uno «met» no genera ninguna. Cuando esas tareas acaban, el objetivo dice qué hizo su número desde que empezó el trabajo (120 € más = «up» por 12000 céntimos; nada = «flat»). |
 
 - **Base de datos de usar y tirar:** cada caso tiene su propio SQLite (el
   runner lo crea en un directorio temporal, como en el camino del dueño). El
@@ -220,7 +220,9 @@ como las demás.
 - **Los fixtures** van en `params.fixtures.business`: `ga_users` (usuarios por
   día, el último es ayer en UTC), `revenue_cents` (ingresos por día), `ceo`,
   `ceo_idle_days`, `goals` (los objetivos de la semana: `metric` y `target`) y
-  `plan` (si es `true`, el caso pide el plan de trabajo de los objetivos).
+  `plan` (si es `true`, el caso pide el plan de trabajo de los objetivos),
+  `finish_work` (las tareas del plan acaban) y `revenue_after_cents` (dinero
+  que entra después del plan, hace una hora).
 - **Dónde corre:** en macOS y Linux (`"platforms": ["darwin", "linux"]`), como
   el camino del dueño.
 - **El último día cerrado:** GA4 cierra un día 24-48 h después de que acaba,

@@ -17,6 +17,12 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - **Nothing runs on its own**: the tasks are queued, and an offer or a page waits for your approval. A goal that is met, or has no data, gets no task, and a goal with open work gets no second task for the same role. The Portfolio shows how many tasks each goal has open.
 - **The business exam measures it**: a goal that is behind becomes work, and one that is met does not.
 
+### A goal says what its number did after the work
+
+- **Once a task of a goal is done, the goal says what its number did since that work started**: "since the work: +120" in the Portfolio, green when it went up, amber when it went down, grey when it did not move. The start is the number kept when the work was planned, so the owner sees whether the work of the week was followed by a better week.
+- It is what the number did while the work happened, not proof that the work did it; a number that cannot be read any more says "unknown". `GET /api/boardroom/goals` carries it as `result` (`{done, start, delta, moved}`).
+- **The business exam measures it**: work followed by 120 EUR more says "up by 120", and work followed by nothing says "flat".
+
 ## 1.2.53 — 2027-01-02 — A coding session stays in its folder, the Boardroom tells who is really at work, and two exams measure the business and the assistant
 
 ### A coding session stays in its folder
