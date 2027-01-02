@@ -75,7 +75,12 @@
   .app.no-bar      { --bar-w: 0px; }
 
   /* ── Second column: the files, URLs and tags of the workspace ───────── */
+  /* Each column says where it goes: below 900 px the files column is
+     display:none, and a grid places the next child in the free column, so
+     the page itself fell into the 0 px column of the files and the dashboard
+     was blank in any window up to 900 px. */
   .sidebar {
+    grid-column: 2; grid-row: 1;
     background: var(--bg);
     border-right: 1px solid var(--border);
     display: flex; flex-direction: column;
@@ -132,6 +137,7 @@
 
   /* ── Main content ──────────────────────────────────────────────────── */
   .main {
+    grid-column: 3; grid-row: 1;
     display: flex; flex-direction: column;
     overflow: hidden;
     background: var(--bg);
@@ -197,6 +203,7 @@
 
   /* ── Inspector (outline / backlinks) ───────────────────────────────── */
   .outline {
+    grid-column: 4; grid-row: 1;
     background: var(--bg);
     border-left: 1px solid var(--border);
     overflow-y: auto;
