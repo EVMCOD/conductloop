@@ -10,7 +10,6 @@
       : String(fallback == null ? key : fallback).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] !== undefined ? vars[k] : m)));
     function esc(s){return (s||'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
     function ago(ts){const m=Math.floor((Date.now()-ts*1000)/60000);if(m<1)return t('boardroom.just_now','just now');if(m<60)return t('boardroom.ago_minutes_short','{n}m',{n:m});const h=Math.floor(m/60);if(h<24)return t('boardroom.ago_hours_short','{n}h',{n:h});const d=Math.floor(h/24);return t('boardroom.ago_days_short','{n}d',{n:d});}
-    function statusIcon(s){return ({idle:'🟢',working:'🟢',waiting:'🟡',blocked:'🔴',paused:'⚪',active:'🟢',dormant:'💤'}[(s||'').toLowerCase()] || '⚪');}
     // The goals of the week of a business, one line each (plan step 5):
     // "🎯 Revenue, last 7 days: 320 of 500 · 64% · behind". Money is in cents.
     function goalNumber(metric, n){return metric === 'revenue_7d' ? String(Math.round(n/100)) : String(n);}
@@ -35,7 +34,7 @@
           : (g.status === 'behind'
             ? ` <button type="button" class="goal-plan" data-plan="${esc(key)}">${esc(t('boardroom-portfolio.goal_plan', 'Plan the work'))}</button>`
             : '');
-        return `<div class="goal" data-goal-status="${esc(g.status)}">🎯 ${line} · <span class="goal-${known}">${esc(word)}</span>${result(g)}${work}</div>`;
+        return `<div class="goal" data-goal-status="${esc(g.status)}">${line} · <span class="goal-${known}">${esc(word)}</span>${result(g)}${work}</div>`;
       }).join('');
     }
     // What the number did since the work of the goal started (10.3):
@@ -56,7 +55,7 @@
         const data = await r.json();
         render(data);
       } catch (e) {
-        document.getElementById('tbody').innerHTML = `<tr><td colspan="5" class="empty">${t('boardroom-portfolio.could_not_load','Could not load.')}</td></tr>`;
+        document.getElementById('tbody').innerHTML = `<tr><td colspan="4" class="empty">${t('boardroom-portfolio.could_not_load','Could not load.')}</td></tr>`;
       }
     }
     function render(data) {
@@ -66,19 +65,27 @@
       document.getElementById('kpi-decisions').textContent = k.projects_with_decisions ?? '—';
       const items = data.projects || [];
       if (!items.length) {
-        document.getElementById('tbody').innerHTML = `<tr><td colspan="5" class="empty">${t('boardroom-portfolio.no_projects','No projects discovered.')}</td></tr>`;
+        document.getElementById('tbody').innerHTML = `<tr><td colspan="4" class="empty">${t('boardroom-portfolio.no_projects','No projects discovered.')}</td></tr>`;
         return;
       }
-      document.getElementById('tbody').innerHTML = items.map(p => {
+      // How each business is doing comes first (design critique, 2-jan): the
+      // businesses with goals lead, in the order the server gave; an empty
+      // cell is left blank instead of a dash; a business with no CEO gets
+      // one quiet link to make one.
+      const ranked = items.map((p, i) => [p, i])
+        .sort((a, b) => ((b[0].goals || []).length ? 1 : 0) - ((a[0].goals || []).length ? 1 : 0) || a[1] - b[1])
+        .map(x => x[0]);
+      document.getElementById('tbody').innerHTML = ranked.map(p => {
         const ceo = p.ceo || {};
         const lastD = p.last_decision || {};
         return `
         <tr>
-          <td><strong>${esc(p.name)}</strong><br/><span style="color:var(--muted);font-size:11px">${esc(p.key)}</span>${goals(p.goals, p.key)}</td>
-          <td>${ceo.id ? `<a href="/boardroom/ceo/${ceo.id}">${esc(ceo.name)}</a>` : '<span style="color:var(--muted)">' + t('boardroom-portfolio.unassigned','— unassigned —') + '</span>'}</td>
-          <td>${ceo.status ? `<span class="status">${statusIcon(ceo.status)} ${esc(ceo.status)}</span>` : '—'}</td>
-          <td>${lastD.id ? `<span style="color:var(--muted);font-size:12px">[${esc(lastD.kind||'?')}] ${esc(lastD.title||'')}<br/>${t('boardroom.ago_suffix','{ts} ago',{ts:ago(lastD.created_at)})}</span>` : '<span style="color:var(--muted)">—</span>'}</td>
-          <td style="color:var(--muted);font-size:12px">${p.age_days == null ? '—' : t('boardroom-portfolio.age_days','{n}d',{n:p.age_days})}</td>
+          <td><strong>${esc(p.name)}</strong><br/><span class="key">${esc(p.key)}</span></td>
+          <td class="goals">${goals(p.goals, p.key)}</td>
+          <td>${lastD.id ? `<span class="last">${esc(lastD.title||'')}<br/>${esc(t('boardroom.ago_suffix','{ts} ago',{ts:ago(lastD.created_at)}))}</span>` : ''}</td>
+          <td>${ceo.id
+            ? `<a href="/boardroom/ceo/${ceo.id}">${esc(ceo.name)}</a>${ceo.status ? ` <span class="status">· ${esc(ceo.status)}</span>` : ''}`
+            : `<a class="assign" href="/boardroom/create">${esc(t('boardroom-portfolio.assign','Assign a CEO'))}</a>`}</td>
         </tr>`;
       }).join('');
     }

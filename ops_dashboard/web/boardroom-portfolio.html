@@ -27,8 +27,13 @@
     th,td{padding:12px 14px;text-align:left;border-bottom:1px solid var(--border)}
     th{background:var(--cl-bg-soft);font-weight:600;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.05em}
     tr:last-child td{border-bottom:0}
-    .status{font-size:12px;display:inline-flex;align-items:center;gap:4px}
-    .goal{font-size:12px;margin-top:3px}
+    .goal{font-size:12px}
+    .goal + .goal{margin-top:4px}
+    .key{color:var(--muted);font-size:11px}
+    .last{color:var(--muted);font-size:12px}
+    .status{color:var(--muted);font-size:12px}
+    a.assign{color:var(--muted);font-size:12px}
+    a.assign:hover{color:var(--ink)}
     .goal-met{color:var(--ok, #2e7d32)}
     .goal-behind{color:var(--warn, #c77700)}
     .goal-no_data{color:var(--muted)}
@@ -47,7 +52,7 @@
 <script src="/app-nav.js"></script>
   <div class="wrap">
     <h1 data-i18n="boardroom-portfolio.title">Portfolio</h1>
-    <p class="sub" data-i18n="boardroom-portfolio.subtitle">Cross-project view — one row per project, its CEO, and recent decisions.</p>
+    <p class="sub" data-i18n="boardroom-portfolio.subtitle">One row per business: its goals this week, its last activity and its CEO.</p>
     <div class="nav">
       <a href="/boardroom"><span data-i18n="boardroom.nav_inbox">📥 Inbox</span></a>
       <a href="/boardroom/directory"><span data-i18n="boardroom.nav_directory">👥 Directory</span></a>
@@ -64,14 +69,13 @@
     <table>
       <thead>
         <tr>
-          <th data-i18n="boardroom-portfolio.col_project">Project</th>
+          <th data-i18n="boardroom-portfolio.col_project">Business</th>
+          <th data-i18n="boardroom-portfolio.col_goals">Goals this week</th>
+          <th data-i18n="boardroom-portfolio.col_last_activity">Last activity</th>
           <th data-i18n="boardroom-portfolio.col_ceo">CEO</th>
-          <th data-i18n="boardroom-portfolio.col_ceo_status">CEO status</th>
-          <th data-i18n="boardroom-portfolio.col_last_decision">Last decision</th>
-          <th data-i18n="boardroom-portfolio.col_age">Age</th>
         </tr>
       </thead>
-      <tbody id="tbody"><tr><td colspan="5" class="empty" data-i18n="boardroom-portfolio.loading">Loading…</td></tr></tbody>
+      <tbody id="tbody"><tr><td colspan="4" class="empty" data-i18n="boardroom-portfolio.loading">Loading…</td></tr></tbody>
     </table>
   </div>
   <script src="/boardroom-portfolio.js"></script>

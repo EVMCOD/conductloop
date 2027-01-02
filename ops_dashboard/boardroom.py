@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from typing import Any
 
@@ -87,6 +88,41 @@ def current_chairman_id() -> int | None:
 
 # --- Inbox ----------------------------------------------------------------
 
+# A reply that is a failure of the provider, not words of the CEO (design
+# critique, 2-jan): an older fallback wrote "(configured provider X raised Y:
+# ...; falling back)" before the reply, and a reply with no fallback at all
+# says "My primary LLM (X) raised Y: ...". The inbox shows it as a state of
+# the agent, never as something the CEO said.
+_PROVIDER_FAILED = re.compile(
+    r"\s*(?:\(configured provider (?P<a>[\w.-]+) raised"
+    r"|My primary LLM \((?P<b>[\w.-]+)\) raised)")
+
+
+# How a provider is written to a person.
+_PROVIDER_NAMES = {"minimax": "MiniMax", "openai": "OpenAI", "anthropic": "Anthropic",
+                   "ollama": "Ollama", "gemini": "Gemini", "deepseek": "DeepSeek"}
+
+
+def provider_failure(content: str | None) -> dict | None:
+    """The provider and the cause when a message is a provider failure, else None.
+
+    The cause is ``no_credit`` (402, insufficient balance), ``bad_key``
+    (401, invalid key) or ``error``.
+    """
+    found = _PROVIDER_FAILED.match(content or "")
+    if not found:
+        return None
+    text = (content or "").lower()
+    if "insufficient_balance" in text or "insufficient balance" in text or "402" in text:
+        cause = "no_credit"
+    elif "invalid api key" in text or "401" in text:
+        cause = "bad_key"
+    else:
+        cause = "error"
+    name = found.group("a") or found.group("b") or ""
+    return {"provider": _PROVIDER_NAMES.get(name.lower(), name), "cause": cause}
+
+
 def inbox() -> dict:
     """Return the chairman's inbox: list of all CEOs (incl. Holding) with last activity."""
     items: list[dict] = []
@@ -134,15 +170,23 @@ def inbox() -> dict:
                 "status_detail": c["status_detail"],
                 "last_active_at": c["last_active_at"],
                 "last_message": (
-                    {
-                        "role": last_msg["role"],
-                        "content": (last_msg["content"] or "")[:140],
-                        "created_at": last_msg["created_at"],
-                    } if last_msg else None
+                    _preview(last_msg) if last_msg else None
                 ),
                 "events_24h": int(events["n"]) if events else 0,
             })
     return {"items": items, "ts": int(time.time())}
+
+
+def _preview(msg: dict) -> dict:
+    """The last message of a CEO as the inbox shows it: 140 characters, or,
+    when it is a failure of the provider, no text and the failure."""
+    failure = provider_failure(msg["content"])
+    return {
+        "role": msg["role"],
+        "content": "" if failure else (msg["content"] or "")[:140],
+        "created_at": msg["created_at"],
+        "failure": failure,
+    }
 
 
 def ceo_detail(ceo_id: int) -> dict | None:
