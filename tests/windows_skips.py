@@ -70,6 +70,17 @@ SKIPPED_ON_WINDOWS: dict[str, str] = {
                       "The exam is measured by the evals of the CI, on Linux",
     "test_evals_assistant.py": "runs the suite assistant-morning, which declares the platforms darwin and linux (it pins the clock with time.tzset, which Windows does not have). The exam is measured by the evals of the CI, on Linux",
     "test_calendar_sync_tz.py": "pins the zone of the owner with time.tzset, which Windows does not have",
+    # The day of a task, a reminder or a decision is the local day of the
+    # owner: these tests pin the owner's zone with time.tzset.
+    "test_brain_owner_context.py::test_the_decisions_are_listed_newest_first_with_what_was_chosen": "pins the zone of the owner with time.tzset, which Windows does not have",
+    "test_brain_owner_context.py::test_no_decisions_is_no_block": "pins the zone of the owner with time.tzset, which Windows does not have",
+    "test_brain_owner_context.py::test_the_tasks_are_marked_by_the_local_day_and_the_done_ones_left_out": "pins the zone of the owner with time.tzset, which Windows does not have",
+    "test_brain_owner_context.py::test_the_tasks_of_one_business_only": "pins the zone of the owner with time.tzset, which Windows does not have",
+    "test_briefing_calendar.py::test_calendar_import_and_agenda": "pins the zone of the owner with time.tzset, which Windows does not have",
+    "test_create_todo_due.py::test_the_day_is_the_start_of_the_local_day": "pins the zone of the owner with time.tzset, which Windows does not have",
+    "test_create_todo_due.py::test_a_todo_without_a_day_has_none": "pins the zone of the owner with time.tzset, which Windows does not have",
+    "test_create_todo_due.py::test_a_day_that_is_not_a_date_is_refused_and_nothing_is_written": "pins the zone of the owner with time.tzset, which Windows does not have",
+    "test_create_todo_due.py::test_the_reminder_is_in_the_briefing_of_its_day_and_not_before": "pins the zone of the owner with time.tzset, which Windows does not have",
     # The chat cannot open a code session on Windows, so the room it makes is
     # a question the platform answers before the chat does.
     "test_sessions_slots.py::test_the_chat_closes_an_idle_session_to_make_room": "the chat cannot open a code session on Windows (platform_unsupported)",
