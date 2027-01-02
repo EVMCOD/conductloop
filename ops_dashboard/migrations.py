@@ -2660,7 +2660,9 @@ def _mig_77_action_trust(conn: sqlite3.Connection) -> None:
     turns it on (11.2). Idempotent.
     """
     cols = {r[1] for r in conn.execute("PRAGMA table_info(connector_actions)").fetchall()}
-    if "requested_by" not in cols:
+    # A database without the connector tables (upgraded from before they
+    # existed) has no write to say who asked for: there is nothing to alter.
+    if cols and "requested_by" not in cols:
         conn.execute("ALTER TABLE connector_actions ADD COLUMN requested_by INTEGER")
     conn.execute(
         "CREATE TABLE IF NOT EXISTS action_trust ("
