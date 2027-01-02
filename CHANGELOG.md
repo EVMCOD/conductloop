@@ -4,6 +4,10 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### A narrow window keeps room for the page
+
+- **Below 720 px the sidebar shows its rail of icons, even when it is pinned.** On a 390 px screen (a phone, a window dragged thin) the pinned sidebar took 212 px and left the page 178: the Connectors page was a column of a few words. The rail takes 52 px and leaves 338. Your choice is not rewritten: the pinned sidebar comes back when the window is wide again, and the pin button still does what it shows.
+
 ### The assistant speaks first: what is new, once, and not at night
 
 - **Every 15 minutes the app now looks at your businesses and your agenda, and keeps what is worth telling you**: a drop or a spike of a business, a goal that is behind and that nobody is working on, a write that has waited more than 10 minutes for your confirmation, a CEO that has done nothing for a week, an event that starts in the next 30 minutes. Until now nothing looked between one morning briefing and the next.

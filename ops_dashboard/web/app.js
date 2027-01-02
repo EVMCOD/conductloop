@@ -181,17 +181,24 @@ if (_outlineReopen) _outlineReopen.addEventListener('click', toggleOutline);
 // ---- Activity bar pin/unpin (audit 2026-06-23) ----
 // Pinned (the default) = the sidebar with every item named, as macOS draws
 // one. Unpinned = a narrow rail of section icons whose items open on hover.
-// State persists in localStorage.
+// State persists in localStorage. A narrow window (a phone, a window dragged
+// thin) shows the rail even when the sidebar is pinned: a pinned sidebar of
+// 212 px left the page 178 px of a 390 px screen. The choice is kept, and it
+// comes back when the window is wide again.
 var _barPinned = localStorage.getItem('ops-bar-pinned') !== '0';
+var _barNarrow = window.matchMedia('(max-width: 720px)');
 function toggleBarPin() {
-  _barPinned = !_barPinned;
+  // The button does what it shows, even in a narrow window.
+  var bar = document.getElementById('activity-bar');
+  _barPinned = !bar.classList.contains('pinned');
   localStorage.setItem('ops-bar-pinned', _barPinned ? '1' : '0');
-  applyBarPinned();
+  bar.classList.toggle('pinned', _barPinned);
 }
 function applyBarPinned() {
-  document.getElementById('activity-bar').classList.toggle('pinned', _barPinned);
+  document.getElementById('activity-bar').classList.toggle('pinned', _barPinned && !_barNarrow.matches);
 }
 applyBarPinned();
+_barNarrow.addEventListener('change', applyBarPinned);
 var _barPin = document.getElementById('activity-bar-pin');
 if (_barPin) _barPin.addEventListener('click', toggleBarPin);
 var _barReopen = document.getElementById('activity-bar-reopen');
