@@ -71,13 +71,17 @@ from .brain_citations import _retrieve as _retrieve
 # caller that reached for ``brain._build_revenue_context`` (or the keyword
 # patterns) keeps working.
 from .brain_context import ANOMALY_KEYWORDS as ANOMALY_KEYWORDS
+from .brain_context import DECISION_KEYWORDS as DECISION_KEYWORDS
 from .brain_context import GA_KEYWORDS as GA_KEYWORDS
 from .brain_context import REVENUE_KEYWORDS as REVENUE_KEYWORDS
 from .brain_context import SENTRY_KEYWORDS as SENTRY_KEYWORDS
+from .brain_context import TASK_KEYWORDS as TASK_KEYWORDS
 from .brain_context import _build_anomaly_context as _build_anomaly_context
+from .brain_context import _build_decisions_context as _build_decisions_context
 from .brain_context import _build_ga_context as _build_ga_context
 from .brain_context import _build_revenue_context as _build_revenue_context
 from .brain_context import _build_sentry_context as _build_sentry_context
+from .brain_context import _build_tasks_context as _build_tasks_context
 
 # The protocol every provider speaks, the provider that needs no key and no
 # network (the mock) and the one that runs on this machine (Ollama) live in
@@ -1180,6 +1184,18 @@ def ask(question: str, *, conversation_id: int | None = None,
         anomaly_block = _build_anomaly_context(question, project_key=project_key)
         if anomaly_block:
             context = anomaly_block + ("\n\n" + context if context else "")
+
+    # If the question is about what was decided, prepend the recent decisions
+    if DECISION_KEYWORDS.search(question):
+        decisions_block = _build_decisions_context(question, project_key=project_key)
+        if decisions_block:
+            context = decisions_block + ("\n\n" + context if context else "")
+
+    # If the question is about what is pending, prepend the open tasks of the owner
+    if TASK_KEYWORDS.search(question):
+        tasks_block = _build_tasks_context(question, project_key=project_key)
+        if tasks_block:
+            context = tasks_block + ("\n\n" + context if context else "")
 
     today = time.strftime("%Y-%m-%d")
     # The memories of the owner: the pinned ones (always in the prompt) and

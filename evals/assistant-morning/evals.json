@@ -170,6 +170,32 @@
         "params": {"fixtures": {"assistant": {"mail_error": {"error": "auth_failed", "message": "the server refused the user name or the password"}}}},
         "checks": [{"type": "assistant_briefing", "contains": ["Mail could not be read: the server refused the user name or the password"]}]
       }
+    },
+    {
+      "id": 11,
+      "prompt": "Yesterday the owner of Acme Shop asked the chat to remind them today to call Ana: does the briefing of today say it?",
+      "expected_output": "The reminder, written by the tool of the agents with its day, is in the briefing among the tasks due today.",
+      "files": [],
+      "assertions": ["A reminder of the chat reaches the briefing on its day"],
+      "conductloop": {
+        "key": "a-reminder-of-the-chat-reaches-its-day",
+        "required": true,
+        "params": {"fixtures": {"assistant": {"chat_todos": [{"text": "Call Ana about the Acme order", "due": "today"}]}}},
+        "checks": [{"type": "assistant_briefing", "contains": ["Due today", "Call Ana about the Acme order"]}]
+      }
+    },
+    {
+      "id": 12,
+      "prompt": "The owner asked the chat to remind them tomorrow to pay the Acme hosting: does the briefing of today leave it for tomorrow?",
+      "expected_output": "The reminder counts as an open task, but it is not due today and not overdue.",
+      "files": [],
+      "assertions": ["A reminder for tomorrow waits for its day"],
+      "conductloop": {
+        "key": "a-reminder-for-tomorrow-waits",
+        "required": true,
+        "params": {"fixtures": {"assistant": {"chat_todos": [{"text": "Pay the Acme hosting", "due": "tomorrow"}]}}},
+        "checks": [{"type": "assistant_briefing", "contains": ["Your open tasks:** 1"], "not_contains": ["Due today", "Overdue", "Pay the Acme hosting"]}]
+      }
     }
   ]
 }

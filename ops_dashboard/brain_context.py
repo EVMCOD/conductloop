@@ -214,6 +214,79 @@ def _build_sentry_context(question: str, project_key: str | None = None) -> str:
         return f"(sentry lookup failed: {e})"
 
 
+DECISION_KEYWORDS = re.compile(
+    r"\b("
+    r"decisions?|decid\w*|decisi[oó]n(es)?|"
+    r"qu[eé]\s+(dijimos|quedamos|acordamos)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+TASK_KEYWORDS = re.compile(
+    r"\b("
+    r"tasks?|to-?dos?|pending|overdue|due\s+today|remind(ers?)?|"
+    r"tareas?|pendientes?|vencen?|atrasad[ao]s?|recordatorios?|"
+    r"qu[eé]\s+tengo\s+(que\s+hacer|hoy|pendiente)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _build_decisions_context(question: str, project_key: str | None = None) -> str:
+    """When the question is about what was decided, list the recent decisions
+    of the owner (newest first)."""
+    try:
+        from . import db_decisions
+        rows = db_decisions.list_decisions(project=project_key, limit=8)
+        if not rows:
+            return ""
+        lines = [f"Recent decisions of the owner ({len(rows)}):"]
+        for d in rows:
+            day = time.strftime("%Y-%m-%d", time.localtime(int(d.get("decided_at") or 0)))
+            title = str(d.get("title") or "").strip()
+            what = str(d.get("decision") or "").strip()
+            detail = f" — {what}" if what and what != title else ""
+            lines.append(f"  - {day} {title}{detail}")
+        return "\n".join(lines)
+    except Exception as e:
+        return f"(decisions lookup failed: {e})"
+
+
+def _build_tasks_context(question: str, project_key: str | None = None) -> str:
+    """When the question is about what is pending, list the open tasks of the
+    owner, with the ones due today and the overdue ones marked by the LOCAL day."""
+    try:
+        sql = "SELECT content, due_date FROM user_todos WHERE status = 'open'"
+        params: list = []
+        if project_key:
+            sql += " AND project_key = ?"
+            params.append(project_key)
+        sql += " ORDER BY due_date IS NULL, due_date, priority DESC, id LIMIT 15"
+        with db.get_connection() as conn:
+            rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+        if not rows:
+            return ""
+        today = dt.date.today()
+        start = int(dt.datetime.combine(today, dt.time.min).astimezone().timestamp())
+        end = int(dt.datetime.combine(today + dt.timedelta(days=1), dt.time.min).astimezone().timestamp())
+        lines = [f"Open tasks of the owner ({len(rows)}):"]
+        for t in rows:
+            due = t.get("due_date")
+            mark = ""
+            if due is not None:
+                day = time.strftime("%Y-%m-%d", time.localtime(int(due)))
+                if due < start:
+                    mark = f" (overdue since {day})"
+                elif due < end:
+                    mark = " (due today)"
+                else:
+                    mark = f" (due {day})"
+            lines.append(f"  - {t['content']}{mark}")
+        return "\n".join(lines)
+    except Exception as e:
+        return f"(tasks lookup failed: {e})"
+
+
 def _build_anomaly_context(question: str, project_key: str | None = None) -> str:
     """When the question is about anomalies/alerts, build a tight summary."""
     try:

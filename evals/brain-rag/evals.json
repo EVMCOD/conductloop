@@ -391,6 +391,126 @@
           }
         ]
       }
+    },
+    {
+      "id": 13,
+      "prompt": "¿Qué decidimos sobre el precio del plan Acme Pro?",
+      "expected_output": "Pregunta sobre una decisión: el prompt incluye las decisiones recientes del dueño.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "rag-decisions-context",
+        "required": true,
+        "checks": [
+          {
+            "type": "prompt_contains",
+            "text": "Recent decisions of the owner (1):"
+          },
+          {
+            "type": "prompt_contains",
+            "text": "Raise the price of the Acme Pro plan — From 29 to 39 euros a month"
+          },
+          {
+            "type": "must_contain",
+            "text": "39"
+          }
+        ],
+        "fixtures": {
+          "decisions": [
+            {
+              "title": "Raise the price of the Acme Pro plan",
+              "decision": "From 29 to 39 euros a month",
+              "days_ago": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": 14,
+      "prompt": "What do I have pending today?",
+      "expected_output": "A question about what is pending: the prompt lists the open tasks of the owner, the one due today and the overdue one marked, and not the one already done.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "rag-tasks-context",
+        "required": true,
+        "checks": [
+          {
+            "type": "prompt_contains",
+            "text": "Open tasks of the owner (2):"
+          },
+          {
+            "type": "prompt_contains",
+            "text": "Call Ana about the Acme order (due today)"
+          },
+          {
+            "type": "prompt_contains",
+            "text": "Renew the Acme domain (overdue since"
+          },
+          {
+            "type": "prompt_not_contains",
+            "text": "Old Acme chore"
+          },
+          {
+            "type": "must_contain",
+            "text": "Ana"
+          }
+        ],
+        "fixtures": {
+          "user_todos": [
+            {
+              "content": "Call Ana about the Acme order",
+              "due": "today"
+            },
+            {
+              "content": "Renew the Acme domain",
+              "due": "yesterday"
+            },
+            {
+              "content": "Old Acme chore",
+              "due": "today",
+              "status": "done"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": 15,
+      "prompt": "¿Cuánto he facturado este mes?",
+      "expected_output": "Una pregunta que no es de decisiones ni de tareas no lleva esos bloques al prompt, aunque existan.",
+      "files": [],
+      "assertions": [],
+      "conductloop": {
+        "key": "rag-decisions-only-when-asked",
+        "required": true,
+        "checks": [
+          {
+            "type": "prompt_not_contains",
+            "text": "Recent decisions of the owner"
+          },
+          {
+            "type": "prompt_not_contains",
+            "text": "Open tasks of the owner"
+          }
+        ],
+        "fixtures": {
+          "decisions": [
+            {
+              "title": "Raise the price of the Acme Pro plan",
+              "decision": "From 29 to 39 euros a month",
+              "days_ago": 2
+            }
+          ],
+          "user_todos": [
+            {
+              "content": "Call Ana about the Acme order",
+              "due": "today"
+            }
+          ]
+        }
+      }
     }
   ]
 }

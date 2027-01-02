@@ -173,6 +173,7 @@ TOOLS: list[dict] = [
                 "project": {"type": "string", "description": "Optional project key."},
                 "text":    {"type": "string", "description": "TODO text. Concise, action-oriented."},
                 "priority": {"type": "integer", "description": "0 = normal, 1 = high."},
+                "due":     {"type": "string", "description": "Optional day it is due, YYYY-MM-DD, on the calendar of the user (e.g. 'remind me on Friday'). The morning briefing of that day lists it."},
             },
             "required": ["text"],
         },
@@ -282,6 +283,8 @@ def _impl_recent_documents(args: dict) -> dict:
 
 import re
 from datetime import date as _date
+from datetime import datetime as _datetime
+from datetime import time as _dtime
 
 
 def _agent_vault_root() -> _Path:
@@ -425,13 +428,23 @@ def _impl_create_todo(args: dict) -> dict:
         return _err("text is required")
     if len(text) > 500:
         text = text[:500]
+    # The day it is due, on the calendar of the person: stored as the start of
+    # that LOCAL day, which is what the morning briefing reads.
+    due = str(args.get("due") or "").strip()
+    due_date: int | None = None
+    if due:
+        try:
+            day = _date.fromisoformat(due)
+        except ValueError:
+            return _err("due must be a day written as YYYY-MM-DD")
+        due_date = int(_datetime.combine(day, _dtime.min).astimezone().timestamp())
     # A todo of the person is a write of the workspace of the app: the
     # policy of the machine decides whether the agents may make one.
     reason = _refuse(_WRITE_CAPABILITY)
     if reason:
         return _err(reason)
-    tid = db.add_user_todo(text, project_key=project, priority=priority)
-    return _ok({"id": tid, "text": text, "project": project})
+    tid = db.add_user_todo(text, project_key=project, priority=priority, due_date=due_date)
+    return _ok({"id": tid, "text": text, "project": project, "due": due or None})
 
 
 def _impl_append_to_daily(args: dict) -> dict:
@@ -487,7 +500,7 @@ _KNOWN_ARGS: dict[str, set[str]] = {
     "diff_since_yesterday": {"project_key"},
     "recent_documents":    {"limit", "since_days"},
     "write_artifact":      {"project", "title", "body", "tags"},
-    "create_todo":         {"text", "project", "priority"},
+    "create_todo":         {"text", "project", "priority", "due"},
     "append_to_daily":     {"text", "heading", "confirm"},
 }
 

@@ -14,6 +14,7 @@ below ``evals/baseline.json``.
 from __future__ import annotations
 
 import contextlib
+import datetime
 import hashlib
 import io
 import json
@@ -327,6 +328,22 @@ def case_env(suite: Suite, case: Case, workdir: Path) -> Iterator[_Patches]:
                          int(ev["amount_cents"]), ev.get("currency", "eur"), ev.get("status", "succeeded"),
                          now - int(ev.get("days_ago", 1)) * 86400, now),
                     )
+        # The decisions and the tasks of the owner (the assistant asks the
+        # brain about them): written with the real helpers of the app.
+        from .. import db_decisions, db_usertodos
+        for d in case.fixtures.get("decisions") or []:
+            db_decisions.add_decision(str(d["title"]), str(d.get("decision") or d["title"]),
+                                      decided_at=now - int(d.get("days_ago", 1)) * 86400)
+        start_of_today = int(datetime.datetime.combine(datetime.date.today(), datetime.time.min)
+                             .astimezone().timestamp())
+        for t in case.fixtures.get("user_todos") or []:
+            due = t.get("due")
+            due_ts = (start_of_today if due == "today"
+                      else start_of_today - 86400 if due == "yesterday" else None)
+            tid = db_usertodos.add_user_todo(str(t["content"]), due_date=due_ts)
+            if t.get("status"):
+                db_usertodos.update_user_todo(tid, status=str(t["status"]))
+
         yield patches
     finally:
         patches.undo()

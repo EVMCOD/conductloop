@@ -30,7 +30,7 @@ def test_the_suite_is_registered_like_the_others():
     suite = _suite()
     assert suite.target == "assistant.morning"
     assert suite.target in runner.TARGETS
-    assert len(suite.cases) == 10
+    assert len(suite.cases) == 12
 
 
 def test_the_required_cases_pass_offline():
@@ -98,3 +98,13 @@ def test_a_briefing_that_does_not_sort_the_mail_fails_the_cases(monkeypatch):
     monkeypatch.setattr(email_inbox, "classify_email", lambda *a, **k: email_inbox.NOISE)
     rep = runner.run([_suite()])
     assert {"an-urgent-mail-is-in-the-briefing", "a-newsletter-is-left-out"} <= _failed(rep)
+
+
+def test_a_tool_that_drops_the_day_fails_the_reminder_case(monkeypatch):
+    """Break the reminder: the tool forgets the day it is due."""
+    from ops_dashboard import db
+
+    real = db.add_user_todo
+    monkeypatch.setattr(db, "add_user_todo", lambda *a, **k: real(*a, **{**k, "due_date": None}))
+    rep = runner.run([_suite()])
+    assert "a-reminder-of-the-chat-reaches-its-day" in _failed(rep)
