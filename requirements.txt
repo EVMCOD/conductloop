@@ -11,15 +11,15 @@ anthropic>=0.111.0
 openai>=2.43.0
 # Security floor for a dependency of anthropic that ships inside the app
 # (GHSA-mf5v-w3w3-f6cg, fixed in 1.45.2).
-opentelemetry-api>=1.45.2
+opentelemetry-api>=1.46.2
 
 # Local semantic search embeddings.
 # The full runtime uses sentence-transformers (torch); the lean runtime and
 # the desktop app use the ONNX engine instead (fastembed + onnxruntime):
 # the same model, a fraction of the size, and no torch in the bundle.
 sentence-transformers>=5.6.0
-fastembed>=0.9.1
-onnxruntime>=1.31.1
+fastembed>=0.10.0
+onnxruntime>=1.32.0
 # Security floor for fastembed's image dependency, frozen into the app:
 # Pillow 12.x has 62 known advisories (several critical), fixed in 13.0.0.
 # fastembed accepts Pillow 13 from 0.9.1 on.
