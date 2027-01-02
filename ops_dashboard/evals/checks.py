@@ -538,11 +538,14 @@ def _assistant_check(o: Outcome, spec: dict, t: str) -> CheckResult:
     text = str(o.assistant.get("briefing") or "")
     if t == "assistant_briefing":
         wants = _wanted(spec.get("contains"))
-        missing = [w for w in wants if w not in text]
+        unwanted = _wanted(spec.get("not_contains"))
+        missing = [x for x in wants if x not in text]
+        present = [x for x in unwanted if x in text]
         shown = " / ".join(line.strip() for line in text.splitlines() if line.strip())
-        return CheckResult(t, not missing,
-                           f"missing {missing!r} in the briefing: {shown[:400]}" if missing
-                           else f"the briefing carries {wants!r}")
+        if missing or present:
+            return CheckResult(t, False,
+                               f"missing {missing!r}, unwanted {present!r} in the briefing: {shown[:400]}")
+        return CheckResult(t, True, f"the briefing carries {wants!r} and not {unwanted!r}")
     raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
 
 

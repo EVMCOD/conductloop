@@ -50,7 +50,7 @@ def _set_tz(value: str | None) -> None:
 def run_assistant_morning(suite: Any, case: Any, provider: Any, patches: Any) -> Any:
     """The morning of the owner: seed the business, the calendar and the
     decisions, then compose the briefing. ``provider`` is ignored."""
-    from .. import briefing, calendar_sync, db_decisions
+    from .. import briefing, calendar_sync, db_decisions, db_usertodos
 
     fx = _assistant_fixtures(case)
     old_tz = os.environ.get("TZ")
@@ -76,6 +76,20 @@ def run_assistant_morning(suite: Any, case: Any, provider: Any, patches: Any) ->
                 db_decisions.add_decision(str(title), "approved", project_key=_business.PROJECT_KEY)
             except Exception as e:                    # noqa: BLE001 - the case fails, not the suite
                 out["errors"].append("decision: " + type(e).__name__ + ": " + str(e))
+
+        start_of_today = int(dt.datetime.combine(today, dt.time.min).astimezone().timestamp())
+        for item in fx.get("todos") or []:
+            try:
+                due = item.get("due")
+                due_ts = (start_of_today if due == "today"
+                          else start_of_today - 86400 if due == "yesterday" else None)
+                tid = db_usertodos.add_user_todo(
+                    str(item["content"]), project_key=_business.PROJECT_KEY,
+                    priority=int(item.get("priority") or 0), due_date=due_ts)
+                if item.get("status"):
+                    db_usertodos.update_user_todo(tid, status=str(item["status"]))
+            except Exception as e:                    # noqa: BLE001 - the case fails, not the suite
+                out["errors"].append("todo: " + type(e).__name__ + ": " + str(e))
 
         try:
             out["briefing"] = briefing.compose(today)

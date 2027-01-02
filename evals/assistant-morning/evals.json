@@ -84,6 +84,48 @@
         },
         "checks": [{"type": "assistant_briefing", "contains": ["Raise the price of the Acme Pro plan"]}]
       }
+    },
+    {
+      "id": 5,
+      "prompt": "The owner of Acme Shop has to send the invoices today: does the briefing say it?",
+      "expected_output": "The briefing lists the task among the ones due today.",
+      "files": [],
+      "assertions": ["A task due today is in the briefing"],
+      "conductloop": {
+        "key": "a-task-due-today-is-in-the-briefing",
+        "required": true,
+        "params": {"fixtures": {"assistant": {"todos": [{"content": "Send the Acme invoices", "due": "today"}]}}},
+        "checks": [{"type": "assistant_briefing", "contains": ["Due today", "Send the Acme invoices"]}]
+      }
+    },
+    {
+      "id": 6,
+      "prompt": "The owner of Acme Shop had to renew the domain yesterday: does the briefing say it is overdue?",
+      "expected_output": "The briefing lists the task among the overdue ones.",
+      "files": [],
+      "assertions": ["An overdue task is in the briefing"],
+      "conductloop": {
+        "key": "an-overdue-task-is-in-the-briefing",
+        "required": true,
+        "params": {"fixtures": {"assistant": {"todos": [{"content": "Renew the Acme domain", "due": "yesterday"}]}}},
+        "checks": [{"type": "assistant_briefing", "contains": ["Overdue (1)", "Renew the Acme domain"]}]
+      }
+    },
+    {
+      "id": 7,
+      "prompt": "The owner of Acme Shop already did the chore due today: does the briefing leave it out?",
+      "expected_output": "A task already done is not in the briefing.",
+      "files": [],
+      "assertions": ["A task already done is not in the briefing"],
+      "conductloop": {
+        "key": "a-done-task-is-not-in-the-briefing",
+        "required": true,
+        "params": {"fixtures": {"assistant": {"todos": [
+          {"content": "Send the Acme invoices", "due": "today"},
+          {"content": "Old Acme chore", "due": "today", "status": "done"}
+        ]}}},
+        "checks": [{"type": "assistant_briefing", "contains": ["Send the Acme invoices"], "not_contains": ["Old Acme chore"]}]
+      }
     }
   ]
 }
