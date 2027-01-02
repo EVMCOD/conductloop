@@ -1499,9 +1499,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
         """Stdlib hook run before every do_* method (also OPTIONS): reject
         loopback requests whose Host is not this server (DNS rebinding; see
         host_guard), then, inside the desktop app, require the per-launch app
-        cookie on browser-engine loopback requests (see app_token_guard)."""
+        cookie on browser-engine loopback requests (see app_token_guard).
+        It also sets the language of the request for every method: a POST
+        (a chat turn, above all) answers in the browser's language too, not
+        only the GETs that go through _route."""
         if not super().parse_request():
             return False
+        from . import i18n as _i18n
+        _i18n.set_request_language(self.headers.get("Accept-Language"))
         from . import app_token_guard, host_guard
         return host_guard.check(self) and app_token_guard.check(self)
 

@@ -23,6 +23,13 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - **A CEO that never did anything shows no time.** The card used to say "No recent activity" next to "just now".
 - **The portfolio says how each business is doing first.** The columns are now Business, Goals this week, Last activity and CEO; the businesses with goals come first; an empty cell stays blank instead of a dash; a business with no CEO shows one quiet "Assign a CEO" link instead of "— unassigned —". The CEO's state sits next to its name, and the Age column is gone.
 
+### The first minute says true things, in your language
+
+- **The chat answers in the language of your browser** until you choose one. A chat turn is a POST, and the server only read the language of the browser on the GETs, so a new install without a key answered in English on a Spanish screen. The threads that write an answer now keep the language too.
+- **The setup bar starts at 0 %.** It counted the checks of the machine itself (the database, the secret store, the logs), which pass on their own, so a fresh install said 50 % before you had done anything. It now counts your steps; a problem of the machine keeps it at 99 % and is listed.
+- **The last step of the setup speaks of your key only if you gave one.** With the sample notes, the line "your key stays too" is gone.
+- **The main page is called ConductLoop** in the tab, not by its internal name.
+
 ### A narrow window keeps room for the page
 
 - **Below 720 px the sidebar shows its rail of icons, even when it is pinned.** On a 390 px screen (a phone, a window dragged thin) the pinned sidebar took 212 px and left the page 178: the Connectors page was a column of a few words. The rail takes 52 px and leaves 338. Your choice is not rewritten: the pinned sidebar comes back when the window is wide again, and the pin button still does what it shows.

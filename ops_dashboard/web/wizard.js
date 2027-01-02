@@ -147,6 +147,10 @@
     var ids = left.map(function (m) { return m.id; });
     state.aiDone = ids.indexOf('provider') < 0;
     state.notesDone = ids.indexOf('documents') < 0 && ids.indexOf('vault') < 0;
+    // "Your key stays too" only when there is a key: with the sample notes
+    // or without connecting, the line would speak of a key nobody gave.
+    var keyLine = $('step3-key');
+    if (keyLine) keyLine.hidden = !state.aiDone;
 
     // The sentence of the last step, where the person decides what is next.
     var s3 = $('step3-status');

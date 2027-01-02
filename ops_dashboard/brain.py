@@ -224,9 +224,12 @@ def ask_with_deadline(provider, system: str, messages: list[dict],
     it exceeds it. The abandoned worker thread is not joined (executor shut down
     without waiting), so it ends when the underlying HTTP call returns."""
     import concurrent.futures as _cf
+    import contextvars
     seconds = LLM_TIMEOUT if seconds is None else seconds
     ex = _cf.ThreadPoolExecutor(max_workers=1)
-    fut = ex.submit(provider.ask, system, messages)
+    # The worker runs in a copy of the caller's context, so what the request
+    # set (the language of the person, above all) reaches the answer.
+    fut = ex.submit(contextvars.copy_context().run, provider.ask, system, messages)
     try:
         return fut.result(timeout=seconds)
     except _cf.TimeoutError as e:
