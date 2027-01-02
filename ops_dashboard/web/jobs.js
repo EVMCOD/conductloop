@@ -43,6 +43,7 @@
     learning_maintenance: 'jobs.job_learning_maintenance',
     briefing: 'jobs.job_briefing',
     heartbeat: 'jobs.job_heartbeat',
+    goal_work: 'jobs.job_goal_work',
     obsidian_export: 'jobs.job_obsidian_export',
     analytics_poll: 'jobs.job_analytics_poll',
     library_index: 'jobs.job_library_index',

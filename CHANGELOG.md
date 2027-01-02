@@ -46,6 +46,11 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - **Nothing runs on its own**: the tasks are queued, and an offer or a page waits for your approval. A goal that is met, or has no data, gets no task, and a goal with open work gets no second task for the same role. The Portfolio shows how many tasks each goal has open.
 - **The business exam measures it**: a goal that is behind becomes work, and one that is met does not.
 
+### A goal that is behind becomes work every Monday, without anybody asking
+
+- **Every Monday at 09:00 the app plans the work of every business that has a goal**, as "plan work" does in the Boardroom: a goal that is behind becomes one queued task per role, each naming the number it moves. Nobody has to press the button any more. A goal whose tasks are still open gets no second ones, and a business whose goals cannot be read does not stop the others. The tasks are queued for their agents, not run. The time is the setting `GOAL_WORK_CRON`.
+- **The business exam measures it**: two Mondays after a goal fell behind, there is one task per role, not two.
+
 ### A goal says what its number did after the work
 
 - **Once a task of a goal is done, the goal says what its number did since that work started**: "since the work: +120" in the Portfolio, green when it went up, amber when it went down, grey when it did not move. The start is the number kept when the work was planned, so the owner sees whether the work of the week was followed by a better week.
