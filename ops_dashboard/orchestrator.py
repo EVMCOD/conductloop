@@ -125,14 +125,12 @@ def _resolve_agent_ex(task: dict) -> tuple[str, str, str, bool, bool]:
 
     # Provider resolution
     if not provider:
-        # Default: ollama (local) -> anthropic -> openai -> mock
-        for p in ("ollama", "anthropic", "openai"):
-            st = brain.list_providers_status()
-            if any(s["name"] == p and s["available"] for s in st):
-                provider = p
-                break
-        if not provider:
-            provider = "mock"
+        # Default: the providers in the order the brain tries them (local
+        # first, then the cloud ones), and the mock only when none of them is
+        # available. This list used to stop at openai, so a task nobody gave a
+        # model ran on the mock while MiniMax was the one provider set up.
+        up = {s["name"] for s in brain.list_providers_status() if s.get("available")}
+        provider = next((p for p in brain._auto_order(None) if p != "mock" and p in up), "mock")
 
     # Use a provider-specific default model if not set
     if not model:
