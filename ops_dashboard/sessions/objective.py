@@ -52,8 +52,16 @@ MISSING_REASON = "the task names no number of the product"
 
 # The label that introduces the number of a task ("METRIC: 0 routes that
 # answer 500"). It is a marker and not part of the number: the number is
-# what follows it.
-_LABEL = re.compile(r"^[\s>*_#`\-]*(?:metric|m[eé]trica|n[uú]mero|number)\s*[:：]\s*[*_]*\s*", re.I)
+# what follows it. The sentence the app writes itself is a label too: "The
+# number this task moves:" opens the tasks a goal that is behind creates
+# (business_goals), the prompt of a session (runner) and the trace of a
+# branch (trace); "El número que mueve esta tarea:" is the same in Spanish.
+# Without it a task that declared its number got none, or a line of code of
+# its prompt that happened to carry a percentage.
+_LABEL = re.compile(r"^[\s>*_#`\-]*(?:metric|m[eé]trica|"
+                    r"(?:the\s+)?number(?:\s+(?:this|the)\s+task\s+moves)?|"
+                    r"(?:el\s+)?n[uú]mero(?:\s+que\s+mueve(?:\s+(?:esta|la)\s+tarea)?)?)"
+                    r"\s*[:：]\s*[*_]*\s*", re.I)
 
 # The things the product keeps: a number in front of one of them is a number
 # of the product ("0 routes that answer 500", "44 failures of a job").

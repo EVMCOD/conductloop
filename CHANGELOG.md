@@ -24,6 +24,10 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - **You can always take it back.** "Ask me again" turns one write off; "Nothing goes alone" pauses every one of them at once, without forgetting them. A rejection turns the write off and puts its count back to zero. A write that goes alone does not add to its own count: only your decisions do. Another agent, another action or a lost permission still asks, or fails, as before.
 - `POST /api/connectors/trust` (`{requested_by, connector_id, action, auto}`) turns one on or off (409 if it is not eligible); `POST /api/connectors/trust/pause` (`{paused}`) pauses all; `GET /api/connectors/trust` now says whether they are paused. Each change is in the audit.
 
+### A task that says which number it moves is read right
+
+- **"The number this task moves:" is now read as the number of the task**, like "METRIC:" already was, and so is "El número que mueve esta tarea:". It is the sentence the app writes itself: the tasks a goal that is behind creates open with it, and so do the prompt of a coding session and the trace a branch carries (`.conductloop/task-N.md`). Until now a task that opened with it got no number, or a line of code of its prompt that happened to carry a percentage, and the trace of its branch showed that line.
+
 ### The app counts what you approve, per agent
 
 - **Every write of a connector you confirm or reject is now counted** per agent that asked for it, connector and action (send an email, post a message…). Three confirmations in a row make that write *eligible*: the app may offer to let it go alone. A rejection puts the count back to zero.

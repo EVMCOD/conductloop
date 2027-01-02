@@ -104,6 +104,37 @@ def test_a_label_in_the_middle_of_a_sentence_is_not_a_declaration():
     ) is None
 
 
+def test_the_sentence_the_app_writes_is_a_label():
+    """The tasks of a goal that is behind open with "The number this task moves:"."""
+    prompt = ("The number this task moves: Revenue, last 7 days (320 of 500).\n\n"
+              "Find what moved the number this week.\n\nBusiness: acme.")
+    assert objective.extract(prompt) == "Revenue, last 7 days (320 of 500)."
+    assert objective.extract("El número que mueve esta tarea: las ventas de la semana (320 de 500).") \
+        == "las ventas de la semana (320 de 500)."
+
+
+def test_a_line_of_code_of_the_prompt_is_not_the_number():
+    """A task that declares its number is not given a line of its code instead.
+
+    The steps of a task dictated to an agent carry code; a line of it that
+    names the evals next to a line with a percentage used to be taken as the
+    number of the task, and the trace of the branch said so.
+    """
+    prompt = ("The number this task moves: the things the assistant tells the owner go from 0 to "
+              "every new one.\n\nSTEP 1\n~~~~\nfrom ops_dashboard.evals import checks\n"
+              'outcome = checks.Outcome(assistant={"beats": [["Acme GA users -60%"]]})\n~~~~')
+    assert objective.extract(prompt) == "the things the assistant tells the owner go from 0 to every new one."
+
+
+def test_the_trace_of_a_branch_reads_back_its_number():
+    """The trace writes "**The number this task moves:** X": reading it gives X."""
+    from ops_dashboard.sessions import trace
+    task = {"id": 7, "title": "Raise the evals", "prompt": "METRIC: the evals score goes to 52/52"}
+    text = trace.render(task)
+    assert text is not None
+    assert objective.extract(text) == "the evals score goes to 52/52"
+
+
 def test_the_number_of_a_task_is_a_line_and_not_a_paragraph():
     long = "the evals score goes from 48/48 to 52/52 " + "and more " * 40
     number = objective.from_task(dict(metric=long))
