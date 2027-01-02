@@ -25,6 +25,7 @@
       p_telemetry: 'Sin telemetría: el registro de auditoría se queda en este ordenador.',
       legacy: 'Tienes {0} conexión(es) con token en la vista «Conexiones».',
       pending: 'Pendiente de confirmar', no_pending: 'No hay escrituras pendientes.',
+      trust_title: 'Lo que va solo', trust_hint: 'Cuando apruebas la misma escritura 3 veces seguidas, puedes dejar que vaya sola. Un rechazo la devuelve a pedir permiso.', trust_paused: 'Nada va solo: todo pide confirmación', trust_empty: 'Aún no hay ninguna escritura aprobada 3 veces seguidas.', trust_streak: '{0} aprobaciones seguidas', trust_owner: 'tú o sin agente', trust_seat: 'agente #{0}', trust_alone: 'va sola', trust_alone_paused: 'va sola (en pausa)', trust_go_alone: 'Dejar que vaya sola', trust_ask_again: 'Pedir confirmación otra vez', trust_confirm: '¿Dejar que «{0}» vaya sola? Se hará sin preguntarte hasta que lo apagues aquí o actives «Nada va solo».',
       connectors: 'Conectores',
       catalog_title: 'Tus apps',
       catalog_search: 'Buscar apps…',
@@ -149,6 +150,7 @@
       p_telemetry: 'No telemetry: the audit log stays on this computer.',
       legacy: 'You have {0} token connection(s) in the \u201cConnections\u201d view.',
       pending: 'Waiting for confirmation', no_pending: 'No pending writes.',
+      trust_title: 'What goes alone', trust_hint: 'When you approve the same write 3 times in a row, you can let it go alone. A rejection puts it back to asking.', trust_paused: 'Nothing goes alone: everything asks for confirmation', trust_empty: 'No write has been approved 3 times in a row yet.', trust_streak: '{0} approvals in a row', trust_owner: 'you or no agent', trust_seat: 'agent #{0}', trust_alone: 'goes alone', trust_alone_paused: 'goes alone (paused)', trust_go_alone: 'Let it go alone', trust_ask_again: 'Ask me again', trust_confirm: 'Let “{0}” go alone? It will run without asking you until you turn it off here or switch on “Nothing goes alone”.',
       connectors: 'Connectors',
       catalog_title: 'Your apps',
       catalog_search: 'Search apps…',
@@ -800,6 +802,42 @@
     });
   }
 
+  // What goes alone (plan step 6): the writes approved three times in a row,
+  // the ones the person let go alone, and the switch for all of it.
+  function trustWho(r) { return r.requested_by ? t('trust_seat', r.requested_by) : t('trust_owner'); }
+  function renderTrust(data) {
+    var ul = $('trust-list'); clear(ul);
+    var box = $('trust-paused');
+    box.checked = !!data.paused;
+    box.onchange = function () {
+      api('/api/connectors/trust/pause', { paused: box.checked }).then(load).catch(function (e) { showError(e.message); load(); });
+    };
+    var items = (data.items || []).filter(function (r) { return r.eligible || r.auto; });
+    $('trust-empty').hidden = items.length > 0;
+    items.forEach(function (r) {
+      var li = el('li');
+      li.setAttribute('data-trust', r.connector_id + '/' + r.action + '/' + r.requested_by);
+      li.appendChild(el('div', null, r.connector_id + ' · ' + r.action + ' · ' + trustWho(r)));
+      li.appendChild(el('div', 'hint', t('trust_streak', r.streak) +
+        (r.auto ? ' · ' + t(data.paused ? 'trust_alone_paused' : 'trust_alone') : '')));
+      var key = { requested_by: r.requested_by || null, connector_id: r.connector_id, action: r.action };
+      var row = el('div', 'row');
+      if (r.auto) {
+        row.appendChild(button(t('trust_ask_again'), 'ghost small', function () {
+          api('/api/connectors/trust', Object.assign({ auto: false }, key)).then(load).catch(function (e) { showError(e.message); });
+        }));
+      } else {
+        row.appendChild(button(t('trust_go_alone'), 'ok small', async function () {
+          if (!await confirmAction(t('trust_confirm', r.connector_id + ' · ' + r.action),
+                                   { confirm: t('dlg_confirm'), cancel: t('dlg_cancel') })) return;
+          api('/api/connectors/trust', Object.assign({ auto: true }, key)).then(load).catch(function (e) { showError(e.message); });
+        }));
+      }
+      li.appendChild(row);
+      ul.appendChild(li);
+    });
+  }
+
   function renderAudit(events) {
     var tb = $('audit-body'); clear(tb);
     events.forEach(function (ev) {
@@ -1425,7 +1463,10 @@
       // The schedule of the automatic sync (task #291): the select of the
       // strip shows the cadence the person chose. A schedule that cannot be
       // read is a schedule that is off.
-      api('/api/connectors/schedule').catch(function () { return {}; })
+      api('/api/connectors/schedule').catch(function () { return {}; }),
+      // What goes alone (plan step 6): a list that cannot be read is an empty
+      // one, and the switch for all of it shows off.
+      api('/api/connectors/trust').catch(function () { return { items: [], paused: false }; })
     ]).then(function (res) {
       renderMcp(res[3]);
       renderMcpCatalog(res[4].catalog || []);
@@ -1444,6 +1485,7 @@
       data.connectors.forEach(function (c) { list.appendChild(renderConnector(c)); });
       renderCatalog(data.connectors);
       renderPending(res[1].actions || []);
+      renderTrust(res[8] || { items: [], paused: false });
       renderAudit(res[2].events || []);
       // The strip of the health of the connections: what is connected, what is
       // installed, how much there is in all.

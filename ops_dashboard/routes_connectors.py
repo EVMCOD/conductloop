@@ -542,7 +542,51 @@ def connector_trust(handler: Any) -> None:
     row): only an offer, nothing goes alone from here (plan step 6).
     """
     _send_json(handler, 200, {"ok": True, "trust_after": action_trust.TRUST_AFTER,
-                              "items": action_trust.standing()})
+                              "paused": action_trust.paused(), "items": action_trust.standing()})
+
+
+@router.post("/api/connectors/trust")
+@_guarded
+def connector_trust_set(handler: Any) -> None:
+    """POST /api/connectors/trust — the owner lets a write go alone, or asks again.
+
+    Body: {requested_by (id or null), connector_id, action, auto (bool)}.
+    Turning it on needs the write to be eligible (409 ``not_eligible``);
+    turning it off is always allowed. Only reachable from this Mac's own
+    pages, like every connector route.
+    """
+    data = _body(handler)
+    who = _int_field(data, "requested_by", code="bad_requested_by")
+    cid = _text_field(data, "connector_id", code="bad_connector_id", max_len=128) or ""
+    act = _text_field(data, "action", code="bad_action", max_len=128) or ""
+    auto = data.get("auto")
+    if not isinstance(auto, bool):
+        raise actions.ActionError("bad_auto", "auto must be true or false")
+    try:
+        row = action_trust.set_auto(who, cid, act, auto)
+    except ValueError as e:
+        raise actions.ActionError("not_eligible", str(e), 409) from e
+    if not row:
+        raise actions.ActionError("unknown_trust", "the owner never decided on this write", 404)
+    store.audit(cid, "trust_auto_on" if auto else "trust_auto_off", {"action": act, "requested_by": who})
+    _send_json(handler, 200, {"ok": True, "trust": row})
+
+
+@router.post("/api/connectors/trust/pause")
+@_guarded
+def connector_trust_pause(handler: Any) -> None:
+    """POST /api/connectors/trust/pause — "nothing goes alone", on or off.
+
+    Body: {paused (bool)}. While it is on, every write asks for confirmation
+    again; the streaks and the switches of each write are kept.
+    """
+    data = _body(handler)
+    on = data.get("paused")
+    if not isinstance(on, bool):
+        raise actions.ActionError("bad_paused", "paused must be true or false")
+    value = action_trust.set_paused(on)
+    store.audit("trust", "trust_paused" if value else "trust_resumed", {})
+    _send_json(handler, 200, {"ok": True, "paused": value})
 
 
 @router.post("/api/connectors/actions/<action_id>/confirm")

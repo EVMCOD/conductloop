@@ -27,6 +27,9 @@ AUDIT_EVENTS = (
     # MCP servers (mcp_hub): connection log + configuration changes.
     "mcp_added", "mcp_updated", "mcp_removed", "mcp_connected", "mcp_connect_failed",
     "mcp_tools_changed", "mcp_tool_mode", "mcp_secret_saved", "mcp_server_trust",
+    # The owner's trust in a write (action_trust, plan step 6): a write that ran
+    # alone by the owner's switch, the switch of one write, and "nothing goes alone".
+    "write_auto_confirmed", "trust_auto_on", "trust_auto_off", "trust_paused", "trust_resumed",
 )
 
 

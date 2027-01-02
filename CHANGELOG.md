@@ -4,6 +4,12 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### A write you trust can go alone, and you can stop it at any time
+
+- **An eligible write can now go alone, but only if you turn it on.** The Connectors page has a new card, "What goes alone": each write you confirmed three times in a row (same agent, connector and action) shows a "Let it go alone" button, behind a confirmation. After that, that write runs without waiting for you, and the audit says so (`write_auto_confirmed`, with the count that earned it). The app never turns it on by itself.
+- **You can always take it back.** "Ask me again" turns one write off; "Nothing goes alone" pauses every one of them at once, without forgetting them. A rejection turns the write off and puts its count back to zero. A write that goes alone does not add to its own count: only your decisions do. Another agent, another action or a lost permission still asks, or fails, as before.
+- `POST /api/connectors/trust` (`{requested_by, connector_id, action, auto}`) turns one on or off (409 if it is not eligible); `POST /api/connectors/trust/pause` (`{paused}`) pauses all; `GET /api/connectors/trust` now says whether they are paused. Each change is in the audit.
+
 ### The app counts what you approve, per agent
 
 - **Every write of a connector you confirm or reject is now counted** per agent that asked for it, connector and action (send an email, post a message…). Three confirmations in a row make that write *eligible*: the app may offer to let it go alone. A rejection puts the count back to zero.
