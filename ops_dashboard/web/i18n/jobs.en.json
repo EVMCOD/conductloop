@@ -39,6 +39,7 @@
     "job_reconcile": "Reconcile the queue",
     "job_briefing": "Morning briefing",
     "job_heartbeat": "Assistant heartbeat",
+    "job_goal_work": "Weekly work of the goals",
     "job_obsidian_export": "Vault export",
     "job_analytics_poll": "Analytics poll",
     "job_library_index": "Library index",

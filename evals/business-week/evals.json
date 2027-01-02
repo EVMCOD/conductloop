@@ -414,6 +414,33 @@
           {"type": "business_trust", "goes_alone": false}
         ]
       }
+    },
+    {
+      "id": 17,
+      "prompt": "Acme Shop wanted 500 EUR this week and has 320, and nobody pressed \"plan work\": two Mondays later, what is queued?",
+      "expected_output": "The weekly job turned the behind goal into one task per role the first Monday, and added nothing the second: the tasks were still open.",
+      "files": [],
+      "assertions": [
+        "A goal that is behind becomes work every week without anybody asking, and never twice"
+      ],
+      "conductloop": {
+        "key": "the-week-plans-the-work-by-itself",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "revenue_cents": [8000, 8000, 8000, 8000],
+              "goals": [{"metric": "revenue_7d", "target": 50000}],
+              "plan": "week",
+              "weeks": 2
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal_work", "metric": "revenue_7d", "roles": ["researcher", "writer"]}
+        ]
+      }
     }
   ]
 }

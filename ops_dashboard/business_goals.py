@@ -240,6 +240,27 @@ def _seat_for(project_key: str, role: str) -> int | None:
     return int(row["id"]) if row else None
 
 
+def plan_all(*, now: int | None = None) -> dict:
+    """Plan the work of every business that has a goal: the weekly job.
+
+    Nobody has to press "plan work" for a goal that is behind to become work.
+    A business whose goals cannot be read is skipped, and the others still get
+    their tasks; a goal that already has its open tasks gets no second ones.
+    """
+    keys = sorted({str(g["project_key"]) for g in list_goals()})
+    created: dict[str, int] = {}
+    skipped: list[str] = []
+    for key in keys:
+        try:
+            made = plan_work(key, now=now)
+        except Exception:                             # noqa: BLE001 - one business does not stop the rest
+            skipped.append(key)
+            continue
+        if made:
+            created[key] = len(made)
+    return {"businesses": len(keys), "created": created, "skipped": skipped}
+
+
 def plan_work(project_key: str, *, now: int | None = None) -> list[dict]:
     """Turn every goal the business is behind on into one task per role.
 

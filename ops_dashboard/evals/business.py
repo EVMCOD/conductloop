@@ -207,7 +207,22 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
     # ── the work the goals turn into ─────────────────────────────────
     if wants_plan:
         try:
-            for made in business_goals.plan_work(PROJECT_KEY):
+            if fx.get("plan") == "week":
+                # The weekly job, as the scheduler runs it: nobody asks. It
+                # may run more than one week; what it planned is in goal_tasks.
+                from .. import scheduler
+                job = {name: fn for name, _spec, fn in scheduler._system_jobs()}["goal_work"]
+                if not callable(job):
+                    raise TypeError("the job goal_work is not a function")
+                for _week in range(int(fx.get("weeks") or 1)):
+                    job()
+                with db.get_connection() as conn:
+                    made_list = [dict(r) for r in conn.execute(
+                        "SELECT task_id, metric, role FROM goal_tasks WHERE project_key = ? ORDER BY id",
+                        (PROJECT_KEY,)).fetchall()]
+            else:
+                made_list = business_goals.plan_work(PROJECT_KEY)
+            for made in made_list:
                 task = db.get_task(int(made["task_id"])) or {}
                 out["planned"].append(made | {"prompt": str(task.get("prompt") or ""),
                                               "status": str(task.get("status") or "")})

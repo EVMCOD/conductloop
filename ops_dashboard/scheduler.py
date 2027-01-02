@@ -265,6 +265,13 @@ def _system_jobs() -> list[tuple[str, str, object]]:
         told = nudges.beat()
         return {"told": len(told), "kinds": sorted({n["kind"] for n in told})}
 
+    def _goal_work():
+        # A goal the business is behind on turns into work every week,
+        # without anybody pressing "plan work" (plan step 5). The tasks are
+        # queued for their agents, not run.
+        from . import business_goals
+        return business_goals.plan_all()
+
     return [
         ("backup", os.environ.get("BACKUP_CRON", "35 * * * *"), _backup),
         ("learning_maintenance", os.environ.get("LEARNING_MAINTENANCE_CRON", "15 4 * * *"), _learning),
@@ -275,6 +282,7 @@ def _system_jobs() -> list[tuple[str, str, object]]:
         ("daily_note", os.environ.get("DAILY_NOTE_CRON", "40 8 * * *"), _daily_note),
         ("reconcile", os.environ.get("RECONCILE_CRON", "50 3 * * *"), _reconcile),
         ("heartbeat", os.environ.get("HEARTBEAT_CRON", "*/15 * * * *"), _heartbeat),
+        ("goal_work", os.environ.get("GOAL_WORK_CRON", "0 9 * * 1"), _goal_work),
     ]
 
 

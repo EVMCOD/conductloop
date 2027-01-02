@@ -223,6 +223,44 @@ def test_planning_work_needs_a_business(goals_db):
         business_goals.plan_work("  ")
 
 
+# ── the weekly job: nobody has to press "plan work" ────────────────────────
+
+def test_the_week_plans_the_work_of_every_business_with_a_goal(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 32000)
+    business_goals.set_goal("northwind", "sessions_7d", 100)
+    _sessions("northwind", 30, 7)          # 210 of 100: met, no work
+    assert business_goals.plan_all() == {"businesses": 2, "created": {"acme": 2}, "skipped": []}
+    # The next Monday the work is still open: nothing is queued twice.
+    assert business_goals.plan_all() == {"businesses": 2, "created": {}, "skipped": []}
+
+
+def test_a_business_that_breaks_does_not_stop_the_week(goals_db, monkeypatch):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 32000)
+    business_goals.set_goal("northwind", "revenue_7d", 50000)
+    _money("northwind", 32000)
+    real = business_goals.plan_work
+
+    def breaks(key, **kw):
+        if key == "acme":
+            raise RuntimeError("the goals of acme cannot be read")
+        return real(key, **kw)
+    monkeypatch.setattr(business_goals, "plan_work", breaks)
+    assert business_goals.plan_all() == {"businesses": 2, "created": {"northwind": 2}, "skipped": ["acme"]}
+
+
+def test_the_week_starts_on_monday_morning():
+    import datetime as _dt
+
+    from ops_dashboard import scheduler
+
+    jobs = {name: spec for name, spec, _fn in scheduler._system_jobs()}
+    assert jobs["goal_work"] == "0 9 * * 1"
+    assert scheduler.cron_matches(jobs["goal_work"], _dt.datetime(2027, 1, 4, 9, 0))      # a Monday
+    assert not scheduler.cron_matches(jobs["goal_work"], _dt.datetime(2027, 1, 5, 9, 0))  # a Tuesday
+
+
 # --- 10.3: the goal says what its number did since the work started ---------
 
 def _finish(created: list[dict]) -> None:
