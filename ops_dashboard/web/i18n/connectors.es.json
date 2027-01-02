@@ -19,6 +19,8 @@
     "trust_streak": "{0} aprobaciones seguidas",
     "trust_owner": "tú o sin agente",
     "trust_seat": "agente #{0}",
+    "trust_seat_named": "{0} ({1})",
+    "asked_by": "pedida por {0}",
     "trust_alone": "va sola",
     "trust_alone_paused": "va sola (en pausa)",
     "trust_go_alone": "Dejar que vaya sola",

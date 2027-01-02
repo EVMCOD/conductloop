@@ -47,7 +47,7 @@ def test_the_suite_is_registered_like_the_others():
     suite = _suite()
     assert suite.target == "business.week"
     assert suite.target in runner.TARGETS
-    assert len(suite.cases) == 13
+    assert len(suite.cases) == 16
     # The three numbers of the business block the CI.
     assert all(c.required for c in suite.cases)
 
@@ -62,7 +62,9 @@ def test_the_suite_covers_the_three_numbers_of_the_business():
                     "a-goal-says-how-far-the-week-is", "a-reached-goal-is-met",
                     "a-goal-without-data-is-not-behind",
                     "a-behind-goal-becomes-work", "a-met-goal-makes-no-work",
-                    "the-goal-says-the-number-moved", "work-that-moved-nothing-is-flat"}
+                    "the-goal-says-the-number-moved", "work-that-moved-nothing-is-flat",
+                    "a-trusted-write-of-the-writer-goes-alone", "another-agent-still-asks",
+                    "nothing-goes-alone-when-paused"}
 
 
 def test_the_business_of_the_case_is_fictional():
@@ -138,6 +140,26 @@ def test_a_goal_that_forgets_its_work_fails_the_cases_of_the_result(monkeypatch)
     monkeypatch.setattr(business_goals, "work_result", lambda key, metric, current: None)
     rep = _run()
     assert {"the-goal-says-the-number-moved", "work-that-moved-nothing-is-flat"} <= _failed(rep)
+
+
+def test_a_write_that_forgets_who_asked_fails_the_cases_of_the_trust(monkeypatch):
+    """Break the seat: the connector tools ask every write as the owner, so
+    the trust the writer earned is nobody's."""
+    from ops_dashboard import connector_tools
+
+    monkeypatch.setattr(connector_tools, "acting_seat", lambda: None)
+    rep = _run()
+    assert "a-trusted-write-of-the-writer-goes-alone" in _failed(rep)
+
+
+def test_a_trust_that_ignores_the_pause_fails_the_case(monkeypatch):
+    """Break the pause: "nothing goes alone" is never read."""
+    from ops_dashboard import action_trust
+
+    monkeypatch.setattr(action_trust, "paused", lambda: False)
+    rep = _run()
+    assert "nothing-goes-alone-when-paused" in _failed(rep)
+    assert "a-trusted-write-of-the-writer-goes-alone" not in _failed(rep)
 
 
 def test_a_shop_without_traffic_sees_no_anomaly(monkeypatch):
@@ -238,6 +260,17 @@ def test_the_checks_of_the_business():
     assert run(result)
     assert not run(result | {"delta": 11999})
     assert not run(result | {"moved": "flat"})
+    trust = {"type": "business_trust", "goes_alone": True, "counted_for": "writer"}
+    assert not run(trust)
+    business["trust"] = {"seats": {"writer": 4, "researcher": 5},
+                         "last": {"ok": True, "status": "done", "auto": True, "error": None},
+                         "standing": [{"requested_by": 4, "seat_role": "writer", "streak": 3, "auto": True}]}
+    assert run(trust)
+    assert not run({"type": "business_trust", "goes_alone": False})
+    assert not run(trust | {"counted_for": "researcher"})
+    business["trust"]["last"] = {"ok": True, "status": "confirmation_required", "auto": False, "error": None}
+    assert run({"type": "business_trust", "goes_alone": False})
+    assert not run(trust)
 
 
 def test_the_suite_file_is_valid_json():
@@ -245,4 +278,4 @@ def test_the_suite_file_is_valid_json():
     data = json.loads((EVALS / "business-week" / "evals.json").read_text(encoding="utf-8"))
     assert data["conductloop"]["suite"] == "business-week"
     assert data["conductloop"]["target"] == "business.week"
-    assert len(data["evals"]) == 13
+    assert len(data["evals"]) == 16

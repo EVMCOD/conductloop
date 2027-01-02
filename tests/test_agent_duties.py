@@ -415,7 +415,7 @@ def test_an_agent_wakes_up_with_its_own_pack(env, tmp_path, monkeypatch):
         def available(self):
             return True
 
-    def fake_ask(prov, system_prompt, messages):
+    def fake_ask(prov, system_prompt, messages, **kw):
         seen["system"] = system_prompt
         return ("the answer",)
 
@@ -447,7 +447,7 @@ def test_a_broken_pack_does_not_stop_the_agent_from_waking_up(env, monkeypatch):
 
     seen: dict = {}
 
-    def fake_ask(prov, system_prompt, messages):
+    def fake_ask(prov, system_prompt, messages, **kw):
         seen["system"] = system_prompt
         return ("the answer",)
 
