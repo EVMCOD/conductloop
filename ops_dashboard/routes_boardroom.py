@@ -230,6 +230,52 @@ def boardroom_portfolio(handler) -> None:
     handler._send(200, json.dumps(_boardroom.portfolio(), default=str).encode(), "application/json")
 
 
+@router.get("/api/boardroom/goals")
+def boardroom_goals(handler) -> None:
+    """GET /api/boardroom/goals?project=KEY — the goals of a business and
+    where each one stands (all the goals when no project is given)."""
+    from . import business_goals as _goals
+    key = ((_qs(handler).get("project") or [""])[0] or "").strip()
+    goals = _goals.progress(key) if key else _goals.list_goals()
+    handler._send(200, json.dumps({"project": key or None, "goals": goals,
+                                   "metrics": _goals.METRICS}).encode(), "application/json")
+
+
+@router.post("/api/boardroom/goals")
+def boardroom_goals_set(handler) -> None:
+    """POST /api/boardroom/goals — set the goal of a business for a metric.
+
+    Body: {project, metric, target}. A ``target`` of null removes the goal.
+    From outside the machine only the chairman may change it.
+    """
+    from . import business_goals as _goals
+    user = handler._current_user()
+    ok, err = _boardroom.require_chairman(user if user else {"is_admin": 1, "is_chairman": 1})
+    if not ok and not handler._is_local():
+        handler._send(403, json.dumps({"error": err}).encode(), "application/json"); return
+    body = _object_body(handler)
+    if body is None:
+        handler._send(400, b'{"error":"the body must be an object"}', "application/json"); return
+    key = str(body.get("project") or "").strip()
+    metric = str(body.get("metric") or "")
+    target = body.get("target")
+    if not key:
+        handler._send(400, b'{"error":"project is required"}', "application/json"); return
+    if metric not in _goals.METRICS:
+        handler._send(400, json.dumps({"error": "unknown metric " + repr(metric)}).encode(),
+                      "application/json"); return
+    result: dict[str, Any]
+    try:
+        if target is None:
+            result = {"removed": _goals.remove_goal(key, metric)}
+        else:
+            result = {"goal": _goals.set_goal(key, metric, target)}
+    except ValueError as e:
+        handler._send(400, json.dumps({"error": str(e)}).encode(), "application/json"); return
+    result["goals"] = _goals.progress(key)
+    handler._send(200, json.dumps(result).encode(), "application/json")
+
+
 @router.get("/api/boardroom/tools")
 def boardroom_tools(handler) -> None:
     """GET /api/boardroom/tools — every tool a CEO may be given."""

@@ -9,8 +9,8 @@
     const t = (key, fallback, vars) => (window.BoardroomI18n ? window.BoardroomI18n.t(key, fallback, vars)
       : String(fallback == null ? key : fallback).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] !== undefined ? vars[k] : m)));
     function escapeHtml(s) { return (s || '').replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-    function statusIcon(s) { const m = { idle:'🟢', working:'🟢', waiting:'🟡', blocked:'🔴', paused:'⚪', active:'🟢' }; return m[(s||'').toLowerCase()] || '⚪'; }
-    function statusClass(s) { const x=(s||'').toLowerCase(); if (x==='blocked') return 'bad'; if (x==='waiting') return 'warn'; if (x==='paused') return ''; return 'ok'; }
+    function statusIcon(s) { const m = { idle:'🟢', working:'🟢', waiting:'🟡', blocked:'🔴', paused:'⚪', active:'🟢', dormant:'💤' }; return m[(s||'').toLowerCase()] || '⚪'; }
+    function statusClass(s) { const x=(s||'').toLowerCase(); if (x==='blocked') return 'bad'; if (x==='waiting') return 'warn'; if (x==='paused') return ''; if (x==='dormant') return ''; return 'ok'; }
     function ago(ts) {
       const diff = Math.max(0, Date.now() - ts * 1000);
       const m = Math.floor(diff / 60000);
@@ -50,6 +50,18 @@
         badge.style.cssText = 'display:inline-block;padding:2px 7px;border-radius:5px;font-size:10px;background:rgba(245,158,11,.15);color:var(--warn);text-transform:uppercase;letter-spacing:.05em;font-weight:600';
       } else {
         badge.style.display = 'none';
+      }
+      // Anomalies of the businesses (high and medium, from the detector)
+      const anEl = $('anomalies');
+      if (!data.anomalies || !data.anomalies.length) {
+        anEl.innerHTML = `<div class="empty">${t('boardroom-recap.no_anomalies', 'No anomalies in the businesses.')}</div>`;
+      } else {
+        anEl.innerHTML = data.anomalies.map(a => `
+          <div class="ceo-row">
+            <span>${escapeHtml(a.message || a.kind || '')}</span>
+            <span class="badge ${a.severity === 'high' ? 'bad' : 'warn'}">${escapeHtml(a.severity || '')}</span>
+          </div>
+        `).join('');
       }
       // CEOs
       const ceosEl = $('ceos');

@@ -47,7 +47,7 @@ def test_the_suite_is_registered_like_the_others():
     suite = _suite()
     assert suite.target == "business.week"
     assert suite.target in runner.TARGETS
-    assert len(suite.cases) == 3
+    assert len(suite.cases) == 9
     # The three numbers of the business block the CI.
     assert all(c.required for c in suite.cases)
 
@@ -56,7 +56,11 @@ def test_the_suite_covers_the_three_numbers_of_the_business():
     """One case per number: the traffic, the money and the one who runs it."""
     keys = {c.key for c in _suite().cases}
     assert keys == {"a-drop-in-traffic-is-seen", "the-money-reaches-the-boardroom",
-                    "a-business-nobody-runs-is-visible"}
+                    "a-business-nobody-runs-is-visible", "the-drop-reaches-the-recap",
+                    "a-ceo-asleep-for-a-week-is-dormant",
+                    "a-ceo-that-worked-today-is-working",
+                    "a-goal-says-how-far-the-week-is", "a-reached-goal-is-met",
+                    "a-goal-without-data-is-not-behind"}
 
 
 def test_the_business_of_the_case_is_fictional():
@@ -105,6 +109,16 @@ def test_a_business_that_is_not_in_the_portfolio_fails_the_case(monkeypatch):
     assert "a-business-nobody-runs-is-visible" in _failed(rep)
 
 
+def test_a_portfolio_without_goals_fails_the_cases_of_the_goals(monkeypatch):
+    """Break the goals: the portfolio never says where a goal stands."""
+    from ops_dashboard import business_goals
+
+    monkeypatch.setattr(business_goals, "progress", lambda key, **kw: [])
+    rep = _run()
+    assert {"a-goal-says-how-far-the-week-is", "a-reached-goal-is-met",
+            "a-goal-without-data-is-not-behind"} <= _failed(rep)
+
+
 def test_a_shop_without_traffic_sees_no_anomaly(monkeypatch):
     """Break the traffic: the GA4 of the shop never arrives, so there is no
     drop to see (and no anomaly either)."""
@@ -113,6 +127,33 @@ def test_a_shop_without_traffic_sees_no_anomaly(monkeypatch):
     monkeypatch.setattr(db_ga, "upsert_ga_metrics_daily", lambda **kw: 0)
     rep = _run()
     assert "a-drop-in-traffic-is-seen" in _failed(rep)
+
+
+def test_a_recap_that_forgets_the_anomalies_fails_the_case(monkeypatch):
+    """Break the recap: it never carries the anomalies, as before step 2."""
+    from ops_dashboard import boardroom
+
+    real = boardroom._recap_payload
+
+    def _forgetful():
+        payload = real()
+        payload["anomalies"] = []
+        return payload
+
+    monkeypatch.setattr(boardroom, "_recap_payload", _forgetful)
+    rep = _run()
+    assert "the-drop-reaches-the-recap" in _failed(rep)
+    assert "a-drop-in-traffic-is-seen" not in _failed(rep)
+
+
+def test_a_portfolio_that_shows_the_stored_status_fails_the_case(monkeypatch):
+    """Break the status: the portfolio shows what the CEO says, not what it does."""
+    from ops_dashboard import boardroom_roles
+
+    monkeypatch.setattr(boardroom_roles, "effective_status", lambda status, *a, now: status)
+    rep = _run()
+    assert "a-ceo-asleep-for-a-week-is-dormant" in _failed(rep)
+    assert "a-ceo-that-worked-today-is-working" not in _failed(rep)
 
 
 def test_the_ci_runs_the_suite_as_a_blocking_step():
@@ -154,6 +195,12 @@ def test_the_checks_of_the_business():
                                  "ceo": {"id": 3, "name": "Acme CEO"}}
     assert run({"type": "business_owner", "listed": True, "has_ceo": True})
     assert not run({"type": "business_owner", "listed": True, "has_ceo": False})
+    business["portfolio_row"]["goals"] = [{"metric": "revenue_7d", "target": 50000, "current": 32000,
+                                           "share": 64, "status": "behind"}]
+    assert run({"type": "business_goal", "metric": "revenue_7d", "status": "behind", "share": 64})
+    assert not run({"type": "business_goal", "metric": "revenue_7d", "status": "behind", "share": 65})
+    assert not run({"type": "business_goal", "metric": "revenue_7d", "status": "met"})
+    assert not run({"type": "business_goal", "metric": "sessions_7d", "status": "behind"})
 
 
 def test_the_suite_file_is_valid_json():
@@ -161,4 +208,4 @@ def test_the_suite_file_is_valid_json():
     data = json.loads((EVALS / "business-week" / "evals.json").read_text(encoding="utf-8"))
     assert data["conductloop"]["suite"] == "business-week"
     assert data["conductloop"]["target"] == "business.week"
-    assert len(data["evals"]) == 3
+    assert len(data["evals"]) == 9

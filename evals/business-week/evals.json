@@ -87,6 +87,155 @@
           }
         ]
       }
+    },
+    {
+      "id": 4,
+      "prompt": "The traffic of Acme Shop fell on the last day GA4 has closed: does the daily recap of the Boardroom tell the owner?",
+      "expected_output": "The daily recap of the Boardroom lists the drop of the traffic of Acme Shop among its anomalies, and its synthesis mentions it.",
+      "files": [],
+      "assertions": [
+        "The drop of the traffic of Acme Shop is in the anomalies and in the synthesis of the daily recap"
+      ],
+      "conductloop": {
+        "key": "the-drop-reaches-the-recap",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 120, 300]
+            }
+          }
+        },
+        "checks": [
+          {
+            "type": "business_recap",
+            "contains": ["users", "↓"]
+          }
+        ]
+      }
+    },
+    {
+      "id": 5,
+      "prompt": "The CEO of Acme Shop says it is working, but it has done nothing for eight days: what does the portfolio show?",
+      "expected_output": "The portfolio shows the CEO of Acme Shop as dormant, not working.",
+      "files": [],
+      "assertions": [
+        "A CEO asleep for a week is shown dormant in the portfolio"
+      ],
+      "conductloop": {
+        "key": "a-ceo-asleep-for-a-week-is-dormant",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "ceo": true,
+              "ceo_idle_days": 8
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_ceo_status", "status": "dormant"}
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "prompt": "The CEO of Acme Shop worked today: what does the portfolio show?",
+      "expected_output": "The portfolio shows the CEO of Acme Shop as working.",
+      "files": [],
+      "assertions": [
+        "A CEO that worked today is shown working"
+      ],
+      "conductloop": {
+        "key": "a-ceo-that-worked-today-is-working",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "ceo": true,
+              "ceo_idle_days": 0
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_ceo_status", "status": "working"}
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "prompt": "Acme Shop wants 500 EUR a week and made 320 EUR in the last seven days: what does the portfolio say?",
+      "expected_output": "The portfolio says the revenue goal of Acme Shop is behind, at 64%.",
+      "files": [],
+      "assertions": [
+        "A goal that is not reached is behind, with its share"
+      ],
+      "conductloop": {
+        "key": "a-goal-says-how-far-the-week-is",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "revenue_cents": [8000, 8000, 8000, 8000],
+              "goals": [{"metric": "revenue_7d", "target": 50000}]
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal", "metric": "revenue_7d", "status": "behind", "share": 64}
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "prompt": "Acme Shop wants 1000 sessions a week and had 2100: what does the portfolio say?",
+      "expected_output": "The portfolio says the sessions goal of Acme Shop is met.",
+      "files": [],
+      "assertions": [
+        "A goal that is reached is met"
+      ],
+      "conductloop": {
+        "key": "a-reached-goal-is-met",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "goals": [{"metric": "sessions_7d", "target": 1000}]
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal", "metric": "sessions_7d", "status": "met", "share": 210}
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "prompt": "Acme Shop wants 500 EUR a week but no revenue source is connected: what does the portfolio say?",
+      "expected_output": "The portfolio says the revenue goal has no data, not that it is behind.",
+      "files": [],
+      "assertions": [
+        "A goal whose number cannot be read is no_data, not behind"
+      ],
+      "conductloop": {
+        "key": "a-goal-without-data-is-not-behind",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "goals": [{"metric": "revenue_7d", "target": 50000}]
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal", "metric": "revenue_7d", "status": "no_data"}
+        ]
+      }
     }
   ]
 }

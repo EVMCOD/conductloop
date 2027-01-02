@@ -1,0 +1,155 @@
+"""The goals of a business: one to three numbers for the week (plan step 5).
+
+The Boardroom knew the numbers of a business and nothing about what they
+should be. A business now carries up to three goals for the week, read with
+the same rules the Boardroom uses (only ``payment_succeeded`` is money), and
+the portfolio says where each one stands: met, behind or no_data.
+
+The names in the fixtures are fictional on purpose (``acme``, ``northwind``):
+no real business is written here.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import itertools
+import time
+
+import pytest
+
+from ops_dashboard import boardroom, business_goals, db_ga, db_revenue
+from ops_dashboard import db as dbmod
+from ops_dashboard import projects as projects_mod
+from ops_dashboard.projects import Project
+
+
+@pytest.fixture()
+def goals_db(tmp_path, monkeypatch):
+    """A throwaway database and a registry of two fictional businesses."""
+    monkeypatch.setattr(dbmod, "DB_PATH", tmp_path / "goals.db")
+    dbmod.init_db()
+    monkeypatch.setattr(projects_mod, "PROJECTS", [
+        Project(key="acme", name="Acme", aliases=[]),
+        Project(key="northwind", name="Northwind", aliases=[]),
+    ])
+    return None
+
+
+_IDS = itertools.count(1)
+
+
+def _money(key: str, cents: int, *, days_ago: float = 1, event_type: str = "payment_succeeded") -> None:
+    """Record money of the business, ``days_ago`` days back."""
+    sources = db_revenue.list_revenue_sources(project_key=key)
+    source_id = sources[0]["id"] if sources else db_revenue.add_revenue_source(key + " stripe", "stripe", key)
+    db_revenue.insert_revenue_event(
+        source_id=source_id, source_type="stripe", project_key=key,
+        external_id=key + "-" + str(next(_IDS)), event_type=event_type, amount_cents=cents,
+        currency="eur", status="succeeded", occurred_at=int(time.time() - days_ago * 86400))
+
+
+def _sessions(key: str, per_day: int, days: int) -> None:
+    """GA4 sessions of the business for the last ``days`` days (yesterday last)."""
+    site_id = db_ga.add_ga_site(property_id="properties/" + key, display_name=key, project_key=key)
+    today = dt.datetime.now(dt.UTC).date()
+    for i in range(1, days + 1):
+        db_ga.upsert_ga_metrics_daily(site_id=site_id, property_id="properties/" + key, project_key=key,
+                                       date=(today - dt.timedelta(days=i)).isoformat(),
+                                       users=per_day, sessions=per_day, page_views=per_day)
+
+
+def _goal(key: str, metric: str) -> dict:
+    return next(g for g in business_goals.progress(key) if g["metric"] == metric)
+
+
+def test_a_goal_that_is_not_reached_is_behind_with_its_share(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 32000)
+    goal = _goal("acme", "revenue_7d")
+    assert (goal["current"], goal["target"], goal["share"], goal["status"]) == (32000, 50000, 64, "behind")
+
+
+def test_a_reached_goal_is_met(goals_db):
+    business_goals.set_goal("acme", "sessions_7d", 1000)
+    _sessions("acme", 300, 14)
+    goal = _goal("acme", "sessions_7d")
+    assert goal["status"] == "met"
+    assert goal["current"] == 2100
+
+
+def test_only_a_payment_counts_as_money_as_in_the_boardroom(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 10000)
+    _money("acme", 90000, event_type="refund")
+    assert _goal("acme", "revenue_7d")["current"] == 10000
+
+
+def test_money_older_than_a_week_does_not_count(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 10000, days_ago=2)
+    _money("acme", 90000, days_ago=9)
+    assert _goal("acme", "revenue_7d")["current"] == 10000
+
+
+def test_a_goal_whose_number_cannot_be_read_is_no_data(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    business_goals.set_goal("acme", "sessions_7d", 1000)
+    statuses = {g["metric"]: (g["status"], g["current"], g["share"]) for g in business_goals.progress("acme")}
+    assert statuses == {"revenue_7d": ("no_data", None, None), "sessions_7d": ("no_data", None, None)}
+
+
+def test_a_goal_belongs_to_its_business(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("northwind", 99000)
+    _money("acme", 1000)
+    assert _goal("acme", "revenue_7d")["current"] == 1000
+    assert business_goals.progress("northwind") == []
+
+
+def test_setting_a_goal_again_changes_its_target(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    business_goals.set_goal("acme", "revenue_7d", 70000)
+    goals = business_goals.list_goals("acme")
+    assert [(g["metric"], g["target"]) for g in goals] == [("revenue_7d", 70000)]
+
+
+@pytest.mark.parametrize("metric,target", [
+    ("visits_forever", 100),    # not a metric the product reads
+    ("revenue_7d", 0),          # a goal of nothing
+    ("revenue_7d", -5),
+    ("revenue_7d", 1.5),        # not a whole number
+    ("revenue_7d", True),       # a boolean is not a number here
+    ("revenue_7d", "500"),
+])
+def test_a_bad_goal_is_refused(goals_db, metric, target):
+    with pytest.raises(ValueError):
+        business_goals.set_goal("acme", metric, target)
+    assert business_goals.list_goals("acme") == []
+
+
+def test_a_business_has_at_most_three_goals(goals_db, monkeypatch):
+    monkeypatch.setattr(business_goals, "METRICS", {
+        "revenue_7d": "a", "sessions_7d": "b", "m3": "c", "m4": "d"})
+    for metric in ("revenue_7d", "sessions_7d", "m3"):
+        business_goals.set_goal("acme", metric, 10)
+    with pytest.raises(ValueError):
+        business_goals.set_goal("acme", "m4", 10)
+    # Changing one of the three is still allowed.
+    business_goals.set_goal("acme", "m3", 20)
+    assert len(business_goals.list_goals("acme")) == 3
+
+
+def test_a_goal_can_be_removed(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    assert business_goals.remove_goal("acme", "revenue_7d") is True
+    assert business_goals.remove_goal("acme", "revenue_7d") is False
+    assert business_goals.list_goals("acme") == []
+
+
+def test_the_portfolio_says_where_each_goal_stands(goals_db):
+    business_goals.set_goal("acme", "revenue_7d", 50000)
+    _money("acme", 32000)
+    data = boardroom.portfolio()
+    rows = {p["key"]: p for p in data["projects"]}
+    assert [(g["metric"], g["status"], g["share"]) for g in rows["acme"]["goals"]] == [("revenue_7d", "behind", 64)]
+    assert rows["northwind"]["goals"] == []
+    assert data["kpis"]["projects_behind_goal"] == 1

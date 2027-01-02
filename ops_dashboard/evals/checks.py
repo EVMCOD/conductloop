@@ -22,7 +22,8 @@ code        code_claim, code_file, code_branch, code_commits, code_base_untouche
             (the coding path; see evals/coding.py)
 owner      owner_task_metric, owner_task_claimed, owner_compare_url, owner_trace
             (the path of the owner; see evals/owner.py)
-business   business_anomaly, business_revenue, business_owner
+business   business_anomaly, business_revenue, business_owner, business_recap,
+            business_ceo_status, business_goal
             (the business exam: the numbers of a business; see evals/business.py)
 assistant  assistant_briefing
             (the assistant exam: the morning briefing; see evals/assistant.py)
@@ -484,7 +485,8 @@ def _owner_check(o: Outcome, spec: dict, t: str) -> CheckResult:
 # the row of the business in the portfolio of the Boardroom.
 
 BUSINESS_CHECK_TYPES: tuple[str, ...] = (
-    "business_anomaly", "business_revenue", "business_owner",
+    "business_anomaly", "business_revenue", "business_owner", "business_recap",
+    "business_ceo_status", "business_goal",
 )
 
 
@@ -524,6 +526,44 @@ def _business_check(o: Outcome, spec: dict, t: str) -> CheckResult:
                            f"(expected {'listed' if listed else 'not listed'}); "
                            f"CEO {'present' if ceo is not None else 'absent'} "
                            f"(expected {'present' if has_ceo else 'absent'})")
+    if t == "business_recap":
+        wants = _wanted(spec.get("contains"))
+        raw = b.get("recap")
+        recap: dict = raw if isinstance(raw, dict) else {}
+        msgs = [str(a.get("message") or "") for a in recap.get("anomalies") or []]
+        in_list = any(all(w in m for w in wants) for m in msgs)
+        text = str(recap.get("static_synthesis") or "")
+        in_text = all(w in text for w in wants)
+        return CheckResult(t, in_list and in_text,
+                           f"recap anomalies: {'; '.join(msgs) or 'none'}; "
+                           f"carry {wants!r}: list={in_list}, synthesis={in_text}")
+    if t == "business_ceo_status":
+        raw_row = b.get("portfolio_row")
+        prow: dict = raw_row if isinstance(raw_row, dict) else {}
+        raw_ceo = prow.get("ceo")
+        seat: dict = raw_ceo if isinstance(raw_ceo, dict) else {}
+        want_status = str(_req(spec, "status"))
+        got = str(seat.get("status") or "")
+        return CheckResult(t, got == want_status,
+                           f"the CEO of the business is shown {got or 'absent'!r} "
+                           f"(stored {seat.get('stored_status')!r}), expected {want_status!r}")
+    if t == "business_goal":
+        raw_row = b.get("portfolio_row")
+        grow: dict = raw_row if isinstance(raw_row, dict) else {}
+        want_metric = str(_req(spec, "metric"))
+        want_status = str(_req(spec, "status"))
+        goal = next((g for g in grow.get("goals") or []
+                     if isinstance(g, dict) and g.get("metric") == want_metric), None)
+        if goal is None:
+            return CheckResult(t, False, f"no goal for {want_metric!r} in the portfolio row")
+        ok = goal.get("status") == want_status
+        if ok and "share" in spec:
+            ok = goal.get("share") == int(spec["share"])
+        return CheckResult(t, ok,
+                           f"goal {want_metric!r}: {goal.get('current')} of {goal.get('target')}"
+                           f" ({goal.get('share')}%), status {goal.get('status')!r};"
+                           f" expected {want_status!r}"
+                           + (f" at {spec['share']}%" if "share" in spec else ""))
     raise CheckSpecError(f"unknown check type {t!r}")  # pragma: no cover
 
 

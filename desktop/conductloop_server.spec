@@ -90,6 +90,7 @@ PACKAGE_MODULES = [
     "ops_dashboard.brain_registry",
     "ops_dashboard.briefing",
     "ops_dashboard.browse_tools",
+    "ops_dashboard.business_goals",
     "ops_dashboard.byok_keys",
     "ops_dashboard.calendar_sync",
     "ops_dashboard.capture",

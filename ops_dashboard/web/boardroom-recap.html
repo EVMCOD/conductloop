@@ -40,6 +40,9 @@
     .badge.ok{background:rgba(34,197,94,.15);color:var(--ok)}
     .badge.warn{background:rgba(245,158,11,.15);color:var(--warn)}
     .badge.bad{background:rgba(239,68,68,.15);color:var(--bad)}
+    /* an anomaly can wrap to several lines: its badge keeps its own size */
+    #anomalies .ceo-row{gap:8px}
+    #anomalies .ceo-row .badge{align-self:flex-start;flex-shrink:0}
   </style>
 </head>
 <body>
@@ -72,6 +75,11 @@
         </div>
       </div>
       <div class="note" id="topOfMind" style="white-space:pre-wrap" data-i18n="boardroom-recap.loading_synthesis">Loading Holding CEO synthesis…</div>
+    </section>
+
+    <section>
+      <h2 data-i18n="boardroom-recap.anomalies_section">⚠️ Anomalies of the businesses</h2>
+      <div id="anomalies"><div class="empty" data-i18n="boardroom-recap.no_anomalies">No anomalies in the businesses.</div></div>
     </section>
 
     <section>

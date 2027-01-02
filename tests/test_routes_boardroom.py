@@ -46,6 +46,8 @@ BOARDROOM_ROUTES = (
     ("GET", "/api/boardroom/vault"),
     ("GET", "/api/boardroom/directory"),
     ("GET", "/api/boardroom/portfolio"),
+    ("GET", "/api/boardroom/goals"),
+    ("POST", "/api/boardroom/goals"),
     ("GET", "/api/boardroom/tools"),
     ("GET", "/api/boardroom/tools/suggest"),
     ("GET", "/api/boardroom/summary"),
@@ -292,6 +294,35 @@ def test_the_directory_and_the_portfolio_are_answered(server, db):
     assert st == 200
     assert ctype == "application/json"
     assert "kpis" in json.loads(body)
+
+
+def test_a_goal_is_set_read_and_removed(server, db):
+    """POST /api/boardroom/goals sets a goal, GET reads where it stands, and a
+    target of null removes it (plan step 5)."""
+    goal = {"project": "northwind", "metric": "revenue_7d", "target": 50000}
+    st, body, _ = _req(server(), "/api/boardroom/goals", method="POST", body=goal)
+    assert st == 200, body
+    assert json.loads(body)["goal"] == {"project_key": "northwind", "metric": "revenue_7d", "target": 50000}
+    st, body, _ = _req(server(), "/api/boardroom/goals?project=northwind")
+    assert st == 200
+    goals = json.loads(body)["goals"]
+    assert [(g["metric"], g["target"], g["status"]) for g in goals] == [("revenue_7d", 50000, "no_data")]
+    st, body, _ = _req(server(), "/api/boardroom/goals", method="POST", body=goal | {"target": None})
+    assert st == 200
+    assert json.loads(body) == {"removed": True, "goals": []}
+
+
+@pytest.mark.parametrize("bad", [
+    {"project": "northwind", "metric": "visits", "target": 5},
+    {"project": "northwind", "metric": "revenue_7d", "target": 0},
+    {"project": "northwind", "metric": "revenue_7d", "target": "500"},
+    {"metric": "revenue_7d", "target": 500},
+])
+def test_a_bad_goal_is_a_400(server, db, bad):
+    st, body, ctype = _req(server(), "/api/boardroom/goals", method="POST", body=bad)
+    assert st == 400, body
+    assert ctype == "application/json"
+    assert json.loads(body)["error"]
 
 
 def test_the_tools_of_the_panel_are_answered(server, db):
@@ -871,6 +902,18 @@ SWEEP = (
     ("the directory", "GET", "/api/boardroom/directory", None),
     ("the directory with a delete", "DELETE", "/api/boardroom/directory", None),
     ("the portfolio", "GET", "/api/boardroom/portfolio", None),
+    ("the goals", "GET", "/api/boardroom/goals", None),
+    ("the goals of a business", "GET", "/api/boardroom/goals?project=northwind", None),
+    ("a goal is set", "POST", "/api/boardroom/goals",
+     b'{"project": "northwind", "metric": "revenue_7d", "target": 50000}'),
+    ("a goal is removed", "POST", "/api/boardroom/goals",
+     b'{"project": "northwind", "metric": "revenue_7d", "target": null}'),
+    ("a goal of an unknown metric", "POST", "/api/boardroom/goals",
+     b'{"project": "northwind", "metric": "visits", "target": 5}'),
+    ("a goal with a target that is not a number", "POST", "/api/boardroom/goals",
+     b'{"project": "northwind", "metric": "revenue_7d", "target": "northwind"}'),
+    ("a goal without a project", "POST", "/api/boardroom/goals", b"{}"),
+    ("the goals with a delete", "DELETE", "/api/boardroom/goals", None),
     ("the tools", "GET", "/api/boardroom/tools", None),
     ("the tools with a post", "POST", "/api/boardroom/tools", b"{}"),
     ("the tools of a project", "GET", "/api/boardroom/tools/suggest?slug=northwind", None),
@@ -986,6 +1029,7 @@ BODY_ROUTES = (
     ("a ceo is created", "POST", "/api/boardroom/create"),
     ("the chairman writes", "POST", "/api/boardroom/ceo/{ceo}/chat"),
     ("the autonomy is saved", "PUT", "/api/boardroom/autonomy/{ceo}"),
+    ("a goal is set", "POST", "/api/boardroom/goals"),
 )
 
 

@@ -7,6 +7,8 @@
     "loading_synthesis": "Loading Holding CEO synthesis…",
     "ceo_rollup": "📈 C-Suite rollup",
     "no_ceos": "No CEOs yet. Create one to start.",
+    "anomalies_section": "⚠️ Anomalies of the businesses",
+    "no_anomalies": "No anomalies in the businesses.",
     "recent_threads": "🗨️ Recent CEO threads (7d)",
     "no_messages": "No recent messages.",
     "recommendations": "🎯 Today · Holding CEO recommendations",

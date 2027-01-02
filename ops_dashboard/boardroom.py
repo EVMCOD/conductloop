@@ -544,7 +544,9 @@ def recap() -> dict:
 def _recap_payload() -> dict:
     with db.get_connection() as conn:
         ceos = conn.execute(
-            "SELECT id, name, role, level, status, status_detail, last_active_at, project_slug "
+            "SELECT id, name, role, level, status, status_detail, last_active_at, project_slug, "
+            "       (SELECT MAX(cm.created_at) FROM ceo_messages cm "
+            "         WHERE cm.member_id = team_members.id) AS last_msg_at "
             "  FROM team_members WHERE is_ceo = 1 ORDER BY name"
         ).fetchall()
         recent_msgs = conn.execute(
@@ -557,13 +559,33 @@ def _recap_payload() -> dict:
             "SELECT id, name, key FROM teams WHERE id NOT IN (SELECT DISTINCT team_id FROM team_members WHERE is_ceo=1) "
             "ORDER BY name LIMIT 30"
         ).fetchall()
+    # The anomalies the detector found: the daily recap must carry them, or a
+    # drop of traffic never reaches the Boardroom.
+    try:
+        from .indexers import anomalies as _anom
+        found = _anom.detect_recent_anomalies().get("anomalies") or []
+        recap_anomalies = [
+            {"kind": a.get("kind"), "severity": a.get("severity"),
+             "project": a.get("project"), "message": a.get("message")}
+            for a in found if a.get("severity") in ("high", "medium")
+        ][:10]
+    except Exception:  # noqa: BLE001 - the recap must load even if the detector fails
+        recap_anomalies = []
+    now = int(time.time())
+    recap_ceos = []
+    for c in ceos:
+        row = dict(c)
+        row["stored_status"] = (row.get("status") or "idle").lower()
+        row["status"] = boardroom_roles.effective_status(
+            row["stored_status"], row.get("last_active_at"), row.get("last_msg_at"), now=now)
+        recap_ceos.append(row)
     return {
         "generated_at": int(time.time()),
-        "ceos": [dict(c) for c in ceos],
+        "ceos": recap_ceos,
         "recent_messages": [dict(m) for m in recent_msgs],
         "projects": [dict(p) for p in projects],
         "kpi_rollup": [],
-        "anomalies": [],
+        "anomalies": recap_anomalies,
     }
 
 
@@ -602,6 +624,7 @@ def recap_synthesis(payload: dict | None = None, *, force: bool = False, ttl_sec
         "ceos": payload.get("ceos", [])[:50],
         "recent_messages": payload.get("recent_messages", [])[:12],
         "projects": payload.get("projects", [])[:30],
+        "anomalies": payload.get("anomalies", [])[:10],
     }
     payload_str = json.dumps(payload_compact, sort_keys=True, default=str)
     import hashlib
@@ -663,6 +686,10 @@ def recap_synthesis(payload: dict | None = None, *, force: bool = False, ttl_sec
             digest += f"\nProjects on file: {len(projects)}\n"
             for p in projects[:8]:
                 digest += f"  - {p.get('name')} ({p.get('key')})\n"
+            recap_anoms = payload.get("anomalies", [])[:10]
+            digest += f"\nAnomalies found by the detector: {len(recap_anoms)}\n"
+            for a in recap_anoms:
+                digest += f"  - [{a.get('severity')}] {a.get('message')}\n"
             # Live analytics from revenue + GA so the brief cites real numbers
             real_analytics = _gather_real_analytics()
             digest += "\n--- LIVE ANALYTICS (use these exact numbers, don't invent) ---\n"
@@ -874,6 +901,7 @@ def portfolio() -> dict:
     """
     # Imported here, not at the top: projects imports the db helpers, and the
     # module cycle would break if the import were at the top.
+    from . import business_goals as _goals
     from . import projects as _projects
     registry = list(_projects.PROJECTS)
     registry_keys = {p.key for p in registry}
@@ -888,28 +916,44 @@ def portfolio() -> dict:
         keys = [p.key for p in registry]
         keys += [t["key"] for t in project_teams if t["key"] not in registry_keys]
         project_rows = []
+        behind_goal = 0
         for key in keys:
             team = teams_by_key.get(key)
             ceo = conn.execute(
-                "SELECT id, name, status, last_active_at FROM team_members "
+                "SELECT id, name, status, last_active_at, "
+                "       (SELECT MAX(cm.created_at) FROM ceo_messages cm "
+                "         WHERE cm.member_id = team_members.id) AS last_msg_at "
+                "  FROM team_members "
                 " WHERE project_slug = ? AND is_ceo = 1 "
                 " ORDER BY (level='ceo') DESC, id LIMIT 1",
                 (key,),
             ).fetchone()
+            ceo_row = None
+            if ceo:
+                ceo_row = dict(ceo)
+                ceo_row["stored_status"] = (ceo_row.get("status") or "idle").lower()
+                ceo_row["status"] = boardroom_roles.effective_status(
+                    ceo_row["stored_status"], ceo_row.get("last_active_at"),
+                    ceo_row.get("last_msg_at"), now=int(time.time()))
             last_dec = conn.execute(
                 "SELECT bd.id, bd.title, bd.created_at, bd.kind "
                 "  FROM boardroom_decisions bd LEFT JOIN team_members tm ON tm.id = bd.member_id "
                 " WHERE tm.project_slug = ? ORDER BY bd.created_at DESC LIMIT 1",
                 (key,),
             ).fetchone()
+            # The goals of the week and where each one stands (plan step 5).
+            goals = _goals.progress(key)
+            if any(g["status"] == "behind" for g in goals):
+                behind_goal += 1
             project_rows.append({
                 "team_id": team["id"] if team else None,
                 "name": team["name"] if team else names_by_key.get(key, key),
                 "key": key,
                 "registered": key in registry_keys,
                 "has_team": team is not None,
-                "ceo": dict(ceo) if ceo else None,
+                "ceo": ceo_row,
                 "last_decision": dict(last_dec) if last_dec else None,
+                "goals": goals,
                 "age_days": (
                     int((time.time() - (team["created_at"] or time.time())) / 86400)
                     if team else None
@@ -922,6 +966,7 @@ def portfolio() -> dict:
             "projects_with_ceo": sum(1 for p in project_rows if p["ceo"]),
             "projects_with_decisions": sum(1 for p in project_rows if p["last_decision"]),
             "projects_without_ceo": sum(1 for p in project_rows if not p["ceo"]),
+            "projects_behind_goal": behind_goal,
         },
         "generated_at": int(time.time()),
     }

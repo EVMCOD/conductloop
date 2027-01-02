@@ -4,6 +4,12 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 
 ## Unreleased
 
+### The goals of a business: a number for the week, and how far it is
+
+- **A business can carry one to three goals for the week** (the money of the last seven days, or the GA4 sessions of the last seven days) and the Portfolio of the Boardroom says where each one stands: "Revenue, last 7 days: 320 of 500 · 64% · behind". The Boardroom knew the numbers of a business and nothing about what they should be; a CEO could read 320 and not know whether that was good.
+- **The numbers are read with the rules of the Boardroom** (only a payment is money), so a goal and the Boardroom never disagree. A goal whose number cannot be read (no revenue source, no GA4 property) says "no data", not "behind": nothing was measured. `GET /api/boardroom/goals?project=KEY` reads them; `POST /api/boardroom/goals` sets one (`{project, metric, target}`; a target of null removes it).
+- **The business exam measures it**: a goal that is not reached, one that is, and one without data.
+
 ## 1.2.53 — 2027-01-02 — A coding session stays in its folder, the Boardroom tells who is really at work, and two exams measure the business and the assistant
 
 ### A coding session stays in its folder
