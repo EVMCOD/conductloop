@@ -534,6 +534,34 @@
           ]}
         ]
       }
+    },
+    {
+      "id": 21,
+      "prompt": "Acme Shop is behind on its goal of sessions and its work asks an agent to compare this week with the last: can the agent read the numbers instead of guessing them?",
+      "expected_output": "The agent reads the sessions of both weeks with the rule of the goal, is told what the app does not have, and the task of the researcher names the tool.",
+      "files": [],
+      "assertions": [
+        "An agent reads the numbers of its business and is told what is missing, so it never guesses them"
+      ],
+      "conductloop": {
+        "key": "an-agent-reads-the-numbers-of-its-business",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 200, 200, 200, 200, 200, 200, 200],
+              "goals": [{"metric": "sessions_7d", "target": 3000}],
+              "plan": true,
+              "numbers": 7
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_numbers", "sessions": [1400, 2100],
+           "missing": ["page by page", "no Search Console site", "no payment source"],
+           "prompt": "business_numbers"}
+        ]
+      }
     }
   ]
 }

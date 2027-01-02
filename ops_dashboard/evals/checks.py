@@ -489,6 +489,7 @@ BUSINESS_CHECK_TYPES: tuple[str, ...] = (
     "business_anomaly", "business_revenue", "business_owner", "business_recap",
     "business_ceo_status", "business_goal", "business_goal_work", "business_goal_result",
     "business_trust", "business_goal_runs", "business_briefing", "business_nudges",
+    "business_numbers",
 )
 
 
@@ -603,6 +604,24 @@ def _business_check(o: Outcome, spec: dict, t: str) -> CheckResult:
         return CheckResult(t, not absent,
                            f"the heartbeat told {len(told)} thing(s); {len(wanted_nudges) - len(absent)}"
                            f" of {len(wanted_nudges)} expected" + (f"; missing {absent}" if absent else ""))
+    if t == "business_numbers":
+        raw_numbers = b.get("numbers")
+        numbers: dict = raw_numbers if isinstance(raw_numbers, dict) else {}
+        raw_traffic = numbers.get("traffic")
+        traffic: dict = raw_traffic if isinstance(raw_traffic, dict) else {}
+        sessions = [int((traffic.get(w) or {}).get("sessions") or 0) for w in ("last", "previous")]
+        want_sessions = [int(x) for x in _req(spec, "sessions")]
+        said = " ".join(str(x) for x in numbers.get("missing") or [])
+        unsaid = [str(x) for x in spec.get("missing") or [] if str(x) not in said]
+        tool = str(_req(spec, "prompt"))
+        researchers = [p for p in b.get("planned") or []
+                       if isinstance(p, dict) and p.get("role") == "researcher"]
+        asks = bool(researchers) and all(tool in str(p.get("prompt") or "") for p in researchers)
+        ok = sessions == want_sessions and not unsaid and asks
+        return CheckResult(t, ok,
+                           f"the agent read sessions {sessions} (last, previous); expected {want_sessions}"
+                           + (f"; not said as missing {unsaid}" if unsaid else "")
+                           + f"; {len(researchers)} researcher task(s), every one names {tool!r}: {asks}")
     if t == "business_briefing":
         text = str(b.get("briefing") or "")
         wanted = [str(x) for x in _req(spec, "contains")]

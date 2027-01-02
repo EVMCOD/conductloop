@@ -129,6 +129,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
     finish_work = bool(fx.get("finish_work"))
     finish_as = str(fx.get("finish_as") or "done")
     wants_beat = bool(fx.get("beat"))
+    numbers_days = fx.get("numbers")
     run_ticks = int(fx.get("runs") or 0)
     wants_briefing = bool(fx.get("briefing"))
     revenue_after = [int(v) for v in (fx.get("revenue_after_cents") or [])]
@@ -153,6 +154,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
         "ran": 0,
         "briefing": "",
         "nudges": [],
+        "numbers": None,
         "trust": None,
         "errors": [],
     }
@@ -304,6 +306,17 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
             out["nudges"] = [str(n.get("text") or "") for n in nudges.beat(noon.timestamp())]
         except Exception as e:                        # noqa: BLE001 - the case fails, not the suite
             out["errors"].append("beat: " + type(e).__name__ + ": " + str(e))
+
+    # ── an agent reads the numbers of the business, as a task does ───
+    if numbers_days is not None:
+        try:
+            from .. import tools
+            answer = tools.call("business_numbers", {"project": PROJECT_KEY, "days": int(numbers_days)})
+            out["numbers"] = answer.get("result") if answer.get("ok") else None
+            if not answer.get("ok"):
+                out["errors"].append("numbers: " + str(answer.get("error")))
+        except Exception as e:                        # noqa: BLE001 - the case fails, not the suite
+            out["errors"].append("numbers: " + type(e).__name__ + ": " + str(e))
 
     # ── the trust of the owner in the writes of an agent ─────────────
     if trust is not None:
