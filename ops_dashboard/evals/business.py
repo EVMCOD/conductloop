@@ -116,6 +116,8 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
     idle_days = fx.get("ceo_idle_days")
     goals = [g for g in (fx.get("goals") or []) if isinstance(g, dict)]
     wants_plan = bool(fx.get("plan"))
+    finish_work = bool(fx.get("finish_work"))
+    revenue_after = [int(v) for v in (fx.get("revenue_after_cents") or [])]
 
     # The words of the anomalies are in the language of the person: the
     # machine that runs the case must not decide what the Boardroom says.
@@ -199,6 +201,24 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
                                               "status": str(task.get("status") or "")})
         except Exception as e:                        # noqa: BLE001 - the case fails, not the suite
             out["errors"].append("plan: " + type(e).__name__ + ": " + str(e))
+
+    # ── the work is done, and the money that came after it ───────────
+    try:
+        if finish_work:
+            for made in out["planned"]:
+                db.update_task(int(made["task_id"]), status="done")
+        if revenue_after:
+            sources = db_revenue.list_revenue_sources(project_key=PROJECT_KEY)
+            source_id = (sources[0]["id"] if sources
+                         else db_revenue.add_revenue_source("Acme Stripe", "stripe", PROJECT_KEY))
+            for i, cents in enumerate(revenue_after):
+                db_revenue.insert_revenue_event(
+                    source_id=source_id, source_type="stripe", project_key=PROJECT_KEY,
+                    external_id=PROJECT_KEY + "-after-" + str(i), event_type="payment_succeeded",
+                    amount_cents=cents, currency="eur", status="succeeded",
+                    occurred_at=int(time.time()) - 3600)
+    except Exception as e:                            # noqa: BLE001 - the case fails, not the suite
+        out["errors"].append("after: " + type(e).__name__ + ": " + str(e))
 
     # ── read it back with the code of the product ────────────────────
     try:

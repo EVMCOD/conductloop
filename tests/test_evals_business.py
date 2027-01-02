@@ -47,7 +47,7 @@ def test_the_suite_is_registered_like_the_others():
     suite = _suite()
     assert suite.target == "business.week"
     assert suite.target in runner.TARGETS
-    assert len(suite.cases) == 11
+    assert len(suite.cases) == 13
     # The three numbers of the business block the CI.
     assert all(c.required for c in suite.cases)
 
@@ -61,7 +61,8 @@ def test_the_suite_covers_the_three_numbers_of_the_business():
                     "a-ceo-that-worked-today-is-working",
                     "a-goal-says-how-far-the-week-is", "a-reached-goal-is-met",
                     "a-goal-without-data-is-not-behind",
-                    "a-behind-goal-becomes-work", "a-met-goal-makes-no-work"}
+                    "a-behind-goal-becomes-work", "a-met-goal-makes-no-work",
+                    "the-goal-says-the-number-moved", "work-that-moved-nothing-is-flat"}
 
 
 def test_the_business_of_the_case_is_fictional():
@@ -128,6 +129,15 @@ def test_a_business_that_plans_no_work_fails_the_case(monkeypatch):
     rep = _run()
     assert "a-behind-goal-becomes-work" in _failed(rep)
     assert "a-met-goal-makes-no-work" not in _failed(rep)
+
+
+def test_a_goal_that_forgets_its_work_fails_the_cases_of_the_result(monkeypatch):
+    """Break the result: a goal never says what its number did after the work."""
+    from ops_dashboard import business_goals
+
+    monkeypatch.setattr(business_goals, "work_result", lambda key, metric, current: None)
+    rep = _run()
+    assert {"the-goal-says-the-number-moved", "work-that-moved-nothing-is-flat"} <= _failed(rep)
 
 
 def test_a_shop_without_traffic_sees_no_anomaly(monkeypatch):
@@ -222,6 +232,12 @@ def test_the_checks_of_the_business():
     assert not run(work | {"roles": ["writer"]})
     business["planned"][1]["prompt"] = "Write an offer."
     assert not run(work)
+    result = {"type": "business_goal_result", "metric": "revenue_7d", "moved": "up", "delta": 12000}
+    assert not run(result)
+    business["portfolio_row"]["goals"][0]["result"] = {"done": 2, "start": 32000, "delta": 12000, "moved": "up"}
+    assert run(result)
+    assert not run(result | {"delta": 11999})
+    assert not run(result | {"moved": "flat"})
 
 
 def test_the_suite_file_is_valid_json():
@@ -229,4 +245,4 @@ def test_the_suite_file_is_valid_json():
     data = json.loads((EVALS / "business-week" / "evals.json").read_text(encoding="utf-8"))
     assert data["conductloop"]["suite"] == "business-week"
     assert data["conductloop"]["target"] == "business.week"
-    assert len(data["evals"]) == 11
+    assert len(data["evals"]) == 13

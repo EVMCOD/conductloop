@@ -287,6 +287,61 @@
           {"type": "business_goal_work", "metric": "sessions_7d", "roles": []}
         ]
       }
+    },
+    {
+      "id": 12,
+      "prompt": "Acme Shop planned work for its revenue goal at 320 EUR, the work is done and 120 EUR more came in: what does the goal say?",
+      "expected_output": "The goal says its number is up by 120 EUR since the work started.",
+      "files": [],
+      "assertions": [
+        "A goal whose work is done says what its number did since the work started"
+      ],
+      "conductloop": {
+        "key": "the-goal-says-the-number-moved",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "revenue_cents": [8000, 8000, 8000, 8000],
+              "goals": [{"metric": "revenue_7d", "target": 50000}],
+              "plan": true,
+              "finish_work": true,
+              "revenue_after_cents": [12000]
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal_result", "metric": "revenue_7d", "moved": "up", "delta": 12000}
+        ]
+      }
+    },
+    {
+      "id": 13,
+      "prompt": "Acme Shop finished the work for its revenue goal and no more money came in: does the goal say it moved?",
+      "expected_output": "The goal says its number is flat since the work started: nothing moved.",
+      "files": [],
+      "assertions": [
+        "A goal whose number did not change after the work says it is flat"
+      ],
+      "conductloop": {
+        "key": "work-that-moved-nothing-is-flat",
+        "required": true,
+        "params": {
+          "fixtures": {
+            "business": {
+              "ga_users": [300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300, 300],
+              "revenue_cents": [8000, 8000, 8000, 8000],
+              "goals": [{"metric": "revenue_7d", "target": 50000}],
+              "plan": true,
+              "finish_work": true
+            }
+          }
+        },
+        "checks": [
+          {"type": "business_goal_result", "metric": "revenue_7d", "moved": "flat", "delta": 0}
+        ]
+      }
     }
   ]
 }
