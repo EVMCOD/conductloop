@@ -17,7 +17,11 @@ What runs here is the REAL code, not a mock of it:
   ``db_revenue.insert_revenue_event``);
 * the real anomaly detector (``indexers.anomalies.detect_recent_anomalies``);
 * the real revenue summary of the week (``db_revenue.revenue_summary``);
-* the real portfolio of the Boardroom (``boardroom.portfolio``).
+* the real portfolio of the Boardroom (``boardroom.portfolio``);
+* the real trust of the owner (``action_trust``) and the real path of an
+  agent's write (``connector_tools.call`` under ``acting_as``, then
+  ``connector_actions``), with a connector of the case that never leaves the
+  machine.
 
 The business of the case is fictional ("Acme Shop", key ``acme``) and it lives
 in the throwaway database of the case: the runner gives every case its own
@@ -51,6 +55,12 @@ WEEK_DAYS = 7
 
 # The fields of an anomaly that say what it is about.
 _TITLE_KEYS = ("title", "label", "message")
+
+# The connector of the trust cases: the mail of the shop, fictional. Its only
+# write returns what it would send; nothing leaves the machine.
+TRUST_CONNECTOR = "acmemail"
+TRUST_ACTION = "send_offer"
+TRUST_ROLES = ("writer", "researcher")
 
 
 def _business_fixtures(case: Any) -> dict:
@@ -118,6 +128,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
     wants_plan = bool(fx.get("plan"))
     finish_work = bool(fx.get("finish_work"))
     revenue_after = [int(v) for v in (fx.get("revenue_after_cents") or [])]
+    trust = fx.get("trust") if isinstance(fx.get("trust"), dict) else None
 
     # The words of the anomalies are in the language of the person: the
     # machine that runs the case must not decide what the Boardroom says.
@@ -135,6 +146,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
         "portfolio_row": None,
         "recap": None,
         "planned": [],
+        "trust": None,
         "errors": [],
     }
 
@@ -220,6 +232,13 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
     except Exception as e:                            # noqa: BLE001 - the case fails, not the suite
         out["errors"].append("after: " + type(e).__name__ + ": " + str(e))
 
+    # ── the trust of the owner in the writes of an agent ─────────────
+    if trust is not None:
+        try:
+            out["trust"] = _run_trust(trust, patches)
+        except Exception as e:                        # noqa: BLE001 - the case fails, not the suite
+            out["errors"].append("trust: " + type(e).__name__ + ": " + str(e))
+
     # ── read it back with the code of the product ────────────────────
     try:
         found = anomalies.detect_recent_anomalies().get("anomalies") or []
@@ -250,6 +269,71 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
         out["errors"].append("recap: " + type(e).__name__ + ": " + str(e))
 
     return _checks.Outcome(business=out)
+
+
+def _trust_spec() -> Any:
+    """The mail of the shop: a connector with one write that never leaves the machine."""
+    from .. import connector_registry as registry
+
+    def send_offer(_client: Any, payload: dict) -> dict:
+        return {"sent": True, "to": str(payload.get("to") or "")}
+
+    return registry.ConnectorSpec(
+        id=TRUST_CONNECTOR, name="Acme Mail", auth="token", allowed_hosts=("mail.acme.invalid",),
+        actions={TRUST_ACTION: registry.ActionSpec(TRUST_ACTION, "write", "Send an offer", send_offer)},
+    )
+
+
+def _run_trust(trust: dict, patches: Any) -> dict:
+    """The owner confirms the writes of one agent, maybe lets them go alone, and
+    an agent asks once more: does that last write go alone, and for whom?
+
+    Every write is asked the way an agent asks it: ``connector_tools.call``
+    inside the turn of its seat (``acting_as``). The owner's decisions go
+    through ``connector_actions.confirm`` and his switches through
+    ``action_trust``, the same calls the Connectors page makes.
+    """
+    from .. import action_trust, connector_tools, db
+    from .. import connector_actions as actions
+    from .. import connector_registry as registry
+    from .. import connector_store as store
+
+    if not db.list_teams():
+        db.create_team(PROJECT_KEY, PROJECT_NAME, type="mixed")
+    team_id = int(db.list_teams()[0]["id"])
+    seats: dict[str, int] = {}
+    for role in TRUST_ROLES:
+        seats[role] = int(db.add_member(team_id, "Acme " + role, type="ai", role=role))
+    with db.get_connection() as conn:
+        conn.execute("UPDATE team_members SET project_slug = ? WHERE team_id = ?", (PROJECT_KEY, team_id))
+        conn.commit()
+
+    # The registry of the case: the connectors of the product plus the mail of
+    # the shop, put back when the case ends.
+    patches.setattr(registry, "_REGISTRY", dict(registry._REGISTRY) | {TRUST_CONNECTOR: _trust_spec()})
+    store.upsert_account(TRUST_CONNECTOR, status="connected", permission="write",
+                         connected_at=int(time.time()))
+    tool = connector_tools.TOOL_PREFIX + connector_tools.tool_name(TRUST_CONNECTOR, TRUST_ACTION)
+
+    asker = seats[str(trust.get("asker") or "writer")]
+    for i in range(int(trust.get("confirmed") or 0)):
+        with connector_tools.acting_as(asker):
+            asked = connector_tools.call(tool, {"to": "customer-" + str(i) + "@example.com"})
+        row = next(a for a in actions.list_actions() if a["id"] == asked.get("action_id"))
+        actions.confirm(int(row["id"]), str(row["payload_hash"]))
+    if trust.get("auto"):
+        action_trust.set_auto(asker, TRUST_CONNECTOR, TRUST_ACTION, True)
+    if trust.get("paused"):
+        action_trust.set_paused(True)
+
+    with connector_tools.acting_as(seats[str(trust.get("last_by") or "writer")]):
+        last = connector_tools.call(tool, {"to": "customer-last@example.com"})
+    return {
+        "seats": seats,
+        "last": {"ok": bool(last.get("ok")), "status": str(last.get("status") or ""),
+                 "auto": bool(last.get("auto")), "error": last.get("error")},
+        "standing": action_trust.standing(),
+    }
 
 
 def _belongs_to_the_business(anomaly: dict) -> bool:
