@@ -41,6 +41,16 @@ User-facing changes to ConductLoop (the desktop app and its local server), newes
 - **Every write of a connector you confirm or reject is now counted** per agent that asked for it, connector and action (send an email, post a message…). Three confirmations in a row make that write *eligible*: the app may offer to let it go alone. A rejection puts the count back to zero.
 - **Counting never lets anything go alone**: every write still waits for your confirmation, as before. Letting a write go alone will be a switch only you can turn on, and turn off again, in a later step. `GET /api/connectors/trust` lists the counts.
 
+### The work of a goal runs by itself, a few tasks a day
+
+The tasks a goal turned into used to wait in the queue until somebody pressed
+"run". Every hour the app now starts the oldest queued task of a goal with the
+agent of its seat, one at a time and in the background, and never more than
+three a day (`GOAL_RUNS_PER_DAY`; `0` turns it off). The tasks are analyses
+and drafts: whatever would leave the machine still waits for the owner. A task
+never runs on the mock: with no model set up it stays queued, and a task that
+cannot start at all is marked as failed so the ones behind it get their turn.
+
 ### The goals of a business: a number for the week, and how far it is
 
 - **A business can carry one to three goals for the week** (the money of the last seven days, or the GA4 sessions of the last seven days) and the Portfolio of the Boardroom says where each one stands: "Revenue, last 7 days: 320 of 500 · 64% · behind". The Boardroom knew the numbers of a business and nothing about what they should be; a CEO could read 320 and not know whether that was good.

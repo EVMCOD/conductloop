@@ -272,6 +272,12 @@ def _system_jobs() -> list[tuple[str, str, object]]:
         from . import business_goals
         return business_goals.plan_all()
 
+    def _goal_runs():
+        # The queued work of the goals runs by itself: one task an hour, a
+        # few a day (GOAL_RUNS_PER_DAY), never on the mock (plan step 5).
+        from . import business_goals
+        return business_goals.run_next()
+
     return [
         ("backup", os.environ.get("BACKUP_CRON", "35 * * * *"), _backup),
         ("learning_maintenance", os.environ.get("LEARNING_MAINTENANCE_CRON", "15 4 * * *"), _learning),
@@ -283,6 +289,7 @@ def _system_jobs() -> list[tuple[str, str, object]]:
         ("reconcile", os.environ.get("RECONCILE_CRON", "50 3 * * *"), _reconcile),
         ("heartbeat", os.environ.get("HEARTBEAT_CRON", "*/15 * * * *"), _heartbeat),
         ("goal_work", os.environ.get("GOAL_WORK_CRON", "0 9 * * 1"), _goal_work),
+        ("goal_runs", os.environ.get("GOAL_RUNS_CRON", "23 * * * *"), _goal_runs),
     ]
 
 

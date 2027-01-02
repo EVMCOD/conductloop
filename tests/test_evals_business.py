@@ -47,7 +47,7 @@ def test_the_suite_is_registered_like_the_others():
     suite = _suite()
     assert suite.target == "business.week"
     assert suite.target in runner.TARGETS
-    assert len(suite.cases) == 17
+    assert len(suite.cases) == 18
     # The three numbers of the business block the CI.
     assert all(c.required for c in suite.cases)
 
@@ -64,7 +64,8 @@ def test_the_suite_covers_the_three_numbers_of_the_business():
                     "a-behind-goal-becomes-work", "a-met-goal-makes-no-work",
                     "the-goal-says-the-number-moved", "work-that-moved-nothing-is-flat",
                     "a-trusted-write-of-the-writer-goes-alone", "another-agent-still-asks",
-                    "nothing-goes-alone-when-paused", "the-week-plans-the-work-by-itself"}
+                    "nothing-goes-alone-when-paused", "the-week-plans-the-work-by-itself",
+                    "the-work-of-the-goals-runs-by-itself"}
 
 
 def test_the_business_of_the_case_is_fictional():
@@ -151,6 +152,25 @@ def test_a_week_that_plans_twice_fails_the_case(monkeypatch):
     monkeypatch.setattr(business_goals, "OPEN_TASK_STATUSES", ())
     rep = _run()
     assert "the-week-plans-the-work-by-itself" in _failed(rep)
+
+
+def test_work_that_never_runs_fails_the_case(monkeypatch):
+    """Break the hourly job: the queued work waits for somebody to press "run"."""
+    from ops_dashboard import business_goals
+
+    monkeypatch.setattr(business_goals, "run_next", lambda **kw: {})
+    rep = _run()
+    assert "the-work-of-the-goals-runs-by-itself" in _failed(rep)
+    assert "the-week-plans-the-work-by-itself" not in _failed(rep)
+
+
+def test_work_that_ignores_the_cap_of_the_day_fails_the_case(monkeypatch):
+    """Break the cap: every hour starts another task, whatever the day allows."""
+    from ops_dashboard import business_goals
+
+    monkeypatch.setattr(business_goals, "runs_per_day", lambda: 99)
+    rep = _run()
+    assert "the-work-of-the-goals-runs-by-itself" in _failed(rep)
 
 
 def test_a_goal_that_forgets_its_work_fails_the_cases_of_the_result(monkeypatch):
@@ -298,4 +318,4 @@ def test_the_suite_file_is_valid_json():
     data = json.loads((EVALS / "business-week" / "evals.json").read_text(encoding="utf-8"))
     assert data["conductloop"]["suite"] == "business-week"
     assert data["conductloop"]["target"] == "business.week"
-    assert len(data["evals"]) == 17
+    assert len(data["evals"]) == 18

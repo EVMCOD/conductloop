@@ -127,6 +127,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
     goals = [g for g in (fx.get("goals") or []) if isinstance(g, dict)]
     wants_plan = bool(fx.get("plan"))
     finish_work = bool(fx.get("finish_work"))
+    run_ticks = int(fx.get("runs") or 0)
     revenue_after = [int(v) for v in (fx.get("revenue_after_cents") or [])]
     trust = fx.get("trust") if isinstance(fx.get("trust"), dict) else None
 
@@ -146,6 +147,7 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
         "portfolio_row": None,
         "recap": None,
         "planned": [],
+        "ran": 0,
         "trust": None,
         "errors": [],
     }
@@ -228,6 +230,34 @@ def run_business_week(suite: Any, case: Any, provider: Any, patches: Any) -> Any
                                               "status": str(task.get("status") or "")})
         except Exception as e:                        # noqa: BLE001 - the case fails, not the suite
             out["errors"].append("plan: " + type(e).__name__ + ": " + str(e))
+
+    # ── the work runs by itself, a few tasks a day ───────────────────
+    if run_ticks:
+        try:
+            from .. import orchestrator, scheduler
+            # No model and no network: the mock is the one provider, chosen
+            # on purpose, and every run ends before the next tick.
+            patches.setattr(brain, "list_providers_status",
+                            lambda: [{"name": "mock", "available": True, "model": None}])
+            patches.setenv("BRAIN_PROVIDER", "mock")
+            if "runs_per_day" in fx:
+                patches.setenv("GOAL_RUNS_PER_DAY", str(int(fx["runs_per_day"])))
+            real_run = orchestrator.run_task
+            patches.setattr(orchestrator, "run_task",
+                            lambda task_id, sync=True, **kw: real_run(task_id, sync=True, **kw))
+            runner = {name: fn for name, _spec, fn in scheduler._system_jobs()}["goal_runs"]
+            if not callable(runner):
+                raise TypeError("the job goal_runs is not a function")
+            for _tick in range(run_ticks):
+                runner()
+            with db.get_connection() as conn:
+                out["ran"] = int(conn.execute(
+                    "SELECT COUNT(*) AS n FROM runs r JOIN goal_tasks g ON g.task_id = r.task_id"
+                ).fetchone()["n"])
+            for made in out["planned"]:
+                made["status"] = str((db.get_task(int(made["task_id"])) or {}).get("status") or "")
+        except Exception as e:                        # noqa: BLE001 - the case fails, not the suite
+            out["errors"].append("runs: " + type(e).__name__ + ": " + str(e))
 
     # ── the work is done, and the money that came after it ───────────
     try:
